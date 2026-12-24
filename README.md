@@ -9,18 +9,21 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 ## How it plays
 
 - Survive waves of zombies. Every fifth wave brings a boss.
-- You shoot where you walk. To fire at something you have to turn towards it.
+- Moving and aiming are separate: you can walk backwards and keep shooting, but you are slower then. If you do not aim, you face where you walk.
+- Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
 - You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 
-| | Move and aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Pause |
-|---|---|---|---|---|---|---|
-| Controller | left stick | A | X | B | Y | Start |
-| Keyboard 1 | WASD | J | K | L | I | Esc |
-| Keyboard 2 | arrow keys | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
+| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Pause |
+|---|---|---|---|---|---|---|---|
+| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | Start |
+| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | Esc |
+| Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
+
+Keyboard 1 can also use J, K, L and I. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. The menu has an FPS counter. The interface is available in English and German.
 

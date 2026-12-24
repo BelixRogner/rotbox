@@ -19,7 +19,7 @@ export const de: Messages = {
     katana: { name: 'Katana', desc: 'Weiter Schnitt, hoher Schaden.' },
   },
   abilities: {
-    dash: { name: 'Sprint', desc: 'Blitzschneller Satz nach vorn, dabei unverwundbar.' },
+    dash: { name: 'Sprint', desc: 'Blitzschneller Satz in Laufrichtung, dabei unverwundbar.' },
     grenade: { name: 'Granate', desc: 'Wirft eine Granate in Blickrichtung.' },
     shockwave: { name: 'Schockwelle', desc: 'Stößt alles um dich weg und betäubt kurz.' },
     mine: { name: 'Sprengfass', desc: 'Stellt ein Fass ab. Schieß drauf.' },
@@ -54,8 +54,8 @@ export const de: Messages = {
     language: 'Sprache',
   },
   keys: {
-    move: 'Laufen und zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', pause: 'Pause',
-    controller: 'Controller', keyboard1: 'Tastatur 1', keyboard2: 'Tastatur 2', leftStick: 'Linker Stick', arrows: 'Pfeiltasten',
+    move: 'Laufen', aim: 'Zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', pause: 'Pause',
+    controller: 'Controller', keyboard1: 'Tastatur 1', keyboard2: 'Tastatur 2', leftStick: 'Linker Stick', rightStick: 'Rechter Stick', arrows: 'Pfeiltasten', facing: 'Laufrichtung', space: 'Leertaste',
   },
   devices: { kb1: 'Tastatur WASD', kb2: 'Tastatur Pfeile', pad: (n) => `Controller ${n}` },
 
@@ -126,7 +126,7 @@ export const de: Messages = {
   },
 
   menu: {
-    pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
+    pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', aim: 'Zielen', aimManual: 'manuell', aimAuto: 'automatisch', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',
   },
 

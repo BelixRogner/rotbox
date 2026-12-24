@@ -95,11 +95,13 @@ describe('Protocol', () => {
   it('snapshots describe the visible world', () => {
     const s = new Sim(3, 2);
     for (let i = 0; i < 900; i++) s.step(s.players.map((p) => botInput(s, p.id)));
+    s.players[0]!.dashA = 1.25;
     const all = { l: -9e3, r: 9e3, t: -9e3, b: 9e3 }, info = { frame: 900, ack: 12, shopLeft: 0, bots: new Set([1]), own: new Set([0]), area: all };
     const d = decodeSnapshot(encodeSnapshot(new Writer(), s, { ...info, events: s.events }));
     expect([d.frame, d.ack, d.zn, d.wave, d.remaining]).toEqual([900, 12, s.zn, 1, s.remaining]);
     for (let i = 0; i < s.zn; i++) { expect(d.zx[i]).toBeCloseTo(s.zx[i]!, 1); expect(d.zflags[i]! & 7).toBe(s.ztype[i]); }
     expect(d.players[0]!.x).toBeCloseTo(s.players[0]!.x, 3);
+    expect(d.players[0]!.dashA).toBe(1.25);
     expect(d.players.map((p) => p.bot)).toEqual([false, true]);
     expect(d.events.filter((e) => e.t === 'kill').length).toBe(s.events.filter((e) => e.t === 'kill').length);
     expect(d.events.some((e) => e.t === 'shot' && e.player === 0)).toBe(false);
@@ -148,6 +150,25 @@ describe('Online game', () => {
     expect(a.me.x).toBeCloseTo(w.room.sim!.players[0]!.x, 1);
     expect(a.net.correction).toBeLessThan(1);
     expect(a.net.rtt).toBeGreaterThan(0.15);
+  });
+
+  it('walking backwards and dashing are predicted exactly', () => {
+    const w = new World(160, 0);
+    let input: PlayerInput = idle;
+    const a = w.client(() => [input]);
+    a.net.create(1); w.run(0.4); a.net.send({ t: 'start' }); w.run(1);
+    w.room.sim!.god = true;
+    w.room.sim!.barrels = [];
+    const x = a.me.x;
+    let worst = 0;
+    const watch = () => { worst = Math.max(worst, Math.hypot(a.me.ex, a.me.ey)); };
+    input = { mx: -1, my: 0, ax: 1, ay: 0, buttons: 0 }; w.run(0.3, watch);
+    input = { ...input, buttons: 4 }; w.run(0.5, watch);
+    input = idle; w.run(0.6, watch);
+    expect(a.me.x - x).toBeLessThan(-150);
+    expect(Math.cos(a.me.face)).toBeGreaterThan(0.99);
+    expect(a.me.x).toBeCloseTo(w.room.sim!.players[0]!.x, 1);
+    expect(worst).toBeLessThan(3);
   });
 
   it('prediction stays close on a bad line', () => {

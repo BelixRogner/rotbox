@@ -19,7 +19,7 @@ const weapons: Record<WeaponId, Described> = {
 };
 
 const abilities: Record<AbilityId, Described> = {
-  dash: { name: 'Dash', desc: 'A lightning-fast leap forward. You are invulnerable meanwhile.' },
+  dash: { name: 'Dash', desc: 'A lightning-fast leap where you are walking. You are invulnerable meanwhile.' },
   grenade: { name: 'Grenade', desc: 'Throws a grenade where you are facing.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
@@ -61,8 +61,8 @@ export const en = {
     language: 'Language',
   },
   keys: {
-    move: 'Move and aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
-    controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', arrows: 'Arrow keys',
+    move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
+    controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', rightStick: 'Right stick', arrows: 'Arrow keys', facing: 'Where you walk', space: 'Space',
   },
   devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', pad: (n: number) => `Controller ${n}` },
 
@@ -133,7 +133,7 @@ export const en = {
   },
 
   menu: {
-    pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
+    pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', aim: 'Aiming', aimManual: 'manual', aimAuto: 'automatic', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
   },
 
