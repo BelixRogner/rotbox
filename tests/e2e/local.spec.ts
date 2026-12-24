@@ -113,6 +113,16 @@ test('shop with the keyboard: Enter means ready, Esc still opens the menu', asyn
   await mode(page).toBe('game');
 });
 
+test('the FPS counter can be switched on in the menu and is remembered', async ({ page }) => {
+  await startWithKeyboard(page);
+  await page.keyboard.press('Escape', { delay: 60 });
+  await expect(page.locator('#debug')).toHaveText('');
+  await page.getByRole('button', { name: 'FPS counter: off' }).click();
+  await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
+  await page.reload();
+  await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
+});
+
 test('defeat shows the result and allows a restart', async ({ page }) => {
   await startWithKeyboard(page);
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 999, 0, 0); });

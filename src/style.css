@@ -120,7 +120,7 @@ h1 span { color: var(--red); }
 #toasts div { padding: 10px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-weight: 700; animation: toast .25s; }
 #toasts .bad { background: #7a1f18; }
 @keyframes toast { from { opacity: 0; transform: translateX(30px); } }
-#debug { position: fixed; top: 8px; left: 10px; font: 12px/1.4 ui-monospace, monospace; color: #b9ffb0; text-shadow: 0 1px 2px #000; pointer-events: none; }
+#debug { position: fixed; top: 8px; left: 10px; z-index: 5; font: 14px/1.4 ui-monospace, monospace; color: #b9ffb0; text-shadow: 0 1px 2px #000; pointer-events: none; }
 #fail { position: fixed; inset: 0; padding: 12vh 10vw; background: #111318; z-index: 9; }
 #fail[hidden] { display: none; }
 @media (max-width: 900px) { .slots { grid-template-columns: repeat(2, minmax(140px, 1fr)); } .keys { display: none; } .cell span { display: none; } }

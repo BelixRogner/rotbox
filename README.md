@@ -22,7 +22,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Keyboard 1 | WASD | J | K | L | I | Esc |
 | Keyboard 2 | arrow keys | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. The interface is available in English and German.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. The menu has an FPS counter. The interface is available in English and German.
 
 ## Playing online
 

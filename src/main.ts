@@ -42,6 +42,7 @@ async function boot(): Promise<void> {
   let invited = normalizeCode(location.hash.slice(1));
   let letters = '', cursor = 0;
   let debug = stress > 0, simMs = 0, drawMs = 0, fps = 60;
+  let showFps = store.get('fps') === '1', frames = 0, framesSince = last;
   const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
 
   const setMode = (m: Screen) => { mode = m; ui.show(m); };
@@ -143,6 +144,11 @@ async function boot(): Promise<void> {
 
   type Entry = [label: string, run: () => void];
   const onOff = (b: boolean) => (b ? t.menu.on : t.menu.off);
+  function toggleFps(): void {
+    showFps = !showFps;
+    debugEl.textContent = '';
+    store.set('fps', showFps ? '1' : '0');
+  }
   const language: Entry = ['', () => { nextLang(); ui.refresh(); }];
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
@@ -158,6 +164,7 @@ async function boot(): Promise<void> {
         [t.menu.resume, () => setMode('game')],
         [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
         [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
+        [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
         [t.menu.fullscreen, fullscreen],
         language,
         net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, title],
@@ -345,6 +352,13 @@ async function boot(): Promise<void> {
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
     sound.music();
+    // Count real frames and update twice per second, so the number stays readable
+    frames++;
+    if (now - framesSince >= 500) {
+      if (showFps && !debug) debugEl.textContent = `${Math.round((frames * 1000) / (now - framesSince))} FPS`;
+      frames = 0;
+      framesSince = now;
+    }
     if (debug) debugEl.textContent = `${fps.toFixed(0)} fps · logic ${simMs.toFixed(1)} ms · graphics ${drawMs.toFixed(1)} ms · ${sim.zn} zombies · ${sim.bn} bullets · ${renderer.effectCount} effects · ${renderer.backend}${net ? ` · ping ${(net.rtt * 1000).toFixed(0)} ms · correction ${net.correction.toFixed(1)}` : ''}`;
   }
 
