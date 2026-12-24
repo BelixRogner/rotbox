@@ -50,6 +50,7 @@ export const en = {
     lead: 'Move. Aim. Clean up. Go shopping. And then there are more of them.',
     free: 'Free',
     joinHint: (pad: string, kb1: string, kb2: string) => `${pad} on a controller<br>${kb1} or ${kb2} on the keyboard`,
+    joinMouse: 'Click here for keyboard + mouse',
     leave: 'leave',
     pads: (n: number) => (n === 1 ? '1 controller detected' : `${n} controllers detected`),
     noPads: 'Controller? Press any button once so the browser can see it.',
@@ -64,8 +65,9 @@ export const en = {
   keys: {
     move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
     controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', rightStick: 'Right stick', arrows: 'Arrow keys', facing: 'Where you walk', space: 'Space',
+    keyboardMouse: 'Keyboard + mouse', mouse: 'Mouse', mouseLeft: 'Mouse L', mouseRight: 'Mouse R',
   },
-  devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', pad: (n: number) => `Controller ${n}` },
+  devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', kbm: 'Keyboard + mouse', pad: (n: number) => `Controller ${n}` },
 
   online: {
     enterCode: 'Enter the game code',

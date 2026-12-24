@@ -9,14 +9,18 @@ export interface MenuInput {
   confirm: boolean; alt: boolean; back: boolean; extra: boolean; start: boolean;
   /** Enter on a keyboard. Also counts as start, screens that need it for something else check it first. */
   enter: boolean;
+  /** Asks for a seat on the title screen and in the lobby */
+  join: boolean;
 }
 
-const START = 16, ENTER = 32;
+const START = 16, ENTER = 32, SEAT = 64;
 
 export abstract class Device {
   abstract readonly id: string;
   abstract get name(): string;
   abstract readonly labels: Labels;
+  /** Labels of the same four actions in menus */
+  get menuLabels(): Labels { return this.labels; }
   /** Name of the enter key, null on controllers */
   readonly enterLabel: string | null = null;
   protected mx = 0;
@@ -43,6 +47,10 @@ export abstract class Device {
   get aiming(): boolean { return this.ax !== 0 || this.ay !== 0; }
   /** Aim for moving through menus */
   protected get menuAim(): readonly [number, number] { return [this.ax, this.ay]; }
+  /** Buttons that count in menus */
+  protected get menuButtons(): number { return this.buttons; }
+  /** The button that asks for a seat */
+  protected readonly joinButton: number = BTN_PRIMARY;
 
   consume(): PlayerInput {
     const b = this.latch;
@@ -54,8 +62,8 @@ export abstract class Device {
 
   /** Call once per frame: returns new button presses only, directions repeat when held. */
   menu(now: number): MenuInput {
-    const hit = this.buttons & ~this.menuPrev;
-    this.menuPrev = this.buttons;
+    const hit = this.menuButtons & ~this.menuPrev;
+    this.menuPrev = this.menuButtons;
     this.latch = this.buttons;
     this.startPrev = !!(this.buttons & START);
     // Aiming keys and the right stick also move through menus
@@ -66,7 +74,7 @@ export abstract class Device {
     this.dirPrev = dir;
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
-      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER),
+      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), join: !!(hit & this.joinButton),
     };
   }
 
@@ -76,7 +84,7 @@ export abstract class Device {
     const on = !!(this.buttons & START), hit = on && !this.startPrev;
     this.startPrev = on;
     // The menu must not see the same press again
-    if (hit) this.menuPrev = this.buttons;
+    if (hit) this.menuPrev = this.menuButtons;
     return hit;
   }
 
@@ -87,6 +95,11 @@ type Keys = readonly string[];
 interface KeyMap { up: string; down: string; left: string; right: string; actions: readonly [Keys, Keys, Keys, Keys]; start: Keys; enter: string }
 const held = new Set<string>();
 const tapped = new Set<string>();
+const on = (k: string) => held.has(k) || tapped.has(k);
+/** Mouse buttons are kept with the keys under these names */
+const MOUSE_LEFT = 'MouseLeft', MOUSE_RIGHT = 'MouseRight', SEAT_CLICK = 'SeatClick';
+/** Position in the window, null until the mouse has moved for the first time */
+let mouse: { x: number; y: number } | null = null;
 
 class Keyboard extends Device {
   private diagX = 0;
@@ -98,12 +111,11 @@ class Keyboard extends Device {
   private aimKeys: readonly [number, number] = [0, 0];
   /** Keys for aiming, null = face where you walk */
   aimMap: KeyMap | null = null;
-  constructor(readonly id: 'kb1' | 'kb2', private readonly map: KeyMap, private readonly keyNames: () => Labels, override readonly enterLabel: string) { super(); }
+  constructor(readonly id: 'kb1' | 'kb2' | 'kbm', private readonly map: KeyMap, private readonly keyNames: () => Labels, override readonly enterLabel: string) { super(); }
   get labels(): Labels { return this.keyNames(); }
   get name(): string { return t.devices[this.id]; }
   protected override get menuAim(): readonly [number, number] { return this.aimKeys; }
   protected read(): void {
-    const on = (k: string) => held.has(k) || tapped.has(k);
     this.mx = (held.has(this.map.right) ? 1 : 0) - (held.has(this.map.left) ? 1 : 0);
     this.my = (held.has(this.map.down) ? 1 : 0) - (held.has(this.map.up) ? 1 : 0);
     if (this.mx && this.my) { this.diagX = this.mx; this.diagY = this.my; this.diagT = performance.now(); }
@@ -131,6 +143,29 @@ class Keyboard extends Device {
     // otherwise the aim snaps back to a straight direction.
     if (!(f.mx && f.my) && performance.now() - this.diagT < 70) { f.ax = this.diagX; f.ay = this.diagY; }
     return f;
+  }
+}
+
+/** Same keys as keyboard 1, but the mouse aims and its buttons attack. In menus the mouse clicks on things instead. */
+export class KeyboardMouse extends Keyboard {
+  /** Where the player stands in the window, the aim goes from there to the mouse */
+  origin: { x: number; y: number } | null = null;
+  private keyButtons = 0;
+  protected override readonly joinButton = SEAT;
+  constructor() { super('kbm', KEYS1, () => [t.keys.mouseLeft, t.keys.mouseRight, 'Q', 'E'], 'Enter'); }
+  override get menuLabels(): Labels { return [t.keys.space, 'V', 'Q', 'E']; }
+  protected override get menuButtons(): number { return this.keyButtons; }
+  protected override read(): void {
+    const { ax, ay } = this;
+    super.read();
+    this.keyButtons = this.buttons | (tapped.has(SEAT_CLICK) ? SEAT : 0);
+    if (on(MOUSE_LEFT)) this.buttons |= BTN_PRIMARY;
+    if (on(MOUSE_RIGHT)) this.buttons |= BTN_SECONDARY;
+    // The arrow keys only move through menus here
+    this.ax = ax; this.ay = ay;
+    if (!mouse || !this.origin) return;
+    const x = mouse.x - this.origin.x, y = mouse.y - this.origin.y, len = Math.hypot(x, y);
+    if (len > 6) { this.ax = x / len; this.ay = y / len; } // right on top of the player there is no direction, keep the last one
   }
 }
 
@@ -180,8 +215,12 @@ const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.righ
 export class Inputs {
   private readonly kb1 = new Keyboard('kb1', KEYS1, () => [t.keys.space, 'V', 'Q', 'E'], 'Enter');
   private readonly kb2 = new Keyboard('kb2', KEYS2, () => ['Num 1', 'Num 2', 'Num 3', 'Num 5'], 'Num Enter');
-  readonly devices: Device[] = [this.kb1, this.kb2];
+  private readonly kbm = new KeyboardMouse();
+  readonly devices: Device[] = [this.kb1, this.kb2, this.kbm];
+  /** What a player gets who starts with a click on the menu */
+  get clicked(): Device { return this.kbm; }
   onKey: (code: string) => void = () => {};
+  private mouseUsed = false;
 
   constructor() {
     addEventListener('keydown', (e) => {
@@ -195,6 +234,23 @@ export class Inputs {
     });
     addEventListener('keyup', (e) => held.delete(e.code));
     addEventListener('blur', () => held.clear());
+    const track = (e: MouseEvent) => { mouse = { x: e.clientX, y: e.clientY }; };
+    addEventListener('mousemove', track);
+    addEventListener('mousedown', (e) => {
+      track(e);
+      const button = e.button === 0 ? MOUSE_LEFT : e.button === 2 ? MOUSE_RIGHT : null, target = e.target;
+      if (!button || !(target instanceof Element)) return;
+      if (button === MOUSE_LEFT && target.closest('.slot')) tapped.add(SEAT_CLICK);
+      // Clicks on menus and on the panel of the lab are not shots
+      if (target.closest('#stage')) { held.add(button); tapped.add(button); }
+    });
+    addEventListener('mouseup', (e) => held.delete(e.button === 0 ? MOUSE_LEFT : e.button === 2 ? MOUSE_RIGHT : ''));
+    addEventListener('contextmenu', (e) => { if (this.mouseUsed && !(e.target instanceof HTMLInputElement)) e.preventDefault(); });
+  }
+
+  /** Keyboard 1 with and without the mouse share their keys, so only one of the two can play. */
+  twin(d: Device): Device | null {
+    return d === this.kb1 ? this.kbm : d === this.kbm ? this.kb1 : null;
   }
 
   /**
@@ -210,7 +266,9 @@ export class Inputs {
 
   /** joined: the devices in use. The arrow keys aim for keyboard 1 as long as nobody walks with them. */
   poll(joined: readonly Device[]): void {
-    this.kb1.aimMap = joined.includes(this.kb2) ? null : KEYS2;
+    this.kb1.aimMap = this.kbm.aimMap = joined.includes(this.kb2) ? null : KEYS2;
+    this.mouseUsed = joined.includes(this.kbm);
+    document.body.classList.toggle('mouse', this.mouseUsed);
     for (const p of navigator.getGamepads?.() ?? [])
       if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index));
     for (const d of this.devices) d.poll();
