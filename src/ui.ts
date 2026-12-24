@@ -15,7 +15,7 @@ const kindIcon = (id: WeaponId) => (weapon(id).kind === 'melee' ? '🗡️' : '�
 const num = (v: number, digits = 1) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
 const sign = (k: keyof Stats, v: number) => `${v > 0 ? '+' : ''}${num(v)}${STAT_PERCENT.has(k) ? (t.locale.startsWith('de') ? ' %' : '%') : ''}`;
 
-export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'over';
+export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'over';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -89,13 +89,20 @@ export class Ui {
     this.list('titleList', entries);
   }
 
+  setup(entries: readonly string[]): void {
+    this.list('setupList', entries);
+  }
+
   code(letters: string, cursor: number): void {
     this.set('codeBoxes', Array.from({ length: CODE_LENGTH }, (_, i) => `<i class="${i === cursor ? 'cur' : ''}">${letters[i] ?? ''}</i>`).join(''));
   }
 
-  lobby(code: string, seats: readonly Seat[], locals: readonly LocalPlayer[], entries: readonly string[]): void {
+  /** summary: the settings as text, for those who cannot change them */
+  lobby(code: string, seats: readonly Seat[], locals: readonly LocalPlayer[], entries: readonly string[], summary: string): void {
     text($('lobbyCode'), code);
+    text($('lobbySettings'), summary);
     this.set('lobbySeats', seats.slice(0, 4).map((s, i) => {
+      if (s === 'bot') return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${t.hud.bot}</span></div>`;
       if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint(key('A'))}</span></div>`;
       const d = locals.find((l) => l.pid === i)?.device;
       return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${d ? `<small>${d.name}</small>` : ''}</div>`;
@@ -107,14 +114,14 @@ export class Ui {
 
   hud(sim: Sim, locals: readonly LocalPlayer[], bots: ReadonlySet<number>): void {
     const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
-    // Own players first
-    const list = sim.players.filter((p) => !p.gone).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
-    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${bots.has(p.id)}`)).join(';');
+    // Own players first. Opponents of the lab have no panel.
+    const list = sim.players.filter((p) => !p.gone && !p.team).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
+    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${bots.has(p.id)}${p.cpu}`)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
         const l = labels.get(p.id), bar = '<div class="bar"><i></i><span></span></div>';
-        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}</div>${bots.has(p.id) ? `<small>${t.hud.bot}</small>` : ''}</div>`;
+        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (icon: string, name: string, tier: number, lab: string) => `<div class="cell"><i class="cd"></i><em>${icon}</em><span>${name}${tier > 1 ? ` ${roman(tier)}` : ''}</span>${key(lab)}</div>`;
         return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}<u></u></div><div class="cells">${
           p.weapons.map((w, n) => cell(kindIcon(w.id), t.weapons[w.id].name, w.tier, l[n]!)).join('')}${
@@ -203,7 +210,7 @@ export class Ui {
     text($('shopTitle'), t.shop.title(sim.wave));
     text($('shopSub'), `${isBossWave(sim.wave + 1) ? t.shop.nextBoss : t.shop.next(sim.wave + 1)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
     const others = sim.players.filter((p) => !p.gone && !locals.some((l) => l.pid === p.id));
-    this.set('shopTeam', others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${t.hud.player(p.id + 1)} ${p.ready ? '✓' : '…'}</span>`).join(''));
+    this.set('shopTeam', others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${p.ready ? '✓' : '…'}</span>`).join(''));
     locals.forEach(({ pid, device }, i) => {
       const p = sim.players[pid], el = $('shopCols').children[i] as HTMLElement | undefined;
       if (!p || !el) return;
@@ -268,9 +275,13 @@ export class Ui {
     const time = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`;
     const summary = t.over.summary(sim.wave, time);
     this.set('overText', `<h2>${t.over.title}</h2><p>${record ? t.over.record + summary : summary[0]!.toUpperCase() + summary.slice(1)}</p><table><tr><th></th><th>${t.over.kills}</th><th>${t.over.damage}</th></tr>${
-      sim.players.filter((p) => !p.gone).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${t.hud.player(p.id + 1)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
+      sim.players.filter((p) => !p.gone && !p.team).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${name(p)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
     this.list('overList', entries);
   }
+}
+
+function name(p: Player): string {
+  return p.cpu ? `${t.hud.player(p.id + 1)} (${t.hud.bot})` : t.hud.player(p.id + 1);
 }
 
 function needsSlot(o: Offer, p: Player): boolean {

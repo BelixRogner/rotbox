@@ -1,6 +1,10 @@
-import { ABILITIES, weapon } from './content';
+import {
+  ABILITIES, BOT_SKILLS, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, weapon, weaponAt, weaponTierFactor,
+  type AbilityId, type BotLimits, type ItemId, type WeaponId,
+} from './content';
 import { WORLD_H, WORLD_W } from './map';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, type PlayerInput, type Sim } from './sim';
+import { Rng } from './rng';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, TICK, angleDiff, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -57,3 +61,341 @@ export function botShop(sim: Sim, pid: number): void {
   }
   sim.setReady(pid, true);
 }
+
+// ── Computer players with skill levels ─────────────────────────────
+// They play under human limits (BOT_SKILLS): they decide a few times per second, react late, turn at a limited
+// speed and miss. They only read the simulation and have their own random numbers, never sim.rng.
+
+export type BotSkill = keyof typeof BOT_SKILLS;
+
+/** A computer player. Better behaviour plugs in by implementing this and handing a factory to Bots. */
+export interface Bot {
+  /** Call once per simulation step */
+  input(sim: Sim): PlayerInput;
+  /** Buys and gets ready */
+  shop(sim: Sim): void;
+}
+export type BotFactory = (pid: number, skill: BotSkill, seed: number) => Bot;
+
+export const createBot: BotFactory = (pid, skill, seed) => new SkillBot(pid, skill, new Rng(seed ^ Math.imul(pid + 1, 0x9e3779b1)));
+
+/** The computer players of one run, created as they are needed. */
+export class Bots {
+  private readonly all = new Map<number, { skill: BotSkill; bot: Bot }>();
+  constructor(private readonly seed: number, private readonly make: BotFactory = createBot) {}
+
+  private of(sim: Sim, pid: number): Bot {
+    const skill = sim.players[pid]!.cpu ?? 'normal';
+    let known = this.all.get(pid);
+    if (known?.skill !== skill) this.all.set(pid, (known = { skill, bot: this.make(pid, skill, this.seed) }));
+    return known.bot;
+  }
+  /** Fills in the inputs of all computer players */
+  drive(sim: Sim, inputs: PlayerInput[]): PlayerInput[] {
+    // The switch of the lab that freezes enemies stops them too
+    for (const p of sim.players) if (p.cpu && !p.gone) inputs[p.id] = sim.lab?.frozen ? { mx: 0, my: 0, buttons: 0 } : this.of(sim, p.id).input(sim);
+    return inputs;
+  }
+  shop(sim: Sim): void {
+    for (const p of sim.players) if (sim.phase === 'shop' && p.cpu && !p.gone && !p.ready) this.of(sim, p.id).shop(sim);
+  }
+}
+
+/** Something to shoot at: a zombie, or a player of the other team */
+interface Enemy {
+  x: number; y: number;
+  vx: number; vy: number;
+  r: number;
+  /** Distance to the bot */
+  d: number;
+  type: number;
+  /** Winding up or charging towards this direction */
+  charge: number | null;
+  player: boolean;
+}
+
+/** What the bot has decided, carried out after its reaction time */
+interface Plan {
+  at: number;
+  /** When the target was seen */
+  seen: number;
+  mx: number;
+  my: number;
+  target: Enemy | null;
+  error: number;
+  slot: 0 | 1;
+  /** Ability buttons to press once */
+  press: number;
+}
+
+interface Scene {
+  sim: Sim;
+  p: Player;
+  target: Enemy | null;
+  /** Distance to the nearest enemy */
+  near: number;
+  /** Enemies within 170, 300 and around the target */
+  crowd: number;
+  around: number;
+  cluster: number;
+  /** Something is about to hit */
+  danger: boolean;
+  boss: boolean;
+}
+
+/** When a bot thinks an ability is worth it */
+const USE: Record<AbilityId, (s: Scene) => boolean> = {
+  dash: (s) => s.danger || s.near < 45,
+  grenade: (s) => !!s.target && s.target.d > 140 && s.target.d < 420 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player) && !friendNear(s.sim, s.p, s.target.x, s.target.y, 170),
+  shockwave: (s) => s.crowd >= 4 || (s.crowd >= 2 && s.p.hp < s.p.stats.maxHp * 0.4),
+  mine: (s) => s.crowd >= 3,
+  rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
+  turret: (s) => s.around >= 5 || s.boss,
+};
+
+/** Calls fn for the other living players of the same team */
+const mates = (sim: Sim, p: Player) => sim.players.filter((o) => o !== p && o.alive && o.team === p.team);
+const friendNear = (sim: Sim, p: Player, x: number, y: number, r: number) => sim.friendlyFire && mates(sim, p).some((o) => Math.hypot(o.x - x, o.y - y) < r);
+
+/** A teammate stands in the line of fire */
+function blocked(sim: Sim, p: Player, a: number, reach: number, spread: number): boolean {
+  const cx = Math.cos(a), cy = Math.sin(a);
+  return sim.friendlyFire && mates(sim, p).some((o) => {
+    const dx = o.x - p.x, dy = o.y - p.y, along = dx * cx + dy * cy;
+    return along > 0 && along < reach && Math.abs(dx * cy - dy * cx) < 24 + along * spread;
+  });
+}
+
+class SkillBot implements Bot {
+  private readonly limits: BotLimits;
+  private next = 0;
+  private queue: Plan[] = [];
+  private plan: Plan | null = null;
+  private heading = { x: 0, y: 0 };
+
+  constructor(private readonly pid: number, private readonly skill: BotSkill, private readonly rng: Rng) {
+    this.limits = BOT_SKILLS[skill];
+  }
+
+  input(sim: Sim): PlayerInput {
+    const p = sim.players[this.pid];
+    if (!p?.alive) {
+      this.queue = [];
+      this.plan = null;
+      return { mx: 0, my: 0, buttons: 0 };
+    }
+    const now = sim.time, l = this.limits;
+    if (now >= this.next) {
+      this.next = now + l.think * this.rng.range(0.8, 1.2);
+      this.queue.push(this.decide(sim, p));
+    }
+    let press = 0;
+    while (this.queue.length && this.queue[0]!.at <= now) {
+      this.plan = this.queue.shift()!;
+      press |= this.plan.press;
+    }
+    const plan = this.plan;
+    if (!plan) return { mx: 0, my: 0, buttons: 0 };
+
+    const t = plan.target, w = p.weapons[plan.slot], def = weaponAt(w.id, w.tier);
+    let want = plan.mx || plan.my ? Math.atan2(plan.my, plan.mx) : p.face, dist = 1e9;
+    if (t) {
+      // Where the target was seen, carried forward as well as this bot manages to
+      const age = (now - plan.seen) * l.lead, flight = def.speed ? (t.d / def.speed) * l.lead : 0;
+      const x = t.x + t.vx * (age + flight) - p.x, y = t.y + t.vy * (age + flight) - p.y;
+      want = Math.atan2(y, x) + plan.error;
+      dist = Math.hypot(x, y) - t.r;
+    }
+    const turn = l.turn * TICK, face = p.face + Math.max(-turn, Math.min(turn, angleDiff(want, p.face)));
+    let buttons = press;
+    const reach = def.kind === 'melee' ? def.range! + 20 : def.speed! * def.life! * 0.95;
+    const lined = Math.abs(angleDiff(want, face)) < (def.kind === 'melee' ? 0.8 : 0.25 + (def.spread ?? 0));
+    const unsafe = def.kind === 'melee' ? blocked(sim, p, face, reach, (def.arc ?? 0) / 2) : blocked(sim, p, face, reach, def.spread ?? 0)
+      || (!!def.blast && !!t && (dist < def.blast || friendNear(sim, p, t.x, t.y, def.blast + 30)));
+    if (t && dist < reach && lined && !unsafe) buttons |= plan.slot ? BTN_SECONDARY : BTN_PRIMARY;
+    return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
+  }
+
+  /** Looks around and makes up its mind */
+  private decide(sim: Sim, p: Player): Plan {
+    const l = this.limits, seen: Enemy[] = [];
+    for (let i = 0; i < sim.zn; i++) {
+      if (sim.zhp[i]! <= 0 || sim.zrise[i]! > 0) continue;
+      const x = sim.zx[i]!, y = sim.zy[i]!, d = Math.hypot(x - p.x, y - p.y), type = sim.ztype[i]!, rot = sim.zrot[i]!;
+      if (d > 700) continue;
+      const sp = sim.zstun[i]! > 0 || sim.lab?.frozen ? 0 : sim.zspd[i]!;
+      seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false });
+    }
+    for (const o of sim.players) {
+      if (!o.alive || o.team === p.team) continue;
+      const vx = (o.x - o.px) / TICK, vy = (o.y - o.py) / TICK;
+      seen.push({ x: o.x, y: o.y, d: Math.hypot(o.x - p.x, o.y - p.y), type: -1, r: 14, vx, vy, charge: null, player: true });
+    }
+    seen.sort((a, b) => a.d - b.d);
+    // Opponents of the lab hunt the players and only care about zombies that get close
+    const worth = (e: Enemy) => e.d + (p.team && !e.player && e.d > 140 ? 2000 : 0);
+    let target: Enemy | null = null;
+    for (const e of seen) {
+      if ((target && worth(e) >= worth(target)) || !sim.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
+      target = e;
+    }
+    // Nothing in sight: walk towards the nearest one anyway
+    const goal = target ?? seen.find((e) => e.player) ?? seen[0] ?? null;
+
+    const slot = this.pickSlot(p, target);
+    const threats = seen.filter((e) => e.d < 330).slice(0, 40);
+    const move = this.walk(sim, p, goal, threats, slot);
+    const near = seen[0]?.d ?? 1e9;
+    const scene: Scene = {
+      sim, p, target, near, danger: move.danger,
+      crowd: threats.filter((e) => e.d < 170).length, around: threats.length,
+      cluster: target ? seen.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 110).length : 0,
+      boss: threats.some((e) => e.type === Z_BOSS),
+    };
+    let press = 0;
+    p.abilities.forEach((a, i) => {
+      if (p.abilityCd[i]! > l.reaction || !USE[a.id](scene) || this.rng.next() >= l.abilities) return;
+      press |= i ? BTN_ABILITY2 : BTN_ABILITY1;
+    });
+    return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal, error: this.rng.range(-l.error, l.error), slot, press };
+  }
+
+  /** Which of the two weapons fits the situation */
+  private pickSlot(p: Player, target: Enemy | null): 0 | 1 {
+    const slot = (kind: 'ranged' | 'melee') => p.weapons.findIndex((w) => weapon(w.id).kind === kind);
+    const ranged = slot('ranged'), melee = slot('melee');
+    if (ranged < 0 || melee < 0) return Math.max(0, ranged, melee) as 0 | 1;
+    const r = p.weapons[ranged as 0 | 1], m = p.weapons[melee as 0 | 1];
+    // Melee only when it is about to be bitten anyway. Never a swing at a bloater, which explodes.
+    const close = !!target && target.d - target.r < 45 && target.type !== Z_BLOATER && power(m.id, m.tier) >= power(r.id, r.tier);
+    return (close ? melee : ranged) as 0 | 1;
+  }
+
+  /** Tries out directions and takes the one that looks best in a moment from now. */
+  private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1): { x: number; y: number; danger: boolean } {
+    const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
+    const w = p.weapons[slot], def = weapon(w.id);
+    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.speed! * def.life! * 0.7, l.keep + 130);
+    const coin = p.team ? null : closest(sim.coins, p, 450);
+    const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
+    let best = -1e9, bx = 0, by = 0, danger = false;
+    for (let k = 0; k <= 16; k++) {
+      const a = (k / 16) * Math.PI * 2, dx = k < 16 ? Math.cos(a) : 0, dy = k < 16 ? Math.sin(a) : 0;
+      const x = p.x + dx * speed * ahead, y = p.y + dy * speed * ahead;
+      let score = (dx * this.heading.x + dy * this.heading.y) * 0.2 + this.rng.next() * l.clumsy;
+      // Walls and the border of the arena: corners are deadly
+      if (map.isSolid(x, y) || map.isSolid(p.x + dx * 35, p.y + dy * 35)) score -= 8;
+      const edge = Math.min(x, y, WORLD_W - x, WORLD_H - y);
+      if (edge < 220) score -= ((220 - edge) / 220) ** 2 * 6;
+      for (const e of threats) {
+        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = e.player || def.kind === 'melee' ? 35 : l.keep;
+        if (d < room) score -= ((room - d) / room) ** 2 * (e.type === Z_BRUTE || e.type === Z_BOSS ? 7 : e.type === Z_BLOATER ? 5 : 3);
+        // A charge comes in a straight line: step aside
+        if (e.charge === null || !l.dodge) continue;
+        const cx = Math.cos(e.charge), cy = Math.sin(e.charge), along = (x - e.x) * cx + (y - e.y) * cy, side = Math.abs((x - e.x) * cy - (y - e.y) * cx);
+        if (along > 0 && side < e.r + 45) score -= l.dodge * 8 * (1 - side / (e.r + 45));
+      }
+      if (l.dodge) for (const s of sim.shots) {
+        const rx = s.x - p.x, ry = s.y - p.y, vx = s.vx - dx * speed, vy = s.vy - dy * speed;
+        const at = Math.max(0, Math.min(0.8, -(rx * vx + ry * vy) / (vx * vx + vy * vy || 1)));
+        if (Math.hypot(rx + vx * at, ry + vy * at) >= 30) continue;
+        score -= l.dodge * 7 * (1 - at);
+        if (k === 16 && at < 0.3) danger = true;
+      }
+      if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
+      if (coin) score += towards(p, coin, dx, dy) * 0.7;
+      if (leader && Math.hypot(leader.x - p.x, leader.y - p.y) > 380) score += towards(p, leader, dx, dy) * 1.2;
+      // With nothing to do, drift to the middle
+      if (!goal) score += towards(p, { x: WORLD_W / 2, y: WORLD_H / 2 }, dx, dy) * 0.3;
+      if (score > best) { best = score; bx = dx; by = dy; }
+    }
+    if (l.dodge && threats.some((e) => e.charge !== null && e.d < 200)) danger = true;
+    this.heading = { x: bx, y: by };
+    return { x: bx, y: by, danger };
+  }
+
+  shop(sim: Sim): void {
+    SHOP[this.skill](sim, this.pid, this.rng);
+  }
+}
+
+type Point = { x: number; y: number };
+function closest<T extends Point>(list: readonly T[], p: Point, range: number): T | null {
+  let best: T | null = null, d = range;
+  for (const o of list) {
+    const dist = Math.hypot(o.x - p.x, o.y - p.y);
+    if (dist < d) { d = dist; best = o; }
+  }
+  return best;
+}
+/** How much walking in direction dx, dy brings p closer to o, -1..1 */
+function towards(p: Point, o: Point, dx: number, dy: number): number {
+  const d = Math.hypot(o.x - p.x, o.y - p.y);
+  return d < 1 ? 0 : ((o.x - p.x) * dx + (o.y - p.y) * dy) / d;
+}
+
+/** Rough worth of a weapon: damage per second, with a bonus for hitting several */
+function power(id: WeaponId, tier: number): number {
+  const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / d.cooldown;
+  if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
+  return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.speed! * d.life! < 250 ? 0.75 : 1);
+}
+
+/** What the items are worth to a good player, who mainly shoots */
+const ITEM_WORTH: Record<ItemId, number> = {
+  steak: 14, boots: 16, scope: 26, gloves: 3, coffee: 24, magnet: 5, plate: 14, plaster: 20, clover: 6, dice: 28, watch: 18, leech: 40, piggy: 26,
+  gunpowder: 40, spring: 6, vest: 34, apbullets: 70, energy: 46, heart: 70, berserk: 0, sniper: 80, glass: 45, exo: 110, brain: 70,
+};
+
+function worth(p: Player, o: Offer): number {
+  if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400;
+  if (o.kind === 'item') return ITEM_WORTH[o.id];
+  if (o.kind === 'ability') {
+    const own = p.abilities.find((a) => a.id === o.id);
+    // New abilities go into the second slot, dash stays
+    return own ? 30 : (ABILITIES[o.id].rarity - ABILITIES[p.abilities[1].id].rarity) * 30;
+  }
+  const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : 20;
+  const own = p.weapons.find((w) => w.id === o.id);
+  if (own) return own.tier < MAX_WEAPON_TIER ? share * 0.45 : 0;
+  const cur = p.weapons.find((w) => weapon(w.id).kind === kind);
+  return cur ? Math.min(1.5, power(o.id, 1) / power(cur.id, cur.tier) - 1.1) * share : 0;
+}
+
+/** Puts a weapon where the weapon of the same kind is, a new ability into the second slot */
+function slotFor(p: Player, o: Offer): 0 | 1 {
+  if (o.kind !== 'weapon') return o.kind === 'ability' ? 1 : 0;
+  const i = p.weapons.findIndex((w) => weapon(w.id).kind === weapon(o.id).kind);
+  return i < 0 ? 1 : (i as 0 | 1);
+}
+
+const SHOP: Record<BotSkill, (sim: Sim, pid: number, rng: Rng) => void> = {
+  // Buys something it likes the look of, and forgets the rest of its money
+  easy(sim, pid, rng) {
+    const p = sim.players[pid]!;
+    if (p.hp < p.stats.maxHp * 0.4) sim.buy(pid, 0);
+    for (let n = rng.int(1, 2); n > 0; n--) {
+      const can = p.offers.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.kind !== 'medkit' && o.price <= p.money);
+      if (!can.length) break;
+      const { o, i } = rng.pick(can);
+      sim.buy(pid, i, slotFor(p, o));
+    }
+    sim.setReady(pid, true);
+  },
+  normal: (sim, pid) => botShop(sim, pid),
+  // The most worth for the money first, and another look at the shelves when rich
+  hard(sim, pid) {
+    const p = sim.players[pid]!;
+    for (let guard = 0; guard < 30; guard++) {
+      let best = -1, value = 0.35;
+      p.offers.forEach((o, i) => {
+        const v = o.sold || o.price > p.money ? 0 : worth(p, o) / Math.max(1, o.price);
+        if (v > value) { value = v; best = i; }
+      });
+      if (best >= 0) { if (sim.buy(pid, best, slotFor(p, p.offers[best]!))) continue; break; }
+      if (p.money > sim.rerollPrice(p) * 5 && sim.reroll(pid)) continue;
+      break;
+    }
+    sim.setReady(pid, true);
+  },
+};

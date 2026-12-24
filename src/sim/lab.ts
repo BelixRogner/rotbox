@@ -2,6 +2,7 @@
  * The lab: an open arena without waves, shop or game over, where every weapon can be tried against every enemy.
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
+import type { BotSkill } from './bot';
 import { BASE_STATS, ZOMBIES, zombieHpScale, type AbilityId, type ItemId, type WeaponId } from './content';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
@@ -9,6 +10,7 @@ import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
 /** The damage per second is averaged over this time */
 export const DPS_SECONDS = 5;
 export const MAX_LAB_WAVE = 30;
+export const MAX_OPPONENTS = 3;
 const REVIVE_SECONDS = 1.5;
 
 export class Lab {
@@ -29,6 +31,10 @@ export class Lab {
   readonly firstHit = new Map<number, number>();
   /** Seconds each player has been dead */
   readonly down: number[] = [];
+  /** Kills of the duel: players against opponents */
+  readonly duel: [number, number] = [0, 0];
+  /** Damage the players have dealt to opponents */
+  duelDamage = 0;
 }
 
 /** Turns a new game into the lab. Call it before the map is drawn. */
@@ -60,7 +66,7 @@ export function labStep(sim: Sim): void {
   }
   lab.recent[(sim.tick + 1) % lab.recent.length] = 0;
   if (!lab.endless) return;
-  const alive = sim.players.filter((p) => p.alive);
+  const alive = sim.players.filter((p) => p.alive && !p.team);
   if (!alive.length) return;
   countTypes(sim).forEach((n, type) => {
     for (; n < lab.want[type]!; n++) place(sim, sim.rng.pick(alive), sim.rng.range(0, Math.PI * 2), sim.rng.range(240, 420), type);
@@ -76,6 +82,37 @@ export function labHit(sim: Sim, i: number, dealt: number): void {
   lab.firstHit.delete(id);
   lab.kills++;
   lab.killTime = sim.time - first;
+}
+
+/** Called for every hit of a player against another one, before the health is reduced. */
+export function labDuel(sim: Sim, victim: Player, by: number, dealt: number): void {
+  const lab = sim.lab!, side = sim.players[by]!.team;
+  if (side === victim.team) return;
+  if (victim.team) lab.duelDamage += dealt;
+  if (dealt >= victim.hp) lab.duel[side]!++;
+}
+
+export const opponents = (sim: Sim): Player[] => sim.players.filter((p) => p.team && !p.gone);
+
+/** A computer player that hunts the players. null if there are enough already. */
+export function addOpponent(sim: Sim, skill: BotSkill): Player | null {
+  if (opponents(sim).length >= MAX_OPPONENTS) return null;
+  // The slot of a removed opponent is used again, so that ids stay the same as the places in the list
+  const id = sim.players.find((p) => p.team && p.gone)?.id ?? sim.players.length;
+  // Far from the first player, on the side with more room
+  const near = sim.players[0]!, x = near.x < WORLD_W / 2 ? near.x + 380 : near.x - 380;
+  const y = Math.min(WORLD_H - 60, Math.max(60, near.y + ((id % 3) - 1) * 130));
+  sim.map.collide(x, y, 14);
+  const p = Object.assign(sim.newPlayer(id, sim.map.ox, sim.map.oy, x < near.x ? 0 : Math.PI), { team: 1, cpu: skill, invuln: REVIVE_SECONDS });
+  sim.players[id] = p;
+  return p;
+}
+
+export function removeOpponent(sim: Sim, pid: number): void {
+  const p = sim.players[pid];
+  if (!p?.team) return;
+  sim.turrets = sim.turrets.filter((t) => t.owner !== pid);
+  sim.removePlayer(pid);
 }
 
 export const labDps = (lab: Lab): number => lab.recent.reduce((a, b) => a + b, 0) / DPS_SECONDS;
@@ -172,6 +209,7 @@ export function refill(sim: Sim, pid: number): void {
 /** Back to the start: players, enemies, switches and measurements. Players stay where they are. */
 export function resetLab(sim: Sim): void {
   clearEnemies(sim);
+  for (const p of opponents(sim)) removeOpponent(sim, p.id);
   setWave(sim, 1);
   sim.lab = new Lab();
   sim.god = false;
@@ -180,5 +218,5 @@ export function resetLab(sim: Sim): void {
   sim.turrets = [];
   sim.barrels = [];
   sim.coins = [];
-  for (const p of sim.players) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face));
+  for (const p of sim.players) if (!p.team) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face));
 }
