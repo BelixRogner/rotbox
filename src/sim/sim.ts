@@ -10,6 +10,7 @@ import {
   weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
   type AbilityId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
+import { labHit, labStep, type Lab } from './lab';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -127,6 +128,8 @@ export class Sim {
   events: GameEvent[] = [];
   /** Only for the stress test and the demo */
   god = false;
+  /** Set in the lab: no waves, shop or game over, see lab.ts */
+  lab: Lab | null = null;
   /**
    * Set on online clients. The server decides everything there; the local copy only predicts its own players
    * and animates bullets, grenades and coins. Nothing takes damage and nobody gets paid.
@@ -184,7 +187,7 @@ export class Sim {
   turrets: Turret[] = [];
   barrels: Barrel[] = [];
   coins: Coin[] = [];
-  private fuses: Fuse[] = [];
+  fuses: Fuse[] = [];
 
   toSpawn = 0;
   private spawnTotal = 0;
@@ -225,7 +228,7 @@ export class Sim {
 
   // ── Flow ───────────────────────────────────────────────────────
 
-  private newPlayer(id: number, x: number, y: number, face: number): Player {
+  newPlayer(id: number, x: number, y: number, face: number): Player {
     return {
       id, x, y, px: x, py: y, kx: 0, ky: 0, moving: false, face, hp: 100, alive: true, invuln: 0,
       weapons: [{ id: 'pistol', tier: 1 }, { id: 'bat', tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
@@ -312,6 +315,7 @@ export class Sim {
     this.stepFuses();
     this.stepCoins();
     this.removeDead();
+    if (this.lab) { labStep(this); return; }
 
     if (this.phase === 'wave') {
       this.spawnStep();
@@ -641,10 +645,12 @@ export class Sim {
     const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zn, map } = this;
     const dmgScale = zombieDamageScale(this.wave);
     const kf = Math.exp(-7 * TICK);
+    const frozen = this.lab?.frozen;
     for (let i = 0; i < zn; i++) {
       if (zhp[i]! <= 0) continue;
       this.zflash[i]! -= TICK;
       if (zrise[i]! > 0) { zrise[i]! -= TICK; continue; }
+      if (frozen) { zkx[i] = zky[i] = 0; zstate[i] = 0; continue; }
       const type = ztype[i]!, def = ZOMBIES[type]!;
       let x = zx[i]!, y = zy[i]!;
       let tp: Player | null = null, td = 1e9;
@@ -755,6 +761,7 @@ export class Sim {
       if (p.alive && p.stats.lifesteal > 0) p.hp = Math.min(p.stats.maxHp, p.hp + (dealt * p.stats.lifesteal) / 100);
     }
     this.zhp[i]! -= dmg;
+    if (this.lab) labHit(this, i, dealt);
     this.zkx[i]! += kx * def.push;
     this.zky[i]! += ky * def.push;
     this.zflash[i] = 0.09;
@@ -1008,11 +1015,7 @@ export class Sim {
       if (p.hp >= p.stats.maxHp) return false;
       p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * 0.35);
     } else if (o.kind === 'item') {
-      p.items[o.id] = (p.items[o.id] ?? 0) + 1;
-      for (const [k, v] of Object.entries(ITEMS[o.id].mods) as [keyof Stats, number][]) {
-        p.stats[k] += v;
-        if (k === 'maxHp') { p.stats.maxHp = Math.max(10, p.stats.maxHp); p.hp = Math.min(p.stats.maxHp, Math.max(1, p.hp + Math.max(0, v))); }
-      }
+      this.giveItem(p, o.id);
     } else if (o.kind === 'weapon') {
       const own = p.weapons.find((w) => w.id === o.id);
       if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
@@ -1023,6 +1026,14 @@ export class Sim {
       else p.abilities[slot] = { id: o.id, tier: 1 };
     }
     return true;
+  }
+
+  giveItem(p: Player, id: ItemId): void {
+    p.items[id] = (p.items[id] ?? 0) + 1;
+    for (const [k, v] of Object.entries(ITEMS[id].mods) as [keyof Stats, number][]) {
+      p.stats[k] += v;
+      if (k === 'maxHp') { p.stats.maxHp = Math.max(10, p.stats.maxHp); p.hp = Math.min(p.stats.maxHp, Math.max(1, p.hp + Math.max(0, v))); }
+    }
   }
 
   reroll(pid: number): boolean {

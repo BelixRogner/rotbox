@@ -1,0 +1,184 @@
+/**
+ * The lab: an open arena without waves, shop or game over, where every weapon can be tried against every enemy.
+ * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
+ */
+import { BASE_STATS, ZOMBIES, zombieHpScale, type AbilityId, type ItemId, type WeaponId } from './content';
+import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
+import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
+
+/** The damage per second is averaged over this time */
+export const DPS_SECONDS = 5;
+export const MAX_LAB_WAVE = 30;
+const REVIVE_SECONDS = 1.5;
+
+export class Lab {
+  /** Enemies stand still and do not attack */
+  frozen = false;
+  /** Killed enemies are replaced */
+  endless = false;
+  /** Damage dealt to enemies by anything, without overkill */
+  damage = 0;
+  kills = 0;
+  /** Seconds from the first hit to the death of the last killed enemy */
+  killTime: number | null = null;
+  /** Damage per tick of the last seconds, as a ring */
+  readonly recent = new Float64Array(Math.round(DPS_SECONDS * 60));
+  /** Number of enemies per type that endless respawn keeps up */
+  readonly want = ZOMBIES.map(() => 0);
+  /** Time of the first hit by zombie id */
+  readonly firstHit = new Map<number, number>();
+  /** Seconds each player has been dead */
+  readonly down: number[] = [];
+}
+
+/** Turns a new game into the lab. Call it before the map is drawn. */
+export function openLab(sim: Sim): void {
+  sim.lab = new Lab();
+  sim.toSpawn = 0;
+  sim.barrels = [];
+  sim.events = [];
+  // Only four obstacles, so enemies reach the players
+  sim.map.solid.fill(0);
+  sim.map.props.length = 0;
+  for (const c of [COLS / 2 - 12, COLS / 2 + 10])
+    for (const r of [ROWS / 2 - 8, ROWS / 2 + 6]) {
+      sim.map.props.push({ c, r, w: 2, h: 2, variant: 0 });
+      for (let y = r; y < r + 2; y++) sim.map.solid.fill(1, y * COLS + c, y * COLS + c + 2);
+    }
+}
+
+/** Runs once per tick instead of waves, shop and game over. */
+export function labStep(sim: Sim): void {
+  const lab = sim.lab!;
+  for (const p of sim.players) {
+    if (p.alive || p.gone) { lab.down[p.id] = 0; continue; }
+    lab.down[p.id] = (lab.down[p.id] ?? 0) + TICK;
+    if (lab.down[p.id]! < REVIVE_SECONDS) continue;
+    p.alive = true;
+    p.hp = p.stats.maxHp;
+    p.invuln = REVIVE_SECONDS;
+  }
+  lab.recent[(sim.tick + 1) % lab.recent.length] = 0;
+  if (!lab.endless) return;
+  const alive = sim.players.filter((p) => p.alive);
+  if (!alive.length) return;
+  countTypes(sim).forEach((n, type) => {
+    for (; n < lab.want[type]!; n++) place(sim, sim.rng.pick(alive), sim.rng.range(0, Math.PI * 2), sim.rng.range(240, 420), type);
+  });
+}
+
+/** Called for every hit, after the health of the zombie was reduced. */
+export function labHit(sim: Sim, i: number, dealt: number): void {
+  const lab = sim.lab!, id = sim.zid[i]!, first = lab.firstHit.get(id) ?? sim.time;
+  lab.damage += dealt;
+  lab.recent[sim.tick % lab.recent.length]! += dealt;
+  if (sim.zhp[i]! > 0) { lab.firstHit.set(id, first); return; }
+  lab.firstHit.delete(id);
+  lab.kills++;
+  lab.killTime = sim.time - first;
+}
+
+export const labDps = (lab: Lab): number => lab.recent.reduce((a, b) => a + b, 0) / DPS_SECONDS;
+
+function countTypes(sim: Sim): number[] {
+  const count = ZOMBIES.map(() => 0);
+  for (let i = 0; i < sim.zn; i++) count[sim.ztype[i]!]!++;
+  return count;
+}
+
+/** Puts a zombie at this angle and distance from a player, on the other side where that would leave the arena. */
+function place(sim: Sim, p: Player, a: number, d: number, type: number): void {
+  let dx = Math.cos(a) * d, dy = Math.sin(a) * d;
+  if (p.x + dx < 40 || p.x + dx > WORLD_W - 40) dx = -dx;
+  if (p.y + dy < 40 || p.y + dy > WORLD_H - 40) dy = -dy;
+  sim.map.collide(p.x + dx, p.y + dy, ZOMBIES[type]!.radius);
+  sim.spawnZombie(type, sim.map.ox, sim.map.oy);
+}
+
+/** A group of one type in rings around the player, the first one straight ahead. */
+export function spawnGroup(sim: Sim, pid: number, type: number, amount: number): void {
+  const p = sim.players[pid]!, n = Math.min(amount, MAX_ZOMBIES - sim.zn), perRing = 24;
+  for (let k = 0; k < n; k++) {
+    const ring = Math.floor(k / perRing), inRing = Math.min(perRing, n - ring * perRing);
+    place(sim, p, p.face + ((k % perRing) / inRing + ring / (2 * perRing)) * Math.PI * 2, 260 + ring * 55, type);
+  }
+  sim.lab!.want[type]! += n;
+}
+
+export function clearEnemies(sim: Sim): void {
+  const lab = sim.lab!;
+  sim.zn = 0;
+  sim.shots = [];
+  sim.fuses = [];
+  lab.want.fill(0);
+  lab.firstHit.clear();
+}
+
+export function setFrozen(sim: Sim, on: boolean): void {
+  sim.lab!.frozen = on;
+  if (on) sim.shots = [];
+}
+
+export function setEndless(sim: Sim, on: boolean): void {
+  sim.lab!.endless = on;
+  if (on) countTypes(sim).forEach((n, type) => { sim.lab!.want[type] = n; });
+}
+
+/** The wave scales health, damage and speed of enemies, also of those already there. */
+export function setWave(sim: Sim, wave: number): void {
+  const next = Math.min(MAX_LAB_WAVE, Math.max(1, wave)), pace = (w: number) => 1 + Math.min(0.3, w * 0.01);
+  const hp = zombieHpScale(next) / zombieHpScale(sim.wave), speed = pace(next) / pace(sim.wave);
+  for (let i = 0; i < sim.zn; i++) { sim.zhp[i]! *= hp; sim.zmax[i]! *= hp; sim.zspd[i]! *= speed; }
+  sim.wave = next;
+}
+
+export function giveWeapon(sim: Sim, pid: number, slot: 0 | 1, id: WeaponId, tier: number): void {
+  const p = sim.players[pid]!;
+  p.weapons[slot] = { id, tier };
+  p.weaponCd[slot] = 0;
+}
+
+export function giveAbility(sim: Sim, pid: number, slot: 0 | 1, id: AbilityId, tier: number): void {
+  const p = sim.players[pid]!;
+  p.abilities[slot] = { id, tier };
+  p.abilityCd[slot] = 0;
+}
+
+export function addItem(sim: Sim, pid: number, id: ItemId): void {
+  sim.giveItem(sim.players[pid]!, id);
+}
+
+/** Rebuilds the stats from the remaining items, because limits like the minimum health cannot be subtracted again. */
+export function removeItem(sim: Sim, pid: number, id: ItemId): void {
+  const p = sim.players[pid]!, items = p.items, hp = p.hp;
+  if (!items[id]) return;
+  items[id]!--;
+  p.items = {};
+  p.stats = { ...BASE_STATS };
+  for (const [item, count] of Object.entries(items) as [ItemId, number][])
+    for (let n = 0; n < count; n++) sim.giveItem(p, item);
+  p.hp = Math.min(hp, p.stats.maxHp);
+}
+
+/** Full health and every weapon and ability ready */
+export function refill(sim: Sim, pid: number): void {
+  const p = sim.players[pid]!;
+  p.alive = true;
+  p.hp = p.stats.maxHp;
+  p.weaponCd = [0, 0];
+  p.abilityCd = [0, 0];
+}
+
+/** Back to the start: players, enemies, switches and measurements. Players stay where they are. */
+export function resetLab(sim: Sim): void {
+  clearEnemies(sim);
+  setWave(sim, 1);
+  sim.lab = new Lab();
+  sim.god = false;
+  sim.bn = 0;
+  sim.grenades = [];
+  sim.turrets = [];
+  sim.barrels = [];
+  sim.coins = [];
+  for (const p of sim.players) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face));
+}

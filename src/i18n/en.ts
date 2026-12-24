@@ -59,6 +59,7 @@ export const en = {
     createOnline: 'Create online game',
     joinOnline: 'Join online game',
     language: 'Language',
+    lab: 'Lab',
   },
   keys: {
     move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
@@ -142,6 +143,32 @@ export const en = {
     record: 'New personal best: ',
     summary: (wave: number, time: string) => `wave ${wave} after ${time} minutes of fighting`,
     kills: 'Kills', damage: 'Damage',
+  },
+
+  /** Same order as ZOMBIES in src/sim/content.ts */
+  enemies: ['Walker', 'Runner', 'Spitter', 'Bloater', 'Brute', 'The Box'],
+
+  lab: {
+    player: 'Player',
+    weapon: (n: number) => `Weapon ${n}`,
+    ability: (n: number) => `Ability ${n}`,
+    enemies: 'Add enemies',
+    wave: 'Wave strength',
+    items: 'Items',
+    invulnerable: 'Invulnerable',
+    frozen: 'Freeze enemies',
+    endless: 'Endless respawn',
+    clear: 'Clear enemies',
+    refill: 'Heal and recharge',
+    reset: 'Reset all',
+    dps: 'Damage per second (5 s)',
+    total: 'Total damage',
+    kills: 'Kills',
+    killTime: 'Last kill took',
+    alive: 'Enemies alive',
+    down: 'Down, back in a moment',
+    seconds: (s: string) => `${s} s`,
+    note: 'All players together. Overkill does not count.',
   },
 
   fail: {

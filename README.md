@@ -27,6 +27,8 @@ Keyboard 1 can also use J, K, L and I. When somebody plays with keyboard 2, keyb
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. The menu has an FPS counter. The interface is available in English and German.
 
+The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
+
 ## Playing online
 
 1. Everyone sitting at your screen joins with their controller or keyboard.
