@@ -80,6 +80,8 @@ export class Renderer {
   private slashes: { player: number; t: number; dir: number; range: number; arc: number }[] = [];
   private cam = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1, init: false };
   private time = 0;
+  /** Where the players were drawn in the last frame */
+  private drawn: readonly { x: number; y: number }[] = [];
   shakeOn = true;
   /** Player ids the camera follows. null follows everybody (one shared screen). */
   focus: ReadonlySet<number> | null = null;
@@ -306,6 +308,7 @@ export class Renderer {
     const A = this.atlas, lerp = (a: number, b: number) => a + (b - a) * alpha;
     this.addViews(sim);
     const pos = sim.players.map((p) => ({ x: lerp(p.px, p.x) + p.ex, y: lerp(p.py, p.y) + p.ey }));
+    this.drawn = pos;
     const view = this.camera(sim, pos, dt);
 
     this.shadows.begin(); this.zombies.begin(); this.things.begin(); this.fxBatch.begin(); this.glow.begin(); this.lights.begin();
@@ -371,6 +374,12 @@ export class Renderer {
     this.flushStamps();
     this.renderLight();
     this.app.renderer.render(this.app.stage);
+  }
+
+  /** Position of a player in the window. Without the screen shake, otherwise aiming with the mouse would shake as well. */
+  onScreen(pid: number): { x: number; y: number } | null {
+    const q = this.drawn[pid], { width, height } = this.app.screen, c = this.cam;
+    return q ? { x: width / 2 + (q.x - c.x) * c.zoom, y: height / 2 + (q.y - c.y) * c.zoom } : null;
   }
 
   private camera(sim: Sim, pos: { x: number; y: number }[], dt: number): { l: number; r: number; t: number; b: number } {
