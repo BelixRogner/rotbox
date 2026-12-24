@@ -1,13 +1,13 @@
-/** Zeichnet alle Grafiken beim Start selbst auf eine Textur. Keine externen Dateien, ein Draw Call pro Ebene. */
+/** Draws all graphics onto one texture at startup. No external files, one draw call per layer. */
 import { Rectangle, Texture } from 'pixi.js';
 import { WEAPONS, ZOMBIES, type WeaponId } from '../sim/content';
 
-/** Texturpixel pro Welteinheit */
+/** Texture pixels per world unit */
 export const S = 2;
 type Ctx = CanvasRenderingContext2D;
 
 export interface Atlas {
-  zombies: Texture[][]; // [Typ][Laufphase]
+  zombies: Texture[][]; // [type][walk phase]
   playerBody: Texture;
   playerHead: Texture;
   foot: Texture;
@@ -80,9 +80,9 @@ const LOOKS: Look[] = [
 function zombie(g: Ctx, type: number, phase: number): void {
   const L = LOOKS[type]!, [bw, bh] = L.body, k = bh / 24;
   const swing = Math.sin((phase / 4) * Math.PI * 2);
-  // Füße
+  // Feet
   for (const s of [-1, 1]) rr(g, -5 * k + s * swing * 7 * k, s * bh * 0.24 - 3 * k, 11 * k, 6 * k, 3 * k, L.pants);
-  // Arme nach vorn, leicht versetzt
+  // Arms stretched forward, slightly offset
   for (const s of [-1, 1]) {
     g.save();
     g.translate(bw * 0.15, s * bh * 0.4);
@@ -93,16 +93,16 @@ function zombie(g: Ctx, type: number, phase: number): void {
     circle(g, reach - 1, 0, 3.3 * k, L.skin[0], 1.3);
     g.restore();
   }
-  // Rumpf
+  // Torso
   g.save();
   g.rotate(swing * 0.06);
   rr(g, -bw / 2 - 1, -bh / 2, bw, bh, Math.min(bw, bh) * 0.42, shade(g, bh * 0.62, L.shirt[0], L.shirt[1]));
   L.extra?.(g);
-  // Risse und Blut
+  // Tears and blood
   g.fillStyle = 'rgba(110,12,12,.75)';
   for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(-bw * 0.2 + ((i * 37) % 7) * k - 3, (((i * 53) % 17) / 17 - 0.5) * bh * 0.7, 2.4 * k, 1.5 * k, i, 0, 7); g.fill(); }
   g.restore();
-  // Kastenkopf
+  // Box head
   const h = L.head, ang = swing * 0.07;
   g.save();
   g.translate(2.5 * k, 0);
@@ -116,7 +116,7 @@ function zombie(g: Ctx, type: number, phase: number): void {
   g.restore();
 }
 
-/** Waffen liegen mit dem Griff bei x=0 und zeigen nach rechts. */
+/** Weapons have their grip at x=0 and point right. */
 const WEAPON_ART: Record<WeaponId, (g: Ctx) => void> = {
   pistol: (g) => { rr(g, 0, -2.5, 15, 5, 1.2, '#555e6b'); rr(g, 2, -1.2, 11, 2, 0.5, '#8a95a5', '', 0); },
   smg: (g) => { rr(g, -3, -3, 21, 6, 1.5, '#3b414b'); rr(g, 16, -1.5, 7, 3, 0.8, '#6d7683'); rr(g, 5, 2, 4, 7, 1, '#2a2e35'); },
@@ -157,11 +157,11 @@ export function buildAtlas(): Atlas {
   const g = canvas.getContext('2d')!;
   const tex = Texture.from(canvas);
   let cx = 2, cy = 2, row = 0;
-  /** Reserviert w×h Welteinheiten mit Ursprung bei (ox, oy) und zeichnet hinein. */
+  /** Reserves w×h world units with the origin at (ox, oy) and draws into them. */
   const add = (w: number, h: number, draw: (g: Ctx) => void, ox = w / 2, oy = h / 2): Texture => {
     const pw = Math.ceil(w * S), ph = Math.ceil(h * S);
     if (cx + pw + 2 > SIZE) { cx = 2; cy += row + 3; row = 0; }
-    if (cy + ph > SIZE) throw new Error('Grafik-Atlas ist voll');
+    if (cy + ph > SIZE) throw new Error('Graphics atlas is full');
     g.save();
     g.beginPath(); g.rect(cx, cy, pw, ph); g.clip();
     g.translate(cx + ox * S, cy + oy * S);
@@ -183,7 +183,7 @@ export function buildAtlas(): Atlas {
 
   const atlas: Atlas = {
     zombies, weapons,
-    // Hell gezeichnet, wird je Spieler eingefärbt
+    // Drawn bright, tinted per player
     playerBody: add(50, 44, (c) => {
       for (const s of [-1, 1]) { c.save(); c.translate(1, s * 11); c.rotate(-s * 0.42); rr(c, -3, -3.4, 18, 6.8, 3.4, '#d9dde4'); c.restore(); }
       rr(c, -9, -14, 15, 28, 7, shade(c, 17, '#ffffff', '#a9b0bd'));
@@ -226,7 +226,7 @@ export function buildAtlas(): Atlas {
   return atlas;
 }
 
-/** Taschenlampen-Kegel, zeigt nach rechts, Ursprung links in der Mitte. */
+/** Flashlight cone, points right, origin at the middle of the left edge. */
 export function buildCone(): Texture {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 512;

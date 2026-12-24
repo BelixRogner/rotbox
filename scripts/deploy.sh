@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-# Baut das Spiel und kopiert es in den Ordner, den der Webserver ausliefert.
-# Ziel ändern: ROTBOX_TARGET=/pfad npm run deploy
+# Builds the game and publishes it. Browser files go to the folder of the web server, the game server
+# into its Docker Compose folder. Restarting the server ends running online games.
+#   ROTBOX_WEB     folder the web server delivers
+#   ROTBOX_SERVER  folder with the docker-compose.yml of the game server
 set -euo pipefail
 cd "$(dirname "$0")/.."
-target="${ROTBOX_TARGET:-$HOME/.local/share/boards/rotbox}"
+web="${ROTBOX_WEB:-$HOME/.local/share/boards/rotbox}"
+server="${ROTBOX_SERVER:-$HOME/homelab/docker/rotbox}"
+
+# Browser and server refuse to talk to each other unless they come from the same build
+ROTBOX_BUILD="$(git rev-parse --short HEAD)-$(date +%s)"
+export ROTBOX_BUILD
 npm run build
-mkdir -p "$target"
-rsync -a --delete dist/ "$target/"
-echo "Veröffentlicht nach $target"
+
+mkdir -p "$server/app" "$web"
+cp dist-server/server.mjs "$server/app/server.mjs"
+docker compose --project-directory "$server" up -d --wait --force-recreate
+rsync -a --delete dist/ "$web/"
+echo "Published build $ROTBOX_BUILD"

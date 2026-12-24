@@ -1,8 +1,11 @@
-# Rotbox: Regeln für Agenten
+# Rotbox: rules for agents
 
-- `src/sim/` bleibt frei von DOM, Pixi, `Math.random()` und Uhrzeit. Zufall nur über `sim.rng`, sonst brechen Determinismus und späterer Online-Modus.
-- Effekte, Ton und Menüs reagieren auf `sim.events`. Die Simulation kennt sie nicht.
-- Zombies und Kugeln liegen in flachen Arrays. Neue Felder auch in `removeDead()` bzw. `stepBullets()` mitkopieren.
-- Balancing nur in `src/sim/content.ts`.
-- Vor jedem Commit: `npm run build && npm test`, bei Änderungen an Eingabe oder Oberfläche zusätzlich `npm run test:e2e`.
-- Oberflächentexte und Doku auf Deutsch.
+- Everything in this repository is in English: code, comments, docs, tests, commit messages, pull requests. Only `src/i18n/de.ts` contains German.
+- No visible text outside `src/i18n/`. New texts go into `en.ts` and every other language.
+- `src/sim/` stays free of DOM, Pixi, `Math.random()` and the clock. Randomness only through `sim.rng`, otherwise determinism and the online mode break.
+- Effects, sound and menus react to `sim.events`. The simulation does not know them.
+- Zombies and bullets live in flat arrays. Copy new fields in `removeDead()` and `stepBullets()` as well.
+- Balancing only in `src/sim/content.ts`.
+- Online: the server decides, clients predict. New state that clients need goes into `src/net/protocol.ts` (encoder and decoder). New events need an entry in `EVENTS`. Code behind `replica` must never change health, money or phases.
+- `stepPlayer()` runs on the server and as prediction in the browser. It may only depend on the player, the input, the map and the barrels.
+- Before every commit: `npm run build && npm test`. Also `npm run test:e2e` after changes to input, interface or netcode.

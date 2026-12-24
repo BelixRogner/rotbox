@@ -1,0 +1,311 @@
+/**
+ * Client side of an online game. Keeps a replica of the simulation that the renderer can draw like a local game:
+ * - own players are predicted immediately and corrected as soon as the server answers
+ * - everything else is shown slightly in the past, interpolated between two snapshots
+ */
+import { Sim, TICK, angleDiff, type GameEvent, type PlayerInput } from '../sim/sim';
+import {
+  decodeSnapshot, encodeInput, quantizeInput, type ClientMessage, type ErrorCode, type FastState, type Seat, type ServerMessage, type Snapshot,
+} from './protocol';
+
+export interface Socket {
+  send(data: string | Uint8Array<ArrayBuffer>): void;
+  close(): void;
+}
+export interface SocketHandlers {
+  open(): void;
+  message(data: string | ArrayBuffer): void;
+  close(): void;
+}
+export type Connect = (h: SocketHandlers) => Socket;
+
+export interface NetCallbacks {
+  /** Code and own seats are known, or somebody came or went */
+  seats(): void;
+  /** A new run starts or we entered a running one */
+  run(sim: Sim, seed: number): void;
+  notice(kind: 'joined' | 'left' | 'dropped' | 'returned', pid: number): void;
+  status(s: 'connected' | 'reconnecting'): void;
+  /** The session is over for us */
+  end(code: ErrorCode): void;
+}
+
+const RETRY_MS = 1000;
+const GIVE_UP_MS = 85_000;
+
+export class NetGame {
+  code = '';
+  seats: Seat[] = [];
+  own: number[] = [];
+  bots = new Set<number>();
+  running = false;
+  sim: Sim | null = null;
+  shopLeft = 0;
+  /** Round trip time in seconds, smoothed */
+  rtt = 0.05;
+  /** Size of the last corrections in world units, for the debug display and tests */
+  correction = 0;
+  received = 0;
+
+  private token = '';
+  private socket: Socket | null = null;
+  private ended = false;
+  private lostAt = 0;
+  private buffer: Snapshot[] = [];
+  /** Server time that is currently shown, in seconds */
+  private play = 0;
+  private arrived = 0;
+  private late = 0;
+  private seq = 0;
+  private pending: { seq: number; inputs: PlayerInput[]; at: number }[] = [];
+  private acc = 0;
+  private started = false;
+  private ownSet: ReadonlySet<number> = new Set();
+
+  constructor(
+    private readonly connect: Connect, private readonly build: string, private readonly cb: NetCallbacks,
+    private readonly now: () => number = () => performance.now(), private readonly later: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms); },
+  ) {}
+
+  create(players: number): void {
+    this.open({ t: 'create', players, build: this.build });
+  }
+  join(code: string, players: number): void {
+    this.open({ t: 'join', code, players, build: this.build });
+  }
+  send(msg: ClientMessage): void {
+    this.socket?.send(JSON.stringify(msg));
+  }
+  leave(): void {
+    this.ended = true;
+    this.send({ t: 'leave' });
+    this.socket?.close();
+  }
+
+  private open(hello: ClientMessage): void {
+    let opened = false;
+    const socket: Socket = this.connect({
+      open: () => { opened = true; socket.send(JSON.stringify(hello)); },
+      message: (d) => { if (socket === this.socket) typeof d === 'string' ? this.text(JSON.parse(d) as ServerMessage) : this.snapshot(d); },
+      close: () => {
+        if (this.ended || socket !== this.socket) return;
+        if (!this.token) { this.finish(opened ? 'lost' : 'unreachable'); return; }
+        if (!this.lostAt) { this.lostAt = this.now(); this.cb.status('reconnecting'); }
+        if (this.now() - this.lostAt > GIVE_UP_MS) { this.finish('lost'); return; }
+        this.later(() => { if (!this.ended) this.open({ t: 'resume', token: this.token, build: this.build }); }, RETRY_MS);
+      },
+    });
+    this.socket = socket;
+  }
+
+  private finish(code: ErrorCode): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.socket?.close();
+    this.cb.end(code);
+  }
+
+  private text(m: ServerMessage): void {
+    switch (m.t) {
+      case 'room':
+        this.code = m.code;
+        this.token = m.token;
+        if (this.lostAt) { this.lostAt = 0; this.cb.status('connected'); }
+        break;
+      case 'seats':
+        this.seats = m.seats;
+        this.own = m.own;
+        this.ownSet = new Set(m.own);
+        this.running = m.running;
+        this.cb.seats();
+        break;
+      case 'run': {
+        const sim = new Sim(m.seed, m.count);
+        sim.replica = true;
+        sim.events = [];
+        sim.barrels = [];
+        sim.coins = m.coins.map((c) => ({ ...c, px: c.x, py: c.y, vx: 0, vy: 0, age: 1, pull: false }));
+        this.sim = sim;
+        this.running = true;
+        this.buffer = [];
+        this.pending = [];
+        this.seq = 0;
+        this.play = 0;
+        this.acc = 0;
+        this.started = false;
+        this.cb.run(sim, m.seed);
+        break;
+      }
+      case 'player': {
+        this.grow(m.pid + 1);
+        Object.assign(this.sim!.players[m.pid]!, m.s);
+        break;
+      }
+      case 'notice': this.cb.notice(m.kind, m.pid); break;
+      case 'error': this.finish(m.code); break;
+    }
+  }
+
+  private grow(count: number): void {
+    const sim = this.sim!;
+    while (sim.players.length < count) sim.addPlayer(sim.players.length);
+  }
+
+  private snapshot(data: ArrayBuffer): void {
+    const sim = this.sim;
+    if (!sim) return;
+    this.received += data.byteLength;
+    const s = decodeSnapshot(data), now = this.now() / 1000, prev = this.buffer.at(-1);
+    this.grow(s.players.length);
+    // How irregular do snapshots arrive? The shakier the line, the further we stay in the past.
+    if (prev) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
+    else this.play = s.frame * TICK - this.delay;
+    this.arrived = now;
+    this.buffer.push(s);
+    // The tab was in the background: skip old states, but keep the coins right
+    while (this.buffer.length > 30) this.dispatch(this.buffer.shift()!, true);
+    this.reconcile(s, sim);
+  }
+
+  private get delay(): number {
+    return 0.1 + this.late;
+  }
+
+  /** Takes over the server's state for own players and replays the inputs it has not seen yet. */
+  private reconcile(s: Snapshot, sim: Sim): void {
+    const done = this.pending.findIndex((p) => p.seq === s.ack);
+    if (done >= 0) {
+      this.rtt += (Math.min(1, this.now() / 1000 - this.pending[done]!.at) - this.rtt) * 0.1;
+      this.pending.splice(0, done + 1);
+    } else this.pending = this.pending.filter((p) => p.seq > s.ack);
+    this.own.forEach((pid, i) => {
+      const p = sim.players[pid], f = s.players[pid];
+      if (!p || !f) return;
+      const x = p.x, y = p.y, wasAlive = p.alive, bot = f.bot;
+      applyFast(p, f);
+      p.px = p.x; p.py = p.y;
+      if (!f.alive) return;
+      if (!bot && (s.phase === 'wave' || s.phase === 'cleared')) for (const q of this.pending) sim.predict(pid, q.inputs[i] ?? { mx: 0, my: 0, buttons: 0 }, true);
+      const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
+      this.correction += (d - this.correction) * 0.05;
+      // Small differences are smoothed out, big ones (respawn, rejoin) jump
+      if (wasAlive && d < 140) { p.ex += dx; p.ey += dy; } else { p.ex = 0; p.ey = 0; }
+    });
+  }
+
+  /** Advances the game by one frame. read is called once per simulation step. Returns the fraction of the next step for drawing. */
+  update(dt: number, read: () => PlayerInput[]): number {
+    const sim = this.sim, newest = this.buffer.at(-1);
+    if (!sim || !newest) return 1;
+    // Follow the server clock gently, jump only when far off
+    const target = newest.frame * TICK + (this.now() / 1000 - this.arrived) - this.delay;
+    this.play += dt;
+    const off = target - this.play;
+    this.play += Math.abs(off) > 0.3 ? off : off * Math.min(1, dt * 4);
+    const reached = Math.min(this.play, newest.frame * TICK);
+
+    if (!this.started) { this.started = true; this.dispatch(this.buffer[0]!, true); }
+    while (this.buffer.length > 1 && this.buffer[1]!.frame * TICK <= reached) { this.buffer.shift(); this.dispatch(this.buffer[0]!, false); }
+
+    this.acc = Math.min(this.acc + dt, TICK * 5);
+    while (this.acc >= TICK) {
+      this.acc -= TICK;
+      if (sim.phase === 'wave' || sim.phase === 'cleared') {
+        const inputs = read().map(quantizeInput);
+        if (inputs.length === this.own.length && !this.lostAt) {
+          this.seq++;
+          this.socket?.send(encodeInput(this.seq, inputs));
+          this.pending.push({ seq: this.seq, inputs, at: this.now() / 1000 });
+          if (this.pending.length > 120) this.pending.shift();
+          this.own.forEach((pid, i) => { if (!this.bots.has(pid)) sim.predict(pid, inputs[i]!, false); });
+        }
+        sim.stepReplica(this.ownSet);
+      }
+      for (const pid of this.own) { const p = sim.players[pid]; if (p) { p.ex *= 0.86; p.ey *= 0.86; } }
+    }
+    this.show(sim, reached);
+    return this.acc / TICK;
+  }
+
+  private events: GameEvent[] = [];
+  /** Game events for sound, effects and menus since the last call */
+  takeEvents(): GameEvent[] {
+    const out = this.events;
+    if (this.sim) { out.push(...this.sim.events); this.sim.events = []; }
+    this.events = [];
+    return out;
+  }
+
+  /** The moment a snapshot becomes visible */
+  private dispatch(s: Snapshot, silent: boolean): void {
+    const sim = this.sim!;
+    for (const e of s.events) {
+      if (silent) { if (e.t === 'drop' || e.t === 'coin') sim.replayEvent(e); continue; }
+      const known = e.t !== 'coin' || sim.coins.some((c) => c.id === e.id);
+      sim.replayEvent(e);
+      if (known) this.events.push(e);
+    }
+    if (sim.phase !== s.phase && (s.phase === 'shop' || s.phase === 'over')) {
+      sim.bn = 0; sim.grenades = []; sim.coins = []; }
+    if (sim.phase !== s.phase || sim.wave !== s.wave) this.pending = [];
+    sim.phase = s.phase;
+    sim.wave = s.wave;
+    sim.time = s.time;
+    this.shopLeft = s.shopLeft;
+    this.bots = new Set(s.players.flatMap((p, i) => (p.bot ? [i] : [])));
+  }
+
+  /** Writes the interpolated state into the replica. */
+  private show(sim: Sim, time: number): void {
+    const a = this.buffer[0]!, b = this.buffer[1], span = b ? (b.frame - a.frame) * TICK : 1;
+    const f = b ? Math.min(1, Math.max(0, (time - a.frame * TICK) / span)) : 0;
+    const mix = (x: number, y: number) => x + (y - x) * f;
+
+    sim.zn = a.zn;
+    // Only nearby zombies are known, the counter needs all of them
+    sim.toSpawn = Math.max(0, a.remaining - a.zn);
+    for (let i = 0; i < a.zn; i++) {
+      const id = a.zid[i]!, j = b?.index.get(id), fl = a.zflags[i]!, an = a.zanim[i]!;
+      let x = a.zx[i]!, y = a.zy[i]!, rot = a.zrot[i]!;
+      if (b && j !== undefined) { x = mix(x, b.zx[j]!); y = mix(y, b.zy[j]!); rot += angleDiff(b.zrot[j]!, rot) * f; }
+      sim.zx[i] = sim.zpx[i] = x; sim.zy[i] = sim.zpy[i] = y; sim.zrot[i] = rot; sim.zid[i] = id;
+      sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0;
+      sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - f * span);
+      sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
+    }
+    a.players.forEach((p, i) => {
+      if (this.ownSet.has(i) && !p.bot) return;
+      const q = sim.players[i]!, n = b?.players[i];
+      applyFast(q, p);
+      if (n && n.alive && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
+      q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
+    });
+    // Acid flies in a straight line, so it can be shown where it will be when our own input reaches the server.
+    // That makes dodging feel right in spite of the delay.
+    const lead = time - a.frame * TICK + Math.min(0.35, this.delay + this.rtt);
+    sim.shots = a.shots
+      .map((s) => { const x = s.x + s.vx * lead, y = s.y + s.vy * lead; return { id: 0, x, y, px: x, py: y, vx: s.vx, vy: s.vy, life: 1, damage: 0 }; })
+      .filter((s) => !sim.map.isSolid(s.x, s.y));
+    sim.barrels = a.barrels.map((o) => ({ ...o, hp: 1 }));
+    sim.turrets = a.turrets.map((o) => ({ ...o, cd: 0, power: 1, owner: 0 }));
+  }
+}
+
+function applyFast(p: Sim['players'][number], f: FastState): void {
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.rage = f.rage; p.invuln = f.invuln;
+  p.using = f.using; p.swap = f.swap; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
+  p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
+}
+
+/** Real WebSocket connection. lag adds artificial delay in milliseconds for testing. */
+export function webSocketConnect(url: string, lag = 0): Connect {
+  const wait = lag > 0 ? (fn: () => void) => { setTimeout(fn, lag / 2); } : (fn: () => void) => fn();
+  return (h) => {
+    const ws = new WebSocket(url);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => h.open();
+    ws.onmessage = (e) => wait(() => h.message(e.data as string | ArrayBuffer));
+    ws.onclose = () => h.close();
+    return { send: (d) => wait(() => { if (ws.readyState === WebSocket.OPEN) ws.send(d); }), close: () => ws.close() };
+  };
+}

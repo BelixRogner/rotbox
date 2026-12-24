@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rotbox</title>
-<meta name="description" content="Zombie-Roguelike für 1 bis 4 Spieler an einem Bildschirm. Direkt im Browser.">
+<meta name="description" content="Zombie roguelike for 1 to 4 players, on one screen or online. Runs right in the browser.">
 <meta name="theme-color" content="#08090c">
 <link rel="icon" href="/favicon.svg">
 </head>
@@ -20,28 +20,49 @@
 
 <main id="title" class="screen">
   <h1>ROT<span>BOX</span></h1>
-  <p class="lead">Laufen. Zielen. Aufräumen. Einkaufen. Und dann kommen noch mehr.</p>
-  <div id="slots"></div>
-  <button id="startBtn" disabled><kbd>Start</kbd> oder <kbd>Enter</kbd> Los geht's</button>
-  <p id="padinfo"></p>
-  <table class="keys">
-    <tr><th></th><th>Laufen und zielen</th><th>Primärwaffe</th><th>Sekundärwaffe</th><th>Fähigkeit 1</th><th>Fähigkeit 2</th><th>Pause</th></tr>
-    <tr><td>Controller</td><td>Linker Stick</td><td><kbd>A</kbd></td><td><kbd>X</kbd></td><td><kbd>B</kbd></td><td><kbd>Y</kbd></td><td><kbd>Start</kbd></td></tr>
-    <tr><td>Tastatur 1</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td><kbd>J</kbd></td><td><kbd>K</kbd></td><td><kbd>L</kbd></td><td><kbd>I</kbd></td><td><kbd>Esc</kbd></td></tr>
-    <tr><td>Tastatur 2</td><td>Pfeiltasten</td><td><kbd>Num 1</kbd></td><td><kbd>Num 2</kbd></td><td><kbd>Num 3</kbd></td><td><kbd>Num 5</kbd></td><td><kbd>Num Enter</kbd></td></tr>
-  </table>
+  <p class="lead" data-t="title.lead"></p>
+  <div id="slots" class="slots"></div>
+  <p class="note" data-t="title.joinFirst"></p>
+  <div id="titleList" class="list"></div>
   <p id="best"></p>
+  <table class="keys">
+    <tr><th></th><th data-t="keys.move"></th><th data-t="keys.primary"></th><th data-t="keys.secondary"></th><th data-t="keys.ability1"></th><th data-t="keys.ability2"></th><th data-t="keys.pause"></th></tr>
+    <tr><td data-t="keys.controller"></td><td data-t="keys.leftStick"></td><td><kbd>A</kbd></td><td><kbd>X</kbd></td><td><kbd>B</kbd></td><td><kbd>Y</kbd></td><td><kbd>Start</kbd></td></tr>
+    <tr><td data-t="keys.keyboard1"></td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td><kbd>J</kbd></td><td><kbd>K</kbd></td><td><kbd>L</kbd></td><td><kbd>I</kbd></td><td><kbd>Esc</kbd></td></tr>
+    <tr><td data-t="keys.keyboard2"></td><td data-t="keys.arrows"></td><td><kbd>Num 1</kbd></td><td><kbd>Num 2</kbd></td><td><kbd>Num 3</kbd></td><td><kbd>Num 5</kbd></td><td><kbd>Num Enter</kbd></td></tr>
+  </table>
+  <p id="padinfo" class="note"></p>
+</main>
+
+<main id="code" class="screen">
+  <h2 data-t="online.enterCode"></h2>
+  <label id="codeField"><span id="codeBoxes"></span><input id="codeInput" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <p class="note" data-t="online.codeHint"></p>
+  <div class="list"><button id="codeJoin" class="cur" data-t="online.join"></button><button id="codeBack" data-t="online.back"></button></div>
+</main>
+
+<main id="connecting" class="screen"><h2 data-t="online.connecting"></h2></main>
+
+<main id="lobby" class="screen">
+  <h2 data-t="online.lobby"></h2>
+  <div id="lobbyCode"></div>
+  <p class="note" data-t="online.share"></p>
+  <div id="lobbySeats" class="slots"></div>
+  <div id="lobbyList" class="list"></div>
 </main>
 
 <main id="shop" class="screen">
-  <h2 id="shopTitle"></h2><p id="shopSub"></p>
+  <h2 id="shopTitle"></h2><p id="shopSub"></p><div id="shopTeam"></div>
   <div id="shopCols"></div>
 </main>
 
-<main id="pause" class="screen"><h2>Pause</h2><div id="pauseList" class="list"></div></main>
+<main id="pause" class="screen"><h2 id="pauseTitle"></h2><p id="pauseSub" class="note"></p><div id="pauseList" class="list"></div></main>
 <main id="over" class="screen"><div id="overText"></div><div id="overList" class="list"></div></main>
+
+<div id="netStatus" hidden></div>
+<div id="toasts"></div>
 <div id="debug"></div>
-<div id="fail" hidden><h2>Rotbox konnte nicht starten</h2><p>Dein Browser braucht WebGL. Aktiviere die Hardwarebeschleunigung oder probiere einen aktuellen Chrome, Edge oder Firefox.</p><pre></pre></div>
+<div id="fail" hidden><h2 data-t="fail.title"></h2><p data-t="fail.text"></p><pre></pre></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

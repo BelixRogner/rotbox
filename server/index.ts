@@ -1,0 +1,147 @@
+/** Rotbox game server: rooms with a four-letter code over WebSocket, plus a health page. No database, no accounts. */
+import { randomBytes, randomInt } from 'node:crypto';
+import { createServer } from 'node:http';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, type ClientMessage, type ErrorCode } from '../src/net/protocol';
+import { Room, type Link, type Member } from './room';
+
+declare const __BUILD__: string;
+
+const PORT = Number(process.env.PORT) || 8080;
+const HOST = process.env.HOST || '127.0.0.1';
+/** Comma separated list of allowed page origins. Empty allows all, meant for development. */
+const ORIGINS = (process.env.ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 20;
+const MAX_PER_ADDRESS = 12;
+const MAX_CONNECTIONS = 150;
+
+const rooms = new Map<string, Room>();
+const perAddress = new Map<string, number>();
+const started = Date.now();
+let load = 0;
+
+const http = createServer((req, res) => {
+  if (req.url !== '/healthz') { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify({ ok: true, build: __BUILD__, rooms: rooms.size, connections: wss.clients.size, tickMs: Number(load.toFixed(2)), uptime: Math.round((Date.now() - started) / 1000) }));
+});
+
+const wss = new WebSocketServer({
+  server: http, path: '/ws', maxPayload: 2048, perMessageDeflate: false,
+  verifyClient: ({ origin }: { origin: string }) => !ORIGINS.length || ORIGINS.includes(origin),
+});
+
+function newCode(): string {
+  for (;;) {
+    const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+    if (!rooms.has(code)) return code;
+  }
+}
+
+const alive = new WeakSet<WebSocket>();
+
+wss.on('connection', (ws, req) => {
+  // Caddy replaces this header with the real address, clients cannot fake it there
+  const address = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',')[0]!.trim();
+  const open = (perAddress.get(address) ?? 0) + 1;
+  perAddress.set(address, open);
+
+  const link: Link = { send: (d) => { if (ws.readyState === ws.OPEN) ws.send(d); }, get backlog() { return ws.bufferedAmount; } };
+  let room: Room | null = null, member: Member | null = null;
+  let budget = 300, refilled = Date.now(), misses = 0;
+  const fail = (code: ErrorCode) => link.send(JSON.stringify({ t: 'error', code }));
+
+  ws.on('close', () => {
+    const n = (perAddress.get(address) ?? 1) - 1;
+    if (n > 0) perAddress.set(address, n); else perAddress.delete(address);
+    // A resumed session may already be using a newer connection
+    if (room && member?.link === link) room.disconnect(member);
+  });
+  ws.on('error', () => ws.terminate());
+  if (open > MAX_PER_ADDRESS || wss.clients.size > MAX_CONNECTIONS) { fail('busy'); ws.close(); return; }
+  alive.add(ws);
+  ws.on('pong', () => alive.add(ws));
+
+  ws.on('message', (data, binary) => {
+    // 60 inputs per second are normal, bursts after a hiccup are fine
+    const now = Date.now();
+    budget = Math.min(300, budget + (now - refilled) * 0.15);
+    refilled = now;
+    if (--budget < 0) { ws.close(1008, 'too many messages'); return; }
+
+    const bytes = data as Buffer;
+    if (binary) { if (room && member) room.input(member, bytes); return; }
+    let msg: ClientMessage;
+    try { msg = JSON.parse(bytes.toString()) as ClientMessage; } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.t === 'create' || msg.t === 'join' || msg.t === 'resume') {
+      if (room) return;
+      if (msg.build !== __BUILD__) { fail('version'); return; }
+      if (msg.t === 'resume') {
+        for (const r of rooms.values()) { member = r.resume(link, String(msg.token)); if (member) { room = r; return; } }
+        fail('lost');
+        return;
+      }
+      const count = Math.min(MAX_PLAYERS, Math.max(1, Math.floor(Number(msg.players)) || 1));
+      let target: Room | undefined;
+      if (msg.t === 'create') {
+        if (rooms.size >= MAX_ROOMS) { fail('busy'); return; }
+        const code = newCode();
+        rooms.set(code, (target = new Room(code, () => randomInt(2 ** 31))));
+      } else {
+        target = rooms.get(normalizeCode(String(msg.code)));
+        if (!target) { fail('notFound'); if (++misses > 15) ws.close(); return; } // makes guessing codes pointless
+      }
+      const joined = target.join(link, randomBytes(16).toString('hex'), count);
+      if (joined === 'full') { fail('full'); return; }
+      room = target;
+      member = joined;
+      return;
+    }
+    if (!room || !member) return;
+    room.message(member, msg);
+    if (msg.t === 'leave') { room = null; member = null; }
+  });
+});
+
+// Drop dead connections, e.g. after a change of network
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.has(ws)) { ws.terminate(); continue; }
+    alive.delete(ws);
+    ws.ping();
+  }
+}, 10_000);
+
+const STEP = 1000 / 60;
+let next = performance.now();
+const loop = setInterval(() => {
+  const now = performance.now();
+  if (now - next > 250) next = now - STEP; // do not try to catch up after a long pause
+  while (next <= now) {
+    next += STEP;
+    const t0 = performance.now();
+    for (const [code, room] of rooms) {
+      try { room.tick(); } catch (e) {
+        console.error(`room ${code} crashed`, e);
+        for (const m of room.members) m.link?.send(JSON.stringify({ t: 'error', code: 'closed' }));
+        rooms.delete(code);
+        continue;
+      }
+      if (room.dead) rooms.delete(code);
+    }
+    load += (performance.now() - t0 - load) * 0.02;
+  }
+}, 4);
+
+function stop(): void {
+  clearInterval(loop);
+  clearInterval(heartbeat);
+  for (const ws of wss.clients) { ws.send(JSON.stringify({ t: 'error', code: 'closed' })); ws.close(1001); }
+  setTimeout(() => process.exit(0), 200);
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+
+http.listen(PORT, HOST, () => console.log(`Rotbox server ${__BUILD__} listening on ${HOST}:${PORT}`));

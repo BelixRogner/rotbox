@@ -1,54 +1,83 @@
 # Rotbox
 
-Zombie-Roguelike von oben für 1 bis 4 Spieler an einem Bildschirm, direkt im Browser. Inspiriert von Boxhead und Brotato.
+A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at once. Runs right in the browser. Inspired by Boxhead and Brotato.
 
-**Spielen: https://rotbox.maxkroner.de**
+**Play: https://rotbox.maxkroner.de**
 
-![Rotbox: Welle 10 mit Boss](docs/screenshot.jpg)
+![Rotbox: wave 10 with a boss](docs/screenshot.jpg)
 
-## So spielt es sich
+## How it plays
 
-- Überlebe Wellen von Zombies. Jede fünfte Welle bringt einen Boss.
-- Laufrichtung ist Schussrichtung. Wer schießen will, muss sich dem Gegner zuwenden.
-- Du trägst zwei Waffen (Nahkampf oder Fernkampf, frei gemischt) und zwei Fähigkeiten mit Abklingzeit.
-- Zwischen den Wellen kaufst du ein: Leben, Items, Waffen und Fähigkeiten. Das Angebot ist jedes Mal zufällig.
-- Leben füllt sich nicht von selbst auf. Doppelt gekaufte Waffen und Fähigkeiten steigen eine Stufe auf.
-- Im Koop zählt jede Münze für alle. Gefallene kehren nach der Welle mit halbem Leben zurück.
-- Nahkampf schlägt Säurekugeln weg, rote Fässer explodieren.
+- Survive waves of zombies. Every fifth wave brings a boss.
+- You shoot where you walk. To fire at something you have to turn towards it.
+- You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
+- Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
+- In co-op every coin counts for everyone. The fallen return after the wave with half their health.
+- Melee swats acid balls away, red barrels explode.
 
-| | Laufen und zielen | Primärwaffe | Sekundärwaffe | Fähigkeit 1 | Fähigkeit 2 | Pause |
+| | Move and aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Pause |
 |---|---|---|---|---|---|---|
-| Controller | linker Stick | A | X | B | Y | Start |
-| Tastatur 1 | WASD | J | K | L | I | Esc |
-| Tastatur 2 | Pfeiltasten | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
+| Controller | left stick | A | X | B | Y | Start |
+| Keyboard 1 | WASD | J | K | L | I | Esc |
+| Keyboard 2 | arrow keys | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
 
-`M` schaltet den Ton, `F` das Vollbild, `F3` zeigt Leistungsdaten.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. The interface is available in English and German.
 
-## Entwickeln
+## Playing online
+
+1. Everyone sitting at your screen joins with their controller or keyboard.
+2. Choose "Create online game" and share the four-letter code or the link.
+3. Others join with the code, also with several players at their screen and also while the game is running.
+
+The game lives on the server. If somebody drops out, a bot plays their character for 90 seconds. The browser reconnects by itself, and joining again with the same code brings the character back. The shop closes after 60 seconds so that nobody blocks the others.
+
+## Development
 
 ```bash
 npm install
-npm run dev        # Entwicklungsserver
-npm test           # Spiellogik (Vitest)
-npm run test:e2e   # echtes Chrome mit vier simulierten Controllern (Playwright)
+npm run dev          # client with hot reload
+npm run dev:server   # game server on port 8080, only needed for online games
+npm test             # game logic, protocol and netcode (Vitest)
+npm run test:e2e     # real Chrome with simulated controllers and several online players (Playwright)
 npm run build
 ```
 
-Nützliche Adressen: `?stress=2000` (Stresstest), `?bot=1` (Computer spielt), `?seed=5` (fester Zufall), `?renderer=webgpu` (WebGPU statt WebGL).
+Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lag=150` (artificial ping for online games), `?lang=de`.
 
-## Aufbau
+## Structure
 
-| Ordner | Inhalt |
+| Path | Content |
 |---|---|
-| `src/sim/` | Komplette Spiellogik ohne Browser und Grafik. Fester Takt von 60 Hz, gleicher Seed und gleiche Eingaben ergeben denselben Run. |
-| `src/sim/content.ts` | **Balancing:** Waffen, Fähigkeiten, Items, Zombies, Wellen und Preise |
-| `src/render/` | Darstellung mit PixiJS 8 (WebGL oder WebGPU). Alle Grafiken werden beim Start gezeichnet. |
-| `src/input.ts` | Controller und Tastatur |
-| `src/audio.ts` | Geräusche und Musik, live erzeugt |
-| `src/ui.ts` | Lobby, Anzeige, Shop, Menüs |
+| `src/sim/` | The complete game logic without browser or graphics. Fixed 60 Hz tick, the same seed and inputs give the same run. |
+| `src/sim/content.ts` | **Balancing:** weapons, abilities, items, zombies, waves and prices |
+| `src/render/` | Drawing with PixiJS 8 (WebGL or WebGPU). All graphics are drawn at startup. |
+| `src/net/` | Wire format and the client side of online games |
+| `server/` | Game server: rooms, codes, bots for disconnected players |
+| `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
+| `src/input.ts` | Controllers and keyboard |
+| `src/audio.ts` | Sounds and music, synthesized live |
+| `src/ui.ts` | Lobby, HUD, shop, menus |
 
-Die Trennung ist Absicht: Die Logik kann später auf einem Server laufen (Online-Koop) oder durch Rust/WASM ersetzt werden, ohne den Rest anzufassen.
+### How online games work
 
-## Lizenz
+- The server runs the same simulation as the browser at 60 Hz and is the only one to decide about hits, money and health.
+- Clients send their inputs 60 times per second and receive a compact snapshot 20 times per second, about 0.5 Mbit/s with 300 zombies.
+- Own players are predicted immediately with the same code and corrected when the server answers. Everything else is shown about 0.1 s in the past and interpolated.
+- Bullets, blood and coins are animated by each client itself, only the actions are sent.
+
+## Hosting
+
+`npm run build` creates `dist/` (static files for any web server) and `dist-server/server.mjs` (a single file for Node 22 or newer). The web server has to forward `/ws` to the game server.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `PORT`, `HOST` | Address of the game server | `8080`, `127.0.0.1` |
+| `ORIGINS` | Allowed page origins, comma separated | all |
+| `MAX_ROOMS` | Maximum number of games at once | 20 |
+
+`/healthz` reports status and load.
+
+## License
 
 MIT

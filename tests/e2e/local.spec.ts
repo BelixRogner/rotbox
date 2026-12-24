@@ -1,0 +1,135 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fakePads, press, shot, state, stick } from './helpers';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+let errors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await fakePads(page);
+  await page.goto('/?seed=5');
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+const openShop = (page: Page, money: number) => page.evaluate((m) => {
+  const s = (window as any).__ROTBOX__.sim;
+  s.openShop();
+  s.players.forEach((p: any) => { p.money = m; });
+}, money);
+const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
+
+async function startWithKeyboard(page: Page): Promise<void> {
+  await page.keyboard.press('KeyJ', { delay: 60 });
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('game');
+}
+
+test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page }) => {
+  await shot(page, 'title');
+  await startWithKeyboard(page);
+  const before = (await state(page)).players[0];
+  await page.keyboard.down('KeyD');
+  await page.keyboard.down('KeyJ');
+  await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
+  await expect.poll(async () => (await state(page)).players[0].x).toBeGreaterThan(before.x + 30);
+  expect((await state(page)).players[0].face).toBeCloseTo(0);
+  await page.keyboard.up('KeyJ');
+  await page.keyboard.press('KeyK', { delay: 60 });
+  expect((await state(page)).players[0].active).toBe(1);
+  await page.keyboard.press('KeyL', { delay: 60 });
+  expect((await state(page)).players[0].abilityCd[0]).toBeGreaterThan(0);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.press('Escape', { delay: 60 });
+  await expect(page.locator('#pause')).toBeVisible();
+  const time = (await state(page)).time;
+  await page.waitForTimeout(200);
+  expect((await state(page)).time).toBe(time);
+  await page.keyboard.press('Escape', { delay: 60 });
+  await mode(page).toBe('game');
+});
+
+test('four controllers play at once and shop separately', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 4; });
+  for (let i = 0; i < 4; i++) await press(page, i, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(4);
+  await press(page, 0, 9);
+  await mode(page).toBe('game');
+  const a = await state(page);
+  expect(a.players).toHaveLength(4);
+  await stick(page, 0, 1, 0); await stick(page, 1, -1, 0); await stick(page, 2, 0, 1); await stick(page, 3, 0, -1);
+  await expect.poll(async () => { const b = await state(page); return b.players[0].x - a.players[0].x > 30 && a.players[1].x - b.players[1].x > 30 && b.players[2].y - a.players[2].y > 30 && a.players[3].y - b.players[3].y > 30; }).toBe(true);
+  for (let i = 0; i < 4; i++) await stick(page, i, 0, 0);
+
+  await openShop(page, 500);
+  await expect(page.locator('#shop .col')).toHaveCount(4);
+  // Every column has to fit on the screen without scrolling
+  for (const c of await page.locator('#shop .col').all()) { const r = (await c.boundingBox())!; expect(r.y + r.height).toBeLessThanOrEqual(1080); }
+  await press(page, 1, 0); // player 2 buys the highlighted offer
+  const c = await state(page);
+  expect(c.players[1].money).toBeLessThan(500);
+  expect(c.players[0].money).toBe(500);
+  await shot(page, 'shop4');
+  for (let i = 0; i < 4; i++) { await press(page, i, 1); await press(page, i, 0); }
+  await expect.poll(async () => (await state(page)).wave).toBe(2);
+  await mode(page).toBe('game');
+});
+
+test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page }) => {
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await openShop(page, 500);
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].offers[2] = { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }; });
+  await page.locator('[data-row="2"]').click();
+  await page.locator('[data-row="2"] [data-slot="1"]').click();
+  const s = await state(page);
+  expect(s.players[0].weapons.map((w: any) => w.id)).toEqual(['pistol', 'katana']);
+  expect(s.players[0].money).toBe(410);
+  await page.getByText('Ready', { exact: true }).click();
+  await expect.poll(async () => (await state(page)).wave).toBe(2);
+});
+
+test('defeat shows the result and allows a restart', async ({ page }) => {
+  await startWithKeyboard(page);
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 999, 0, 0); });
+  await expect(page.locator('#overText')).toContainText('Overrun');
+  await page.waitForTimeout(1000);
+  await page.keyboard.press('KeyJ', { delay: 60 });
+  await mode(page).toBe('game');
+  expect((await state(page)).players[0].hp).toBe(100);
+});
+
+test('language can be switched and is remembered', async ({ page }) => {
+  const entry = page.locator('#titleList [data-i="3"]');
+  await expect(entry).toHaveText('Language: English');
+  await entry.click();
+  await expect(entry).toHaveText('Sprache: Deutsch');
+  await expect(page.locator('.lead')).toContainText('Laufen');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await page.reload();
+  await expect(page.locator('.lead')).toContainText('Laufen');
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await expect(page.locator('#wave')).toHaveText('Welle 1');
+  await openShop(page, 100);
+  await expect(page.locator('#shopTitle')).toHaveText('Welle 1 überstanden');
+  await expect(page.locator('#shopCols')).toContainText('Verbandskasten');
+});
+
+test('German browsers start in German', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'de-DE' }), page = await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('#titleList [data-i="1"]')).toHaveText('Online-Spiel erstellen');
+  await context.close();
+});
+
+test('the light stays on the player after the window was resized', async ({ page }) => {
+  await startWithKeyboard(page);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.waitForTimeout(300);
+  const [w, h] = await page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.clientWidth, c.clientHeight]; });
+  expect([w, h]).toEqual([1000, 700]);
+  await shot(page, 'resized');
+});

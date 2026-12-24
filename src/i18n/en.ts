@@ -1,0 +1,153 @@
+/** English texts. This file defines the shape every other language has to follow. */
+import type { AbilityId, ItemId, Stats, WeaponId } from '../sim/content';
+
+interface Described { name: string; desc: string }
+
+const weapons: Record<WeaponId, Described> = {
+  pistol: { name: 'Pistol', desc: 'Reliable and precise.' },
+  smg: { name: 'Submachine Gun', desc: 'Fast, but it spreads.' },
+  shotgun: { name: 'Shotgun', desc: 'Clears the way. Strongest up close.' },
+  rifle: { name: 'Hunting Rifle', desc: 'Punches through whole rows.' },
+  flamer: { name: 'Flamethrower', desc: 'Short range, hits everything.' },
+  launcher: { name: 'Grenade Launcher', desc: 'Explodes on impact.' },
+  minigun: { name: 'Minigun', desc: 'A hail of lead. Slows you down.' },
+  bat: { name: 'Baseball Bat', desc: 'Sends zombies flying.' },
+  machete: { name: 'Machete', desc: 'Quick, short slashes.' },
+  sledge: { name: 'Sledgehammer', desc: 'Slow, wide and heavy.' },
+  chainsaw: { name: 'Chainsaw', desc: 'Constant damage right in front of you.' },
+  katana: { name: 'Katana', desc: 'Wide cut, high damage.' },
+};
+
+const abilities: Record<AbilityId, Described> = {
+  dash: { name: 'Dash', desc: 'A lightning-fast leap forward. You are invulnerable meanwhile.' },
+  grenade: { name: 'Grenade', desc: 'Throws a grenade where you are facing.' },
+  shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
+  mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
+  rage: { name: 'Adrenaline', desc: 'Move and attack faster for 5 seconds.' },
+  turret: { name: 'Turret', desc: 'Sets up a turret for 12 seconds.' },
+};
+
+const items: Record<ItemId, string> = {
+  steak: 'Old Steak', boots: 'Running Shoes', scope: 'Scope', gloves: 'Boxing Gloves', coffee: 'Cold Coffee', magnet: 'Magnet',
+  plate: 'Tin Plate', plaster: 'Box of Plasters', clover: 'Clover', dice: 'Loaded Dice', watch: 'Pocket Watch', leech: 'Leech',
+  piggy: 'Piggy Bank', gunpowder: 'Gunpowder', spring: 'Steel Spring', vest: 'Body Armor', apbullets: 'Steel Core', energy: 'Energy Drink',
+  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar',
+};
+
+const stats: Record<keyof Stats, string> = {
+  maxHp: 'Max health', regen: 'Regeneration', armor: 'Armor', speed: 'Speed', damage: 'Damage', ranged: 'Ranged', melee: 'Melee',
+  attackSpeed: 'Attack speed', crit: 'Crit chance', cooldown: 'Cooldown', lifesteal: 'Lifesteal', pickup: 'Pickup radius', greed: 'Loot',
+  luck: 'Luck', knock: 'Knockback', pierce: 'Piercing',
+};
+
+export const en = {
+  locale: 'en-US',
+  languageName: 'English',
+  weapons, abilities, items, stats,
+  rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
+
+  title: {
+    lead: 'Move. Aim. Clean up. Go shopping. And then there are more of them.',
+    free: 'Free',
+    joinHint: (pad: string, kb1: string, kb2: string) => `${pad} on a controller<br>${kb1} or ${kb2} on the keyboard`,
+    leave: 'leave',
+    pads: (n: number) => (n === 1 ? '1 controller detected' : `${n} controllers detected`),
+    noPads: 'Controller? Press any button once so the browser can see it.',
+    joinFirst: 'Everyone at this screen joins first, then pick a mode.',
+    best: (wave: number) => `Personal best: wave ${wave}`,
+    playLocal: 'Play on this screen',
+    createOnline: 'Create online game',
+    joinOnline: 'Join online game',
+    language: 'Language',
+  },
+  keys: {
+    move: 'Move and aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
+    controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', arrows: 'Arrow keys',
+  },
+  devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', pad: (n: number) => `Controller ${n}` },
+
+  online: {
+    enterCode: 'Enter the game code',
+    codeHint: 'Type it, or use the stick: up/down changes a letter, left/right moves on.',
+    join: 'Join',
+    back: 'Back',
+    lobby: 'Online game',
+    share: 'Share this code or the link. Friends can also join while the game is running.',
+    copy: 'Copy link',
+    copied: 'Link copied',
+    start: 'Start game',
+    leave: 'Leave game',
+    here: 'at this screen',
+    remote: 'online',
+    away: 'disconnected',
+    addHint: (key: string) => `${key} adds another player at this screen`,
+    connecting: 'Connecting …',
+    reconnecting: 'Connection lost. Reconnecting …',
+    joined: (n: number) => `Player ${n} joined`,
+    left: (n: number) => `Player ${n} left`,
+    dropped: (n: number) => `Player ${n} lost connection, a bot takes over`,
+    returned: (n: number) => `Player ${n} is back`,
+    keepsRunning: 'The online game keeps running.',
+    errors: {
+      notFound: 'There is no game with this code.',
+      full: 'This game is full.',
+      version: 'A new version is available. Please reload the page.',
+      busy: 'The server is full right now. Please try again later.',
+      unreachable: 'The game server cannot be reached.',
+      lost: 'The connection to the game was lost.',
+      closed: 'The game was closed.',
+    },
+  },
+
+  hud: {
+    wave: (n: number) => `Wave ${n}`,
+    left: (n: number) => `${n} left`,
+    cleared: 'Cleared!',
+    down: 'Down, back after the wave',
+    zombies: (n: number) => `${n} zombies`,
+    boss: 'The Box is coming!',
+    shopOpens: 'The shop is opening',
+    player: (n: number) => `Player ${n}`,
+    short: (n: number) => `P${n}`,
+    bot: 'Bot',
+  },
+
+  shop: {
+    title: (wave: number) => `Wave ${wave} survived`,
+    next: (wave: number) => `Up next: wave ${wave}`,
+    nextBoss: 'Up next: The Box. Gear up well.',
+    timeLeft: (s: number) => `${s} s left`,
+    health: (now: number, max: number) => `${now} / ${max} health`,
+    reroll: 'Reroll',
+    ready: 'Ready',
+    waiting: 'Waiting for the others …',
+    sold: 'Sold',
+    buy: 'buy',
+    replaces: (what: string) => `replaces ${what}`,
+    medkit: { name: 'First Aid Kit', tag: 'Health', desc: 'Restores 35% of your health.' },
+    melee: 'Melee', ranged: 'Ranged', ability: 'Ability',
+    upgrade: 'Upgrade.',
+    weaponStats: (damage: string, rate: string) => `${damage} damage, ${rate}/s`,
+    cooldown: (s: number) => `${s} s cooldown`,
+    team: 'Team',
+  },
+
+  menu: {
+    pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', fullscreen: 'Fullscreen', toTitle: 'Main menu',
+    on: 'on', off: 'off', again: 'Play again',
+  },
+
+  over: {
+    title: 'Overrun',
+    record: 'New personal best: ',
+    summary: (wave: number, time: string) => `wave ${wave} after ${time} minutes of fighting`,
+    kills: 'Kills', damage: 'Damage',
+  },
+
+  fail: {
+    title: 'Rotbox could not start',
+    text: 'Your browser needs WebGL. Turn on hardware acceleration or try a current version of Chrome, Edge or Firefox.',
+  },
+};
+
+export type Messages = typeof en;

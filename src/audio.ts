@@ -1,4 +1,4 @@
-/** Alle Geräusche entstehen live per Web Audio, es gibt keine Sounddateien. */
+/** All sounds are synthesized live with Web Audio, there are no sound files. */
 import type { GameEvent } from './sim/sim';
 import { weapon } from './sim/content';
 
@@ -10,11 +10,11 @@ export class Sound {
   private last: Record<string, number> = {};
   private beat = 0;
   private nextBeat = 0;
-  /** 0 = Menü/Shop, 1 = volle Welle */
+  /** 0 = menu/shop, 1 = full wave */
   intensity = 0;
   muted = localStorage.getItem('rotbox.muted') === '1';
 
-  /** Browser erlauben Ton erst nach einer Eingabe. */
+  /** Browsers only allow sound after user input. */
   unlock(): void {
     if (!this.ctx) {
       this.ctx = new AudioContext();
@@ -58,7 +58,7 @@ export class Sound {
     o.start(t); o.stop(t + len + 0.02);
   }
 
-  /** Begrenzt gleiche Geräusche, sonst wird aus 200 Treffern Brei. */
+  /** Limits identical sounds, otherwise 200 hits turn to mush. */
   private gate(key: string, ms: number): boolean {
     const now = performance.now();
     if (now - (this.last[key] ?? -1e9) < ms) return false;
@@ -113,7 +113,7 @@ export class Sound {
     }
   }
 
-  /** Einfacher treibender Beat, der mit der Zahl der Zombies dichter wird. */
+  /** Simple driving beat that gets denser with the number of zombies. */
   music(): void {
     const c = this.ctx;
     if (!c || this.muted || c.state !== 'running') return;

@@ -1,4 +1,4 @@
-/** Kleiner deterministischer Zufallsgenerator (mulberry32). Gleicher Seed, gleicher Run. */
+/** Small deterministic random generator (mulberry32). Same seed, same run. */
 export class Rng {
   private s: number;
   constructor(seed: number) {

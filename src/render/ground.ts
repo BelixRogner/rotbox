@@ -1,4 +1,4 @@
-/** Boden und Hindernisse werden pro Run einmal gemalt und danach als fertige Textur gezeigt. */
+/** Ground and obstacles are painted once per run and then shown as a finished texture. */
 import { Texture } from 'pixi.js';
 import { COLS, ROWS, TILE, WORLD_H, WORLD_W, type GameMap } from '../sim/map';
 import { Rng } from '../sim/rng';
@@ -19,7 +19,7 @@ export function buildGround(map: GameMap, seed: number): Texture {
   g.fillRect(0, 0, c.width, c.height);
   g.translate(BORDER, BORDER);
 
-  // Betonplatten
+  // Concrete slabs
   const slab = TILE * 4;
   for (let y = 0; y < WORLD_H; y += slab)
     for (let x = 0; x < WORLD_W; x += slab) {
@@ -31,19 +31,19 @@ export function buildGround(map: GameMap, seed: number): Texture {
       g.fillStyle = 'rgba(255,255,255,.05)';
       g.fillRect(x + 2, y + 2, slab, 1.5); g.fillRect(x + 2, y + 2, 1.5, slab);
     }
-  // Straße quer durch die Mitte
+  // Road across the middle
   const ry = WORLD_H / 2 - 130;
   g.fillStyle = '#3f4349'; g.fillRect(0, ry, WORLD_W, 260);
   g.fillStyle = 'rgba(220,220,215,.35)';
   g.fillRect(0, ry + 8, WORLD_W, 4); g.fillRect(0, ry + 248, WORLD_W, 4);
   g.fillStyle = 'rgba(226,190,88,.5)';
   for (let x = 20; x < WORLD_W; x += 110) if (rng.next() > 0.12) g.fillRect(x, ry + 127, 58, 6);
-  // Zebrastreifen
+  // Crosswalks
   for (const zx of [WORLD_W * 0.25, WORLD_W * 0.75]) {
     g.fillStyle = 'rgba(220,220,215,.28)';
     for (let i = 0; i < 9; i++) g.fillRect(zx - 45, ry + 18 + i * 25.5, 90, 13);
   }
-  // Grünflächen
+  // Patches of grass
   for (let i = 0; i < 16; i++) {
     const x = rng.range(0, WORLD_W), y = rng.next() < 0.5 ? rng.range(0, ry - 90) : rng.range(ry + 350, WORLD_H), r = rng.range(40, 120);
     for (let n = 0; n < 260; n++) {
@@ -52,7 +52,7 @@ export function buildGround(map: GameMap, seed: number): Texture {
       g.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, rng.range(2, 7), rng.range(2, 6));
     }
   }
-  // Körnung, Flecken, Risse
+  // Grain, stains, cracks
   for (let i = 0; i < 26000; i++) {
     g.fillStyle = rng.next() < 0.5 ? 'rgba(0,0,0,.13)' : 'rgba(255,255,255,.055)';
     const s = rng.range(1, 3);
@@ -72,13 +72,13 @@ export function buildGround(map: GameMap, seed: number): Texture {
     for (let n = 0; n < 9; n++) { a += rng.range(-0.7, 0.7); x += Math.cos(a) * 14; y += Math.sin(a) * 14; g.lineTo(x, y); }
     g.stroke();
   }
-  // Schlagschatten der Hindernisse
+  // Drop shadows of the obstacles
   g.fillStyle = 'rgba(0,0,0,.3)';
   for (const p of map.props) {
     const x = p.c * TILE, y = p.r * TILE, w = p.w * TILE, h = p.h * TILE, d = 26;
     g.beginPath(); g.moveTo(x, y + h); g.lineTo(x + d, y + h + d); g.lineTo(x + w + d, y + h + d); g.lineTo(x + w + d, y + d); g.lineTo(x + w, y); g.lineTo(x + w, y + h); g.fill();
   }
-  // Zaun rundherum
+  // Fence all around
   g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(-12, -12, WORLD_W + 24, 12); g.fillRect(-12, 0, 12, WORLD_H); g.fillRect(WORLD_W, 0, 12, WORLD_H); g.fillRect(-12, WORLD_H, WORLD_W + 24, 12);
   for (let i = 0; i * 25 < WORLD_W; i++) { g.fillStyle = i % 2 ? '#c9a233' : '#26272a'; g.fillRect(i * 25, -9, 25, 7); g.fillRect(i * 25, WORLD_H + 2, 25, 7); }
   for (let i = 0; i * 25 < WORLD_H; i++) { g.fillStyle = i % 2 ? '#c9a233' : '#26272a'; g.fillRect(-9, i * 25, 7, 25); g.fillRect(WORLD_W + 2, i * 25, 7, 25); }
@@ -102,7 +102,7 @@ export function buildProps(map: GameMap, seed: number): Texture {
   for (const p of map.props) {
     const x = p.c * TILE, y = p.r * TILE, w = p.w * TILE, h = p.h * TILE, area = p.w * p.h;
     if (area === 1) {
-      // Holzkiste mit sichtbarer Vorderseite
+      // Wooden crate with a visible front
       box(x + 1, y + 6, w - 2, h - 3, 3, '#5b3c22');
       box(x + 1, y - 6, w - 2, h - 5, 3, '#a87643');
       g.fillStyle = 'rgba(0,0,0,.2)'; for (let i = 1; i < 4; i++) g.fillRect(x + 4, y - 6 + i * 11, w - 8, 1.6);
@@ -110,7 +110,7 @@ export function buildProps(map: GameMap, seed: number): Texture {
       g.beginPath(); g.moveTo(x + 8, y + 1); g.lineTo(x + w - 8, y + h - 18); g.stroke();
       lit(x + 2, y - 5, w - 4, h - 7);
     } else if (area === 2) {
-      // Autowrack
+      // Car wreck
       g.save(); g.translate(x + w / 2, y + h / 2); if (p.h > p.w) g.rotate(Math.PI / 2); if (rng.next() < 0.5) g.scale(-1, 1);
       for (const [a, b] of [[-32, -24], [20, -24], [-32, 17], [20, 17]] as const) box(a, b, 16, 8, 2, '#121315', 0);
       box(-48, -21, 96, 42, 11, CAR[p.variant]!);
@@ -127,7 +127,7 @@ export function buildProps(map: GameMap, seed: number): Texture {
       if (p.w > p.h) for (let i = 8; i < w - 6; i += 10) g.fillRect(x + i, y - 5, 4, h - 8); else for (let i = 4; i < h - 8; i += 10) g.fillRect(x + 5, y - 6 + i, w - 10, 4);
       lit(x + 2, y - 7, w - 4, h - 4);
     } else {
-      // Betonbunker mit Sandsäcken
+      // Concrete bunker with sandbags
       box(x + 1, y + 8, w - 2, h - 2, 6, '#33363a'); box(x + 1, y - 8, w - 2, h - 2, 6, '#7d8287');
       box(x + 16, y + 8, w - 32, h - 34, 4, '#5c6166', 1.5); lit(x + 2, y - 7, w - 4, h - 4);
       for (let i = 0; i < 5; i++) box(x + 4 + i * 19, y + h - 16, 18, 11, 5, i % 2 ? '#a8966c' : '#97855d', 1.4);

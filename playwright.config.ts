@@ -1,16 +1,21 @@
 import { defineConfig } from '@playwright/test';
 
-// Nutzt das installierte Chrome. ROTBOX_URL testet statt des lokalen Builds eine veröffentlichte Version.
+// Uses the installed Chrome. ROTBOX_URL tests a published version instead of the local build.
 const url = process.env.ROTBOX_URL;
+const env = { ROTBOX_SERVER_PORT: '18081', ROTBOX_BUILD: 'e2e' };
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 40_000,
+  timeout: 60_000,
   workers: 1,
   use: {
     baseURL: url ?? 'http://localhost:4178',
     channel: 'chrome',
+    locale: 'en-US',
     viewport: { width: 1920, height: 1080 },
     launchOptions: { args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
   },
-  webServer: url ? undefined : { command: 'npm run build && npx vite preview --port 4178 --strictPort', port: 4178, reuseExistingServer: false },
+  webServer: url ? undefined : [
+    { command: 'npm run build:server && node dist-server/server.mjs', url: 'http://127.0.0.1:18081/healthz', env: { ...env, PORT: '18081' }, reuseExistingServer: false },
+    { command: 'npm run build:client && npx vite preview --port 4178 --strictPort', port: 4178, env, reuseExistingServer: false },
+  ],
 });

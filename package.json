@@ -1,24 +1,29 @@
 {
   "name": "rotbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Top-down zombie roguelike for 1-4 players on one screen",
+  "description": "Top-down zombie roguelike for 1-4 players, on one screen or online",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev:server": "npm run build:server && node dist-server/server.mjs",
+    "build": "tsc --noEmit && npm run build:client && npm run build:server",
+    "build:client": "vite build",
+    "build:server": "vite build --ssr server/index.ts --outDir dist-server",
+    "start": "node dist-server/server.mjs",
     "test": "vitest run --dir tests/unit",
     "test:e2e": "playwright test",
     "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {
-    "pixi.js": "^8.23.0"
+    "pixi.js": "^8.23.0",
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

@@ -7,14 +7,14 @@ import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, type Playe
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
-/** Leere Arena ohne Nachschub, damit einzelne Regeln prüfbar sind. */
+/** Empty arena without reinforcements, so single rules can be checked. */
 function lab(players = 1): Sim {
   const s = new Sim(1, players);
   s.map.solid.fill(0);
   s.barrels = [];
   s.toSpawn = 1e6;
   (s as unknown as { spawnStep: () => void }).spawnStep = () => {};
-  s.step([idle, idle, idle, idle]); // Tasten vom Wellenstart loslassen
+  s.step([idle, idle, idle, idle]); // release the buttons held at the start of the wave
   s.events = [];
   return s;
 }
@@ -29,8 +29,8 @@ function play(seed: number, players: number, maxTicks: number): Sim {
   return s;
 }
 
-describe('Steuerung und Kampf', () => {
-  it('schießt in Laufrichtung', () => {
+describe('Controls and combat', () => {
+  it('shoots in the moving direction', () => {
     const s = lab(), p = s.players[0]!;
     s.step([{ mx: 0, my: -1, buttons: BTN_PRIMARY }]);
     expect(p.face).toBeCloseTo(-Math.PI / 2);
@@ -39,14 +39,14 @@ describe('Steuerung und Kampf', () => {
     expect(Math.abs(s.bvx[0]!)).toBeLessThan(80);
   });
 
-  it('behält die Blickrichtung im Stand', () => {
+  it('keeps facing the same way when standing still', () => {
     const s = lab(), p = s.players[0]!;
     s.step([{ mx: -1, my: 0, buttons: 0 }]);
     s.step([idle]);
     expect(Math.abs(p.face)).toBeCloseTo(Math.PI);
   });
 
-  it('Pistole tötet einen Schlurfer und gibt Geld für alle Spieler', () => {
+  it('the pistol kills a walker and pays every player', () => {
     const s = lab(2), p = s.players[0]!;
     s.spawnZombie(Z_WALKER, p.x + 150, p.y, 0);
     for (let i = 0; i < 200; i++) s.step([{ mx: i < 60 ? 0.3 : 1, my: 0, buttons: BTN_PRIMARY }, idle]);
@@ -54,7 +54,7 @@ describe('Steuerung und Kampf', () => {
     expect(s.players.map((q) => q.money)).toEqual([1, 1]);
   });
 
-  it('Nahkampf trifft vorne, nicht hinten', () => {
+  it('melee hits in front, not behind', () => {
     const s = lab(), p = s.players[0]!;
     s.spawnZombie(Z_WALKER, p.x + 60, p.y, 0);
     s.spawnZombie(Z_WALKER, p.x - 60, p.y, 0);
@@ -68,7 +68,7 @@ describe('Steuerung und Kampf', () => {
     expect(hp.filter((h) => h === front).length).toBe(1);
   });
 
-  it('Sprint macht unverwundbar und hat Abklingzeit', () => {
+  it('dash makes invulnerable and has a cooldown', () => {
     const s = lab(), p = s.players[0]!, x = p.x;
     s.spawnZombie(Z_WALKER, p.x + 40, p.y, 0);
     s.step([{ mx: 1, my: 0, buttons: BTN_ABILITY1 }]);
@@ -78,7 +78,7 @@ describe('Steuerung und Kampf', () => {
     expect(p.abilityCd[0]).toBeGreaterThan(2);
   });
 
-  it('Granate trifft mehrere Zombies', () => {
+  it('a grenade hits several zombies', () => {
     const s = lab(), p = s.players[0]!;
     for (let i = 0; i < 6; i++) s.spawnZombie(Z_WALKER, p.x + 260 + (i % 3) * 30, p.y + (i > 2 ? 25 : -25), 0);
     s.step([{ mx: 0.21, my: 0, buttons: BTN_ABILITY2 }]);
@@ -86,7 +86,7 @@ describe('Steuerung und Kampf', () => {
     expect(p.kills).toBeGreaterThanOrEqual(4);
   });
 
-  it('Zombies verletzen Spieler, danach kurz unverwundbar', () => {
+  it('zombies hurt players, who are then briefly invulnerable', () => {
     const s = lab(), p = s.players[0]!;
     for (let i = 0; i < 5; i++) s.spawnZombie(Z_WALKER, p.x + 20, p.y + i, 0);
     s.step([idle]);
@@ -105,7 +105,7 @@ describe('Shop', () => {
     return s;
   }
 
-  it('bietet Verbandskasten plus vier Angebote', () => {
+  it('offers a first aid kit and four more things', () => {
     for (let seed = 1; seed < 40; seed++) {
       const s = new Sim(seed, 1);
       (s as unknown as { openShop: () => void }).openShop();
@@ -114,7 +114,7 @@ describe('Shop', () => {
     }
   });
 
-  it('verkauft Leben und wird dabei teurer', () => {
+  it('sells health and gets more expensive', () => {
     const s = shop(500), p = s.players[0]!;
     p.hp = 20;
     const price = p.offers[0]!.price;
@@ -125,7 +125,7 @@ describe('Shop', () => {
     expect(s.buy(0, 0)).toBe(false);
   });
 
-  it('Items verändern Werte, ohne Geld geht nichts', () => {
+  it('items change stats, nothing works without money', () => {
     const s = shop(0), p = s.players[0]!;
     p.offers[1] = { kind: 'item', id: 'scope', rarity: 0, price: 10, sold: false };
     expect(s.buy(0, 1)).toBe(false);
@@ -136,7 +136,7 @@ describe('Shop', () => {
     expect(s.buy(0, 1)).toBe(false);
   });
 
-  it('Waffe geht in den gewählten Platz, doppelte Waffe steigt auf', () => {
+  it('a weapon goes into the chosen slot, a duplicate levels up', () => {
     const s = shop(1000), p = s.players[0]!;
     p.offers[1] = { kind: 'weapon', id: 'shotgun', rarity: 1, price: 10, sold: false };
     p.offers[2] = { kind: 'weapon', id: 'pistol', rarity: 0, price: 10, sold: false };
@@ -145,7 +145,7 @@ describe('Shop', () => {
     expect(p.weapons).toEqual([{ id: 'pistol', tier: 2 }, { id: 'shotgun', tier: 1 }]);
   });
 
-  it('startet erst, wenn alle bereit sind', () => {
+  it('starts only when everyone is ready', () => {
     const s = lab(2);
     (s as unknown as { openShop: () => void }).openShop();
     s.setReady(0, true);
@@ -156,8 +156,28 @@ describe('Shop', () => {
   });
 });
 
+describe('Joining and leaving', () => {
+  it('a latecomer appears next to a living teammate and gets catch-up money', () => {
+    const s = lab(1);
+    s.wave = 5;
+    const p = s.addPlayer(1);
+    expect(Math.hypot(p.x - s.players[0]!.x, p.y - s.players[0]!.y)).toBeLessThan(1);
+    expect(p.money).toBeGreaterThan(50);
+    expect(s.headcount).toBe(2);
+  });
+
+  it('nobody has to wait in the shop for a player who left', () => {
+    const s = lab(2);
+    (s as unknown as { openShop: () => void }).openShop();
+    s.setReady(0, true);
+    s.removePlayer(1);
+    expect(s.phase).toBe('wave');
+    expect(s.players[1]!.alive).toBe(false);
+  });
+});
+
 describe('Arena', () => {
-  it('jede freie Kachel ist erreichbar', () => {
+  it('every free tile is reachable', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const m = new GameMap(new Rng(seed));
       expect(m.props.length).toBeGreaterThan(12);
@@ -167,19 +187,19 @@ describe('Arena', () => {
   });
 });
 
-describe('Ganze Runs', () => {
-  it('gleicher Seed ergibt exakt denselben Run', () => {
+describe('Whole runs', () => {
+  it('the same seed gives exactly the same run', () => {
     const a = play(7, 2, 9000), b = play(7, 2, 9000);
     expect([a.tick, a.wave, a.zn, a.players[0]!.x, a.players[1]!.damage]).toEqual([b.tick, b.wave, b.zn, b.players[0]!.x, b.players[1]!.damage]);
     expect(play(8, 2, 9000).players[0]!.damage).not.toBe(a.players[0]!.damage);
   });
 
-  it('Wellen werden größer, Waffen haben sinnvolle Werte', () => {
+  it('waves grow and weapons have sensible values', () => {
     for (let w = 1; w < 30; w++) expect(waveCount(w + 1, 1)).toBeGreaterThan(waveCount(w, 1));
     for (const w of Object.values(WEAPONS) as WeaponDef[]) expect((w.damage * (w.pellets ?? 1)) / w.cooldown).toBeGreaterThan(25);
   });
 
-  it('Bot schafft mehrere Wellen, niemand verlässt die Arena', () => {
+  it('the bot survives several waves and nobody leaves the arena', () => {
     const waves: number[] = [];
     for (let seed = 1; seed <= 6; seed++) {
       const s = play(seed, 1, 60 * 60 * 12);
@@ -190,18 +210,18 @@ describe('Ganze Runs', () => {
         expect(s.zx[i]!).toBeLessThanOrEqual(COLS * TILE);
       }
     }
-    console.log('Bot-Wellen:', waves.join(', '));
+    console.log('Waves reached by the bot:', waves.join(', '));
     expect(Math.max(...waves)).toBeGreaterThanOrEqual(4);
   }, 60_000);
 
-  it('2.000 Zombies passen locker in einen 60-Hz-Takt', () => {
+  it('2,000 zombies fit easily into a 60 Hz tick', () => {
     const s = lab(4);
     s.god = true;
     for (let i = 0; i < 2000; i++) s.spawnZombie(i % 5, 60 + (i % 60) * 38, 60 + Math.floor(i / 60) * 42, 0);
     const n = 300, t0 = performance.now();
     for (let i = 0; i < n; i++) { s.events = []; s.step(s.players.map(() => idle)); }
     const ms = (performance.now() - t0) / n;
-    console.log(`Simulation mit 2.000 Zombies: ${ms.toFixed(2)} ms pro Tick`);
+    console.log(`Simulation with 2,000 zombies: ${ms.toFixed(2)} ms per tick`);
     expect(ms).toBeLessThan(12);
   }, 30_000);
 });

@@ -3,7 +3,7 @@ import {
 } from 'pixi.js';
 import { WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, weapon } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
-import type { GameEvent, Sim } from '../sim/sim';
+import type { GameEvent, Player, Sim } from '../sim/sim';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -12,7 +12,7 @@ export const PLAYER_CSS = ['#4aa8ff', '#ff6b57', '#5fd66b', '#ffc845'];
 const K = 1 / S;
 const BLOOD = 0x8c1010, ACID = 0x9fe02c;
 
-/** Viele gleichartige Sprites in einem Draw Call. Jeder Frame wird komplett neu gefüllt. */
+/** Many similar sprites in one draw call. Refilled completely every frame. */
 class Batch {
   readonly view: ParticleContainer;
   private pool: Particle[] = [];
@@ -41,7 +41,7 @@ class Batch {
 interface Fx {
   tex: Texture; x: number; y: number; vx: number; vy: number; rot: number; vr: number; life: number; max: number;
   size: number; grow: number; drag: number; tint: number; alpha: number; glow: boolean;
-  /** Bleibt nach Ablauf als Fleck auf dem Boden */
+  /** Stays on the ground as a stain when it expires */
   stain: boolean;
 }
 interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
@@ -81,6 +81,8 @@ export class Renderer {
   private cam = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1, init: false };
   private time = 0;
   shakeOn = true;
+  /** Player ids the camera follows. null follows everybody (one shared screen). */
+  focus: ReadonlySet<number> | null = null;
 
   constructor(readonly app: Application) {}
 
@@ -111,7 +113,7 @@ export class Renderer {
     this.below.addChild(this.ground, new Sprite(this.decalTex), this.shadows.view, this.props, this.things.view, this.zombies.view, this.players, this.fxBatch.view);
     this.above.addChild(this.glow.view, this.hud);
 
-    // dynamic: sonst behält lightSprite nach resize() die alte Größe und das Licht verrutscht
+    // dynamic: otherwise lightSprite keeps its old size after resize() and the light is out of place
     this.lightTex = RenderTexture.create({ width: 64, height: 64, dynamic: true });
     this.lightWorld.addChild(this.lights.view);
     this.lightScene.addChild(this.lightWorld);
@@ -120,7 +122,7 @@ export class Renderer {
     this.app.stage.addChild(this.below, this.lightSprite, this.above);
   }
 
-  /** Neue Arena aufbauen */
+  /** Set up a new arena */
   reset(sim: Sim, seed: number): void {
     for (const s of [this.ground, this.props]) { const old = s.texture; s.texture = Texture.EMPTY; if (old !== Texture.EMPTY) old.destroy(true); }
     this.ground.texture = buildGround(sim.map, seed);
@@ -128,27 +130,31 @@ export class Renderer {
     this.app.renderer.render({ container: new Container(), target: this.decalTex, clear: true, clearColor: [0, 0, 0, 0] });
     this.players.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.cones.forEach((c) => c.destroy());
+    this.cones = [];
+    this.views = [];
     this.labels.forEach((l) => l.text.destroy());
     this.fx = []; this.flashes = []; this.labels = []; this.slashes = []; this.shake = 0; this.stampCount = 0;
     this.cam.init = false;
-    this.cones = sim.players.map(() => {
-      const s = new Sprite(this.cone);
-      s.anchor.set(0, 0.5); s.blendMode = 'add'; s.tint = 0xfff0d2;
-      this.lightWorld.addChild(s);
-      return s;
-    });
-    this.views = sim.players.map((p) => {
+  }
+
+  /** Players may join during an online game, so their sprites are created on demand. */
+  private addViews(sim: Sim): void {
+    for (const p of sim.players.slice(this.views.length)) {
+      const cone = new Sprite(this.cone);
+      cone.anchor.set(0, 0.5); cone.blendMode = 'add'; cone.tint = 0xfff0d2;
+      this.lightWorld.addChild(cone);
+      this.cones.push(cone);
       const mk = (tex: Texture, ax = 0.5) => { const s = new Sprite(tex); s.anchor.set(ax, 0.5); s.scale.set(K); return s; };
       const root = new Container(), feet: [Sprite, Sprite] = [mk(this.atlas.foot), mk(this.atlas.foot)];
       const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(this.atlas.playerBody), head = mk(this.atlas.playerHead);
       body.tint = PLAYER_COLORS[p.id]!;
       root.addChild(feet[0], feet[1], wp, body, head);
       this.players.addChild(root);
-      return { root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '' };
-    });
+      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '' });
+    }
   }
 
-  // ── Effekte aus Spielereignissen ──────────────────────────────────
+  // ── Effects from game events ──────────────────────────────────
 
   private emit(f: Partial<Fx> & { x: number; y: number }): void {
     if (this.fx.length > 2200) return;
@@ -292,13 +298,14 @@ export class Renderer {
     c.destroy({ children: true });
   }
 
-  // ── Bild zeichnen ─────────────────────────────────────────────────
+  // ── Drawing a frame ─────────────────────────────────────────────────
 
-  /** alpha: Anteil zwischen dem letzten und dem nächsten Simulationsschritt */
+  /** alpha: fraction between the last and the next simulation step */
   render(sim: Sim, alpha: number, dt: number): void {
     this.time += dt;
     const A = this.atlas, lerp = (a: number, b: number) => a + (b - a) * alpha;
-    const pos = sim.players.map((p) => ({ x: lerp(p.px, p.x), y: lerp(p.py, p.y) }));
+    this.addViews(sim);
+    const pos = sim.players.map((p) => ({ x: lerp(p.px, p.x) + p.ex, y: lerp(p.py, p.y) + p.ey }));
     const view = this.camera(sim, pos, dt);
 
     this.shadows.begin(); this.zombies.begin(); this.things.begin(); this.fxBatch.begin(); this.glow.begin(); this.lights.begin();
@@ -318,7 +325,7 @@ export class Renderer {
       if (flash) this.glow.put(A.glow, x, y, 0, r / 42, r / 42, 0xffffff, 0.35);
     }
 
-    // Gegenstände
+    // Objects
     for (const c of sim.coins) {
       const x = lerp(c.px, c.x), y = lerp(c.py, c.y);
       this.shadows.put(A.shadow, x + 2, y + 4, 0, 0.2);
@@ -358,6 +365,7 @@ export class Renderer {
 
     this.stepFx(dt);
     this.drawPlayers(sim, pos, dt);
+    this.drawPointers(sim, pos, view);
     this.drawLights(sim, pos, dt);
     for (const b of [this.shadows, this.zombies, this.things, this.fxBatch, this.glow, this.lights]) b.end();
     this.flushStamps();
@@ -367,16 +375,20 @@ export class Renderer {
 
   private camera(sim: Sim, pos: { x: number; y: number }[], dt: number): { l: number; r: number; t: number; b: number } {
     const { width: W, height: H } = this.app.screen;
+    // Own players first; once they are all down, watch the others
+    const mine = (p: Player) => !this.focus || this.focus.has(p.id);
+    const anyMine = sim.players.some((p) => p.alive && mine(p)), any = sim.players.some((p) => p.alive);
+    const watched = (p: Player) => (anyMine ? p.alive && mine(p) : any ? p.alive : mine(p));
     let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
     sim.players.forEach((p, i) => {
-      if (!p.alive && sim.players.some((q) => q.alive)) return;
+      if (!watched(p)) return;
       const q = pos[i]!;
       l = Math.min(l, q.x); r = Math.max(r, q.x); t = Math.min(t, q.y); b = Math.max(b, q.y);
     });
     const cam = this.cam, base = H / 740;
     const zoom = Math.max(Math.min(W / (WORLD_W + 60), H / (WORLD_H + 220)), Math.min(base, W / (r - l + 520), H / (b - t + 460)));
     const hw = W / 2 / zoom, hh = H / 2 / zoom, m = 40;
-    // Unten bleibt Platz für die Anzeige, damit sie keinen Spieler verdeckt
+    // Leave room at the bottom so the HUD never covers a player
     const clamp = (v: number, half: number, size: number, end: number) => (half * 2 > size + m + end ? (size + end - m) / 2 : Math.min(size + end - half, Math.max(half - m, v)));
     const tx = clamp((l + r) / 2, hw, WORLD_W, m), ty = clamp((t + b) / 2 + 45 / zoom, hh, WORLD_H, 135 / zoom);
     const k = cam.init ? 1 - Math.exp(-9 * dt) : 1;
@@ -430,7 +442,7 @@ export class Renderer {
       const w = p.weapons[p.active], def = WEAPONS[w.id];
       if (v.lastWeapon !== w.id) { v.weapon.texture = this.atlas.weapons[w.id]; v.lastWeapon = w.id; }
       if (def.kind === 'melee') {
-        // Schwung von einer Seite zur anderen, in Ruhe schräg gehalten
+        // Swing from one side to the other, held at an angle when idle
         const t = p.swing > 0 ? 1 - p.swing / Math.min(0.18, def.cooldown) : 1, ang = p.swingDir * def.arc * (t - 0.5) * 0.9;
         v.weapon.rotation = ang;
         v.weapon.position.set(Math.cos(ang) * 14, Math.sin(ang) * 14);
@@ -443,11 +455,11 @@ export class Renderer {
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, 0.35 + 0.15 * Math.sin(this.time * 20));
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: PLAYER_COLORS[i]!, glow: true, alpha: 0.5 });
 
-      // Lebensring um die Füße
+      // Health ring around the feet
       const col = PLAYER_COLORS[i]!, hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
       g.circle(x, y, 25).stroke({ width: 3, color: 0x000000, alpha: 0.45 });
       if (hp > 0) g.moveTo(x + Math.cos(a0) * 25, y + Math.sin(a0) * 25).arc(x, y, 25, a0, a0 + Math.PI * 2 * Math.min(0.9999, hp)).stroke({ width: 3, color: hp < 0.3 ? 0xff3020 : col, alpha: 0.95 });
-      // Richtungspfeil
+      // Direction arrow
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
       g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 });
     });
@@ -458,12 +470,25 @@ export class Renderer {
       this.glow.put(this.atlas.slash, q.x, q.y, p.face + s.dir * s.arc * (f - 0.5) * 0.5, sc, sc * s.dir * Math.min(1.25, s.arc / 2), 0xdce8ff, 0.85 * (1 - f));
       return true;
     });
-    // Boss-Leben über dem Kopf
+    // Boss health above the head
     for (let i = 0; i < sim.zn; i++) {
       if (sim.ztype[i] !== Z_BOSS || sim.zrise[i]! > 0) continue;
       const x = sim.zx[i]!, y = sim.zy[i]! - 64, f = Math.max(0, sim.zhp[i]! / sim.zmax[i]!);
       g.rect(x - 52, y, 104, 9).fill({ color: 0x000000, alpha: 0.7 }).rect(x - 50, y + 2, 100 * f, 5).fill(0xe03a2a);
     }
+  }
+
+  /** Arrows at the edge of the screen point to teammates out of sight. */
+  private drawPointers(sim: Sim, pos: { x: number; y: number }[], v: { l: number; r: number; t: number; b: number }): void {
+    if (!this.focus) return;
+    const m = 34 / this.cam.zoom, bottom = 150 / this.cam.zoom, cx = (v.l + v.r) / 2, cy = (v.t + v.b) / 2;
+    sim.players.forEach((p, i) => {
+      const q = pos[i]!;
+      if (!p.alive || this.focus!.has(p.id) || (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b)) return;
+      const x = Math.min(v.r - m, Math.max(v.l + m, q.x)), y = Math.min(v.b - bottom, Math.max(v.t + m, q.y)), a = Math.atan2(q.y - cy, q.x - cx);
+      const at = (d: number, o: number) => [x + Math.cos(a + o) * d, y + Math.sin(a + o) * d] as const;
+      this.hud.poly([...at(17, 0), ...at(14, 2.4), ...at(5, Math.PI), ...at(14, -2.4)]).fill({ color: PLAYER_COLORS[i]!, alpha: 0.95 }).stroke({ width: 2, color: 0x000000, alpha: 0.6 });
+    });
   }
 
   private drawLights(sim: Sim, pos: { x: number; y: number }[], dt: number): void {
@@ -496,7 +521,7 @@ export class Renderer {
     this.stampCount = 0;
   }
 
-  /** Licht in Viertelauflösung sammeln und über das Bild multiplizieren. */
+  /** Collect light at quarter resolution and multiply it over the image. */
   private renderLight(): void {
     const { width: W, height: H } = this.app.screen, q = 0.25, w = Math.ceil(W * q), h = Math.ceil(H * q);
     if (this.lightTex.width !== w || this.lightTex.height !== h) this.lightTex.resize(w, h);

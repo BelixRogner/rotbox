@@ -1,0 +1,130 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { fakePads, press, shot, state, stick } from './helpers';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+let errors: string[] = [];
+async function open(browser: Browser, path = '/', pads = 0): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await fakePads(page, pads);
+  await page.goto(path);
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  return page;
+}
+const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
+test.beforeEach(() => { errors = []; });
+test.afterEach(async ({ browser }) => { expect(errors).toEqual([]); for (const c of browser.contexts()) await c.close(); });
+
+test('two players at one screen, one with a code, one with a link', async ({ browser }) => {
+  const a = await open(browser, '/', 2);
+  await press(a, 0, 0); await press(a, 1, 0);
+  await expect(a.locator('#slots .slot.on')).toHaveCount(2);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  const code = (await a.locator('#lobbyCode').textContent())!;
+  expect(code).toMatch(/^[A-Z]{4}$/);
+
+  const b = await open(browser);
+  await b.locator('#titleList [data-i="2"]').click();
+  await b.keyboard.type(code.toLowerCase());
+  await expect(b.locator('#codeBoxes')).toHaveText(code);
+  await b.keyboard.press('Enter');
+  await mode(b).toBe('lobby');
+  await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(3);
+  await shot(a, 'lobby');
+
+  await a.locator('#lobbyList [data-i="0"]').click();
+  for (const p of [a, b]) await mode(p).toBe('game');
+  expect((await state(a)).own).toEqual([0, 1]);
+  expect((await state(b)).own).toEqual([2]);
+
+  // Everybody sees everybody move
+  const before = await state(b);
+  await stick(a, 0, -1, 0); await stick(a, 1, 0, -1);
+  await b.keyboard.down('KeyD');
+  await expect.poll(async () => before.players[0].x - (await state(b)).players[0].x).toBeGreaterThan(60);
+  await expect.poll(async () => before.players[1].y - (await state(b)).players[1].y).toBeGreaterThan(60);
+  await expect.poll(async () => (await state(a)).players[2].x - before.players[2].x).toBeGreaterThan(60);
+  await stick(a, 0, 0, 0); await stick(a, 1, 0, 0);
+  await b.keyboard.up('KeyD');
+  await b.keyboard.down('KeyJ');
+  await expect.poll(async () => (await state(a)).bullets).toBeGreaterThan(0);
+  await b.keyboard.up('KeyJ');
+  await a.waitForTimeout(400);
+  const [sa, sb] = [await state(a), await state(b)];
+  for (let i = 0; i < 3; i++) expect(Math.hypot(sa.players[i].x - sb.players[i].x, sa.players[i].y - sb.players[i].y)).toBeLessThan(6);
+
+  // A fourth player joins the running game through the link
+  const c = await open(browser, `/#${code}`);
+  await expect(c.locator('#titleList [data-i="2"]')).toContainText(code);
+  await c.locator('#titleList [data-i="2"]').click();
+  await mode(c).toBe('game');
+  expect((await state(c)).own).toEqual([3]);
+  await expect(a.locator('#players .pl')).toHaveCount(4);
+  await expect(a.locator('#players .pl.far')).toHaveCount(2);
+  await shot(a, 'online');
+  await shot(c, 'online-guest');
+
+  // The creator closes the browser: the others play on, a bot takes over
+  await a.context().close();
+  await expect.poll(async () => (await state(b)).bots).toEqual([0, 1]);
+  const time = (await state(b)).time;
+  await expect.poll(async () => (await state(b)).time).toBeGreaterThan(time + 1);
+
+  // Somebody returns with the same code and gets one of these characters back
+  const d = await open(browser, `/#${code}`);
+  await d.locator('#titleList [data-i="2"]').click();
+  await mode(d).toBe('game');
+  expect((await state(d)).own).toEqual([0]);
+  await expect.poll(async () => (await state(b)).bots).toEqual([1]);
+});
+
+test('unknown code shows an error and returns to the menu', async ({ browser }) => {
+  const p = await open(browser, '/#ZZZZ');
+  await p.locator('#titleList [data-i="2"]').click();
+  await expect(p.locator('#toasts')).toContainText('no game with this code');
+  await mode(p).toBe('title');
+});
+
+test('the code can be entered with a controller, the lobby takes more local players', async ({ browser }) => {
+  const a = await open(browser);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  const code = (await state(a)).code, letters = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+  const b = await open(browser, '/', 2);
+  await press(b, 0, 0);
+  await expect(b.locator('#slots .slot.on')).toHaveCount(1);
+  await b.locator('#titleList [data-i="2"]').click();
+  for (let i = 0; i < 4; i++) {
+    for (let n = 0; n <= letters.indexOf(code[i]!); n++) { await stick(b, 0, 0, 1); await b.waitForTimeout(40); await stick(b, 0, 0, 0); await b.waitForTimeout(40); }
+    if (i < 3) { await stick(b, 0, 1, 0); await b.waitForTimeout(40); await stick(b, 0, 0, 0); await b.waitForTimeout(40); }
+  }
+  await expect(b.locator('#codeBoxes')).toHaveText(code);
+  await press(b, 0, 0);
+  await mode(b).toBe('lobby');
+  await press(b, 1, 0); // second controller joins in the lobby
+  await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(3);
+  await expect.poll(async () => (await state(b)).own).toEqual([1, 2]);
+  await press(b, 0, 1); // the first one leaves, the second one stays
+  await expect.poll(async () => (await state(b)).own).toEqual([2]);
+});
+
+test('playing over a slow line keeps the own player steady', async ({ browser }) => {
+  const a = await open(browser, '/?lag=150&bot=1');
+  await mode(a).toBe('game');
+  await a.goto('/?lag=150');
+  await expect(a.locator('body')).toHaveClass(/loaded/);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  await a.locator('#lobbyList [data-i="0"]').click();
+  await mode(a).toBe('game');
+  await a.waitForTimeout(800);
+  const x = (await state(a)).players[0].x;
+  await a.keyboard.down('KeyD');
+  await a.waitForTimeout(110);
+  expect((await state(a)).players[0].x).toBeGreaterThan(x + 4); // moves before the server can have answered
+  await a.waitForTimeout(900);
+  await a.keyboard.up('KeyD');
+  expect((await state(a)).correction).toBeLessThan(6);
+  expect(await a.evaluate(() => (window as any).__ROTBOX__.net.rtt)).toBeGreaterThan(0.12);
+});

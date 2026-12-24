@@ -14,15 +14,15 @@ export interface Prop {
   variant: number;
 }
 
-/** Arena mit zufälligen Hindernissen, Wegfindung (Flow-Field) und Sichtlinien. */
+/** Arena with random obstacles, path finding (flow field) and line of sight. */
 export class GameMap {
   readonly solid = new Uint8Array(COLS * ROWS);
   readonly props: Prop[] = [];
   readonly lamps: { x: number; y: number }[] = [];
-  /** Entfernung jeder Kachel zum nächsten Spieler, -1 = unerreichbar */
+  /** Distance of every tile to the closest player, -1 = unreachable */
   readonly dist = new Int16Array(COLS * ROWS);
   private queue = new Int32Array(COLS * ROWS);
-  /** Ergebnis der letzten collide/steer-Aufrufe, vermeidet Objekte pro Zombie */
+  /** Result of the last collide/steer call, avoids allocating an object per zombie */
   ox = 0;
   oy = 0;
 
@@ -32,9 +32,9 @@ export class GameMap {
       const [w, h] = rng.pick(shapes);
       const c = rng.int(3, COLS - 3 - w);
       const r = rng.int(3, ROWS - 3 - h);
-      // Die Mitte bleibt frei, dort starten die Spieler.
+      // The middle stays clear, players start there.
       if (Math.abs(c + w / 2 - COLS / 2) < 5 && Math.abs(r + h / 2 - ROWS / 2) < 4) continue;
-      // Immer mindestens eine freie Kachel Abstand, so bleibt jede Stelle erreichbar.
+      // Always keep one free tile between obstacles, so every spot stays reachable.
       let free = true;
       for (let y = r - 1; y <= r + h && free; y++)
         for (let x = c - 1; x <= c + w; x++) if (this.solid[y * COLS + x]) { free = false; break; }
@@ -52,7 +52,7 @@ export class GameMap {
     return this.solid[r * COLS + c] === 1;
   }
 
-  /** Schiebt einen Kreis aus Wänden und Hindernissen, Ergebnis in ox/oy. */
+  /** Pushes a circle out of walls and obstacles, result in ox/oy. */
   collide(x: number, y: number, rad: number): void {
     x = Math.min(WORLD_W - rad, Math.max(rad, x));
     y = Math.min(WORLD_H - rad, Math.max(rad, y));
@@ -70,7 +70,7 @@ export class GameMap {
           x = nx + (dx / d) * rad;
           y = ny + (dy / d) * rad;
         } else {
-          // Mittelpunkt steckt im Hindernis: kürzester Weg hinaus
+          // Center is inside the obstacle: take the shortest way out
           const l = x - left, ri = left + TILE - x, t = y - top, b = top + TILE - y, m = Math.min(l, ri, t, b);
           if (m === l) x = left - rad;
           else if (m === ri) x = left + TILE + rad;
@@ -105,7 +105,7 @@ export class GameMap {
     }
   }
 
-  /** Nächster Wegpunkt Richtung Spieler, Ergebnis in ox/oy. */
+  /** Next waypoint towards a player, result in ox/oy. */
   steer(x: number, y: number): void {
     const c = Math.min(COLS - 1, Math.max(0, Math.floor(x / TILE))), r = Math.min(ROWS - 1, Math.max(0, Math.floor(y / TILE)));
     let best = this.dist[r * COLS + c]!, bc = c, br = r;

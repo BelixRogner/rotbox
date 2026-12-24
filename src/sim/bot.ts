@@ -2,7 +2,7 @@ import { ABILITIES, weapon } from './content';
 import { WORLD_H, WORLD_W } from './map';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, type PlayerInput, type Sim } from './sim';
 
-/** Einfacher Computerspieler für Tests, Balancing und die Demo im Hintergrund des Menüs. */
+/** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
   const p = sim.players[pid]!;
   if (!p.alive) return { mx: 0, my: 0, buttons: 0 };
@@ -16,7 +16,7 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
     const dx = s.x - p.x, dy = s.y - p.y, d = Math.hypot(dx, dy) || 1;
     if (d < 120) { fx += (-s.vy / 255) * 0.8; fy += (s.vx / 255) * 0.8; }
   }
-  // Weg von den Wänden, zurück zur Mitte
+  // Away from the walls, back to the middle
   fx += ((WORLD_W / 2 - p.x) / WORLD_W) * 0.9;
   fy += ((WORLD_H / 2 - p.y) / WORLD_H) * 0.9;
 
@@ -24,7 +24,7 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   const ranged = p.weapons.findIndex((w) => weapon(w.id).kind === 'ranged'), melee = p.weapons.findIndex((w) => weapon(w.id).kind === 'melee');
   const slot = near < 75 && melee >= 0 ? melee : ranged >= 0 ? ranged : melee;
   if (near < 480) buttons |= slot === 1 ? BTN_SECONDARY : BTN_PRIMARY;
-  // Laufrichtung ist Schussrichtung: im Wechsel ausweichen und umdrehen
+  // Moving direction is shooting direction: alternate between dodging and turning around
   const flee = near < 170 && sim.tick % 36 < 22;
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
   if (sim.tick % 6 === 0) {

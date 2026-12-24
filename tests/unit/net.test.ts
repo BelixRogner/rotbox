@@ -1,0 +1,253 @@
+import { describe, expect, it } from 'vitest';
+import { Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
+import { NetGame, type SocketHandlers } from '../../src/net/client';
+import { Writer, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage } from '../../src/net/protocol';
+import { botInput } from '../../src/sim/bot';
+import { Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+
+const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
+
+/** Server and clients in simulated time with latency and jitter. Messages stay in order like on a real WebSocket. */
+class World {
+  ms = 0;
+  room = new Room('TEST', () => 4242);
+  private queue: { at: number; n: number; fn: () => void }[] = [];
+  private n = 0;
+  private wobble = 7;
+  constructor(readonly ping: number, readonly jitter = 0) {}
+  at(ms: number, fn: () => void): void { this.queue.push({ at: ms, n: this.n++, fn }); }
+  delay(): number { this.wobble = (this.wobble * 16807) % 2147483647; return this.ping / 2 + (this.wobble / 2147483647) * this.jitter; }
+
+  client(input: (c: Client) => PlayerInput[] = (c) => c.net.own.map(() => idle)): Client {
+    const c = new Client(this, input);
+    this.clients.push(c);
+    return c;
+  }
+  clients: Client[] = [];
+  run(seconds: number, each: () => void = () => {}): void {
+    for (let i = 0; i < seconds * 60; i++) {
+      this.ms += 1000 / 60;
+      for (;;) {
+        this.queue.sort((a, b) => a.at - b.at || a.n - b.n);
+        if (!this.queue.length || this.queue[0]!.at > this.ms) break;
+        this.queue.shift()!.fn();
+      }
+      this.room.tick();
+      for (const c of this.clients) c.frame();
+      each();
+    }
+  }
+}
+
+class Client {
+  net: NetGame;
+  events: GameEvent[] = [];
+  log: string[] = [];
+  member: Member | null = null;
+  frozen = false;
+  private handlers: SocketHandlers | null = null;
+  private online = true;
+  constructor(readonly w: World, private readonly input: (c: Client) => PlayerInput[]) {
+    this.net = new NetGame((h) => this.connect(h), 'test', {
+      seats: () => {}, run: () => this.log.push('run'), notice: (k, p) => this.log.push(`${k} ${p}`), status: (s) => this.log.push(s), end: (c) => this.log.push(`end ${c}`),
+    }, () => this.w.ms, (fn, ms) => this.w.at(this.w.ms + ms, fn));
+  }
+  private connect(h: SocketHandlers) {
+    const w = this.w;
+    let open = true, up = 0, down = 0;
+    const link: Link = { backlog: 0, send: (d) => { down = Math.max(down, w.ms + w.delay()); w.at(down, () => { if (open) h.message(typeof d === 'string' ? d : d.slice().buffer); }); } };
+    if (!this.online) { w.at(w.ms + 1, () => h.close()); return { send: () => {}, close: () => {} }; }
+    this.handlers = { ...h, close: () => { open = false; h.close(); } };
+    w.at(w.ms, () => h.open());
+    return {
+      close: () => { open = false; },
+      send: (d: string | Uint8Array<ArrayBuffer>) => {
+        up = Math.max(up, w.ms + w.delay());
+        w.at(up, () => {
+          if (typeof d !== 'string') { if (this.member) w.room.input(this.member, d); return; }
+          const m = JSON.parse(d) as ClientMessage;
+          if (m.t === 'create' || m.t === 'join') { const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players); if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r; }
+          else if (m.t === 'resume') { this.member = w.room.resume(link, m.token); if (!this.member) link.send(JSON.stringify({ t: 'error', code: 'lost' })); }
+          else if (this.member) w.room.message(this.member, m);
+        });
+      },
+    };
+  }
+  cut(back = true): void { this.online = back; if (this.member) this.w.room.disconnect(this.member); this.member = null; this.handlers?.close(); }
+  frame(): void {
+    if (this.frozen) return;
+    this.net.update(TICK, () => this.input(this));
+    this.events.push(...this.net.takeEvents());
+  }
+  get me() { return this.net.sim!.players[this.net.own[0]!]!; }
+}
+
+const asBot = (c: Client) => c.net.own.map((pid) => botInput(c.net.sim!, pid));
+
+describe('Protocol', () => {
+  it('inputs survive the round trip and malformed data is rejected', () => {
+    const inputs = [{ mx: 0.5, my: -1, buttons: 5 }, { mx: 0, my: 1, ax: 0.7, ay: 0.7, buttons: 8 }].map(quantizeInput);
+    expect(decodeInput(encodeInput(77, inputs))).toEqual({ seq: 77, inputs });
+    expect(decodeInput(new Uint8Array([1, 2, 3]))).toBeNull();
+    expect(decodeInput(new Uint8Array([1, 0, 0, 0, 200]))).toBeNull();
+  });
+
+  it('snapshots describe the visible world', () => {
+    const s = new Sim(3, 2);
+    for (let i = 0; i < 900; i++) s.step(s.players.map((p) => botInput(s, p.id)));
+    const all = { l: -9e3, r: 9e3, t: -9e3, b: 9e3 }, info = { frame: 900, ack: 12, shopLeft: 0, bots: new Set([1]), own: new Set([0]), area: all };
+    const d = decodeSnapshot(encodeSnapshot(new Writer(), s, { ...info, events: s.events }));
+    expect([d.frame, d.ack, d.zn, d.wave, d.remaining]).toEqual([900, 12, s.zn, 1, s.remaining]);
+    for (let i = 0; i < s.zn; i++) { expect(d.zx[i]).toBeCloseTo(s.zx[i]!, 1); expect(d.zflags[i]! & 7).toBe(s.ztype[i]); }
+    expect(d.players[0]!.x).toBeCloseTo(s.players[0]!.x, 3);
+    expect(d.players.map((p) => p.bot)).toEqual([false, true]);
+    expect(d.events.filter((e) => e.t === 'kill').length).toBe(s.events.filter((e) => e.t === 'kill').length);
+    expect(d.events.some((e) => e.t === 'shot' && e.player === 0)).toBe(false);
+    expect(d.events.some((e) => e.t === 'shot' && e.player === 1)).toBe(true);
+  });
+
+  it('codes ignore case, spaces and unknown characters', () => {
+    expect(normalizeCode(' ab-c 1dz')).toBe('ABCD');
+  });
+});
+
+describe('Online game', () => {
+  it('two players at one screen and two remote ones share a run', () => {
+    const w = new World(60, 10), a = w.client(asBot), b = w.client(asBot), c = w.client(asBot);
+    a.net.create(2); w.run(0.3);
+    b.net.join('TEST', 1); c.net.join('TEST', 1); w.run(0.3);
+    expect([a.net.own, b.net.own, c.net.own]).toEqual([[0, 1], [2], [3]]);
+    expect(b.net.seats).toEqual(['remote', 'remote', 'here', 'remote']);
+    const late = w.client(); late.net.join('TEST', 1); w.run(0.3);
+    expect(late.log).toEqual(['end full']);
+    b.net.send({ t: 'start' });
+    w.run(8);
+    const server = w.room.sim!;
+    expect(server.players).toHaveLength(4);
+    for (const k of [a, b, c]) {
+      expect(k.log).toContain('run');
+      expect(k.net.sim!.map.props).toEqual(server.map.props);
+      for (const p of server.players) expect(Math.hypot(k.net.sim!.players[p.id]!.x - p.x, k.net.sim!.players[p.id]!.y - p.y)).toBeLessThan(60);
+      expect(k.events.some((e) => e.t === 'hit')).toBe(true);
+    }
+    expect(server.players.reduce((n, p) => n + p.kills, 0)).toBeGreaterThan(3);
+  });
+
+  it('own movement reacts immediately and matches the server exactly', () => {
+    const w = new World(160, 0);
+    let dir = 0;
+    const a = w.client(() => [{ mx: dir, my: 0, buttons: 0 }]);
+    a.net.create(1); w.run(0.4); a.net.send({ t: 'start' }); w.run(1);
+    w.room.sim!.god = true;
+    const x = a.me.x;
+    dir = 1; w.run(0.1);
+    expect(a.me.x - x).toBeGreaterThan(12); // the server has not even answered yet
+    expect(w.room.sim!.players[0]!.x).toBeLessThan(a.me.x);
+    w.run(0.6);
+    dir = 0; w.run(0.6);
+    expect(a.me.x).toBeCloseTo(w.room.sim!.players[0]!.x, 1);
+    expect(a.net.correction).toBeLessThan(1);
+    expect(a.net.rtt).toBeGreaterThan(0.15);
+  });
+
+  it('prediction stays close on a bad line', () => {
+    const w = new World(120, 60);
+    const a = w.client((c) => [{ mx: Math.sin(c.w.ms / 300), my: Math.cos(c.w.ms / 470), buttons: 1 }]);
+    a.net.create(1); w.run(0.5); a.net.send({ t: 'start' }); w.run(1);
+    let worst = 0;
+    w.run(10, () => { worst = Math.max(worst, Math.hypot(a.me.ex, a.me.ey)); });
+    expect(worst).toBeLessThan(45);
+    expect(a.net.correction).toBeLessThan(6);
+  });
+
+  it('the run goes on when the creator disconnects, and the same code brings the character back', () => {
+    const w = new World(40), a = w.client(asBot), b = w.client(asBot);
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2); a.net.send({ t: 'start' }); w.run(3);
+    w.room.sim!.god = true;
+    w.room.sim!.players[0]!.money = 321;
+    a.cut(false);
+    const t = w.room.sim!.time;
+    w.run(4);
+    expect(w.room.sim!.time - t).toBeGreaterThan(3.9);
+    expect(b.log).toContain('dropped 0');
+    expect(b.net.seats[0]).toBe('away');
+    expect(b.net.bots.has(0)).toBe(true);
+    const again = w.client(asBot); again.net.join('TEST', 1); w.run(1);
+    expect(again.net.own).toEqual([0]);
+    expect(again.me.money).toBeGreaterThanOrEqual(321);
+    expect(b.log).toContain('returned 0');
+    expect(b.net.bots.size).toBe(0);
+  });
+
+  it('reconnects by itself after a short interruption', () => {
+    const w = new World(40), a = w.client(asBot);
+    a.net.create(2); w.run(0.2); a.net.send({ t: 'start' }); w.run(2);
+    a.cut(); w.run(3);
+    expect(a.log).toEqual(['run', 'reconnecting', 'connected', 'run']);
+    expect(a.net.own).toEqual([0, 1]);
+    const x = a.me.x; w.run(1.5);
+    expect(a.me.x).not.toBe(x);
+  });
+
+  it('a hidden browser tab is played by a bot and recovers', () => {
+    const w = new World(40), a = w.client(), b = w.client();
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2); a.net.send({ t: 'start' }); w.run(1);
+    w.room.sim!.god = true;
+    a.frozen = true; w.run(5);
+    expect(b.net.bots.has(0)).toBe(true);
+    a.frozen = false; w.run(2);
+    expect(b.net.bots.has(0)).toBe(false);
+    expect(a.net.sim!.coins.length).toBe(w.room.sim!.coins.length);
+  });
+
+  it('shop: everyone buys for themselves, latecomers join, the timer ends the break', () => {
+    const w = new World(40), a = w.client(), b = w.client();
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2); a.net.send({ t: 'start' }); w.run(1);
+    const s = w.room.sim!;
+    (s as unknown as { openShop(): void }).openShop();
+    s.players[0]!.money = 100; s.players[1]!.money = 100;
+    w.run(0.5);
+    expect(a.net.sim!.phase).toBe('shop');
+    expect(a.net.sim!.players[0]!.offers).toEqual(s.players[0]!.offers);
+    a.net.send({ t: 'buy', pid: 0, index: 1, slot: 0 });
+    a.net.send({ t: 'buy', pid: 1, index: 1, slot: 0 }); // not mine, must be ignored
+    w.run(0.4);
+    expect(a.me.money).toBeLessThan(100);
+    expect(s.players[1]!.money).toBe(100);
+    expect(a.events.filter((e) => e.t === 'buy')).toHaveLength(1);
+    expect(b.events.filter((e) => e.t === 'buy')).toHaveLength(0);
+    const c = w.client(); c.net.join('TEST', 1); w.run(0.4);
+    expect(c.net.own).toEqual([2]);
+    expect(c.me.offers).toHaveLength(5);
+    expect(a.log).toContain('joined 2');
+    a.net.send({ t: 'ready', pid: 0, on: true }); w.run(0.5);
+    expect(s.phase).toBe('shop');
+    w.run(SHOP_SECONDS);
+    expect(s.wave).toBe(2);
+    expect(a.net.sim!.phase).toBe('wave');
+  });
+
+  it('leaving frees the seat, an empty room gets deleted', () => {
+    const w = new World(20), a = w.client(), b = w.client();
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 2); w.run(0.2); a.net.send({ t: 'start' }); w.run(1);
+    b.net.leave(); w.run(0.3);
+    expect(w.room.sim!.headcount).toBe(1);
+    expect(a.net.sim!.players.map((p) => p.gone)).toEqual([false, true, true]);
+    const c = w.client(); c.net.join('TEST', 1); w.run(0.3);
+    expect(c.net.own).toEqual([1]);
+    a.net.leave(); c.net.leave(); w.run(0.2);
+    expect(w.room.dead).toBe(true);
+  });
+
+  it('needs little bandwidth even with 300 zombies', () => {
+    const w = new World(40), a = w.client();
+    a.net.create(1); w.run(0.2); a.net.send({ t: 'start' }); w.run(0.5);
+    const s = w.room.sim!;
+    s.god = true;
+    for (let i = 0; i < 300; i++) s.spawnZombie(0, s.players[0]!.x + (i % 20) * 30 - 300, s.players[0]!.y + Math.floor(i / 20) * 30 - 200, 0);
+    const before = a.net.received; w.run(3);
+    const mbit = ((a.net.received - before) * 8) / 3 / 1e6;
+    console.log(`Download with 300 zombies: ${mbit.toFixed(2)} Mbit/s`);
+    expect(mbit).toBeLessThan(0.7);
+  });
+});

@@ -1,0 +1,329 @@
+/**
+ * Wire format shared by the browser and the game server.
+ * Rare messages (lobby, shop, inventories) are JSON text frames. Inputs and snapshots are compact binary frames.
+ */
+import { ABILITIES, WEAPONS, type AbilityId, type WeaponId } from '../sim/content';
+import type { Coin, GameEvent, Phase, Player, PlayerInput, Sim } from '../sim/sim';
+
+/** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
+export const SNAPSHOT_TICKS = 3;
+export const MAX_PLAYERS = 4;
+export const CODE_LENGTH = 4;
+/** No letters that are easily mixed up */
+export const CODE_ALPHABET = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+export const normalizeCode = (s: string) => [...s.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('').slice(0, CODE_LENGTH);
+
+export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';
+
+/** Player data that changes rarely. Sent as JSON only when it differs from the last version. */
+export type SlowState = Pick<Player, 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage'>;
+export function slowState(p: Player, withScore: boolean): SlowState {
+  return {
+    weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready,
+    kills: withScore ? p.kills : 0, damage: withScore ? Math.round(p.damage) : 0,
+  };
+}
+
+export type Seat = 'here' | 'remote' | 'away' | 'empty';
+
+export type ClientMessage =
+  | { t: 'create'; players: number; build: string }
+  | { t: 'join'; code: string; players: number; build: string }
+  | { t: 'resume'; token: string; build: string }
+  | { t: 'add' }
+  | { t: 'drop'; pid: number }
+  | { t: 'start' }
+  | { t: 'buy'; pid: number; index: number; slot: 0 | 1 }
+  | { t: 'reroll'; pid: number }
+  | { t: 'ready'; pid: number; on: boolean }
+  | { t: 'leave' };
+
+export type ServerMessage =
+  | { t: 'room'; code: string; token: string }
+  /** seats[pid], own lists the player ids that belong to the receiver in the order of its devices */
+  | { t: 'seats'; seats: Seat[]; own: number[]; running: boolean }
+  | { t: 'run'; seed: number; count: number; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
+  | { t: 'player'; pid: number; s: SlowState }
+  | { t: 'notice'; kind: 'joined' | 'left' | 'dropped' | 'returned'; pid: number }
+  | { t: 'error'; code: ErrorCode };
+
+// ── Binary helpers ─────────────────────────────────────────────────
+
+const POS = 25; // world units are sent in steps of 1/25
+const TAU = Math.PI * 2;
+
+export class Writer {
+  private buf = new Uint8Array(32768);
+  private view = new DataView(this.buf.buffer);
+  pos = 0;
+  private need(n: number): void {
+    if (this.pos + n <= this.buf.length) return;
+    const next = new Uint8Array(this.buf.length * 2);
+    next.set(this.buf);
+    this.buf = next;
+    this.view = new DataView(next.buffer);
+  }
+  u8(v: number): void { this.need(1); this.view.setUint8(this.pos, v); this.pos += 1; }
+  i8(v: number): void { this.need(1); this.view.setInt8(this.pos, v); this.pos += 1; }
+  u16(v: number): void { this.need(2); this.view.setUint16(this.pos, v, true); this.pos += 2; }
+  u32(v: number): void { this.need(4); this.view.setUint32(this.pos, v, true); this.pos += 4; }
+  f32(v: number): void { this.need(4); this.view.setFloat32(this.pos, v, true); this.pos += 4; }
+  coord(v: number): void { this.u16(Math.min(65535, Math.max(0, Math.round(v * POS)))); }
+  angle(a: number): void { this.u16(Math.round((((a % TAU) + TAU) % TAU) / TAU * 65535)); }
+  /** Overwrites a count that was only known later */
+  patch16(at: number, v: number): void { this.view.setUint16(at, v, true); }
+  bytes(): Uint8Array<ArrayBuffer> { return this.buf.slice(0, this.pos); }
+}
+
+export class Reader {
+  private view: DataView;
+  pos = 0;
+  constructor(data: Uint8Array | ArrayBuffer) {
+    this.view = data instanceof ArrayBuffer ? new DataView(data) : new DataView(data.buffer, data.byteOffset, data.byteLength);
+  }
+  get left(): number { return this.view.byteLength - this.pos; }
+  u8(): number { return this.view.getUint8(this.pos++); }
+  i8(): number { return this.view.getInt8(this.pos++); }
+  u16(): number { const v = this.view.getUint16(this.pos, true); this.pos += 2; return v; }
+  u32(): number { const v = this.view.getUint32(this.pos, true); this.pos += 4; return v; }
+  f32(): number { const v = this.view.getFloat32(this.pos, true); this.pos += 4; return v; }
+  coord(): number { return this.u16() / POS; }
+  angle(): number { const a = (this.u16() / 65535) * TAU; return a > Math.PI ? a - TAU : a; }
+}
+
+// ── Inputs ─────────────────────────────────────────────────────────
+
+const q = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 127);
+
+/** Rounds an input exactly like the wire does, so that prediction and server calculate the same thing. */
+export function quantizeInput(i: PlayerInput): PlayerInput {
+  const out: PlayerInput = { mx: q(i.mx) / 127, my: q(i.my) / 127, buttons: i.buttons & 15 };
+  if (i.ax !== undefined && i.ay !== undefined) { out.ax = q(i.ax) / 127; out.ay = q(i.ay) / 127; }
+  return out;
+}
+
+export function encodeInput(seq: number, inputs: readonly PlayerInput[]): Uint8Array<ArrayBuffer> {
+  const w = new Writer();
+  w.u32(seq);
+  w.u8(inputs.length);
+  for (const i of inputs) {
+    const aim = i.ax !== undefined && i.ay !== undefined;
+    w.i8(q(i.mx)); w.i8(q(i.my));
+    w.u8((i.buttons & 15) | (aim ? 16 : 0));
+    if (aim) { w.i8(q(i.ax!)); w.i8(q(i.ay!)); }
+  }
+  return w.bytes();
+}
+
+/** Returns null for malformed data. */
+export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInput[] } | null {
+  try {
+    const r = new Reader(data), seq = r.u32(), n = r.u8(), inputs: PlayerInput[] = [];
+    if (n > MAX_PLAYERS) return null;
+    for (let k = 0; k < n; k++) {
+      const mx = r.i8() / 127, my = r.i8() / 127, b = r.u8(), i: PlayerInput = { mx, my, buttons: b & 15 };
+      if (b & 16) { i.ax = r.i8() / 127; i.ay = r.i8() / 127; }
+      inputs.push(i);
+    }
+    return { seq, inputs };
+  } catch {
+    return null;
+  }
+}
+
+// ── Events ─────────────────────────────────────────────────────────
+
+const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
+const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
+/** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over'] as const;
+
+function writeEvent(w: Writer, e: GameEvent): boolean {
+  const type = (EVENTS as readonly string[]).indexOf(e.t);
+  if (type < 0) return false;
+  w.u8(type);
+  switch (e.t) {
+    case 'shot': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.i8(e.player); break;
+    case 'swing': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.u8(Math.min(255, e.hits)); break;
+    case 'kill': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(e.type); w.u16(Math.min(65535, e.force)); break;
+    case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
+    case 'spit': case 'splash': w.coord(e.x); w.coord(e.y); break;
+    case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
+    case 'down': case 'dash': w.u8(e.player); break;
+    case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
+    case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
+    case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); break;
+    case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
+    case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
+    case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
+    case 'cleared': w.u16(e.n); break;
+    case 'buy': w.u8(e.player); w.u8(e.ok ? 1 : 0); break;
+  }
+  return true;
+}
+
+function readEvent(r: Reader): GameEvent {
+  const t = EVENTS[r.u8()];
+  switch (t) {
+    case 'shot': return { t, x: r.coord(), y: r.coord(), a: r.angle(), weapon: WEAPON_IDS[r.u8()]!, player: r.i8() };
+    case 'swing': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]!, hits: r.u8() };
+    case 'kill': return { t, x: r.coord(), y: r.coord(), a: r.angle(), type: r.u8(), force: r.u16() };
+    case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };
+    case 'spit': case 'splash': return { t, x: r.coord(), y: r.coord() };
+    case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
+    case 'down': case 'dash': return { t, player: r.u8() };
+    case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
+    case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
+    case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord() };
+    case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
+    case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
+    case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
+    case 'cleared': return { t, n: r.u16() };
+    case 'shop': case 'over': return { t };
+    case 'buy': return { t, player: r.u8(), ok: r.u8() === 1 };
+    default: throw new Error('Unknown event');
+  }
+}
+
+// ── Snapshots ──────────────────────────────────────────────────────
+
+const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'rage', 'invuln', 'using', 'swap', 'money'] as const;
+
+/** Everything needed to continue calculating a player's movement exactly where the server is */
+export interface FastState extends Record<(typeof FAST)[number], number> {
+  weaponCd: [number, number];
+  abilityCd: [number, number];
+  buttons: number;
+  alive: boolean;
+  gone: boolean;
+  moving: boolean;
+  bot: boolean;
+  active: 0 | 1;
+}
+
+export interface Snapshot {
+  /** Server time in ticks. Keeps running in the shop. */
+  frame: number;
+  /** Last own input the server has used */
+  ack: number;
+  phase: Phase;
+  wave: number;
+  remaining: number;
+  time: number;
+  shopLeft: number;
+  players: FastState[];
+  zn: number;
+  zid: Uint16Array; zx: Float32Array; zy: Float32Array; zrot: Float32Array;
+  /** type | state << 3 | stunned << 5 | flash << 6 */
+  zflags: Uint8Array;
+  /** walk phase | rise << 2 */
+  zanim: Uint8Array;
+  index: Map<number, number>;
+  boss: Map<number, number>;
+  shots: { x: number; y: number; vx: number; vy: number }[];
+  barrels: { x: number; y: number }[];
+  turrets: { x: number; y: number; face: number; life: number }[];
+  events: GameEvent[];
+}
+
+export interface SnapshotInfo {
+  frame: number;
+  ack: number;
+  shopLeft: number;
+  /** Only zombies and effects inside this area are sent */
+  area: { l: number; r: number; t: number; b: number };
+  bots: ReadonlySet<number>;
+  events: readonly GameEvent[];
+  own: ReadonlySet<number>;
+}
+
+const PREDICTED = new Set(['shot', 'swing', 'dash', 'ability']);
+
+export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
+  const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;
+  w.pos = 0;
+  w.u32(info.frame); w.u32(info.ack);
+  w.u8(PHASES.indexOf(sim.phase)); w.u16(sim.wave); w.u16(Math.min(65535, sim.remaining)); w.f32(sim.time); w.u8(info.shopLeft);
+
+  w.u8(sim.players.length);
+  for (const p of sim.players) {
+    for (const k of FAST) w.f32(p[k]);
+    w.f32(p.weaponCd[0]); w.f32(p.weaponCd[1]); w.f32(p.abilityCd[0]); w.f32(p.abilityCd[1]);
+    w.u8(p.buttons | (p.alive ? 16 : 0) | (p.gone ? 32 : 0) | (p.moving ? 64 : 0) | (p.active ? 128 : 0));
+    w.u8(info.bots.has(p.id) ? 1 : 0);
+  }
+
+  const at = w.pos, bosses: number[] = [];
+  let n = 0;
+  w.u16(0);
+  for (let i = 0; i < sim.zn; i++) {
+    const boss = sim.ztype[i] === 5;
+    if (!boss && !inside(sim.zx[i]!, sim.zy[i]!)) continue;
+    n++;
+    w.u16(sim.zid[i]! & 0xffff); w.coord(sim.zx[i]!); w.coord(sim.zy[i]!);
+    w.u8(Math.round((((sim.zrot[i]! % TAU) + TAU) % TAU) / TAU * 256) & 255);
+    w.u8(sim.ztype[i]! | (sim.zstate[i]! << 3) | (sim.zstun[i]! > 0 ? 32 : 0) | (sim.zflash[i]! > 0 ? 64 : 0));
+    w.u8(((sim.zwalk[i]! | 0) & 3) | (Math.min(63, Math.max(0, Math.ceil(sim.zrise[i]! * 30))) << 2));
+    if (boss) bosses.push(i);
+  }
+  w.patch16(at, n);
+  w.u8(bosses.length);
+  for (const i of bosses) { w.u16(sim.zid[i]! & 0xffff); w.u16(Math.round(Math.max(0, sim.zhp[i]! / sim.zmax[i]!) * 65535)); }
+
+  const shots = sim.shots.filter((s) => inside(s.x, s.y)).slice(0, 255);
+  w.u8(shots.length);
+  for (const s of shots) { w.coord(s.x); w.coord(s.y); w.f32(s.vx); w.f32(s.vy); }
+  w.u8(Math.min(255, sim.barrels.length));
+  for (const o of sim.barrels.slice(0, 255)) { w.coord(o.x); w.coord(o.y); }
+  w.u8(Math.min(255, sim.turrets.length));
+  for (const o of sim.turrets.slice(0, 255)) { w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil(o.life * 10)); }
+
+  const evAt = w.pos;
+  let ev = 0;
+  w.u16(0);
+  for (const e of info.events) {
+    // Own actions were already shown by the prediction
+    if (PREDICTED.has(e.t) && info.own.has((e as { player: number }).player)) continue;
+    if (e.t === 'buy' && !info.own.has(e.player)) continue;
+    // Coins must always arrive, everything else that is out of sight does not matter
+    if ('x' in e && e.t !== 'drop' && e.t !== 'coin' && e.t !== 'explosion' && !inside(e.x, e.y)) continue;
+    if (writeEvent(w, e)) ev++;
+  }
+  w.patch16(evAt, ev);
+  return w.bytes();
+}
+
+export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
+  const r = new Reader(data);
+  const frame = r.u32(), ack = r.u32(), phase = PHASES[r.u8()]!, wave = r.u16(), remaining = r.u16(), time = r.f32(), shopLeft = r.u8();
+  const players: FastState[] = [];
+  for (let n = r.u8(); n > 0; n--) {
+    const f = {} as FastState;
+    for (const k of FAST) f[k] = r.f32();
+    f.weaponCd = [r.f32(), r.f32()];
+    f.abilityCd = [r.f32(), r.f32()];
+    const b = r.u8();
+    f.buttons = b & 15; f.alive = !!(b & 16); f.gone = !!(b & 32); f.moving = !!(b & 64); f.active = b & 128 ? 1 : 0;
+    f.bot = r.u8() === 1;
+    players.push(f);
+  }
+  const zn = r.u16();
+  const s: Snapshot = {
+    frame, ack, phase, wave, remaining, time, shopLeft, players, zn,
+    zid: new Uint16Array(zn), zx: new Float32Array(zn), zy: new Float32Array(zn), zrot: new Float32Array(zn), zflags: new Uint8Array(zn), zanim: new Uint8Array(zn),
+    index: new Map(), boss: new Map(), shots: [], barrels: [], turrets: [], events: [],
+  };
+  for (let i = 0; i < zn; i++) {
+    s.index.set((s.zid[i] = r.u16()), i);
+    s.zx[i] = r.coord(); s.zy[i] = r.coord();
+    s.zrot[i] = (r.u8() / 256) * TAU;
+    s.zflags[i] = r.u8(); s.zanim[i] = r.u8();
+  }
+  for (let n = r.u8(); n > 0; n--) { const id = r.u16(); s.boss.set(id, r.u16() / 65535); }
+  for (let n = r.u8(); n > 0; n--) s.shots.push({ x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32() });
+  for (let n = r.u8(); n > 0; n--) s.barrels.push({ x: r.coord(), y: r.coord() });
+  for (let n = r.u8(); n > 0; n--) s.turrets.push({ x: r.coord(), y: r.coord(), face: r.angle(), life: r.u8() / 10 });
+  for (let n = r.u16(); n > 0; n--) s.events.push(readEvent(r));
+  return s;
+}

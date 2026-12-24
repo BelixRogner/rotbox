@@ -1,6 +1,7 @@
+import { t } from './i18n';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
-/** Beschriftung der vier Aktionstasten: Primärwaffe, Sekundärwaffe, Fähigkeit 1, Fähigkeit 2 */
+/** Labels of the four action buttons: primary weapon, secondary weapon, ability 1, ability 2 */
 export type Labels = readonly [string, string, string, string];
 
 export interface MenuInput {
@@ -12,12 +13,12 @@ const START = 16;
 
 export abstract class Device {
   abstract readonly id: string;
-  abstract readonly name: string;
+  abstract get name(): string;
   abstract readonly labels: Labels;
   protected mx = 0;
   protected my = 0;
   protected buttons = 0;
-  /** Kurze Tipper zwischen zwei Simulationsschritten gehen nicht verloren */
+  /** Keeps short taps between two simulation steps from getting lost */
   private latch = 0;
   private menuPrev = 0;
   private dirPrev = '';
@@ -37,7 +38,7 @@ export abstract class Device {
     return { mx: this.mx, my: this.my, buttons: b & 15 };
   }
 
-  /** Einmal pro Bild aufrufen: liefert nur neue Tastendrücke, Richtungen mit Wiederholung. */
+  /** Call once per frame: returns new button presses only, directions repeat when held. */
   menu(now: number): MenuInput {
     const hit = this.buttons & ~this.menuPrev;
     this.menuPrev = this.buttons;
@@ -54,11 +55,11 @@ export abstract class Device {
   }
 
   private startPrev = false;
-  /** Neuer Druck auf Start/Esc während des Spiels */
+  /** New press of Start/Esc during the game */
   startPressed(): boolean {
     const on = !!(this.buttons & START), hit = on && !this.startPrev;
     this.startPrev = on;
-    // Das Pausenmenü soll denselben Druck nicht noch einmal sehen
+    // The menu must not see the same press again
     if (hit) this.menuPrev = this.buttons;
     return hit;
   }
@@ -74,7 +75,8 @@ class Keyboard extends Device {
   private diagX = 0;
   private diagY = 0;
   private diagT = 0;
-  constructor(readonly id: string, readonly name: string, private readonly map: KeyMap, readonly labels: Labels) { super(); }
+  constructor(readonly id: 'kb1' | 'kb2', private readonly map: KeyMap, readonly labels: Labels) { super(); }
+  get name(): string { return t.devices[this.id]; }
   protected read(): void {
     const on = (k: string) => held.has(k) || tapped.has(k);
     this.mx = (held.has(this.map.right) ? 1 : 0) - (held.has(this.map.left) ? 1 : 0);
@@ -86,21 +88,20 @@ class Keyboard extends Device {
   }
   override consume(): PlayerInput {
     const f = super.consume();
-    // Beim Loslassen einer Diagonale gehen nie beide Tasten gleichzeitig hoch. Kurz die Schräge halten,
-    // sonst springt die Schussrichtung ungewollt zurück auf gerade.
+    // Two keys are never released at exactly the same time. Hold the diagonal for a moment,
+    // otherwise the aim snaps back to a straight direction.
     if (!(f.mx && f.my) && performance.now() - this.diagT < 70) { f.ax = this.diagX; f.ay = this.diagY; }
     return f;
   }
 }
 
-class Pad extends Device {
+export class Pad extends Device {
   readonly id: string;
-  readonly name: string;
   readonly labels: Labels;
+  get name(): string { return t.devices.pad(this.index + 1); }
   constructor(readonly index: number, pad: Gamepad) {
     super();
     this.id = `pad${index}`;
-    this.name = `Controller ${index + 1}`;
     const sony = /054c|playstation|dualshock|dualsense/i.test(pad.id);
     this.labels = sony ? ['✕', '□', '○', '△'] : ['A', 'X', 'B', 'Y'];
   }
@@ -113,7 +114,7 @@ class Pad extends Device {
     if (len > dead) { const s = Math.min(1, (len - dead) / (0.92 - dead)) / len; this.mx = x * s; this.my = y * s; }
     const on = (i: number) => !!p.buttons[i]?.pressed;
     let dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
-    // Ohne Standard-Belegung meldet z. B. Firefox unter Linux das Steuerkreuz als Achsen
+    // Without the standard mapping, e.g. Firefox on Linux reports the d-pad as axes
     if (p.mapping !== 'standard' && p.axes.length >= 8) { dx = Math.round(p.axes[6]!); dy = Math.round(p.axes[7]!); }
     if (dx || dy) { const l = Math.hypot(dx, dy); this.mx = dx / l; this.my = dy / l; }
     if (on(0)) this.buttons |= BTN_PRIMARY;
@@ -134,14 +135,15 @@ const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.righ
 
 export class Inputs {
   readonly devices: Device[] = [
-    new Keyboard('kb1', 'Tastatur WASD', KEYS1, ['J', 'K', 'L', 'I']),
-    new Keyboard('kb2', 'Tastatur Pfeile', KEYS2, ['Num 1', 'Num 2', 'Num 3', 'Num 5']),
+    new Keyboard('kb1', KEYS1, ['J', 'K', 'L', 'I']),
+    new Keyboard('kb2', KEYS2, ['Num 1', 'Num 2', 'Num 3', 'Num 5']),
   ];
   onKey: (code: string) => void = () => {};
 
   constructor() {
     addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Typing a game code must not move anybody
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       if (USED.has(e.code) || e.code === 'F3') e.preventDefault();
       if (e.repeat) return;
       held.add(e.code);

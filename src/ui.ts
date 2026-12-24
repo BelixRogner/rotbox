@@ -1,8 +1,10 @@
-import type { Device, MenuInput } from './input';
+import { t } from './i18n';
+import type { Device, Labels, MenuInput } from './input';
+import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, RARITY_LABEL, STAT_LABEL, STAT_PERCENT, abilityCooldown, isBossWave, weapon,
-  weaponTierFactor, type Stats, type WeaponId,
+  ABILITIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, STAT_PERCENT, abilityCooldown, isBossWave, weapon, weaponTierFactor,
+  type ItemId, type Stats, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
 
@@ -10,15 +12,26 @@ const $ = (id: string) => document.getElementById(id)!;
 const roman = (n: number) => ['', 'I', 'II', 'III', 'IV'][n] ?? String(n);
 const key = (l: string) => `<kbd>${l}</kbd>`;
 const kindIcon = (id: WeaponId) => (weapon(id).kind === 'melee' ? '🗡️' : '🔫');
-const sign = (k: keyof Stats, v: number) => `${v > 0 ? '+' : ''}${Number(v.toFixed(1)).toLocaleString('de-DE')}${STAT_PERCENT.has(k) ? ' %' : ''}`;
+const num = (v: number, digits = 1) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
+const sign = (k: keyof Stats, v: number) => `${v > 0 ? '+' : ''}${num(v)}${STAT_PERCENT.has(k) ? (t.locale.startsWith('de') ? ' %' : '%') : ''}`;
 
-export type Screen = 'title' | 'game' | 'shop' | 'pause' | 'over';
+export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'over';
 
-/** Alle Menüs und Anzeigen als HTML über dem Spielfeld. Bedienbar mit jedem Controller, Tastatur und Maus. */
+/** Where shop actions go: straight into the local simulation or to the server */
+export interface ShopActions {
+  buy(pid: number, index: number, slot: 0 | 1): void;
+  reroll(pid: number): void;
+  ready(pid: number, on: boolean): void;
+}
+
+/** A player at this screen and the device that controls it */
+export interface LocalPlayer { pid: number; device: Device }
+
+/** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
-  private cursor: number[] = [];
-  private shopHtml: string[] = [];
-  private hudParts: { hp: HTMLElement; hpText: HTMLElement; money: HTMLElement; cells: HTMLElement[]; cds: HTMLElement[]; root: HTMLElement }[] = [];
+  private cursor = new Map<number, number>();
+  private shopHtml = new Map<number, string>();
+  private hudParts = new Map<number, { hp: HTMLElement; hpText: HTMLElement; money: HTMLElement | null; cells: HTMLElement[]; cds: HTMLElement[]; root: HTMLElement }>();
   private hudKey = '';
   private bannerTimer = 0;
   menuIndex = 0;
@@ -29,20 +42,10 @@ export class Ui {
     this.menuIndex = 0;
   }
 
-  // ── Lobby ────────────────────────────────────────────────────────
-
-  lobby(joined: readonly Device[], devices: readonly Device[], best: number): void {
-    const slots = [0, 1, 2, 3].map((i) => {
-      const d = joined[i];
-      return d
-        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>Spieler ${i + 1}</b><span>${d.name}</span><small>${key(d.labels[2])} verlassen</small></div>`
-        : `<div class="slot"><b>Frei</b><span>${key('A')} auf dem Controller<br>${key('J')} oder ${key('Num 1')} auf der Tastatur</span></div>`;
-    }).join('');
-    const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
-    this.set('slots', slots);
-    this.set('padinfo', pads ? `${pads} Controller erkannt` : 'Controller? Einmal eine Taste drücken, dann erkennt ihn der Browser.');
-    this.set('best', best ? `Bestleistung: Welle ${best}` : '');
-    ($('startBtn') as HTMLButtonElement).disabled = joined.length === 0;
+  /** Forget cached HTML after a change of language */
+  refresh(): void {
+    this.hudKey = '';
+    this.shopHtml.clear();
   }
 
   private set(id: string, html: string): void {
@@ -52,36 +55,92 @@ export class Ui {
     e.innerHTML = html;
   }
 
-  // ── Anzeige im Spiel ─────────────────────────────────────────────
+  /** Vertical menu. The entry at menuIndex is highlighted. */
+  list(id: string, entries: readonly string[]): void {
+    this.set(id, entries.map((e, i) => `<button class="${i === this.menuIndex ? 'cur' : ''}" data-i="${i}">${e}</button>`).join(''));
+  }
 
-  hud(sim: Sim, devices: readonly Device[]): void {
-    const k = sim.players.map((p) => `${p.weapons.map((w) => w.id + w.tier)}|${p.abilities.map((a) => a.id + a.tier)}`).join(';') + devices.map((d) => d.id);
+  toast(message: string, bad = false): void {
+    const e = document.createElement('div');
+    e.textContent = message;
+    if (bad) e.className = 'bad';
+    $('toasts').append(e);
+    setTimeout(() => e.remove(), bad ? 6000 : 3500);
+  }
+
+  status(message: string | null): void {
+    const e = $('netStatus');
+    e.hidden = message === null;
+    text(e, message ?? '');
+  }
+
+  // ── Title and lobby ──────────────────────────────────────────────
+
+  title(joined: readonly Device[], devices: readonly Device[], best: number, entries: readonly string[]): void {
+    this.set('slots', [0, 1, 2, 3].map((i) => {
+      const d = joined[i];
+      return d
+        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${d.name}</span><small>${key(d.labels[2])} ${t.title.leave}</small></div>`
+        : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), key('J'), key('Num 1'))}</span></div>`;
+    }).join(''));
+    const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
+    text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);
+    text($('best'), best ? t.title.best(best) : '');
+    this.list('titleList', entries);
+  }
+
+  code(letters: string, cursor: number): void {
+    this.set('codeBoxes', Array.from({ length: CODE_LENGTH }, (_, i) => `<i class="${i === cursor ? 'cur' : ''}">${letters[i] ?? ''}</i>`).join(''));
+  }
+
+  lobby(code: string, seats: readonly Seat[], locals: readonly LocalPlayer[], entries: readonly string[]): void {
+    text($('lobbyCode'), code);
+    this.set('lobbySeats', seats.slice(0, 4).map((s, i) => {
+      if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint(key('A'))}</span></div>`;
+      const d = locals.find((l) => l.pid === i)?.device;
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${d ? `<small>${d.name}</small>` : ''}</div>`;
+    }).join(''));
+    this.list('lobbyList', entries);
+  }
+
+  // ── HUD ──────────────────────────────────────────────────────────
+
+  hud(sim: Sim, locals: readonly LocalPlayer[], bots: ReadonlySet<number>): void {
+    const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
+    // Own players first
+    const list = sim.players.filter((p) => !p.gone).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
+    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${bots.has(p.id)}`)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
-      $('players').innerHTML = sim.players.map((p, i) => {
-        const l = devices[i]?.labels ?? ['', '', '', ''];
+      $('players').innerHTML = list.map((p) => {
+        const l = labels.get(p.id), bar = '<div class="bar"><i></i><span></span></div>';
+        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}</div>${bots.has(p.id) ? `<small>${t.hud.bot}</small>` : ''}</div>`;
         const cell = (icon: string, name: string, tier: number, lab: string) => `<div class="cell"><i class="cd"></i><em>${icon}</em><span>${name}${tier > 1 ? ` ${roman(tier)}` : ''}</span>${key(lab)}</div>`;
-        return `<div class="pl" style="--c:${PLAYER_CSS[i]}"><div class="top"><b>S${i + 1}</b><div class="bar"><i></i><span></span></div><u></u></div><div class="cells">${
-          p.weapons.map((w, n) => cell(kindIcon(w.id), weapon(w.id).name, w.tier, l[n]!)).join('')}${
-          p.abilities.map((a, n) => cell(ABILITIES[a.id].icon, ABILITIES[a.id].name, a.tier, l[n + 2]!)).join('')}</div></div>`;
+        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}<u></u></div><div class="cells">${
+          p.weapons.map((w, n) => cell(kindIcon(w.id), t.weapons[w.id].name, w.tier, l[n]!)).join('')}${
+          p.abilities.map((a, n) => cell(ABILITIES[a.id].icon, t.abilities[a.id].name, a.tier, l[n + 2]!)).join('')}</div></div>`;
       }).join('');
-      this.hudParts = [...$('players').children].map((r) => ({
-        root: r as HTMLElement, hp: r.querySelector('.bar i')!, hpText: r.querySelector('.bar span')!, money: r.querySelector('u')!,
-        cells: [...r.querySelectorAll<HTMLElement>('.cell')], cds: [...r.querySelectorAll<HTMLElement>('.cd')],
+      this.hudParts = new Map(list.map((p, i) => {
+        const r = $('players').children[i] as HTMLElement;
+        return [p.id, {
+          root: r, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u'),
+          cells: [...r.querySelectorAll<HTMLElement>('.cell')], cds: [...r.querySelectorAll<HTMLElement>('.cd')],
+        }];
       }));
     }
-    sim.players.forEach((p, i) => {
-      const h = this.hudParts[i]!;
+    for (const p of list) {
+      const h = this.hudParts.get(p.id)!;
       h.root.classList.toggle('dead', !p.alive);
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
-      h.hp.style.transform = `scaleX(${Math.max(0, p.hp / p.stats.maxHp)})`;
-      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : 'Gefallen, zurück nach der Welle');
+      h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
+      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? t.hud.down : '✖');
+      if (!h.money) continue;
       text(h.money, `${Math.floor(p.money)} 🪙`);
-      p.abilities.forEach((a, n) => { h.cds[n + 2]!.style.transform = `scaleY(${p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown)})`; });
+      p.abilities.forEach((a, n) => { h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`; });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active));
-    });
-    text($('wave'), `Welle ${sim.wave}`);
-    text($('left'), sim.phase === 'cleared' ? 'Geschafft!' : `${sim.remaining} übrig`);
+    }
+    text($('wave'), t.hud.wave(sim.wave));
+    text($('left'), sim.phase === 'cleared' ? t.hud.cleared : t.hud.left(sim.remaining));
   }
 
   banner(title: string, sub: string): void {
@@ -96,114 +155,120 @@ export class Ui {
 
   // ── Shop ─────────────────────────────────────────────────────────
 
-  openShop(sim: Sim): void {
-    this.cursor = sim.players.map(() => 1);
-    this.shopHtml = [];
-    $('shopCols').innerHTML = sim.players.map((_, i) => `<section class="col" data-p="${i}" style="--c:${PLAYER_CSS[i]}"></section>`).join('');
-    $('shopCols').dataset.n = String(sim.players.length);
-    text($('shopTitle'), `Welle ${sim.wave} überstanden`);
-    text($('shopSub'), isBossWave(sim.wave + 1) ? 'Als Nächstes: Der Kasten. Rüste dich gut.' : `Als Nächstes: Welle ${sim.wave + 1}`);
+  openShop(locals: readonly LocalPlayer[]): void {
+    this.cursor = new Map(locals.map((l) => [l.pid, 1]));
+    this.shopHtml.clear();
+    $('shopCols').innerHTML = locals.map((l) => `<section class="col" data-p="${l.pid}" style="--c:${PLAYER_CSS[l.pid]}"></section>`).join('');
   }
 
-  /** Zeilen: 0-4 Angebote, 5 neu würfeln, 6 bereit */
-  shopInput(sim: Sim, pid: number, m: MenuInput): void {
+  /** Rows: 0-4 offers, 5 reroll, 6 ready */
+  shopInput(sim: Sim, pid: number, m: MenuInput, act: ShopActions): void {
     const p = sim.players[pid]!;
     if (p.ready) {
-      if (m.back || m.confirm) { sim.setReady(pid, false); this.sound('move'); }
+      if (m.back || m.confirm) { act.ready(pid, false); this.sound('move'); }
       return;
     }
-    const last = p.offers.length + 1;
-    let c = this.cursor[pid]!;
+    const last = p.offers.length + 1, before = this.cursor.get(pid) ?? 1;
+    let c = before;
     if (m.up) c = c === 0 ? last : c - 1;
     if (m.down) c = c === last ? 0 : c + 1;
-    if (c !== this.cursor[pid]) { this.cursor[pid] = c; this.sound('move'); }
-    if (m.confirm) this.act(sim, pid, c, 0);
-    else if (m.alt) this.act(sim, pid, c, 1);
-    else if (m.extra) sim.reroll(pid);
-    else if (m.back) this.cursor[pid] = last;
+    if (c !== before) { this.cursor.set(pid, c); this.sound('move'); }
+    if (m.confirm) this.act(p, c, 0, act);
+    else if (m.alt) this.act(p, c, 1, act);
+    else if (m.extra) act.reroll(pid);
+    else if (m.back) this.cursor.set(pid, last);
   }
 
-  private act(sim: Sim, pid: number, row: number, slot: 0 | 1): void {
-    const n = sim.players[pid]!.offers.length;
-    if (row < n) sim.buy(pid, row, slot);
-    else if (row === n) sim.reroll(pid);
-    else { this.sound('ok'); sim.setReady(pid, true); }
+  private act(p: Player, row: number, slot: 0 | 1, act: ShopActions): void {
+    const n = p.offers.length;
+    if (row < n) act.buy(p.id, row, slot);
+    else if (row === n) act.reroll(p.id);
+    else { this.sound('ok'); act.ready(p.id, true); }
   }
 
-  shopClick(sim: Sim, target: HTMLElement): void {
+  shopClick(sim: Sim, target: HTMLElement, act: ShopActions): void {
     const row = target.closest<HTMLElement>('[data-row]'), col = target.closest<HTMLElement>('[data-p]');
     if (!row || !col) return;
-    const pid = Number(col.dataset.p), r = Number(row.dataset.row);
-    if (sim.players[pid]!.ready) { sim.setReady(pid, false); return; }
-    this.cursor[pid] = r;
-    const slot = target.closest<HTMLElement>('[data-slot]')?.dataset.slot;
-    const o = sim.players[pid]!.offers[r];
-    // Neue Waffen und Fähigkeiten brauchen eine Platzwahl, der erste Klick wählt nur aus
-    if (o && needsSlot(o, sim.players[pid]!) && slot === undefined) return;
-    this.act(sim, pid, r, slot === '1' ? 1 : 0);
+    const pid = Number(col.dataset.p), r = Number(row.dataset.row), p = sim.players[pid]!;
+    if (p.ready) { act.ready(pid, false); return; }
+    this.cursor.set(pid, r);
+    const slot = target.closest<HTMLElement>('[data-slot]')?.dataset.slot, o = p.offers[r];
+    // New weapons and abilities need a slot, so the first click only selects
+    if (o && needsSlot(o, p) && slot === undefined) return;
+    this.act(p, r, slot === '1' ? 1 : 0, act);
   }
 
-  shop(sim: Sim, devices: readonly Device[]): void {
-    sim.players.forEach((p, i) => {
-      const html = this.column(sim, p, devices[i]?.labels ?? ['', '', '', ''], this.cursor[i]!);
-      if (html === this.shopHtml[i]) return;
-      this.shopHtml[i] = html;
-      const el = $('shopCols').children[i] as HTMLElement;
+  shop(sim: Sim, locals: readonly LocalPlayer[], secondsLeft: number): void {
+    text($('shopTitle'), t.shop.title(sim.wave));
+    text($('shopSub'), `${isBossWave(sim.wave + 1) ? t.shop.nextBoss : t.shop.next(sim.wave + 1)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
+    const others = sim.players.filter((p) => !p.gone && !locals.some((l) => l.pid === p.id));
+    this.set('shopTeam', others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${t.hud.player(p.id + 1)} ${p.ready ? '✓' : '…'}</span>`).join(''));
+    locals.forEach(({ pid, device }, i) => {
+      const p = sim.players[pid], el = $('shopCols').children[i] as HTMLElement | undefined;
+      if (!p || !el) return;
+      const html = this.column(sim, p, device.labels, this.cursor.get(pid) ?? 1);
+      if (html === this.shopHtml.get(pid)) return;
+      this.shopHtml.set(pid, html);
       el.innerHTML = html;
       el.classList.toggle('ready', p.ready);
       el.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
     });
   }
 
-  private column(sim: Sim, p: Player, l: readonly string[], cur: number): string {
+  private column(sim: Sim, p: Player, l: Labels, cur: number): string {
     const n = p.offers.length, cls = (r: number, extra = '') => `row ${extra} ${r === cur && !p.ready ? 'cur' : ''}`;
-    const load = p.weapons.map((w, i) => `<div>${key(l[i]!)}<em>${kindIcon(w.id)}</em>${weapon(w.id).name} ${roman(w.tier)}</div>`).join('')
-      + p.abilities.map((a, i) => `<div>${key(l[i + 2]!)}<em>${ABILITIES[a.id].icon}</em>${ABILITIES[a.id].name} ${roman(a.tier)}</div>`).join('');
-    const stats = (Object.keys(STAT_LABEL) as (keyof Stats)[]).filter((k) => k !== 'maxHp' && p.stats[k] !== 0)
-      .map((k) => `<span class="${p.stats[k] < 0 ? 'neg' : ''}">${STAT_LABEL[k]} <b>${sign(k, p.stats[k])}</b></span>`).join('');
-    const items = Object.entries(p.items).map(([id, c]) => `<i title="${ITEMS[id as keyof typeof ITEMS].name}">${ITEMS[id as keyof typeof ITEMS].icon}${c! > 1 ? `<sub>${c}</sub>` : ''}</i>`).join('');
-    return `<header><b>Spieler ${p.id + 1}</b><strong>${Math.floor(p.money)} 🪙</strong></header>
-      <div class="hp"><i style="transform:scaleX(${p.hp / p.stats.maxHp})"></i><span>${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)} Leben</span></div>
+    const load = p.weapons.map((w, i) => `<div>${key(l[i]!)}<em>${kindIcon(w.id)}</em>${t.weapons[w.id].name} ${roman(w.tier)}</div>`).join('')
+      + p.abilities.map((a, i) => `<div>${key(l[i + 2]!)}<em>${ABILITIES[a.id].icon}</em>${t.abilities[a.id].name} ${roman(a.tier)}</div>`).join('');
+    const stats = (Object.keys(t.stats) as (keyof Stats)[]).filter((k) => k !== 'maxHp' && p.stats[k] !== 0)
+      .map((k) => `<span class="${p.stats[k] < 0 ? 'neg' : ''}">${t.stats[k]} <b>${sign(k, p.stats[k])}</b></span>`).join('');
+    const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, c]) => `<i title="${t.items[id]}">${ITEMS[id].icon}${c > 1 ? `<sub>${c}</sub>` : ''}</i>`).join('');
+    return `<header><b>${t.hud.player(p.id + 1)}</b><strong>${Math.floor(p.money)} 🪙</strong></header>
+      <div class="hp"><i style="transform:scaleX(${p.hp / p.stats.maxHp})"></i><span>${t.shop.health(Math.ceil(p.hp), Math.round(p.stats.maxHp))}</span></div>
       <div class="load">${load}</div>
       ${p.offers.map((o, r) => this.offer(o, p, r, l, cls(r, `r${o.kind === 'medkit' ? 0 : o.rarity} ${o.sold ? 'sold' : ''} ${o.price > p.money ? 'poor' : ''}`), r === cur && !p.ready)).join('')}
-      <div class="foot"><div class="${cls(n, `btn ${sim.rerollPrice(p) > p.money ? 'poor' : ''}`)}" data-row="${n}">${key(l[3]!)} Neu würfeln <b>${sim.rerollPrice(p)} 🪙</b></div>
-      <div class="${cls(n + 1, 'btn go')}" data-row="${n + 1}">${p.ready ? 'Warte auf die anderen …' : 'Bereit'}</div></div>
+      <div class="foot"><div class="${cls(n, `btn ${sim.rerollPrice(p) > p.money ? 'poor' : ''}`)}" data-row="${n}">${key(l[3])} ${t.shop.reroll} <b>${sim.rerollPrice(p)} 🪙</b></div>
+      <div class="${cls(n + 1, 'btn go')}" data-row="${n + 1}">${p.ready ? t.shop.waiting : t.shop.ready}</div></div>
       <div class="items">${items}</div><div class="stats">${stats}</div>`;
   }
 
-  private offer(o: Offer, p: Player, r: number, l: readonly string[], cls: string, sel: boolean): string {
-    let icon = '⛑️', name = 'Verbandskasten', tag = 'Leben', desc = 'Heilt 35 % deines Lebens.', hint = `${key(l[0]!)} kaufen`;
+  private offer(o: Offer, p: Player, r: number, l: Labels, cls: string, sel: boolean): string {
+    let icon = '⛑️', { name, tag, desc } = t.shop.medkit, hint = `${key(l[0])} ${t.shop.buy}`;
     if (o.kind === 'item') {
       const d = ITEMS[o.id];
-      icon = d.icon; name = d.name; tag = RARITY_LABEL[o.rarity];
-      desc = (Object.entries(d.mods) as [keyof Stats, number][]).map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${sign(k, v)} ${STAT_LABEL[k]}</span>`).join(', ');
+      icon = d.icon; name = t.items[o.id]; tag = t.rarity[o.rarity]!;
+      desc = (Object.entries(d.mods) as [keyof Stats, number][]).map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${sign(k, v)} ${t.stats[k]}</span>`).join(', ');
     } else if (o.kind === 'weapon') {
-      const d = weapon(o.id), own = p.weapons.find((w) => w.id === o.id), t = own ? own.tier + 1 : 1;
-      icon = kindIcon(o.id); name = `${d.name}${own ? ` ${roman(Math.min(MAX_WEAPON_TIER, t))}` : ''}`;
-      tag = `${d.kind === 'melee' ? 'Nahkampf' : 'Fernkampf'} · ${RARITY_LABEL[o.rarity]}`;
-      const dmg = d.damage * weaponTierFactor(t);
-      desc = `${own ? '<span class="pos">Aufwertung.</span> ' : ''}${d.desc} <span class="dim">${Math.round(dmg)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''} Schaden, ${(1 / d.cooldown).toFixed(1).replace('.', ',')}/s</span>`;
+      const d = weapon(o.id), own = p.weapons.find((w) => w.id === o.id), tier = own ? own.tier + 1 : 1;
+      icon = kindIcon(o.id); name = `${t.weapons[o.id].name}${own ? ` ${roman(Math.min(MAX_WEAPON_TIER, tier))}` : ''}`;
+      tag = `${d.kind === 'melee' ? t.shop.melee : t.shop.ranged} · ${t.rarity[o.rarity]}`;
+      const dmg = `${Math.round(d.damage * weaponTierFactor(tier))}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
+      desc = `${own ? `<span class="pos">${t.shop.upgrade}</span> ` : ''}${t.weapons[o.id].desc} <span class="dim">${t.shop.weaponStats(dmg, num(1 / d.cooldown))}</span>`;
     } else if (o.kind === 'ability') {
-      const d = ABILITIES[o.id], own = p.abilities.find((a) => a.id === o.id), t = Math.min(MAX_ABILITY_TIER, own ? own.tier + 1 : 1);
-      icon = d.icon; name = `${d.name}${own ? ` ${roman(t)}` : ''}`; tag = `Fähigkeit · ${RARITY_LABEL[o.rarity]}`;
-      desc = `${own ? '<span class="pos">Aufwertung.</span> ' : ''}${d.desc} <span class="dim">${Math.round(abilityCooldown(o.id, t, p.stats.cooldown))} s Abklingzeit</span>`;
+      const own = p.abilities.find((a) => a.id === o.id), tier = Math.min(MAX_ABILITY_TIER, own ? own.tier + 1 : 1);
+      icon = ABILITIES[o.id].icon; name = `${t.abilities[o.id].name}${own ? ` ${roman(tier)}` : ''}`; tag = `${t.shop.ability} · ${t.rarity[o.rarity]}`;
+      desc = `${own ? `<span class="pos">${t.shop.upgrade}</span> ` : ''}${t.abilities[o.id].desc} <span class="dim">${t.shop.cooldown(Math.round(abilityCooldown(o.id, tier, p.stats.cooldown)))}</span>`;
     }
     if (needsSlot(o, p)) {
-      const cur = o.kind === 'weapon' ? p.weapons.map((w) => weapon(w.id).name) : p.abilities.map((a) => ABILITIES[a.id].name);
-      hint = cur.map((c, i) => `<button data-slot="${i}">${key(l[i]!)} statt ${c}</button>`).join('');
+      const cur = o.kind === 'weapon' ? p.weapons.map((w) => t.weapons[w.id].name) : p.abilities.map((a) => t.abilities[a.id].name);
+      hint = cur.map((c, i) => `<button data-slot="${i}">${key(l[i]!)} ${t.shop.replaces(c)}</button>`).join('');
     }
-    return `<div class="${cls}" data-row="${r}"><em>${icon}</em><div><b>${name}</b><small>${tag}</small><p>${desc}</p>${sel && !o.sold ? `<div class="hint">${hint}</div>` : ''}</div><strong>${o.sold ? 'Gekauft' : `${o.price} 🪙`}</strong></div>`;
+    return `<div class="${cls}" data-row="${r}"><em>${icon}</em><div><b>${name}</b><small>${tag}</small><p>${desc}</p>${sel && !o.sold ? `<div class="hint">${hint}</div>` : ''}</div><strong>${o.sold ? t.shop.sold : `${o.price} 🪙`}</strong></div>`;
   }
 
-  // ── Pause und Ende ───────────────────────────────────────────────
+  // ── Pause and game over ──────────────────────────────────────────
 
-  list(id: 'pauseList' | 'overList', entries: readonly string[]): void {
-    this.set(id, entries.map((e, i) => `<button class="${i === this.menuIndex ? 'cur' : ''}" data-i="${i}">${e}</button>`).join(''));
+  pause(online: boolean, entries: readonly string[]): void {
+    text($('pauseTitle'), online ? t.menu.menu : t.menu.pause);
+    text($('pauseSub'), online ? t.online.keepsRunning : '');
+    this.list('pauseList', entries);
   }
 
-  over(sim: Sim, record: boolean): void {
-    $('overText').innerHTML = `<h2>Überrannt</h2><p>${record ? 'Neue Bestleistung: ' : ''}Welle ${sim.wave} nach ${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')} Minuten Kampf</p><table><tr><th></th><th>Kills</th><th>Schaden</th></tr>${
-      sim.players.map((p, i) => `<tr style="--c:${PLAYER_CSS[i]}"><td><b>Spieler ${i + 1}</b></td><td>${p.kills}</td><td>${Math.round(p.damage).toLocaleString('de-DE')}</td></tr>`).join('')}</table>`;
+  over(sim: Sim, record: boolean, entries: readonly string[]): void {
+    const time = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`;
+    const summary = t.over.summary(sim.wave, time);
+    this.set('overText', `<h2>${t.over.title}</h2><p>${record ? t.over.record + summary : summary[0]!.toUpperCase() + summary.slice(1)}</p><table><tr><th></th><th>${t.over.kills}</th><th>${t.over.damage}</th></tr>${
+      sim.players.filter((p) => !p.gone).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${t.hud.player(p.id + 1)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
+    this.list('overList', entries);
   }
 }
 

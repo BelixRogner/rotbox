@@ -1,0 +1,290 @@
+/** One online session. The server owns the game state, so the run goes on no matter who disconnects. */
+import { botInput, botShop } from '../src/sim/bot';
+import { WORLD_H, WORLD_W } from '../src/sim/map';
+import { Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
+import {
+  MAX_PLAYERS, SNAPSHOT_TICKS, Writer, decodeInput, encodeSnapshot, slowState, type ClientMessage, type Seat, type ServerMessage,
+} from '../src/net/protocol';
+
+/** A disconnected player's character is played by a bot for this long, then the slot becomes free. */
+export const GRACE_SECONDS = 90;
+/** An empty session waits this long for somebody to return. */
+export const EMPTY_SECONDS = 180;
+export const SHOP_SECONDS = 60;
+const HZ = 60;
+const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
+
+/** What a room needs from a network connection. Tests use a fake one. */
+export interface Link {
+  send(data: string | Uint8Array<ArrayBuffer>): void;
+  /** Bytes waiting to be sent. Slow connections skip snapshots instead of falling behind. */
+  readonly backlog: number;
+}
+
+export interface Member {
+  link: Link | null;
+  readonly token: string;
+  own: number[];
+  queue: { seq: number; inputs: PlayerInput[] }[];
+  last: PlayerInput[];
+  ack: number;
+  /** Ticks since the last input arrived */
+  silent: number;
+  awayFor: number;
+  sentSlow: string[];
+  /** Events waiting for the next snapshot */
+  events: GameEvent[];
+}
+
+const writer = new Writer();
+
+export class Room {
+  readonly members: Member[] = [];
+  sim: Sim | null = null;
+  private seed = 0;
+  private frame = 0;
+  private emptyFor = 0;
+  private shopTicks = 0;
+
+  constructor(readonly code: string, private readonly makeSeed: () => number) {}
+
+  /** True when the room can be deleted */
+  get dead(): boolean {
+    return this.members.length === 0 || this.emptyFor > EMPTY_SECONDS * HZ;
+  }
+
+  private taken(): Set<number> {
+    return new Set(this.members.flatMap((m) => m.own));
+  }
+
+  private freeSeats(): number[] {
+    const taken = this.taken();
+    return Array.from({ length: MAX_PLAYERS }, (_, i) => i).filter((i) => !taken.has(i));
+  }
+
+  join(link: Link, token: string, count: number): Member | 'full' {
+    // Whoever comes back with the code gets the characters that bots are looking after at the moment
+    const away = this.members.filter((m) => !m.link);
+    const vacant = away.reduce((n, m) => n + m.own.length, 0);
+    if (count < 1 || vacant + this.freeSeats().length < count) return 'full';
+    const own: number[] = [];
+    let returned = 0;
+    for (const m of away)
+      while (m.own.length && own.length < count) { own.push(m.own.shift()!); returned++; }
+    for (const m of away) if (!m.own.length) this.members.splice(this.members.indexOf(m), 1);
+    const fresh = this.freeSeats().slice(0, count - own.length);
+    own.push(...fresh);
+    const member: Member = { link, token, own, queue: [], last: [], ack: 0, silent: 0, awayFor: 0, sentSlow: [], events: [] };
+    this.members.push(member);
+    if (this.sim) {
+      // Player ids have to stay contiguous
+      for (const pid of [...fresh].sort((a, b) => a - b)) {
+        while (this.sim.players.length < pid) this.sim.removePlayer(this.sim.addPlayer(this.sim.players.length).id);
+        this.sim.addPlayer(pid);
+      }
+    }
+    this.send(member, { t: 'room', code: this.code, token });
+    this.welcome(member);
+    own.forEach((pid, i) => this.notice(i < returned ? 'returned' : 'joined', pid, member));
+    return member;
+  }
+
+  resume(link: Link, token: string): Member | null {
+    const m = this.members.find((x) => x.token === token);
+    if (!m) return null;
+    const was = m.link;
+    m.link = link;
+    m.queue = []; m.last = []; m.ack = 0; m.silent = 0; m.awayFor = 0;
+    this.send(m, { t: 'room', code: this.code, token });
+    this.welcome(m);
+    if (!was) m.own.forEach((pid) => this.notice('returned', pid, m));
+    return m;
+  }
+
+  private welcome(m: Member): void {
+    m.sentSlow = [];
+    m.events = [];
+    this.sendSeats();
+    if (this.sim) this.sendRun(m);
+  }
+
+  /** The connection is gone, the character stays for a while. */
+  disconnect(m: Member): void {
+    if (!this.members.includes(m)) return;
+    m.link = null;
+    m.awayFor = 0;
+    if (!this.sim) { this.leave(m); return; }
+    m.own.forEach((pid) => this.notice('dropped', pid, m));
+    this.sendSeats();
+  }
+
+  leave(m: Member): void {
+    const i = this.members.indexOf(m);
+    if (i < 0) return;
+    this.members.splice(i, 1);
+    for (const pid of m.own) {
+      this.sim?.removePlayer(pid);
+      this.notice('left', pid, m);
+    }
+    this.sendSeats();
+  }
+
+  message(m: Member, msg: ClientMessage): void {
+    const mine = (pid: unknown): pid is number => typeof pid === 'number' && m.own.includes(pid);
+    switch (msg.t) {
+      case 'add': {
+        const free = this.freeSeats();
+        if (this.sim || !free.length) return;
+        m.own.push(free[0]!);
+        this.sendSeats();
+        break;
+      }
+      case 'drop':
+        if (this.sim || !mine(msg.pid) || m.own.length < 2) return;
+        m.own = m.own.filter((p) => p !== msg.pid);
+        this.sendSeats();
+        break;
+      case 'start':
+        if (!this.sim || this.sim.phase === 'over') this.start();
+        break;
+      case 'buy':
+        if (mine(msg.pid) && Number.isInteger(msg.index)) this.sim?.buy(msg.pid, msg.index, msg.slot === 1 ? 1 : 0);
+        break;
+      case 'reroll': if (mine(msg.pid)) this.sim?.reroll(msg.pid); break;
+      case 'ready': if (mine(msg.pid)) this.sim?.setReady(msg.pid, !!msg.on); break;
+      case 'leave': this.leave(m); break;
+    }
+  }
+
+  input(m: Member, data: Uint8Array): void {
+    const d = decodeInput(data);
+    if (!d || d.inputs.length !== m.own.length || d.seq <= (m.queue.at(-1)?.seq ?? m.ack)) return;
+    m.queue.push(d);
+    m.silent = 0;
+  }
+
+  private start(): void {
+    // Close gaps so that player ids start at 0 again
+    let next = 0;
+    for (const m of this.members) m.own = m.own.map(() => next++);
+    this.seed = this.makeSeed();
+    this.sim = new Sim(this.seed, next);
+    this.shopTicks = 0;
+    for (const m of this.members) { m.sentSlow = []; m.queue = []; m.last = []; m.ack = 0; m.events = []; m.silent = 0; }
+    this.sendSeats();
+    for (const m of this.members) this.sendRun(m);
+  }
+
+  // ── Loop ─────────────────────────────────────────────────────────
+
+  tick(): void {
+    this.frame++;
+    if (this.members.every((m) => !m.link)) { this.emptyFor++; return; } // nobody is watching: pause
+    this.emptyFor = 0;
+    for (const m of [...this.members]) if (!m.link && ++m.awayFor > GRACE_SECONDS * HZ) this.leave(m);
+    const sim = this.sim;
+    if (!sim) return;
+
+    if (sim.phase === 'wave' || sim.phase === 'cleared') {
+      this.shopTicks = 0;
+      const inputs: PlayerInput[] = sim.players.map(() => NEUTRAL);
+      for (const m of this.members) this.collect(m, sim, inputs);
+      sim.step(inputs);
+    } else {
+      for (const m of this.members) m.queue = [];
+      if (sim.phase === 'shop') this.shop(sim);
+    }
+
+    const events = sim.events;
+    sim.events = [];
+    if (events.length) for (const m of this.members) if (m.link) m.events.push(...events);
+    if (this.frame % SNAPSHOT_TICKS === 0) for (const m of this.members) this.snapshot(m, sim);
+  }
+
+  /** Takes exactly one input per tick, so client and server calculate the same steps. */
+  private collect(m: Member, sim: Sim, inputs: PlayerInput[]): void {
+    m.silent++;
+    // Too much piled up after a hiccup: skip ahead, but do not lose button presses
+    let pressed: number[] | null = null;
+    while (m.queue.length > 6) { const d = m.queue.shift()!; m.ack = d.seq; pressed = d.inputs.map((x, i) => x.buttons | (pressed?.[i] ?? 0)); }
+    const d = m.queue.shift();
+    if (d) {
+      m.ack = d.seq;
+      m.last = d.inputs.map((x, i) => (pressed?.[i] ? { ...x, buttons: x.buttons | pressed[i] } : x));
+    }
+    // Disconnected, or the browser tab is in the background: a bot keeps the character alive
+    const bot = this.isBot(m);
+    m.own.forEach((pid, i) => { inputs[pid] = bot ? botInput(sim, pid) : m.silent > 20 ? NEUTRAL : m.last[i] ?? NEUTRAL; });
+  }
+
+  private isBot(m: Member): boolean {
+    return !m.link || m.silent > 3 * HZ;
+  }
+
+  private shop(sim: Sim): void {
+    if (this.shopTicks === 0) for (const m of this.members) m.silent = 0;
+    this.shopTicks++;
+    for (const m of this.members) if (!m.link && this.shopTicks > HZ * 2) m.own.forEach((pid) => { if (sim.phase === 'shop' && !sim.players[pid]!.ready) botShop(sim, pid); });
+    if (this.shopTicks > SHOP_SECONDS * HZ) for (const p of sim.players) if (sim.phase === 'shop') sim.setReady(p.id, true);
+  }
+
+  // ── Sending ──────────────────────────────────────────────────────
+
+  private send(m: Member, msg: ServerMessage): void {
+    m.link?.send(JSON.stringify(msg));
+  }
+
+  private notice(kind: 'joined' | 'left' | 'dropped' | 'returned', pid: number, except: Member): void {
+    for (const m of this.members) if (m !== except) this.send(m, { t: 'notice', kind, pid });
+  }
+
+  private sendSeats(): void {
+    const count = Math.max(MAX_PLAYERS, this.sim?.players.length ?? 0);
+    for (const m of this.members) {
+      const seats: Seat[] = Array.from({ length: count }, () => 'empty');
+      for (const o of this.members) for (const pid of o.own) seats[pid] = o === m ? 'here' : o.link ? 'remote' : 'away';
+      this.send(m, { t: 'seats', seats, own: m.own, running: !!this.sim });
+    }
+  }
+
+  private sendRun(m: Member): void {
+    const sim = this.sim!;
+    m.sentSlow = [];
+    this.send(m, { t: 'run', seed: this.seed, count: sim.players.length, coins: sim.coins.map(({ id, x, y, value }) => ({ id, x, y, value })) });
+    this.sendSlow(m, sim);
+  }
+
+  private sendSlow(m: Member, sim: Sim): void {
+    for (const p of sim.players) {
+      const s = slowState(p, sim.phase === 'shop' || sim.phase === 'over'), json = JSON.stringify(s);
+      if (m.sentSlow[p.id] === json) continue;
+      m.sentSlow[p.id] = json;
+      this.send(m, { t: 'player', pid: p.id, s });
+    }
+  }
+
+  private snapshot(m: Member, sim: Sim): void {
+    if (!m.link) return;
+    this.sendSlow(m, sim);
+    if (m.link.backlog > 200_000) return; // events stay queued until the line is free again
+    const events = m.events;
+    m.events = [];
+    const bots = new Set(this.members.filter((x) => this.isBot(x)).flatMap((x) => x.own));
+    m.link.send(encodeSnapshot(writer, sim, {
+      frame: this.frame, ack: m.ack, shopLeft: sim.phase === 'shop' ? Math.max(0, Math.ceil(SHOP_SECONDS - this.shopTicks / HZ)) : 0,
+      area: this.area(m, sim), bots, events, own: new Set(m.own),
+    }));
+  }
+
+  /** The part of the arena this member can see, plus some margin. Dead players watch the others. */
+  private area(m: Member, sim: Sim): { l: number; r: number; t: number; b: number } {
+    let watch = sim.players.filter((p) => p.alive && m.own.includes(p.id));
+    if (!watch.length) watch = sim.players.filter((p) => p.alive);
+    if (!watch.length) return { l: -1, t: -1, r: WORLD_W + 1, b: WORLD_H + 1 };
+    const xs = watch.map((p) => p.x), ys = watch.map((p) => p.y);
+    // The camera stops at the arena border and then shows more on the other side
+    const l = Math.min(WORLD_W - 1700, Math.min(...xs) - 1000), r = Math.max(1700, Math.max(...xs) + 1000);
+    const t = Math.min(WORLD_H - 1000, Math.min(...ys) - 620), b = Math.max(1000, Math.max(...ys) + 620);
+    return { l, r, t, b };
+  }
+}
