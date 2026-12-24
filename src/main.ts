@@ -6,6 +6,7 @@ import { Inputs, Pad, type Device, type MenuInput } from './input';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, normalizeCode } from './net/protocol';
 import { Renderer } from './render/renderer';
+import { AutoAim } from './sim/autoaim';
 import { botInput, botShop } from './sim/bot';
 import { Sim, TICK, type GameEvent, type PlayerInput } from './sim/sim';
 import { Ui, type LocalPlayer, type Screen, type ShopActions } from './ui';
@@ -42,7 +43,8 @@ async function boot(): Promise<void> {
   let invited = normalizeCode(location.hash.slice(1));
   let letters = '', cursor = 0;
   let debug = stress > 0, simMs = 0, drawMs = 0, fps = 60;
-  let showFps = store.get('fps') === '1', frames = 0, framesSince = last;
+  let autoAim = store.get('autoaim') === '1', showFps = store.get('fps') === '1', frames = 0, framesSince = last;
+  const aimers = new Map<Device, AutoAim>();
   const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
 
   const setMode = (m: Screen) => { mode = m; ui.show(m); };
@@ -144,6 +146,10 @@ async function boot(): Promise<void> {
 
   type Entry = [label: string, run: () => void];
   const onOff = (b: boolean) => (b ? t.menu.on : t.menu.off);
+  function toggleAim(): void {
+    autoAim = !autoAim;
+    store.set('autoaim', autoAim ? '1' : '0');
+  }
   function toggleFps(): void {
     showFps = !showFps;
     debugEl.textContent = '';
@@ -162,6 +168,7 @@ async function boot(): Promise<void> {
       case 'lobby': return [[t.online.start, () => net?.send({ t: 'start' })], [t.online.copy, copyLink], [t.online.leave, leaveOnline]];
       case 'pause': return [
         [t.menu.resume, () => setMode('game')],
+        [`${t.menu.aim}: ${autoAim ? t.menu.aimAuto : t.menu.aimManual}`, toggleAim],
         [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
         [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
         [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
@@ -304,7 +311,9 @@ async function boot(): Promise<void> {
   for (const id of ['titleList', 'lobbyList', 'pauseList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
-      if (b) pick(Number(b.dataset.i));
+      if (!b) return;
+      b.blur(); // Space and Enter belong to the game, not to the button clicked last
+      pick(Number(b.dataset.i));
     });
   document.getElementById('shopCols')!.addEventListener('click', (e) => ui.shopClick(sim, e.target as HTMLElement, act));
   codeInput.addEventListener('input', () => { letters = codeInput.value = normalizeCode(codeInput.value); cursor = Math.min(letters.length, CODE_LENGTH - 1); });
@@ -315,8 +324,15 @@ async function boot(): Promise<void> {
 
   // ── Main loop ────────────────────────────────────────────────────
 
+  function readDevice(pid: number, device: Device): PlayerInput {
+    const input = device.consume();
+    if (!autoAim) return input;
+    let aimer = aimers.get(device);
+    if (!aimer) aimers.set(device, (aimer = new AutoAim()));
+    return aimer.apply(sim, pid, input, device.aiming);
+  }
   function readLocal(): PlayerInput[] {
-    return locals().map(({ pid, device }, i) => (mode !== 'game' ? NEUTRAL : autoplay && i === 0 ? botInput(sim, pid) : device.consume()));
+    return locals().map(({ pid, device }, i) => (mode !== 'game' ? NEUTRAL : autoplay && i === 0 ? botInput(sim, pid) : readDevice(pid, device)));
   }
 
   function frame(now: number): void {
@@ -324,7 +340,7 @@ async function boot(): Promise<void> {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
-    inputs.poll();
+    inputs.poll(joined);
     if (mode === 'game') { for (const d of joined) if (d.startPressed()) { pause(); break; } }
     if (mode !== 'game') menus(now);
 

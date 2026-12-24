@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AutoAim } from '../../src/sim/autoaim';
 import { botInput, botShop } from '../../src/sim/bot';
 import { ITEMS, WEAPONS, Z_BOSS, Z_WALKER, waveCount, type WeaponDef } from '../../src/sim/content';
 import { COLS, GameMap, ROWS, TILE } from '../../src/sim/map';
@@ -66,6 +67,51 @@ describe('Controls and combat', () => {
     const hp = [...s.zhp.subarray(0, s.zn)];
     expect(hp).toContain(back);
     expect(hp.filter((h) => h === front).length).toBe(1);
+  });
+
+  it('walks backwards while shooting forwards, but slower', () => {
+    const walk = (aim: Partial<PlayerInput>) => {
+      const s = lab(), p = s.players[0]!, x = p.x;
+      for (let i = 0; i < 30; i++) s.step([{ mx: -1, my: 0, ...aim, buttons: BTN_PRIMARY }]);
+      return { way: x - p.x, face: p.face, bullet: s.bvx[0]! };
+    };
+    const back = walk({ ax: 1, ay: 0 }), ahead = walk({});
+    expect(back.face).toBeCloseTo(0);
+    expect(back.bullet).toBeGreaterThan(500);
+    expect(back.way / ahead.way).toBeCloseTo(0.7);
+  });
+
+  it('a dash follows the feet, not the eyes', () => {
+    const s = lab(), p = s.players[0]!, x = p.x;
+    for (let i = 0; i < 10; i++) s.step([{ mx: -1, my: 0, ax: 1, ay: 0, buttons: BTN_ABILITY1 }]);
+    expect(p.x - x).toBeLessThan(-100);
+  });
+
+  it('automatic aiming turns to the nearest zombie, late and slowly', () => {
+    const s = lab(), p = s.players[0]!, auto = new AutoAim();
+    const run = (ticks: number, input = idle) => { for (let i = 0; i < ticks; i++) s.step([auto.apply(s, 0, input, input.ax !== undefined)]); };
+    s.god = true;
+    p.face = 0;
+    s.spawnZombie(Z_WALKER, p.x - 300, p.y + 20, 0);
+    s.spawnZombie(Z_WALKER, p.x + 520, p.y, 0);
+    run(10);
+    expect(p.face).toBeCloseTo(0);
+    run(30);
+    expect(Math.cos(p.face)).toBeGreaterThan(-0.9);
+    run(40);
+    expect(Math.cos(p.face)).toBeLessThan(-0.95);
+    // Aiming by hand wins right away
+    run(1, { ...idle, ax: 0, ay: -1 });
+    expect(p.face).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('automatic aiming without a target faces where you walk', () => {
+    const s = lab();
+    s.step([new AutoAim().apply(s, 0, { mx: 0, my: 1, buttons: 0 }, false)]);
+    expect(s.players[0]!.face).toBeCloseTo(Math.PI / 2);
+    // The diagonal that the keyboard holds for a moment has to survive
+    const held: PlayerInput = { mx: 1, my: 0, ax: 1, ay: -1, buttons: 0 };
+    expect(new AutoAim().apply(s, 0, held, false)).toEqual(held);
   });
 
   it('the baseball bat is slow and does not push until it is upgraded', () => {

@@ -5,7 +5,7 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  ABILITIES, BACKWARD_SLOW, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
   weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
   type AbilityId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
@@ -21,7 +21,7 @@ export interface PlayerInput {
   /** Moving direction, length 0..1 */
   mx: number;
   my: number;
-  /** Facing direction where it differs from the moving direction (keyboard diagonals) */
+  /** Facing direction where it differs from the moving direction. Without it players face where they walk. */
   ax?: number;
   ay?: number;
   buttons: number;
@@ -54,6 +54,8 @@ export interface Player {
   abilities: [{ id: AbilityId; tier: number }, { id: AbilityId; tier: number }];
   abilityCd: [number, number];
   dash: number;
+  /** Direction of the current dash */
+  dashA: number;
   rage: number;
   buttons: number;
   stats: Stats;
@@ -206,7 +208,7 @@ export class Sim {
       id, x, y, px: x, py: y, kx: 0, ky: 0, moving: false, face, hp: 100, alive: true, invuln: 0,
       weapons: [{ id: 'pistol', tier: 1 }, { id: 'bat', tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       swing: 0, swingDir: 1, abilities: [{ id: 'dash', tier: 1 }, { id: 'grenade', tier: 1 }], abilityCd: [0, 0],
-      dash: 0, rage: 0, buttons: 15, stats: { ...BASE_STATS }, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, rage: 0, buttons: 15, stats: { ...BASE_STATS }, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, gone: false, ex: 0, ey: 0,
     };
   }
@@ -318,6 +320,8 @@ export class Sim {
     p.moving = len > 0.05;
     const ax = inp.ax ?? mx, ay = inp.ay ?? my;
     if (Math.hypot(ax, ay) > 0.2 && p.dash <= 0) p.face = Math.atan2(ay, ax);
+    const walk = p.moving ? Math.atan2(my, mx) : p.face;
+    if (p.dash <= 0) p.dashA = walk; // a dash follows the feet, not the eyes
 
     const s = p.stats, rage = p.rage > 0 ? 1 : 0;
     const pressed = inp.buttons & ~p.buttons;
@@ -355,11 +359,12 @@ export class Sim {
 
     let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage);
     if (p.using > 0) sp *= weapon(p.weapons[p.active].id).move;
+    sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
     let vx = mx * sp, vy = my * sp;
     if (p.dash > 0) {
       p.dash -= TICK;
-      vx = Math.cos(p.face) * 820;
-      vy = Math.sin(p.face) * 820;
+      vx = Math.cos(p.dashA) * 820;
+      vy = Math.sin(p.dashA) * 820;
     }
     const f = Math.exp(-9 * TICK);
     p.kx *= f; p.ky *= f;

@@ -81,7 +81,7 @@ export class Ui {
       const d = joined[i];
       return d
         ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${d.name}</span><small>${key(d.labels[2])} ${t.title.leave}</small></div>`
-        : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), key('J'), key('Num 1'))}</span></div>`;
+        : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), key(t.keys.space), key('Num 1'))}</span></div>`;
     }).join(''));
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
     text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);

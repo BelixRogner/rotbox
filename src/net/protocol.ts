@@ -188,7 +188,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'rage', 'invuln', 'using', 'swap', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'rage', 'invuln', 'using', 'swap', 'money'] as const;
 
 /** Everything needed to continue calculating a player's movement exactly where the server is */
 export interface FastState extends Record<(typeof FAST)[number], number> {

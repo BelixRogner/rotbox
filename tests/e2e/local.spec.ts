@@ -52,6 +52,51 @@ test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page
   await mode(page).toBe('game');
 });
 
+test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aiming in the menu', async ({ page }) => {
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('game');
+  const before = (await state(page)).players[0];
+  await page.keyboard.down('KeyA'); await page.keyboard.down('ArrowRight'); await page.keyboard.down('Space');
+  await expect.poll(async () => (await state(page)).players[0].x).toBeLessThan(before.x - 30);
+  await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
+  expect((await state(page)).players[0].face).toBeCloseTo(0);
+  await page.keyboard.up('Space');
+  await page.keyboard.press('KeyV', { delay: 60 });
+  expect((await state(page)).players[0].active).toBe(1);
+  await page.keyboard.up('KeyA'); await page.keyboard.up('ArrowRight');
+
+  await page.keyboard.press('Escape', { delay: 60 });
+  await page.getByRole('button', { name: 'Aiming: manual' }).click();
+  await expect(page.getByRole('button', { name: 'Aiming: automatic' })).toBeVisible();
+  await shot(page, 'menu');
+  // Every quick tap of an arrow key counts in menus
+  const current = () => page.locator('#pauseList .cur').getAttribute('data-i');
+  const first = Number(await current());
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowDown', { delay: 40 }); await frames(page, 3); }
+  expect(Number(await current())).toBe(first + 3);
+  await page.reload();
+
+  // Automatic aiming in the real game: turns to a zombie without any aiming key
+  await startWithKeyboard(page);
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim, q = s.players[0]; s.god = true; s.map.solid.fill(0); q.face = 0; s.spawnZombie(4, q.x - 250, q.y, 0); });
+  await expect.poll(async () => Math.cos((await state(page)).players[0].face)).toBeLessThan(-0.9);
+});
+
+test('controller: the right stick aims, RT shoots', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await press(page, 0, 9);
+  await mode(page).toBe('game');
+  const before = (await state(page)).players[0];
+  await page.evaluate(() => { const g = (window as any).pads[0]; g.axes = [-1, 0, 1, 0]; g.buttons[7].pressed = true; });
+  await expect.poll(async () => (await state(page)).players[0].x).toBeLessThan(before.x - 30);
+  await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
+  expect((await state(page)).players[0].face).toBeCloseTo(0);
+});
+
 test('four controllers play at once and shop separately', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 4; });
   for (let i = 0; i < 4; i++) await press(page, i, 0);
