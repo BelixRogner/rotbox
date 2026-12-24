@@ -25,7 +25,7 @@ jobs:
     name: Build and test
     if: github.ref == 'refs/heads/main' && contains(fromJSON('["R0gner", "BelixRogner"]'), github.triggering_actor)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +36,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run test:e2e
+      # The complete browser tests need a graphics card, run them locally before merging
+      - run: npx playwright test smoke --reporter=list
       - run: npm run build
       - name: Collect the files to publish
         run: |

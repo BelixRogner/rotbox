@@ -78,7 +78,7 @@ Merging does not publish anything. Max and Felix can put the current `main` bran
 - on GitHub: Actions > Deploy > "Run workflow", or
 - in a terminal: `npm run deploy` (needs the [GitHub CLI](https://cli.github.com))
 
-GitHub builds and tests, then the home server picks up the result within about a minute. The run turns green once the new version is really online, and red if a test fails or the new version does not start; in that case the old one stays online. **Every deployment ends the online games that are running.**
+GitHub builds, runs the unit tests and a short browser check, then the home server picks up the result within about a minute. The run turns green once the new version is really online, and red if a test fails or the new version does not start; in that case the old one stays online. **Every deployment ends the online games that are running.**
 
 To go back to an older version, open its run and choose "Re-run all jobs" (possible for 30 days). `https://rotbox.maxkroner.de/version.json` shows what is online.
 
