@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, press, shot, state, stick } from './helpers';
+import { fakePads, frames, press, shot, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -25,6 +25,7 @@ async function startWithKeyboard(page: Page): Promise<void> {
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
+  await frames(page); // the game has to see Enter released before the next key
 }
 
 test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page }) => {
@@ -89,6 +90,27 @@ test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page })
   expect(s.players[0].money).toBe(410);
   await page.getByText('Ready', { exact: true }).click();
   await expect.poll(async () => (await state(page)).wave).toBe(2);
+});
+
+test('shop with the keyboard: Enter means ready, Esc still opens the menu', async ({ page }) => {
+  await startWithKeyboard(page);
+  await openShop(page, 100);
+  await mode(page).toBe('shop');
+  await expect(page.locator('.row.go')).toHaveText('Enter Ready');
+  await shot(page, 'shop1');
+  await page.keyboard.press('Escape', { delay: 60 });
+  await mode(page).toBe('pause');
+  // In the menu, Enter picks the highlighted entry instead of always resuming
+  await page.keyboard.press('KeyS', { delay: 60 });
+  await page.keyboard.press('Enter', { delay: 60 });
+  await frames(page);
+  await mode(page).toBe('pause');
+  await page.keyboard.press('Escape', { delay: 60 });
+  await mode(page).toBe('shop');
+  await frames(page);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).wave).toBe(2);
+  await mode(page).toBe('game');
 });
 
 test('defeat shows the result and allows a restart', async ({ page }) => {
