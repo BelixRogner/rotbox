@@ -12,7 +12,7 @@ export const de: Messages = {
     flamer: { name: 'Flammenwerfer', desc: 'Kurze Reichweite, trifft alles.' },
     launcher: { name: 'Granatwerfer', desc: 'Explodiert beim Aufprall.' },
     minigun: { name: 'Minigun', desc: 'Bleiregen. Macht dich langsam.' },
-    bat: { name: 'Baseballschläger', desc: 'Schleudert Zombies weg.' },
+    bat: { name: 'Baseballschläger', desc: 'Langsam. Stößt Zombies erst ab Stufe II weg.' },
     machete: { name: 'Machete', desc: 'Schnelle, kurze Hiebe.' },
     sledge: { name: 'Vorschlaghammer', desc: 'Langsam, trifft weit und hart.' },
     chainsaw: { name: 'Kettensäge', desc: 'Dauerschaden direkt vor dir.' },

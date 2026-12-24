@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botInput, botShop } from '../../src/sim/bot';
-import { ITEMS, WEAPONS, Z_WALKER, waveCount, type WeaponDef } from '../../src/sim/content';
+import { ITEMS, WEAPONS, Z_BOSS, Z_WALKER, waveCount, type WeaponDef } from '../../src/sim/content';
 import { COLS, GameMap, ROWS, TILE } from '../../src/sim/map';
 import { Rng } from '../../src/sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, type PlayerInput } from '../../src/sim/sim';
@@ -66,6 +66,29 @@ describe('Controls and combat', () => {
     const hp = [...s.zhp.subarray(0, s.zn)];
     expect(hp).toContain(back);
     expect(hp.filter((h) => h === front).length).toBe(1);
+  });
+
+  it('the baseball bat is slow and does not push until it is upgraded', () => {
+    const swing = (tier: number) => {
+      const s = lab(), p = s.players[0]!;
+      s.god = true;
+      p.weapons[1] = { id: 'bat', tier };
+      s.spawnZombie(Z_BOSS, p.x + 60, p.y, 0);
+      s.step([{ mx: 0.21, my: 0, buttons: 0 }]);
+      let swings = 0, push = 0;
+      for (let i = 0; i < 180; i++) {
+        s.events = [];
+        s.step([{ mx: 0, my: 0, buttons: BTN_SECONDARY }]);
+        swings += s.events.filter((e) => e.t === 'swing').length;
+        push = Math.max(push, Math.hypot(s.zkx[0]!, s.zky[0]!));
+      }
+      return { swings, push };
+    };
+    const one = swing(1), four = swing(4);
+    expect(one.swings).toBeLessThanOrEqual(4);
+    expect(one.push).toBeLessThan(2);
+    expect(four.swings).toBeGreaterThan(one.swings);
+    expect(four.push).toBeGreaterThan(one.push * 5);
   });
 
   it('dash makes invulnerable and has a cooldown', () => {

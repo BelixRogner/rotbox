@@ -11,7 +11,7 @@ const weapons: Record<WeaponId, Described> = {
   flamer: { name: 'Flamethrower', desc: 'Short range, hits everything.' },
   launcher: { name: 'Grenade Launcher', desc: 'Explodes on impact.' },
   minigun: { name: 'Minigun', desc: 'A hail of lead. Slows you down.' },
-  bat: { name: 'Baseball Bat', desc: 'Sends zombies flying.' },
+  bat: { name: 'Baseball Bat', desc: 'Slow. Pushes zombies back from tier II on.' },
   machete: { name: 'Machete', desc: 'Quick, short slashes.' },
   sledge: { name: 'Sledgehammer', desc: 'Slow, wide and heavy.' },
   chainsaw: { name: 'Chainsaw', desc: 'Constant damage right in front of you.' },

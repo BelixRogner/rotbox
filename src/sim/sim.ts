@@ -7,7 +7,7 @@ import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  weapon, weaponTierFactor, zombieDamageScale, zombieHpScale,
+  weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
   type AbilityId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 
@@ -342,7 +342,8 @@ export class Sim {
       if (slot !== p.active) { p.active = slot as 0 | 1; p.swap = 0.1; }
       if (p.swap <= 0) {
         // Carry over the remainder so fast weapons reach their real rate
-        const cd = Math.max(0.03, weapon(p.weapons[p.active].id).cooldown / (Math.max(0.2, 1 + s.attackSpeed / 100) * (1 + 0.4 * rage)));
+        const w = p.weapons[p.active];
+        const cd = Math.max(0.03, weaponAt(w.id, w.tier).cooldown / (Math.max(0.2, 1 + s.attackSpeed / 100) * (1 + 0.4 * rage)));
         if (p.weaponCd[p.active] <= 0) {
           p.weaponCd[p.active] = Math.max(p.weaponCd[p.active], -TICK) + cd;
           this.attack(p);
@@ -379,7 +380,7 @@ export class Sim {
   }
 
   private attack(p: Player): void {
-    const w = p.weapons[p.active], def = weapon(w.id), s = p.stats;
+    const w = p.weapons[p.active], def = weaponAt(w.id, w.tier), s = p.stats;
     const dmg = this.damageOf(p, def.damage * weaponTierFactor(w.tier), def.kind);
     const knock = def.knock * (1 + s.knock / 100);
     if (def.kind === 'melee') {
@@ -396,14 +397,15 @@ export class Sim {
 
   /** Melee hit in an arc in front of the player. Returns the number of zombies hit. */
   private sweep(p: Player, def: WeaponDef, dmg: number, knock: number): number {
-    const range = def.range! + PLAYER_RADIUS, half = def.arc! / 2;
+    // At least 1, so that blood flies the right way even without knockback
+    const range = def.range! + PLAYER_RADIUS, half = def.arc! / 2, push = Math.max(1, knock);
     let hits = 0;
     this.forNear(p.x, p.y, range, (i, d) => {
       const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
       // A swing always hits right next to the body
       if (d > 34 && Math.abs(angleDiff(a, p.face)) > half) return;
       const crit = this.rng.next() * 100 < p.stats.crit;
-      this.hurtZombie(i, dmg * (crit ? 2 : 1), Math.cos(a) * knock, Math.sin(a) * knock, p.id, crit, false);
+      this.hurtZombie(i, dmg * (crit ? 2 : 1), Math.cos(a) * push, Math.sin(a) * push, p.id, crit, false);
       hits++;
     });
     if (this.replica) return hits;
