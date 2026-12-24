@@ -1,5 +1,6 @@
 /** Rotbox game server: rooms with a four-letter code over WebSocket, plus a health page. No database, no accounts. */
 import { randomBytes, randomInt } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, type ClientMessage, type ErrorCode } from '../src/net/protocol';
@@ -9,6 +10,8 @@ declare const __BUILD__: string;
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '127.0.0.1';
+/** Path of a Unix socket to use instead of a port. The server then needs no network at all. */
+const SOCKET = process.env.SOCKET ?? '';
 /** Comma separated list of allowed page origins. Empty allows all, meant for development. */
 const ORIGINS = (process.env.ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 20;
@@ -144,4 +147,8 @@ function stop(): void {
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 
-http.listen(PORT, HOST, () => console.log(`Rotbox server ${__BUILD__} listening on ${HOST}:${PORT}`));
+const ready = () => console.log(`Rotbox server ${__BUILD__} listening on ${SOCKET || `${HOST}:${PORT}`}`);
+if (SOCKET) {
+  rmSync(SOCKET, { force: true }); // left over from the last run
+  http.listen(SOCKET, ready);
+} else http.listen(PORT, HOST, ready);

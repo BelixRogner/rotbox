@@ -9,3 +9,4 @@
 - Online: the server decides, clients predict. New state that clients need goes into `src/net/protocol.ts` (encoder and decoder). New events need an entry in `EVENTS`. Code behind `replica` must never change health, money or phases.
 - `stepPlayer()` runs on the server and as prediction in the browser. It may only depend on the player, the input, the map and the barrels.
 - Before every commit: `npm run build && npm test`. Also `npm run test:e2e` after changes to input, interface or netcode.
+- Merging does not deploy. `npm run deploy` publishes `origin/main` through GitHub Actions and ends running online games, so only do it when asked to.

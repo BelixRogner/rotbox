@@ -1,0 +1,72 @@
+# Publishes the current main branch to https://rotbox.maxkroner.de.
+#
+# Start it on GitHub under Actions > Deploy > "Run workflow", or with `npm run deploy`.
+#
+# GitHub only builds and tests. The home server has no open port and no runner for this: it looks for finished
+# builds once a minute, checks on its own who started them and fetches the files. Only the accounts on its
+# list can deploy. The list below just saves everybody else the wait; changing it here has no effect there.
+name: Deploy
+run-name: Deploy ${{ github.sha }} (${{ github.triggering_actor }})
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  ROTBOX_BUILD: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  build:
+    name: Build and test
+    if: github.ref == 'refs/heads/main' && contains(fromJSON('["R0gner", "BelixRogner"]'), github.triggering_actor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run build
+      - name: Collect the files to publish
+        run: |
+          mkdir release
+          cp -r dist release/web
+          cp dist-server/server.mjs release/server.mjs
+      # The home server waits for exactly this name
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.run_attempt }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+  live:
+    name: Wait until it is live
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://rotbox.maxkroner.de
+    steps:
+      - name: Wait for the home server
+        run: |
+          for i in $(seq 1 50); do
+            live=$(curl -fsS -m 10 https://rotbox.maxkroner.de/version.json | jq -r .build || true)
+            if [ "$live" = "$ROTBOX_BUILD" ]; then echo "Live: $live"; exit 0; fi
+            echo "Still ${live:-unreachable}, waiting ..."
+            sleep 8
+          done
+          echo "::error::The home server did not publish this build. It may be offline, or the new version did not start and was rolled back."
+          exit 1

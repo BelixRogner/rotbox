@@ -7,12 +7,14 @@ export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
   workers: 1,
+  retries: process.env.CI ? 2 : 0,
   use: {
     baseURL: url ?? 'http://localhost:4178',
     channel: 'chrome',
     locale: 'en-US',
     viewport: { width: 1920, height: 1080 },
-    launchOptions: { args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
+    // GitHub's machines have no graphics card
+    launchOptions: { args: process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
   },
   webServer: url ? undefined : [
     { command: 'npm run build:server && node dist-server/server.mjs', url: 'http://127.0.0.1:18081/healthz', env: { ...env, PORT: '18081' }, reuseExistingServer: false },

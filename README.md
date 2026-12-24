@@ -71,6 +71,17 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 - Own players are predicted immediately with the same code and corrected when the server answers. Everything else is shown about 0.1 s in the past and interpolated.
 - Bullets, blood and coins are animated by each client itself, only the actions are sent.
 
+## Deploying
+
+Merging does not publish anything. Max and Felix can put the current `main` branch online:
+
+- on GitHub: Actions > Deploy > "Run workflow", or
+- in a terminal: `npm run deploy` (needs the [GitHub CLI](https://cli.github.com))
+
+GitHub builds and tests, then the home server picks up the result within about a minute. The run turns green once the new version is really online, and red if a test fails or the new version does not start; in that case the old one stays online. **Every deployment ends the online games that are running.**
+
+To go back to an older version, open its run and choose "Re-run all jobs" (possible for 30 days). `https://rotbox.maxkroner.de/version.json` shows what is online.
+
 ## Hosting
 
 `npm run build` creates `dist/` (static files for any web server) and `dist-server/server.mjs` (a single file for Node 22 or newer). The web server has to forward `/ws` to the game server.
@@ -78,6 +89,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | Variable | Meaning | Default |
 |---|---|---|
 | `PORT`, `HOST` | Address of the game server | `8080`, `127.0.0.1` |
+| `SOCKET` | Path of a Unix socket to use instead of a port | none |
 | `ORIGINS` | Allowed page origins, comma separated | all |
 | `MAX_ROOMS` | Maximum number of games at once | 20 |
 
