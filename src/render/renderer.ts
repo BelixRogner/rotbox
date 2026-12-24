@@ -1,9 +1,9 @@
 import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
-import { WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, weapon } from '../sim/content';
+import { ROLL, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, rollTumble, weapon, type CharacterId } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
-import type { GameEvent, Player, Sim } from '../sim/sim';
+import { tumbling, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -46,7 +46,7 @@ interface Fx {
 }
 interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
 interface Label { text: BitmapText; life: number }
-interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string }
+interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string; char: CharacterId }
 
 export class Renderer {
   private atlas!: Atlas;
@@ -146,11 +146,12 @@ export class Renderer {
       this.cones.push(cone);
       const mk = (tex: Texture, ax = 0.5) => { const s = new Sprite(tex); s.anchor.set(ax, 0.5); s.scale.set(K); return s; };
       const root = new Container(), feet: [Sprite, Sprite] = [mk(this.atlas.foot), mk(this.atlas.foot)];
-      const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(this.atlas.playerBody), head = mk(this.atlas.playerHead);
+      const art = this.atlas.characters[p.char];
+      const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(art.body), head = mk(art.head);
       body.tint = PLAYER_COLORS[p.id]!;
       root.addChild(feet[0], feet[1], wp, body, head);
       this.players.addChild(root);
-      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '' });
+      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '', char: p.char });
     }
   }
 
@@ -270,12 +271,20 @@ export class Renderer {
           break;
         }
         case 'ability':
-          if (e.id === 'shockwave') {
-            this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.35, size: 0.4, grow: 10, tint: 0x7ad0ff, glow: true });
-            this.light(e.x, e.y, 700, 0x6ac0ff, 0.35);
-            this.shake = Math.min(18, this.shake + 9);
+          switch (e.id) {
+            case 'shockwave':
+              this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.35, size: 0.4, grow: 10, tint: 0x7ad0ff, glow: true });
+              this.light(e.x, e.y, 700, 0x6ac0ff, 0.35);
+              this.shake = Math.min(18, this.shake + 9);
+              break;
+            case 'rage':
+              this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.2, grow: 4, tint: 0xff5a2a, glow: true });
+              this.light(e.x, e.y, 420, 0xff5a2a, 0.4);
+              break;
+            case 'roll':
+              for (let i = 0; i < 6; i++) this.dust(e.x, e.y);
+              break;
           }
-          if (e.id === 'rage') { this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.2, grow: 4, tint: 0xff5a2a, glow: true }); this.light(e.x, e.y, 420, 0xff5a2a, 0.4); }
           break;
         case 'windup': this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.5, size: (e.r / 30) * 1.6, grow: -1.6, tint: 0xff4030, glow: true }); break;
         case 'spawn':
@@ -285,6 +294,35 @@ export class Renderer {
         case 'wave': this.fadeDecals(); break;
       }
     }
+  }
+
+  private dust(x: number, y: number): void {
+    this.emit({ tex: this.atlas.smoke, x: x + rand(-9, 9), y: y + rand(-9, 9), vx: rand(-25, 25), vy: rand(-25, 25), life: rand(0.25, 0.45), size: 0.3, grow: 1.1, alpha: 0.4, tint: 0xa8977c });
+  }
+
+  /**
+   * A dive roll seen from above: stretched into the dive, then turning over, squashed, with head and weapon tucked
+   * in, and finally landing wide and getting up. Returns how high in the air the body is, 0 to 1.
+   */
+  private pose(v: PlayerView, p: Player, x: number, y: number, dt: number): number {
+    let turn = 0, sx = 1, sy = 1, air = 0, tucked = false;
+    if (tumbling(p)) {
+      const tier = p.abilities.find((a) => a.id === 'roll')?.tier ?? 1;
+      const k = Math.min(1, Math.max(0, 1 - (p.roll - ROLL.recovery) / rollTumble(tier))), wave = Math.sin(k * Math.PI * 2);
+      air = Math.sin(k * Math.PI);
+      turn = p.dashA - p.face + k * Math.PI * 2;
+      sx = 1 + 0.4 * wave; sy = 1 - 0.22 * wave;
+      tucked = k > 0.2 && k < 0.8;
+      if (dt > 0) this.dust(x - Math.cos(p.dashA) * 14, y - Math.sin(p.dashA) * 14);
+    } else if (p.roll > 0) {
+      const k = p.roll / ROLL.recovery;
+      sx = 1 - 0.2 * k; sy = 1 + 0.22 * k;
+    }
+    v.root.position.set(x, y - air * 14);
+    v.root.rotation = p.face + turn;
+    v.root.scale.set(sx, sy);
+    v.head.visible = v.weapon.visible = !tucked;
+    return air;
   }
 
   private fadeDecals(): void {
@@ -433,9 +471,12 @@ export class Renderer {
       const v = this.views[i]!, { x, y } = pos[i]!;
       v.root.visible = p.alive;
       if (!p.alive) return;
-      v.root.position.set(x, y);
-      v.root.rotation = p.face;
-      v.root.alpha = p.invuln > 0 && p.dash <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1;
+      if (v.char !== p.char) {
+        const art = this.atlas.characters[p.char];
+        v.body.texture = art.body; v.head.texture = art.head; v.char = p.char;
+      }
+      const air = this.pose(v, p, x, y, dt);
+      v.root.alpha = p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1;
       if (p.moving) v.walk += dt * 13;
       const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
       v.feet[0].position.set(sw - 1, -7); v.feet[1].position.set(-sw - 1, 7);
@@ -451,7 +492,7 @@ export class Renderer {
         const kick = p.weaponCd[p.active] > def.cooldown * 0.6 ? 3.5 : 0;
         v.weapon.rotation = 0; v.weapon.position.set(15 - kick, 0); v.body.rotation = 0;
       }
-      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8);
+      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, 0.35 + 0.15 * Math.sin(this.time * 20));
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: PLAYER_COLORS[i]!, glow: true, alpha: 0.5 });
 

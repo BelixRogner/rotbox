@@ -2,7 +2,9 @@
  * Saves a local run and restores it so that it continues exactly where it was. Stores state only:
  * balancing comes from content.ts of whatever version loads the save.
  */
-import { ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, type ItemId, type Stats } from './content';
+import {
+  ABILITIES, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, characterStats, type ItemId, type Stats,
+} from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player, type Turret } from './sim';
 
@@ -83,20 +85,23 @@ const offer: Check<Offer> = (v) => {
 const items: Check<Player['items']> = (v) =>
   Object.fromEntries(Object.entries(obj(v)).map(([k, n]) => [id(ITEMS)(k), int(1)(n)])) as Partial<Record<ItemId, number>>;
 
-const stats: Check<Stats> = (v) => {
+/** Whatever a saved value lacks comes from the character */
+const stats = (fallback: Stats): Check<Stats> => (v) => {
   const o = obj(v);
-  return Object.fromEntries(Object.entries(BASE_STATS).map(([k, base]) => [k, o[k] === undefined ? base : num(o[k])])) as unknown as Stats;
+  return Object.fromEntries(Object.entries(fallback).map(([k, base]) => [k, o[k] === undefined ? base : num(o[k])])) as unknown as Stats;
 };
 
 /** fresh is a new player: whatever the save does not have keeps its value. */
 function player(v: unknown, fresh: Player): Player {
   const o = obj(v);
+  // Saves from before there were characters are all survivors
+  const char = o.char === undefined ? DEFAULT_CHARACTER : id(CHARACTERS)(o.char);
   const special: Partial<Shape<Player>> = {
-    id: int(fresh.id, fresh.id),
+    id: int(fresh.id, fresh.id), char: id(CHARACTERS),
     weapons: pair(gear(WEAPONS, MAX_WEAPON_TIER)), abilities: pair(gear(ABILITIES, MAX_ABILITY_TIER)),
     weaponCd: pair(num), abilityCd: pair(num),
     active: (a) => int(0, 1)(a) as 0 | 1,
-    stats, items, offers: list(offer),
+    stats: stats(characterStats(char)), items, offers: list(offer),
   };
   return Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
     const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);

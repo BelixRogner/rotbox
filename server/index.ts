@@ -96,7 +96,7 @@ wss.on('connection', (ws, req) => {
         target = rooms.get(normalizeCode(String(msg.code)));
         if (!target) { fail('notFound'); if (++misses > 15) ws.close(); return; } // makes guessing codes pointless
       }
-      const joined = target.join(link, randomBytes(16).toString('hex'), count);
+      const joined = target.join(link, randomBytes(16).toString('hex'), count, msg.chars);
       if (joined === 'full') { fail('full'); return; }
       room = target;
       member = joined;

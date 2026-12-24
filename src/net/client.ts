@@ -3,6 +3,7 @@
  * - own players are predicted immediately and corrected as soon as the server answers
  * - everything else is shown slightly in the past, interpolated between two snapshots
  */
+import type { CharacterId } from '../sim/content';
 import { Sim, TICK, angleDiff, type GameEvent, type PlayerInput } from '../sim/sim';
 import {
   decodeSnapshot, encodeInput, quantizeInput, type ClientMessage, type ErrorCode, type FastState, type Seat, type ServerMessage, type Snapshot,
@@ -36,6 +37,8 @@ const GIVE_UP_MS = 85_000;
 export class NetGame {
   code = '';
   seats: Seat[] = [];
+  /** Character per seat */
+  chars: CharacterId[] = [];
   own: number[] = [];
   bots = new Set<number>();
   running = false;
@@ -67,11 +70,16 @@ export class NetGame {
     private readonly now: () => number = () => performance.now(), private readonly later: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms); },
   ) {}
 
-  create(players: number): void {
-    this.open({ t: 'create', players, build: this.build });
+  create(players: number, chars?: CharacterId[]): void {
+    this.open({ t: 'create', players, chars, build: this.build });
   }
-  join(code: string, players: number): void {
-    this.open({ t: 'join', code, players, build: this.build });
+  join(code: string, players: number, chars?: CharacterId[]): void {
+    this.open({ t: 'join', code, players, chars, build: this.build });
+  }
+  /** Lobby only. Shown right away, the server confirms it with the next list of seats. */
+  choose(pid: number, char: CharacterId): void {
+    this.chars[pid] = char;
+    this.send({ t: 'char', pid, char });
   }
   send(msg: ClientMessage): void {
     this.socket?.send(JSON.stringify(msg));
@@ -114,6 +122,7 @@ export class NetGame {
         break;
       case 'seats':
         this.seats = m.seats;
+        this.chars = m.chars;
         this.own = m.own;
         this.ownSet = new Set(m.own);
         this.running = m.running;
@@ -277,6 +286,8 @@ export class NetGame {
       if (this.ownSet.has(i) && !p.bot) return;
       const q = sim.players[i]!, n = b?.players[i];
       applyFast(q, p);
+      // Keeps the tumble of others smooth between two snapshots
+      if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
       if (n && n.alive && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
       q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
     });
@@ -292,7 +303,7 @@ export class NetGame {
 }
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
-  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.rage = f.rage; p.invuln = f.invuln;
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.rage = f.rage; p.invuln = f.invuln;
   p.using = f.using; p.swap = f.swap; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
   p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }

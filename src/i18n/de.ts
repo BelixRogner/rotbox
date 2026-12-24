@@ -20,11 +20,19 @@ export const de: Messages = {
   },
   abilities: {
     dash: { name: 'Sprint', desc: 'Blitzschneller Satz in Laufrichtung, dabei unverwundbar.' },
+    roll: { name: 'Hechtrolle', desc: 'Ein weiter Sprung mit Rolle in Laufrichtung. Anfangs unverwundbar, danach musst du kurz aufstehen.' },
     grenade: { name: 'Granate', desc: 'Wirft eine Granate in Blickrichtung.' },
     shockwave: { name: 'Schockwelle', desc: 'Stößt alles um dich weg und betäubt kurz.' },
     mine: { name: 'Sprengfass', desc: 'Stellt ein Fass ab. Schieß drauf.' },
     rage: { name: 'Adrenalin', desc: '5 Sekunden schneller laufen und angreifen.' },
     turret: { name: 'Geschütz', desc: 'Stellt für 12 Sekunden ein Geschütz auf.' },
+  },
+  characters: {
+    survivor: { name: 'Allrounder', desc: 'Von allem etwas.', plus: ['Pistole und Schläger', 'Sprint und Granate'], minus: ['Keine besondere Stärke'] },
+    acrobat: { name: 'Akrobat', desc: 'Steht niemals still.', plus: ['Sehr schnell', 'Hechtrolle'], minus: ['Wenig Leben', 'Weniger Rückstoß'] },
+    tank: { name: 'Bulldozer', desc: 'Läuft mitten in die Menge.', plus: ['Viel Leben und Rüstung', 'Vorschlaghammer und Schockwelle'], minus: ['Langsam', 'Schwach mit Schusswaffen'] },
+    gunner: { name: 'Schütze', desc: 'Wozu nah rangehen?', plus: ['Zwei Schusswaffen', 'Stärker im Fernkampf, Hechtrolle'], minus: ['Schwach im Nahkampf', 'Weniger Leben'] },
+    engineer: { name: 'Tüftler', desc: 'Lässt die Maschinen arbeiten.', plus: ['Geschütz und Sprengfass', 'Lädt schneller auf'], minus: ['Greift langsamer an, schwach im Nahkampf', 'Kann nicht flüchten'] },
   },
   items: {
     steak: 'Altes Steak', boots: 'Laufschuhe', scope: 'Zielfernrohr', gloves: 'Boxhandschuhe', coffee: 'Kalter Kaffee', magnet: 'Magnet',
@@ -142,6 +150,7 @@ export const de: Messages = {
 
   lab: {
     player: 'Spieler',
+    character: 'Charakter',
     weapon: (n) => `Waffe ${n}`,
     ability: (n) => `Fähigkeit ${n}`,
     enemies: 'Gegner dazu',

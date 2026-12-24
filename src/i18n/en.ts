@@ -1,7 +1,8 @@
 /** English texts. This file defines the shape every other language has to follow. */
-import type { AbilityId, ItemId, Stats, WeaponId } from '../sim/content';
+import type { AbilityId, CharacterId, ItemId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
+interface Profile extends Described { plus: string[]; minus: string[] }
 
 const weapons: Record<WeaponId, Described> = {
   pistol: { name: 'Pistol', desc: 'Reliable and precise.' },
@@ -20,11 +21,20 @@ const weapons: Record<WeaponId, Described> = {
 
 const abilities: Record<AbilityId, Described> = {
   dash: { name: 'Dash', desc: 'A lightning-fast leap where you are walking. You are invulnerable meanwhile.' },
+  roll: { name: 'Dive Roll', desc: 'A long tumble where you are walking. Invulnerable at first, then you need a moment to get up.' },
   grenade: { name: 'Grenade', desc: 'Throws a grenade where you are facing.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
   rage: { name: 'Adrenaline', desc: 'Move and attack faster for 5 seconds.' },
   turret: { name: 'Turret', desc: 'Sets up a turret for 12 seconds.' },
+};
+
+const characters: Record<CharacterId, Profile> = {
+  survivor: { name: 'All-Rounder', desc: 'A bit of everything.', plus: ['Gun and bat', 'Dash and grenade'], minus: ['No special strength'] },
+  acrobat: { name: 'Acrobat', desc: 'Never stands still.', plus: ['Very fast', 'Dive Roll'], minus: ['Little health', 'Less knockback'] },
+  tank: { name: 'Bulldozer', desc: 'Walks right into the crowd.', plus: ['Lots of health and armor', 'Sledgehammer and Shockwave'], minus: ['Slow', 'Weak with guns'] },
+  gunner: { name: 'Gunner', desc: 'Why get close?', plus: ['Two guns', 'Better at range, Dive Roll'], minus: ['Weak in melee', 'Less health'] },
+  engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Turret and Powder Keg', 'Recharges faster'], minus: ['Attacks slower, weak in melee', 'No way to escape'] },
 };
 
 const items: Record<ItemId, string> = {
@@ -43,7 +53,7 @@ const stats: Record<keyof Stats, string> = {
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, items, stats,
+  weapons, abilities, characters, items, stats,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 
   title: {
@@ -150,6 +160,7 @@ export const en = {
 
   lab: {
     player: 'Player',
+    character: 'Character',
     weapon: (n: number) => `Weapon ${n}`,
     ability: (n: number) => `Ability ${n}`,
     enemies: 'Add enemies',

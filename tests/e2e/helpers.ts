@@ -6,7 +6,7 @@ export const state = (page: Page) => page.evaluate(() => {
   return {
     mode: r.mode as string, wave: r.sim.wave as number, phase: r.sim.phase as string, time: r.sim.time as number, bullets: r.sim.bn as number,
     code: (r.net?.code ?? '') as string, own: (r.net?.own ?? []) as number[], bots: [...(r.net?.bots ?? [])] as number[], correction: (r.net?.correction ?? 0) as number,
-    players: r.sim.players.map((p: any) => ({ x: p.x, y: p.y, face: p.face, hp: p.hp, alive: p.alive, gone: p.gone, money: p.money, active: p.active, ready: p.ready, weapons: p.weapons, offers: p.offers.length, abilityCd: [...p.abilityCd] })),
+    players: r.sim.players.map((p: any) => ({ char: p.char, x: p.x, y: p.y, face: p.face, hp: p.hp, alive: p.alive, gone: p.gone, money: p.money, active: p.active, ready: p.ready, weapons: p.weapons, offers: p.offers.length, abilityCd: [...p.abilityCd] })),
   };
 });
 
