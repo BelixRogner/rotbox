@@ -79,7 +79,13 @@ export interface Grenade { x: number; y: number; px: number; py: number; vx: num
 export interface Turret { x: number; y: number; face: number; life: number; cd: number; power: number; owner: number }
 export interface Barrel { x: number; y: number; hp: number }
 export interface Coin { id: number; x: number; y: number; px: number; py: number; vx: number; vy: number; value: number; age: number; pull: boolean }
-interface Fuse { x: number; y: number; t: number; r: number; damage: number; owner: number; hurts: boolean; acid: boolean }
+export interface Fuse { x: number; y: number; t: number; r: number; damage: number; owner: number; hurts: boolean; acid: boolean }
+
+export interface SimInternals {
+  nextId: number; nextShot: number; nextCoin: number;
+  spawnTotal: number; spawnAcc: number; bossPending: boolean; phaseT: number;
+  fuses: Fuse[];
+}
 
 export type GameEvent =
   | { t: 'shot'; x: number; y: number; a: number; weapon: WeaponId; player: number }
@@ -199,6 +205,22 @@ export class Sim {
       this.players.push(this.newPlayer(i, x, y, a));
     }
     this.startWave();
+  }
+
+  // ── Saved runs (save.ts) ───────────────────────────────────────
+
+  /** State nobody else needs. The arrays are the live ones, not copies. */
+  get internals(): SimInternals {
+    const { nextId, nextShot, nextCoin, spawnTotal, spawnAcc, bossPending, phaseT, fuses } = this;
+    return { nextId, nextShot, nextCoin, spawnTotal, spawnAcc, bossPending, phaseT, fuses };
+  }
+  set internals(v: SimInternals) {
+    ({ nextId: this.nextId, nextShot: this.nextShot, nextCoin: this.nextCoin, spawnTotal: this.spawnTotal,
+      spawnAcc: this.spawnAcc, bossPending: this.bossPending, phaseT: this.phaseT, fuses: this.fuses } = v);
+  }
+  /** Zombies each bullet hit last, four per bullet */
+  get bulletHits(): Int32Array {
+    return this.blast;
   }
 
   // ── Flow ───────────────────────────────────────────────────────

@@ -210,3 +210,86 @@ test('the light stays on the player after the window was resized', async ({ page
   expect([w, h]).toEqual([1000, 700]);
   await shot(page, 'resized');
 });
+
+// The other tests open /?seed=5, and runs with a test query are never saved
+const open = async (page: Page) => {
+  await page.goto('/');
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+};
+const reload = async (page: Page) => {
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+};
+const resume = async (page: Page) => page.locator('#pauseList [data-i="0"]').click();
+
+test('a reload in the middle of a wave continues the run, paused', async ({ page }) => {
+  await open(page);
+  await startWithKeyboard(page);
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('KeyD');
+  await page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; p.money = 77; p.hp = 63; });
+  await page.keyboard.press('Escape', { delay: 60 });
+  await mode(page).toBe('pause');
+  const before = await state(page);
+  await reload(page);
+  await mode(page).toBe('pause');
+  const after = await state(page);
+  expect([after.wave, after.time]).toEqual([before.wave, before.time]);
+  expect(after.players[0]).toEqual(before.players[0]);
+  await shot(page, 'restored');
+  await page.keyboard.press('Escape', { delay: 60 });
+  await mode(page).toBe('game');
+  await expect.poll(async () => (await state(page)).time).toBeGreaterThan(before.time);
+});
+
+test('a reload in the shop keeps the offers', async ({ page }) => {
+  const offers = () => page.evaluate(() => JSON.stringify((window as any).__ROTBOX__.sim.players[0].offers));
+  await open(page);
+  await startWithKeyboard(page);
+  await openShop(page, 100);
+  await mode(page).toBe('shop');
+  const before = await offers();
+  await reload(page);
+  await mode(page).toBe('pause');
+  await resume(page);
+  await mode(page).toBe('shop');
+  await expect(page.locator('#shop .col')).toHaveCount(1);
+  expect(await offers()).toBe(before);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).wave).toBe(2);
+});
+
+test('after going to the main menu a reload shows the title', async ({ page }) => {
+  await open(page);
+  await startWithKeyboard(page);
+  await page.keyboard.press('Escape', { delay: 60 });
+  await page.getByRole('button', { name: 'Main menu' }).click();
+  await reload(page);
+  await mode(page).toBe('title');
+});
+
+test('a lost run does not come back', async ({ page }) => {
+  await open(page);
+  await startWithKeyboard(page);
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 999, 0, 0); });
+  await mode(page).toBe('over');
+  await reload(page);
+  await mode(page).toBe('title');
+});
+
+test('a controller that is not reported after a reload keeps its seat, the keyboard can resume', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0);
+  await press(page, 0, 9);
+  await mode(page).toBe('game');
+  await reload(page); // the fake starts without controllers again
+  await mode(page).toBe('pause');
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('game');
+  const x = (await state(page)).players[0].x;
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await stick(page, 0, 1, 0);
+  await expect.poll(async () => (await state(page)).players[0].x).toBeGreaterThan(x + 30);
+});

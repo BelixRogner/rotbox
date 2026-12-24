@@ -8,6 +8,7 @@ import { CODE_ALPHABET, CODE_LENGTH, normalizeCode } from './net/protocol';
 import { Renderer } from './render/renderer';
 import { AutoAim } from './sim/autoaim';
 import { botInput, botShop } from './sim/bot';
+import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type PlayerInput } from './sim/sim';
 import { Ui, type LocalPlayer, type Screen, type ShopActions } from './ui';
 
@@ -16,10 +17,15 @@ declare const __BUILD__: string;
 const query = new URLSearchParams(location.search);
 const stress = Math.min(2500, Number(query.get('stress')) || 0);
 const autoplay = query.has('bot');
+/** Test runs are experiments on the side: they neither save nor touch the saved run */
+const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k));
+/** Milliseconds between two saves of a local run */
+const SAVE_EVERY = 2000;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 const store = {
   get: (k: string) => localStorage.getItem(`rotbox.${k}`),
   set: (k: string, v: string) => localStorage.setItem(`rotbox.${k}`, v),
+  remove: (k: string) => localStorage.removeItem(`rotbox.${k}`),
 };
 
 async function boot(): Promise<void> {
@@ -38,7 +44,9 @@ async function boot(): Promise<void> {
   let net: NetGame | null = null;
   /** Devices that asked for a seat in the online lobby and wait for the answer */
   let waiting: Device[] = [];
-  let acc = 0, last = performance.now();
+  let acc = 0, last = performance.now(), savedAt = last;
+  /** Seed of the arena on screen, the renderer paints the ground from it */
+  let seed = 0;
   let best = Number(store.get('best')) || 0, record = false, overAt = 0, shopWave = 0;
   let invited = normalizeCode(location.hash.slice(1));
   let letters = '', cursor = 0;
@@ -53,8 +61,13 @@ async function boot(): Promise<void> {
 
   // ── Starting and leaving games ───────────────────────────────────
 
-  function newSim(players: number, seed = Number(query.get('seed')) || (Math.random() * 2 ** 31) | 0): void {
-    sim = new Sim(seed, players);
+  function newSim(players: number): void {
+    const s = Number(query.get('seed')) || (Math.random() * 2 ** 31) | 0;
+    showSim(new Sim(s, players), s);
+  }
+  function showSim(next: Sim, nextSeed: number): void {
+    sim = next;
+    seed = nextSeed;
     renderer.focus = null;
     renderer.reset(sim, seed);
     acc = 0;
@@ -87,6 +100,7 @@ async function boot(): Promise<void> {
     sound.ui('start');
     shopWave = 0;
     setMode('game');
+    saveRun();
   }
   function goOnline(code: string | null): void {
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -101,6 +115,7 @@ async function boot(): Promise<void> {
         if (mode === 'connecting') setMode('lobby');
       },
       run: (s, seed) => {
+        forgetRun();
         demo = false;
         sim = s;
         renderer.reset(s, seed);
@@ -123,6 +138,57 @@ async function boot(): Promise<void> {
     setMode('connecting');
     if (code) game.join(code, joined.length); else game.create(joined.length);
   }
+  // ── The saved run ────────────────────────────────────────────────
+
+  /** Keeps a local run in the browser, so that it survives a reload */
+  function saveRun(): void {
+    if (throwaway || demo || net) return;
+    if (sim.phase === 'over') { forgetRun(); return; }
+    try {
+      store.set('run', JSON.stringify({ seed, devices: joined.map((d) => d.id), sim: saveSim(sim) }));
+    } catch {
+      forgetRun(); // storage is full: rather no save than an outdated one
+    }
+  }
+  function forgetRun(): void {
+    if (!throwaway) store.remove('run');
+  }
+  /** Brings the saved run back, paused. False if there is none that can be used. */
+  function restoreRun(): boolean {
+    try {
+      const run = JSON.parse(store.get('run') ?? 'null');
+      const saved = loadSim(run?.sim);
+      if (!saved || saved.phase === 'over' || typeof run.seed !== 'number') return false;
+      const devices = (run.devices as string[]).map((id) => inputs.device(id)).filter((d) => d !== null);
+      if (devices.length !== saved.players.length || new Set(devices).size !== devices.length) return false;
+      demo = false;
+      joined = devices;
+      shopWave = 0; // resuming in the shop has to build it again
+      showSim(saved, run.seed);
+      setMode('pause');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function quitRun(): void {
+    forgetRun();
+    title();
+  }
+  /** After a reload a controller may come back under another number: it takes over the seat of the missing one. */
+  function reclaimPads(): void {
+    joined.forEach((d, i) => {
+      if (!(d instanceof Pad) || d.connected) return;
+      const free = inputs.devices.find((x) => x instanceof Pad && x.connected && !joined.includes(x));
+      if (free) joined[i] = free;
+    });
+  }
+  /** Who may pause and use the pause menu. Keyboard 1 helps out while a controller of a local run is missing. */
+  function stewards(): Device[] {
+    const missing = !demo && !net && joined.some((d) => !d.connected);
+    return missing ? [...new Set([inputs.devices[0]!, ...joined])] : joined;
+  }
+
   function enterCode(): void {
     letters = '';
     cursor = 0;
@@ -174,11 +240,11 @@ async function boot(): Promise<void> {
         [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
         [t.menu.fullscreen, fullscreen],
         language,
-        net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, title],
+        net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
       ];
       case 'over': return [
         [t.menu.again, () => (net ? net.send({ t: 'start' }) : startLocal())],
-        net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, title],
+        net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
       ];
       default: return [];
     }
@@ -186,6 +252,7 @@ async function boot(): Promise<void> {
   function pick(i: number): void {
     // Clicking without having joined means: play with mouse and keyboard
     if (mode === 'title' && !joined.length && i < 3) joined = [inputs.devices[0]!];
+    sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
     entries()[i]?.[1]();
   }
@@ -252,7 +319,7 @@ async function boot(): Promise<void> {
       return;
     }
 
-    for (const d of joined) {
+    for (const d of mode === 'pause' ? stewards() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
@@ -277,6 +344,7 @@ async function boot(): Promise<void> {
       record = sim.wave > best && !stress;
       if (record) { best = sim.wave; store.set('best', String(best)); }
       overAt = performance.now();
+      forgetRun();
       setMode('over');
     } else if (mode === 'shop') setMode('game');
   }
@@ -302,7 +370,12 @@ async function boot(): Promise<void> {
   addEventListener('keydown', () => sound.unlock());
   addEventListener('gamepaddisconnected', pause);
   // Online a bot takes over while the tab is hidden, a local game has to wait
-  document.addEventListener('visibilitychange', () => { if (document.hidden && !stress && !net) pause(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (!stress && !net) pause();
+    saveRun();
+  });
+  addEventListener('pagehide', saveRun);
   inputs.onKey = (code) => {
     if (code === 'F3') { debug = !debug; debugEl.textContent = ''; }
     if (code === 'KeyM') sound.toggle();
@@ -341,7 +414,8 @@ async function boot(): Promise<void> {
     last = now;
     fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
     inputs.poll(joined);
-    if (mode === 'game') { for (const d of joined) if (d.startPressed()) { pause(); break; } }
+    if (!demo && !net) reclaimPads();
+    if (mode === 'game') { for (const d of stewards()) if (d.startPressed()) { pause(); break; } }
     if (mode !== 'game') menus(now);
 
     let alpha = 1;
@@ -368,6 +442,7 @@ async function boot(): Promise<void> {
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
     sound.music();
+    if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }
     // Count real frames and update twice per second, so the number stays readable
     frames++;
     if (now - framesSince >= 500) {
@@ -378,7 +453,8 @@ async function boot(): Promise<void> {
     if (debug) debugEl.textContent = `${fps.toFixed(0)} fps · logic ${simMs.toFixed(1)} ms · graphics ${drawMs.toFixed(1)} ms · ${sim.zn} zombies · ${sim.bn} bullets · ${renderer.effectCount} effects · ${renderer.backend}${net ? ` · ping ${(net.rtt * 1000).toFixed(0)} ms · correction ${net.correction.toFixed(1)}` : ''}`;
   }
 
-  title();
+  // With an invite in the address the player came to join, the saved run waits
+  if (throwaway || invited.length === CODE_LENGTH || !restoreRun()) title();
   if (stress || autoplay) { joined = [inputs.devices[0]!]; if (invited) goOnline(invited); else startLocal(); }
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {
