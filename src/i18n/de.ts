@@ -52,6 +52,7 @@ export const de: Messages = {
     createOnline: 'Online-Spiel erstellen',
     joinOnline: 'Online-Spiel beitreten',
     language: 'Sprache',
+    lab: 'Labor',
   },
   keys: {
     move: 'Laufen', aim: 'Zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', pause: 'Pause',
@@ -135,6 +136,31 @@ export const de: Messages = {
     record: 'Neue Bestleistung: ',
     summary: (wave, time) => `Welle ${wave} nach ${time} Minuten Kampf`,
     kills: 'Kills', damage: 'Schaden',
+  },
+
+  enemies: ['Schlurfer', 'Läufer', 'Spucker', 'Platzer', 'Brocken', 'Der Kasten'],
+
+  lab: {
+    player: 'Spieler',
+    weapon: (n) => `Waffe ${n}`,
+    ability: (n) => `Fähigkeit ${n}`,
+    enemies: 'Gegner dazu',
+    wave: 'Wellenstärke',
+    items: 'Gegenstände',
+    invulnerable: 'Unverwundbar',
+    frozen: 'Gegner einfrieren',
+    endless: 'Endlos neue Gegner',
+    clear: 'Gegner entfernen',
+    refill: 'Heilen und aufladen',
+    reset: 'Alles zurücksetzen',
+    dps: 'Schaden pro Sekunde (5 s)',
+    total: 'Schaden gesamt',
+    kills: 'Kills',
+    killTime: 'Letzter Kill dauerte',
+    alive: 'Gegner am Leben',
+    down: 'Gefallen, gleich zurück',
+    seconds: (s) => `${s} s`,
+    note: 'Alle Spieler zusammen. Überschaden zählt nicht.',
   },
 
   fail: {

@@ -142,8 +142,8 @@ describe('Saved runs', () => {
       'rng', 'map', 'players', 'phase', 'wave', 'tick', 'time', 'god', 'toSpawn', 'spawnTotal', 'spawnAcc', 'bossPending', 'phaseT',
       'nextId', 'nextShot', 'nextCoin', 'zn', 'bn', ...ZOMBIE_ARRAYS, ...BULLET_ARRAYS, 'blast', 'shots', 'grenades', 'turrets', 'barrels', 'coins', 'fuses',
     ];
-    // Pending events, the online flag, and the collision grid that every step rebuilds
-    const ignored = ['events', 'replica', 'cellStart', 'cellItems', 'zcell'];
+    // Pending events, the online flag, the lab, and the collision grid that every step rebuilds
+    const ignored = ['events', 'replica', 'lab', 'cellStart', 'cellItems', 'zcell'];
     expect(Object.keys(new Sim(1, 1)).sort()).toEqual([...saved, ...ignored].sort());
     expect(Object.keys(new Sim(1, 1).map).sort()).toEqual(['solid', 'props', 'lamps', 'dist', 'queue', 'ox', 'oy'].sort());
   });

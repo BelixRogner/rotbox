@@ -3,11 +3,13 @@ import 'pixi.js/unsafe-eval'; // allows a strict Content-Security-Policy without
 import { Sound } from './audio';
 import { applyStatic, nextLang, t } from './i18n';
 import { Inputs, Pad, type Device, type MenuInput } from './input';
+import { LabPanel } from './labpanel';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, normalizeCode } from './net/protocol';
 import { Renderer } from './render/renderer';
 import { AutoAim } from './sim/autoaim';
 import { botInput, botShop } from './sim/bot';
+import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type PlayerInput } from './sim/sim';
 import { Ui, type LocalPlayer, type Screen, type ShopActions } from './ui';
@@ -34,6 +36,7 @@ async function boot(): Promise<void> {
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
   ui.sound = (k) => sound.ui(k);
+  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'));
 
   let mode: Screen = 'title';
   /** Devices taking part at this screen, in player order */
@@ -57,13 +60,16 @@ async function boot(): Promise<void> {
 
   const setMode = (m: Screen) => { mode = m; ui.show(m); };
   const playing = () => !demo;
+  /** Lab runs are for trying things out: they never count as a record and are nothing to keep. */
+  const isLabRun = () => sim.lab !== null;
   const locals = (): LocalPlayer[] => (net ? joined.slice(0, net.own.length).map((device, i) => ({ pid: net!.own[i]!, device })) : joined.map((device, pid) => ({ pid, device })));
 
   // ── Starting and leaving games ───────────────────────────────────
 
-  function newSim(players: number): void {
-    const s = Number(query.get('seed')) || (Math.random() * 2 ** 31) | 0;
-    showSim(new Sim(s, players), s);
+  function newSim(players: number, prepare?: (s: Sim) => void): void {
+    const s = Number(query.get('seed')) || (Math.random() * 2 ** 31) | 0, next = new Sim(s, players);
+    prepare?.(next);
+    showSim(next, s);
   }
   function showSim(next: Sim, nextSeed: number): void {
     sim = next;
@@ -101,6 +107,12 @@ async function boot(): Promise<void> {
     shopWave = 0;
     setMode('game');
     saveRun();
+  }
+  function startLab(): void {
+    demo = false;
+    newSim(joined.length, openLab);
+    sound.ui('start');
+    setMode('game');
   }
   function goOnline(code: string | null): void {
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -142,7 +154,7 @@ async function boot(): Promise<void> {
 
   /** Keeps a local run in the browser, so that it survives a reload */
   function saveRun(): void {
-    if (throwaway || demo || net) return;
+    if (throwaway || demo || net || isLabRun()) return;
     if (sim.phase === 'over') { forgetRun(); return; }
     try {
       store.set('run', JSON.stringify({ seed, devices: joined.map((d) => d.id), sim: saveSim(sim) }));
@@ -230,6 +242,7 @@ async function boot(): Promise<void> {
         [t.title.createOnline, () => goOnline(null)],
         [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
+        [t.title.lab, startLab],
       ];
       case 'lobby': return [[t.online.start, () => net?.send({ t: 'start' })], [t.online.copy, copyLink], [t.online.leave, leaveOnline]];
       case 'pause': return [
@@ -251,10 +264,11 @@ async function boot(): Promise<void> {
   }
   function pick(i: number): void {
     // Clicking without having joined means: play with mouse and keyboard
-    if (mode === 'title' && !joined.length && i < 3) joined = [inputs.devices[0]!];
+    const entry = entries()[i];
+    if (mode === 'title' && !joined.length && entry && entry !== language) joined = [inputs.devices[0]!];
     sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
-    entries()[i]?.[1]();
+    entry?.[1]();
   }
   function leaveOnline(): void {
     invited = '';
@@ -341,7 +355,7 @@ async function boot(): Promise<void> {
       if (shopWave !== sim.wave) { shopWave = sim.wave; ui.openShop(locals()); }
       if (mode !== 'shop') setMode('shop');
     } else if (sim.phase === 'over') {
-      record = sim.wave > best && !stress;
+      record = sim.wave > best && !stress && !isLabRun();
       if (record) { best = sim.wave; store.set('best', String(best)); }
       overAt = performance.now();
       forgetRun();
@@ -440,6 +454,7 @@ async function boot(): Promise<void> {
     renderer.render(sim, alpha, mode === 'pause' && !net ? 0 : dt);
     drawMs += (performance.now() - t1 - drawMs) * 0.05;
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
+    labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);
     sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
     sound.music();
     if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }

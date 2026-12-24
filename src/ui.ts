@@ -133,7 +133,7 @@ export class Ui {
       h.root.classList.toggle('dead', !p.alive);
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
       h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
-      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? t.hud.down : '✖');
+      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? (sim.lab ? t.lab.down : t.hud.down) : '✖');
       if (!h.money) continue;
       text(h.money, `${Math.floor(p.money)} 🪙`);
       p.abilities.forEach((a, n) => { h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`; });

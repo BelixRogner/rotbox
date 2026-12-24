@@ -195,6 +195,37 @@ test('language can be switched and is remembered', async ({ page }) => {
   await expect(page.locator('#shopCols')).toContainText('Verbandskasten');
 });
 
+test('lab: pick a weapon and an enemy with the mouse, attack with Space', async ({ page }) => {
+  await expect(page.locator('#lab')).toBeHidden();
+  await page.locator('#titleList [data-i="4"]').click();
+  await mode(page).toBe('game');
+  const panel = page.locator('#lab'), total = panel.locator('[data-n="total"]');
+  await expect(panel).toBeVisible();
+  const enemies = () => page.evaluate(() => (window as any).__ROTBOX__.sim.zn as number);
+  await panel.locator('[data-a="weapon"][data-v="smg"][data-s="0"]').click();
+  await expect(panel.locator('[data-v="smg"][data-s="0"]')).toHaveClass('on');
+  await panel.locator('[data-a="frozen"]').click();
+  await panel.locator('[data-a="amount"][data-v="1"]').click();
+  await panel.locator('[data-a="spawn"][data-v="4"]').click();
+  expect(await enemies()).toBe(1);
+  await expect(total).toHaveText('0');
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await shot(page, 'lab');
+  await page.keyboard.down('Space');
+  await expect(total).not.toHaveText('0');
+  await page.keyboard.up('Space');
+  await page.keyboard.press('Space', { delay: 60 });
+  expect(await enemies()).toBeLessThanOrEqual(1);
+  expect((await state(page)).players[0].weapons[0].id).toBe('smg');
+
+  await page.keyboard.press('Escape', { delay: 60 });
+  await expect(page.locator('#pause')).toBeVisible();
+  await expect(panel).toBeHidden();
+  await page.getByRole('button', { name: 'Main menu' }).click();
+  await mode(page).toBe('title');
+  await expect(panel).toBeHidden();
+});
+
 test('German browsers start in German', async ({ browser }) => {
   const context = await browser.newContext({ locale: 'de-DE' }), page = await context.newPage();
   await page.goto('/');
@@ -265,6 +296,14 @@ test('after going to the main menu a reload shows the title', async ({ page }) =
   await startWithKeyboard(page);
   await page.keyboard.press('Escape', { delay: 60 });
   await page.getByRole('button', { name: 'Main menu' }).click();
+  await reload(page);
+  await mode(page).toBe('title');
+});
+
+test('the lab is not saved', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Lab', exact: true }).click();
+  await mode(page).toBe('game');
   await reload(page);
   await mode(page).toBe('title');
 });
