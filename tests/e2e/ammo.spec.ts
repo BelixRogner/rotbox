@@ -13,6 +13,8 @@ test('supplies: rounds and litres in the player panel, reload by key and by righ
   await press(page, 0, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
   await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).mode).toBe('setup');
+  await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).mode).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
 

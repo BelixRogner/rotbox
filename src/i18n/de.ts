@@ -59,6 +59,7 @@ export const de: Messages = {
     lead: 'Laufen. Zielen. Aufräumen. Einkaufen. Und dann kommen noch mehr.',
     free: 'Frei',
     joinHint: (pad, kb1, kb2) => `${pad} auf dem Controller<br>${kb1} oder ${kb2} auf der Tastatur`,
+    joinMouse: 'Hier klicken für Tastatur + Maus',
     leave: 'verlassen',
     pads: (n) => `${n} Controller erkannt`,
     noPads: 'Controller? Einmal eine Taste drücken, dann erkennt ihn der Browser.',
@@ -83,8 +84,9 @@ export const de: Messages = {
   keys: {
     move: 'Laufen', aim: 'Zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', reload: 'Nachladen', pause: 'Pause',
     controller: 'Controller', keyboard1: 'Tastatur 1', keyboard2: 'Tastatur 2', leftStick: 'Linker Stick', rightStick: 'Rechter Stick', arrows: 'Pfeiltasten', facing: 'Laufrichtung', space: 'Leertaste',
+    keyboardMouse: 'Tastatur + Maus', mouse: 'Maus', mouseLeft: 'Maus L', mouseRight: 'Maus R',
   },
-  devices: { kb1: 'Tastatur WASD', kb2: 'Tastatur Pfeile', pad: (n) => `Controller ${n}` },
+  devices: { kb1: 'Tastatur WASD', kb2: 'Tastatur Pfeile', kbm: 'Tastatur + Maus', pad: (n) => `Controller ${n}` },
 
   online: {
     enterCode: 'Spielcode eingeben',

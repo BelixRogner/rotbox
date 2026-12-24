@@ -28,6 +28,8 @@ test('choose a character with keys and mouse, play it, and find it again after a
   await shot(page, 'characters');
 
   await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).mode).toBe('setup');
+  await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).mode).toBe('game');
   await frames(page);
   expect((await state(page)).players[0]).toMatchObject({ char: 'acrobat' });

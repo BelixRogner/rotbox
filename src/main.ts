@@ -2,7 +2,7 @@ import './style.css';
 import 'pixi.js/unsafe-eval'; // allows a strict Content-Security-Policy without eval
 import { Sound } from './audio';
 import { applyStatic, nextLang, t } from './i18n';
-import { Inputs, Pad, type Device, type MenuInput } from './input';
+import { Inputs, KeyboardMouse, Pad, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, readSettings, type MatchSettings, type Seat } from './net/protocol';
@@ -112,6 +112,7 @@ async function boot(): Promise<void> {
   function title(): void {
     net?.leave();
     net = null;
+    waiting = [];
     ui.status(null);
     startDemo();
     setMode('title');
@@ -230,7 +231,16 @@ async function boot(): Promise<void> {
   /** Who may pause and use the pause menu. Keyboard 1 helps out while a controller of a local run is missing. */
   function stewards(): Device[] {
     const missing = !demo && !net && joined.some((d) => !d.connected);
-    return missing ? [...new Set([inputs.devices[0]!, ...joined])] : joined;
+    const kb1 = inputs.devices[0]!;
+    // With the mouse the same keys are already taking part, twice would open and close the menu at once
+    return missing && !joined.includes(inputs.twin(kb1)!) ? [...new Set([kb1, ...joined])] : joined;
+  }
+
+  /** Keyboard 1 can take up the mouse or put it away without leaving: the seat stays the same. */
+  function swapTwin(list: Device[], d: Device): boolean {
+    const i = list.findIndex((x) => x === inputs.twin(d));
+    if (i >= 0) list[i] = d;
+    return i >= 0;
   }
 
   function enterCode(): void {
@@ -335,7 +345,7 @@ async function boot(): Promise<void> {
   function pick(i: number): void {
     // Clicking without having joined means: play with mouse and keyboard
     const entry = entries()[i];
-    if (mode === 'title' && !joined.length && entry && entry !== language) joined = [inputs.devices[0]!];
+    if (mode === 'title' && !joined.length && entry && entry !== language) joined = [inputs.clicked];
     sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
     entry?.[1]();
@@ -362,8 +372,8 @@ async function boot(): Promise<void> {
     if (mode === 'title') {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.confirm && joined.length < 4) {
-          joined.push(d);
+        if (i < 0 && m.join && (swapTwin(joined, d) || joined.length < 4)) {
+          if (!joined.includes(d)) joined.push(d);
           m.confirm = false;
           sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
         } else if (i >= 0 && (m.back || !d.connected)) { joined = joined.filter((x) => x !== d); sound.ui('no'); }
@@ -372,7 +382,8 @@ async function boot(): Promise<void> {
     } else if (mode === 'lobby' && net) {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.confirm && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length) }); waiting.push(d); m.confirm = false; }
+        if (i < 0 && m.join && (swapTwin(joined, d) || swapTwin(waiting, d))) { m.confirm = false; sound.ui('ok'); }
+        else if (i < 0 && m.join && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length) }); waiting.push(d); m.confirm = false; }
         else if (i >= 0 && joined.length > 1 && m.back) { net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
         else if (i >= 0 && i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
       }
@@ -521,6 +532,7 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    if (playing()) for (const { pid, device } of locals()) if (device instanceof KeyboardMouse) device.origin = renderer.onScreen(pid);
     fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
     inputs.poll(joined);
     if (!demo && !net) reclaimPads();

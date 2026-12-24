@@ -2,6 +2,7 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #08090c; color: var(--ink); font: 500 15px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; user-select: none; }
 #stage, #stage canvas { position: fixed; inset: 0; display: block; }
+.mouse[data-screen=game] #stage { cursor: crosshair; }
 #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .55)); }
 kbd { display: inline-block; min-width: 1.7em; padding: .05em .4em; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .28); border-bottom-width: 3px; background: #252932; color: #fff; font-family: inherit; font-weight: 700; font-size: .82em; line-height: 1.45; text-align: center; white-space: nowrap; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -19,7 +20,7 @@ h1 { font-size: clamp(64px, 13vw, 170px); color: #fff; text-shadow: 0 6px 0 #141
 h1 span { color: var(--red); }
 .lead { font-size: 18px; color: #d5d9e0; }
 .slots { display: grid; grid-template-columns: repeat(4, minmax(150px, 215px)); gap: 12px; }
-.slot { min-height: 116px; padding: 14px; border: 2px dashed rgba(255, 255, 255, .22); border-radius: 12px; background: rgba(16, 18, 23, .66); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--dim); }
+.slot { min-height: 116px; padding: 14px; border: 2px dashed rgba(255, 255, 255, .22); border-radius: 12px; background: rgba(16, 18, 23, .66); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--dim); cursor: pointer; }
 .slot b { font-size: 16px; }
 .slot.on { border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 17%, #101217); color: var(--ink); }
 .slot.on b { color: var(--c); }

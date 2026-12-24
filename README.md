@@ -22,8 +22,11 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Pause |
 |---|---|---|---|---|---|---|---|---|
 | Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
+| Keyboard + mouse | WASD | mouse | left button | right button | Q | E | R | Esc |
 | Keyboard 1 | WASD | arrow keys | Space | V | Q | E | R | Esc |
 | Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num 0 | Num Enter |
+
+Everyone joins on the title screen with their primary weapon button; for keyboard + mouse, click on one of the player slots. It uses the same keys as keyboard 1, so only one of the two can play: joining with the other one takes over the seat. Starting a game with a click and without joining also means keyboard + mouse. In menus the mouse clicks, and Space and V work as on keyboard 1.
 
 Keyboard 1 can also use J, K, L and I. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
 
@@ -33,7 +36,7 @@ The lab, the last entry of the title menu, is an open arena for trying every wea
 
 ## Playing online
 
-1. Everyone sitting at your screen joins with their controller or keyboard.
+1. Everyone sitting at your screen joins with their controller, keyboard or mouse.
 2. Choose "Create online game" and share the four-letter code or the link.
 3. Others join with the code, also with several players at their screen and also while the game is running.
 
@@ -62,7 +65,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/net/` | Wire format and the client side of online games |
 | `server/` | Game server: rooms, codes, bots for disconnected players |
 | `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
-| `src/input.ts` | Controllers and keyboard |
+| `src/input.ts` | Controllers, keyboard and mouse |
 | `src/audio.ts` | Sounds and music, synthesized live |
 | `src/ui.ts` | Lobby, HUD, shop, menus |
 

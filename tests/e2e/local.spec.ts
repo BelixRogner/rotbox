@@ -62,6 +62,8 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aimi
   await mode(page).toBe('setup');
   await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   const before = (await state(page)).players[0];
   await page.keyboard.down('KeyA'); await page.keyboard.down('ArrowRight'); await page.keyboard.down('Space');
@@ -88,6 +90,67 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aimi
   await startWithKeyboard(page);
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim, q = s.players[0]; s.god = true; s.map.solid.fill(0); q.face = 0; s.spawnZombie(4, q.x - 250, q.y, 0); });
   await expect.poll(async () => Math.cos((await state(page)).players[0].face)).toBeLessThan(-0.9);
+});
+
+test('keyboard and mouse: click a slot, aim with the mouse, attack with its buttons', async ({ page }) => {
+  // Clicking a slot takes over the seat of keyboard 1, because both use the same keys
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect(page.locator('#slots .slot.on')).toContainText('Keyboard WASD');
+  await page.locator('#slots .slot').nth(1).click();
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await expect(page.locator('#slots .slot.on')).toContainText('Keyboard + mouse');
+  await mode(page).toBe('title');
+  await shot(page, 'mouse-title');
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('game');
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.god = true; s.map.solid.fill(0); });
+  await expect(page.locator('#players')).toContainText('Mouse L');
+
+  // Walks to the left and looks to the right
+  const before = (await state(page)).players[0];
+  await page.mouse.move(1900, 540);
+  await page.keyboard.down('KeyA');
+  await expect.poll(async () => (await state(page)).players[0].x).toBeLessThan(before.x - 30);
+  expect(Math.cos((await state(page)).players[0].face)).toBeGreaterThan(0.9);
+  await page.keyboard.up('KeyA');
+  await page.mouse.move(960, 5);
+  await expect.poll(async () => Math.sin((await state(page)).players[0].face)).toBeLessThan(-0.7);
+  expect((await state(page)).bullets).toBe(0);
+  await page.mouse.down();
+  await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
+  await shot(page, 'mouse-game');
+  await page.mouse.up();
+  await page.mouse.click(960, 5, { button: 'right', delay: 60 });
+  await expect.poll(async () => (await state(page)).players[0].active).toBe(1);
+  await page.keyboard.press('KeyQ', { delay: 60 });
+  await expect.poll(async () => (await state(page)).players[0].abilityCd[0]).toBeGreaterThan(0);
+
+  // One click in the shop buys once, whatever row the keys have selected
+  await openShop(page, 500);
+  await mode(page).toBe('shop');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].offers[2] = { kind: 'item', id: 'steak', rarity: 0, price: 20, sold: false }; });
+  await page.locator('[data-row="2"]').click();
+  await frames(page);
+  expect((await state(page)).players[0].money).toBe(480);
+  await shot(page, 'mouse-shop');
+});
+
+test('keyboard and mouse: the menu opens while a controller is missing', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0);
+  await page.locator('#slots .slot').nth(1).click();
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('game');
+  await page.evaluate(() => { (window as any).padCount = 0; });
+  await frames(page);
+  await page.keyboard.press('Escape', { delay: 60 });
+  await frames(page);
+  await mode(page).toBe('pause');
 });
 
 test('controller: the right stick aims, RT shoots', async ({ page }) => {
@@ -339,6 +402,8 @@ test('a controller that is not reported after a reload keeps its seat, the keybo
   await mode(page).toBe('game');
   await reload(page); // the fake starts without controllers again
   await mode(page).toBe('pause');
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   const x = (await state(page)).players[0].x;
