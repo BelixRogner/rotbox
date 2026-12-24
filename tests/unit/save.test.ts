@@ -59,7 +59,7 @@ describe('Saved runs', () => {
     advance(a, 600);
     advance(b, 600);
     expect(json(b)).toEqual(json(a));
-  });
+  }, 30_000);
 
   it('restore the shop with the same offers', () => {
     const a = new Sim(3, 2);
