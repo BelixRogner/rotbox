@@ -7,7 +7,7 @@ import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   ABILITIES, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  rollTumble, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
+  THROW, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
@@ -79,6 +79,8 @@ export interface Player {
   dashA: number;
   /** Rest of the current dive roll in seconds, tumble and getting up */
   roll: number;
+  /** Seconds the grenade key has been held, 0 = no throw being prepared */
+  windup: number;
   rage: number;
   buttons: number;
   stats: Stats;
@@ -130,7 +132,8 @@ export type GameEvent =
   | { t: 'dash'; player: number }
   /** Reloading starts, a single round went in, the weapon is full, the trigger of an empty one was pulled */
   | { t: 'reload' | 'insert' | 'reloaded' | 'dry'; player: number; weapon: WeaponId }
-  | { t: 'ability'; player: number; id: AbilityId; x: number; y: number }
+  /** strength: how far a grenade was thrown, 0..1 */
+  | { t: 'ability'; player: number; id: AbilityId; x: number; y: number; strength: number }
   | { t: 'windup'; x: number; y: number; r: number }
   | { t: 'spawn'; x: number; y: number; type: number }
   | { t: 'wave'; n: number; boss: boolean }
@@ -265,7 +268,7 @@ export class Sim {
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       ammo: [capacity(w1), capacity(w2)], reload: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
-      dash: 0, dashA: 0, roll: 0, rage: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
@@ -315,6 +318,7 @@ export class Sim {
       this.fillWeapons(p);
       p.rage = 0;
       p.roll = 0;
+      p.windup = 0;
       // The buy button from the shop must not shoot or throw right away
       p.buttons = BTN_ALL;
     }
@@ -399,8 +403,9 @@ export class Sim {
     if (p.hp <= 0) p.hp = 1; // negative regeneration does not kill
 
     // Doing anything cancels a reload, walking and aiming do not count
-    if (pressed & BTN_ABILITY1 && this.useAbility(p, 0)) p.reload = 0;
-    if (pressed & BTN_ABILITY2 && this.useAbility(p, 1)) p.reload = 0;
+    if (p.windup > 0) this.prepareThrow(p, inp.buttons);
+    if (pressed & BTN_ABILITY1 && this.startAbility(p, 0)) p.reload = 0;
+    if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) p.reload = 0;
 
     // Only one weapon at a time, the one pressed last wins.
     let slot: 0 | 1 | -1 = -1;
@@ -487,7 +492,7 @@ export class Sim {
 
   /** An empty weapon is reloaded by itself, as soon as nothing else is going on. asked = by the reload button. */
   private startReload(p: Player, size: number, asked: boolean): void {
-    if (p.reload > 0 || p.dash > 0 || p.roll > 0 || p.ammo[p.active] >= size || (p.ammo[p.active] > 0 && !asked)) return;
+    if (p.reload > 0 || p.dash > 0 || p.roll > 0 || p.windup > 0 || p.ammo[p.active] >= size || (p.ammo[p.active] > 0 && !asked)) return;
     const id = p.weapons[p.active].id;
     p.reload = weapon(id).reload!;
     this.events.push({ t: 'reload', player: p.id, weapon: id });
@@ -583,6 +588,22 @@ export class Sim {
     this.blast.fill(0, i * 4, i * 4 + 4);
   }
 
+  /** A grenade is only prepared here and thrown when the key is released, everything else happens at once. */
+  private startAbility(p: Player, slot: 0 | 1): boolean {
+    if (p.abilities[slot].id !== 'grenade') return this.useAbility(p, slot);
+    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.windup > 0) return false;
+    p.windup = TICK;
+    return true;
+  }
+
+  /** Holding the key adds distance. A throw waits until a dive roll is over. */
+  private prepareThrow(p: Player, buttons: number): void {
+    const slot = p.abilities.findIndex((a) => a.id === 'grenade');
+    if (slot < 0) p.windup = 0;
+    else if (buttons & (slot ? BTN_ABILITY2 : BTN_ABILITY1)) p.windup = Math.min(THROW.full + TICK, p.windup + TICK);
+    else if (this.useAbility(p, slot as 0 | 1)) p.windup = 0;
+  }
+
   /** False while the ability is still recharging or another move is going on */
   private useAbility(p: Player, slot: 0 | 1): boolean {
     const { id, tier } = p.abilities[slot], pow = abilityPower(tier);
@@ -601,7 +622,7 @@ export class Sim {
         p.invuln = Math.max(p.invuln, ROLL.invuln + ROLL.invulnPerTier * (tier - 1));
         break;
       case 'grenade':
-        this.grenades.push({ x: p.x, y: p.y, px: p.x, py: p.y, vx: cx * 460, vy: cy * 460, t: 0.75, power: pow, owner: p.id });
+        this.throwGrenade(p, p.x, p.y, windupStrength(p), pow);
         break;
       case 'shockwave':
         this.forNear(p.x, p.y, 190 + 20 * tier, (i) => {
@@ -630,8 +651,13 @@ export class Sim {
         this.turrets.push({ x: this.map.ox, y: this.map.oy, face: p.face, life: 12, cd: 0.4, power: pow, owner: p.id });
         break;
     }
-    this.events.push({ t: 'ability', player: p.id, id, x: p.x, y: p.y });
+    this.events.push({ t: 'ability', player: p.id, id, x: p.x, y: p.y, strength: id === 'grenade' ? windupStrength(p) : 0 });
     return true;
+  }
+
+  private throwGrenade(p: Player, x: number, y: number, strength: number, power: number): void {
+    const v = throwSpeed(strength);
+    this.grenades.push({ x, y, px: x, py: y, vx: Math.cos(p.face) * v, vy: Math.sin(p.face) * v, t: THROW.fuse, power, owner: p.id });
   }
 
   /** Damage factor of an attack by player `by` against p: 0 = it cannot hurt them. */
@@ -671,6 +697,7 @@ export class Sim {
       p.hp = 0;
       p.alive = false;
       p.roll = 0;
+      p.windup = 0;
       this.events.push({ t: 'down', player: p.id });
     }
   }
@@ -1047,9 +1074,9 @@ export class Sim {
       const nx = g.x + g.vx * TICK, ny = g.y + g.vy * TICK;
       if (this.map.isSolid(nx, g.y)) g.vx *= -0.5; else g.x = nx;
       if (this.map.isSolid(g.x, ny)) g.vy *= -0.5; else g.y = ny;
-      g.vx *= 0.975; g.vy *= 0.975;
+      g.vx *= THROW.drag; g.vy *= THROW.drag;
       if (g.t > 0) return true;
-      this.explode(g.x, g.y, 125 + 10 * g.power, this.damageOf(this.players[g.owner]!, 70 * g.power, 'other'), g.owner, false);
+      this.explode(g.x, g.y, grenadeRadius(g.power), this.damageOf(this.players[g.owner]!, 70 * g.power, 'other'), g.owner, false);
       return false;
     });
   }
@@ -1266,8 +1293,7 @@ export class Sim {
       p.swingDir = -p.swingDir;
       if (e.hits) this.sweep(p, def, def.damage, def.knock);
     } else if (e.t === 'ability' && e.id === 'grenade') {
-      const p = this.players[e.player]!;
-      this.grenades.push({ x: e.x, y: e.y, px: e.x, py: e.y, vx: Math.cos(p.face) * 460, vy: Math.sin(p.face) * 460, t: 0.75, power: 1, owner: e.player });
+      this.throwGrenade(this.players[e.player]!, e.x, e.y, e.strength, 1);
     } else if (e.t === 'drop') this.coins.push({ id: e.id, x: e.x, y: e.y, px: e.x, py: e.y, vx: e.vx, vy: e.vy, value: e.value, age: 0, pull: false });
     else if (e.t === 'coin') {
       const i = this.coins.findIndex((c) => c.id === e.id);
@@ -1275,6 +1301,9 @@ export class Sim {
     }
   }
 }
+
+/** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
+export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
 
 /** In the air part of a dive roll, before getting up */
 export const tumbling = (p: Player): boolean => p.roll > ROLL.recovery;

@@ -62,8 +62,6 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aimi
   await mode(page).toBe('setup');
   await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('setup');
-  await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   const before = (await state(page)).players[0];
   await page.keyboard.down('KeyA'); await page.keyboard.down('ArrowRight'); await page.keyboard.down('Space');
@@ -103,6 +101,7 @@ test('keyboard and mouse: click a slot, aim with the mouse, attack with its butt
   await shot(page, 'mouse-title');
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('setup');
+  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.god = true; s.map.solid.fill(0); });
@@ -144,6 +143,7 @@ test('keyboard and mouse: the menu opens while a controller is missing', async (
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('setup');
+  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).padCount = 0; });
@@ -402,8 +402,6 @@ test('a controller that is not reported after a reload keeps its seat, the keybo
   await mode(page).toBe('game');
   await reload(page); // the fake starts without controllers again
   await mode(page).toBe('pause');
-  await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('setup');
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   const x = (await state(page)).players[0].x;

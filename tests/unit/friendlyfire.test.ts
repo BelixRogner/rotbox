@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { botInput, botShop } from '../../src/sim/bot';
-import { FRIENDLY_FIRE, FRIENDLY_KNOCK, WEAPONS, type AbilityId, type WeaponId } from '../../src/sim/content';
+import { THROW, throwStrength, FRIENDLY_FIRE, FRIENDLY_KNOCK, WEAPONS, type AbilityId, type WeaponId } from '../../src/sim/content';
 import { addOpponent, giveAbility, giveWeapon, openLab, removeOpponent, resetLab, spawnGroup } from '../../src/sim/lab';
-import { BTN_ABILITY1, BTN_PRIMARY, Sim, type Player, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY1, BTN_PRIMARY, Sim, type Player, type PlayerInput, TICK } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -28,6 +28,8 @@ function duel(friendlyFire: boolean, distance = 60): Sim {
 }
 const lost = (s: Sim, pid = 1) => s.players[pid]!.stats.maxHp - s.players[pid]!.hp;
 
+/** Ticks to hold the key for a grenade that lands 250 away */
+const HOLD = Math.round((throwStrength(250) * THROW.full) / TICK) + 1;
 /** Every way a player can cause damage. Each starts the attack and runs long enough for it to arrive. */
 const ATTACKS: [string, number, (s: Sim) => void][] = [
   ...(Object.keys(WEAPONS) as WeaponId[]).map((id): [string, number, (s: Sim) => void] =>
@@ -38,7 +40,7 @@ const ATTACKS: [string, number, (s: Sim) => void][] = [
       // The turret shoots at zombies, the friend stands in between
       if (id === 'turret') s.spawnZombie(4, s.players[0]!.x + 320, s.players[0]!.y, 0);
       if (id === 'turret') s.zstun[s.zn - 1] = 1e9;
-      run(s, 1, { ...idle, buttons: BTN_ABILITY1 });
+      run(s, id === 'grenade' ? HOLD : 1, { ...idle, buttons: BTN_ABILITY1 });
       run(s, ticks);
     }]),
 ];
@@ -164,7 +166,7 @@ describe('Opponents in the lab', () => {
       const s = arena(), foe = facing(s);
       if (id === 'grenade') foe.x = s.players[0]!.x + 250;
       giveAbility(s, 0, 0, id, 1);
-      run(s, 1, { ...idle, buttons: BTN_ABILITY1 });
+      run(s, id === 'grenade' ? HOLD : 1, { ...idle, buttons: BTN_ABILITY1 });
       run(s, 90);
       expect(s.lab!.duelDamage, id).toBeGreaterThan(0);
     }

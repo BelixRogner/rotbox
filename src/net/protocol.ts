@@ -179,7 +179,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'reload': case 'insert': case 'reloaded': case 'dry': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); break;
     case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
     case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
-    case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); break;
+    case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); w.u8(Math.round(e.strength * 255)); break;
     case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
     case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
@@ -202,7 +202,7 @@ function readEvent(r: Reader): GameEvent {
     case 'reload': case 'insert': case 'reloaded': case 'dry': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]! };
     case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
     case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
-    case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord() };
+    case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord(), strength: r.u8() / 255 };
     case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
@@ -216,7 +216,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;

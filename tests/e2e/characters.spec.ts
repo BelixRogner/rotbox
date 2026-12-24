@@ -29,6 +29,7 @@ test('choose a character with keys and mouse, play it, and find it again after a
 
   await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).mode).toBe('setup');
+  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).mode).toBe('game');
   await frames(page);

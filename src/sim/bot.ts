@@ -1,5 +1,5 @@
 import {
-  ABILITIES, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { WORLD_H, WORLD_W } from './map';
@@ -160,7 +160,7 @@ const escape = (s: Scene) => s.danger || s.near < 45;
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
   roll: escape,
-  grenade: (s) => !!s.target && s.target.d > 140 && s.target.d < 420 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player) && !friendNear(s.sim, s.p, s.target.x, s.target.y, 170),
+  grenade: (s) => !!s.target && s.target.d > 90 && s.target.d < throwDistance(1) + 60 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player) && !friendNear(s.sim, s.p, s.target.x, s.target.y, 170),
   shockwave: (s) => s.crowd >= 4 || (s.crowd >= 2 && s.p.hp < s.p.stats.maxHp * 0.4),
   mine: (s) => s.crowd >= 3,
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
@@ -192,6 +192,8 @@ class SkillBot implements Bot {
   private queue: Plan[] = [];
   private plan: Plan | null = null;
   private heading = { x: 0, y: 0 };
+  /** Holds the grenade key until then */
+  private throwUntil = 0;
 
   constructor(private readonly pid: number, private readonly skill: BotSkill, private readonly rng: Rng) {
     this.limits = BOT_SKILLS[skill];
@@ -214,7 +216,9 @@ class SkillBot implements Bot {
       this.plan = this.queue.shift()!;
       press |= this.plan.press;
     }
-    const plan = this.plan;
+    const plan = this.plan, grenade = p.abilities.findIndex((a) => a.id === 'grenade'), throwing = grenade < 0 ? 0 : grenade ? BTN_ABILITY2 : BTN_ABILITY1;
+    if (press & throwing && now >= this.throwUntil) this.throwUntil = now + throwStrength(plan?.target?.d ?? 0) * THROW.full;
+    if (now < this.throwUntil) press |= throwing;
     if (!plan) return { mx: 0, my: 0, buttons: 0 };
 
     const t = plan.target, w = p.weapons[plan.slot], def = weaponAt(w.id, w.tier);

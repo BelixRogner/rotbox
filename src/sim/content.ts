@@ -153,6 +153,31 @@ export const ROLL = {
 };
 export const rollTumble = (tier: number) => ROLL.tumble + ROLL.tumblePerTier * (tier - 1);
 
+/** The grenade flies further the longer its key is held. A tap drops it close by. */
+export const THROW = {
+  /** Seconds of holding for the longest throw */
+  full: 0.7,
+  /** Starting speed after a tap and after holding long enough, in units per second */
+  min: 240,
+  max: 1000,
+  /** Seconds until it explodes, and what is left of the speed after every tick */
+  fuse: 0.75,
+  drag: 0.975,
+};
+/** strength: 0 = tap, 1 = held long enough */
+export const throwSpeed = (strength: number) => THROW.min + (THROW.max - THROW.min) * strength;
+/** How far a grenade gets without walls in the way */
+export const throwDistance = (strength: number) => {
+  const ticks = Math.round(THROW.fuse * 60);
+  return ((throwSpeed(strength) / 60) * (1 - THROW.drag ** ticks)) / (1 - THROW.drag);
+};
+/** The strength that gets a grenade as close as possible to a distance */
+export const throwStrength = (distance: number) => {
+  const near = throwDistance(0);
+  return Math.min(1, Math.max(0, (distance - near) / (throwDistance(1) - near)));
+};
+export const grenadeRadius = (power: number) => 125 + 10 * power;
+
 export interface ItemDef {
   icon: string;
   rarity: Rarity;

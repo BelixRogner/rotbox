@@ -37,7 +37,7 @@ const weapons: Record<WeaponId, Described> = {
 const abilities: Record<AbilityId, Described> = {
   dash: { name: 'Dash', desc: 'A lightning-fast leap where you are walking. You are invulnerable meanwhile.' },
   roll: { name: 'Dive Roll', desc: 'A long tumble where you are walking. Invulnerable at first, then you need a moment to get up.' },
-  grenade: { name: 'Grenade', desc: 'Throws a grenade where you are facing.' },
+  grenade: { name: 'Grenade', desc: 'Tap for a short throw, hold the key to throw further.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
   rage: { name: 'Adrenaline', desc: 'Move and attack faster for 5 seconds.' },

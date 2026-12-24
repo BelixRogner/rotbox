@@ -21,7 +21,7 @@ export const de: Messages = {
   abilities: {
     dash: { name: 'Sprint', desc: 'Blitzschneller Satz in Laufrichtung, dabei unverwundbar.' },
     roll: { name: 'Hechtrolle', desc: 'Ein weiter Sprung mit Rolle in Laufrichtung. Anfangs unverwundbar, danach musst du kurz aufstehen.' },
-    grenade: { name: 'Granate', desc: 'Wirft eine Granate in Blickrichtung.' },
+    grenade: { name: 'Granate', desc: 'Kurz drücken wirft nah, gedrückt halten wirft weiter.' },
     shockwave: { name: 'Schockwelle', desc: 'Stößt alles um dich weg und betäubt kurz.' },
     mine: { name: 'Sprengfass', desc: 'Stellt ein Fass ab. Schieß drauf.' },
     rage: { name: 'Adrenalin', desc: '5 Sekunden schneller laufen und angreifen.' },

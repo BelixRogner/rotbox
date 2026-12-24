@@ -2,9 +2,9 @@ import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
-import { FEEDS, ROLL, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, rollTumble, weapon, type CharacterId, type WeaponDef } from '../sim/content';
+import { FEEDS, ROLL, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, weapon, type CharacterId, type WeaponDef } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
-import { tumbling, type GameEvent, type Player, type Sim } from '../sim/sim';
+import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -540,6 +540,12 @@ export class Renderer {
         const name = t.lab.opponent(sim.players.filter((o) => o.team && o.id <= p.id).length);
         if (v.tag.text !== name) v.tag.text = name;
         v.tag.position.set(x, y - 46);
+      }
+      if (p.windup > 0) {
+        const grenade = p.abilities.find((a) => a.id === 'grenade'), d = throwDistance(windupStrength(p));
+        const tx = x + Math.cos(p.face) * d, ty = y + Math.sin(p.face) * d;
+        g.circle(tx, ty, grenadeRadius(abilityPower(grenade?.tier ?? 1))).fill({ color: col, alpha: 0.08 }).stroke({ width: 2, color: col, alpha: 0.6 });
+        g.circle(tx, ty, 5).fill({ color: col, alpha: 0.9 });
       }
       // Direction arrow
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
