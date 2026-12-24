@@ -106,6 +106,7 @@ test('vier Controller spielen gleichzeitig und kaufen getrennt ein', async ({ pa
 test('Shop mit der Maus: Waffe auf Platz 2 legen, dann weiter', async ({ page }) => {
   await page.keyboard.press('KeyJ');
   await page.locator('#startBtn').click();
+  await expect.poll(async () => (await state(page)).mode).toBe('game');
   await openShop(page, 500);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].offers[2] = { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }; });
   await page.locator('[data-row="2"]').click();
@@ -120,7 +121,9 @@ test('Shop mit der Maus: Waffe auf Platz 2 legen, dann weiter', async ({ page })
 
 test('Niederlage zeigt Ergebnis und erlaubt Neustart', async ({ page }) => {
   await page.keyboard.press('KeyJ');
+  await expect(page.locator('.slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter');
+  await expect.poll(async () => (await state(page)).mode).toBe('game');
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 999, 0, 0); });
   await expect(page.locator('#over')).toBeVisible();
   await expect(page.locator('#overText')).toContainText('Überrannt');
