@@ -164,6 +164,7 @@ export class Ui {
   /** Rows: 0-4 offers, 5 reroll, 6 ready */
   shopInput(sim: Sim, pid: number, m: MenuInput, act: ShopActions): void {
     const p = sim.players[pid]!;
+    if (m.enter) { this.sound('ok'); act.ready(pid, !p.ready); return; }
     if (p.ready) {
       if (m.back || m.confirm) { act.ready(pid, false); this.sound('move'); }
       return;
@@ -206,7 +207,7 @@ export class Ui {
     locals.forEach(({ pid, device }, i) => {
       const p = sim.players[pid], el = $('shopCols').children[i] as HTMLElement | undefined;
       if (!p || !el) return;
-      const html = this.column(sim, p, device.labels, this.cursor.get(pid) ?? 1);
+      const html = this.column(sim, p, device.labels, device.enterLabel, this.cursor.get(pid) ?? 1);
       if (html === this.shopHtml.get(pid)) return;
       this.shopHtml.set(pid, html);
       el.innerHTML = html;
@@ -215,7 +216,7 @@ export class Ui {
     });
   }
 
-  private column(sim: Sim, p: Player, l: Labels, cur: number): string {
+  private column(sim: Sim, p: Player, l: Labels, enter: string | null, cur: number): string {
     const n = p.offers.length, cls = (r: number, extra = '') => `row ${extra} ${r === cur && !p.ready ? 'cur' : ''}`;
     const load = p.weapons.map((w, i) => `<div>${key(l[i]!)}<em>${kindIcon(w.id)}</em>${t.weapons[w.id].name} ${roman(w.tier)}</div>`).join('')
       + p.abilities.map((a, i) => `<div>${key(l[i + 2]!)}<em>${ABILITIES[a.id].icon}</em>${t.abilities[a.id].name} ${roman(a.tier)}</div>`).join('');
@@ -227,7 +228,7 @@ export class Ui {
       <div class="load">${load}</div>
       ${p.offers.map((o, r) => this.offer(o, p, r, l, cls(r, `r${o.kind === 'medkit' ? 0 : o.rarity} ${o.sold ? 'sold' : ''} ${o.price > p.money ? 'poor' : ''}`), r === cur && !p.ready)).join('')}
       <div class="foot"><div class="${cls(n, `btn ${sim.rerollPrice(p) > p.money ? 'poor' : ''}`)}" data-row="${n}">${key(l[3])} ${t.shop.reroll} <b>${sim.rerollPrice(p)} 🪙</b></div>
-      <div class="${cls(n + 1, 'btn go')}" data-row="${n + 1}">${p.ready ? t.shop.waiting : t.shop.ready}</div></div>
+      <div class="${cls(n + 1, 'btn go')}" data-row="${n + 1}">${enter ? `${key(enter)} ` : ''}<span>${p.ready ? t.shop.waiting : t.shop.ready}</span></div></div>
       <div class="items">${items}</div><div class="stats">${stats}</div>`;
   }
 

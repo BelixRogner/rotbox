@@ -7,14 +7,18 @@ export type Labels = readonly [string, string, string, string];
 export interface MenuInput {
   up: boolean; down: boolean; left: boolean; right: boolean;
   confirm: boolean; alt: boolean; back: boolean; extra: boolean; start: boolean;
+  /** Enter on a keyboard. Also counts as start, screens that need it for something else check it first. */
+  enter: boolean;
 }
 
-const START = 16;
+const START = 16, ENTER = 32;
 
 export abstract class Device {
   abstract readonly id: string;
   abstract get name(): string;
   abstract readonly labels: Labels;
+  /** Name of the enter key, null on controllers */
+  readonly enterLabel: string | null = null;
   protected mx = 0;
   protected my = 0;
   protected buttons = 0;
@@ -50,7 +54,7 @@ export abstract class Device {
     this.dirPrev = dir;
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
-      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START),
+      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER),
     };
   }
 
@@ -67,7 +71,7 @@ export abstract class Device {
   rumble(_strength: number, _ms: number): void {}
 }
 
-interface KeyMap { up: string; down: string; left: string; right: string; actions: readonly [string, string, string, string]; start: readonly string[] }
+interface KeyMap { up: string; down: string; left: string; right: string; actions: readonly [string, string, string, string]; start: readonly string[]; enter: string }
 const held = new Set<string>();
 const tapped = new Set<string>();
 
@@ -75,7 +79,7 @@ class Keyboard extends Device {
   private diagX = 0;
   private diagY = 0;
   private diagT = 0;
-  constructor(readonly id: 'kb1' | 'kb2', private readonly map: KeyMap, readonly labels: Labels) { super(); }
+  constructor(readonly id: 'kb1' | 'kb2', private readonly map: KeyMap, readonly labels: Labels, override readonly enterLabel: string) { super(); }
   get name(): string { return t.devices[this.id]; }
   protected read(): void {
     const on = (k: string) => held.has(k) || tapped.has(k);
@@ -85,6 +89,7 @@ class Keyboard extends Device {
     this.buttons = 0;
     [BTN_PRIMARY, BTN_SECONDARY, BTN_ABILITY1, BTN_ABILITY2].forEach((bit, i) => { if (on(this.map.actions[i]!)) this.buttons |= bit; });
     if (this.map.start.some(on)) this.buttons |= START;
+    if (on(this.map.enter)) this.buttons |= START | ENTER;
   }
   override consume(): PlayerInput {
     const f = super.consume();
@@ -129,14 +134,14 @@ export class Pad extends Device {
   }
 }
 
-const KEYS1: KeyMap = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', actions: ['KeyJ', 'KeyK', 'KeyL', 'KeyI'], start: ['Enter', 'Escape'] };
-const KEYS2: KeyMap = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', actions: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad5'], start: ['NumpadEnter'] };
-const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.right, ...m.actions, ...m.start]));
+const KEYS1: KeyMap = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', actions: ['KeyJ', 'KeyK', 'KeyL', 'KeyI'], start: ['Escape'], enter: 'Enter' };
+const KEYS2: KeyMap = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', actions: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad5'], start: [], enter: 'NumpadEnter' };
+const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.right, ...m.actions, ...m.start, m.enter]));
 
 export class Inputs {
   readonly devices: Device[] = [
-    new Keyboard('kb1', KEYS1, ['J', 'K', 'L', 'I']),
-    new Keyboard('kb2', KEYS2, ['Num 1', 'Num 2', 'Num 3', 'Num 5']),
+    new Keyboard('kb1', KEYS1, ['J', 'K', 'L', 'I'], 'Enter'),
+    new Keyboard('kb2', KEYS2, ['Num 1', 'Num 2', 'Num 3', 'Num 5'], 'Num Enter'),
   ];
   onKey: (code: string) => void = () => {};
 

@@ -230,7 +230,7 @@ async function boot(): Promise<void> {
     } else if (mode === 'shop') {
       for (const { pid, device } of locals()) {
         const m = read.get(device)!;
-        if (m.start) { pause(); return; }
+        if (m.start && !m.enter) { pause(); return; }
         if (sim.phase === 'shop' && sim.players[pid]) ui.shopInput(sim, pid, m, act);
       }
       if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
@@ -242,7 +242,7 @@ async function boot(): Promise<void> {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
-      if (m.start && mode === 'pause') { setMode('game'); return; }
+      if (m.start && !m.enter && mode === 'pause') { setMode('game'); return; }
       // Short lock so that holding fire while dying does not restart right away
       if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex); break; }
     }
