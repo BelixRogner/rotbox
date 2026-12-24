@@ -3,7 +3,7 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, capacity, characterStats, type ItemId, type Stats,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, capacity, characterStats, type ItemId, type Stats,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player, type Turret } from './sim';
@@ -18,12 +18,12 @@ export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', '
 export function saveSim(sim: Sim) {
   const rows = <K extends (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number]>(names: readonly K[], n: number) =>
     Object.fromEntries(names.map((k) => [k, Array.from(sim[k].subarray(0, n))])) as Record<K, number[]>;
-  const { phase, wave, tick, time, god, toSpawn, players, shots, grenades, turrets, barrels, coins } = sim;
+  const { phase, wave, tick, time, god, friendlyFire, toSpawn, players, shots, grenades, turrets, barrels, coins } = sim;
   const { solid, props, lamps, dist } = sim.map;
   return {
     version: SAVE_VERSION,
     rng: sim.rng.state,
-    phase, wave, tick, time, god, toSpawn,
+    phase, wave, tick, time, god, friendlyFire, toSpawn,
     ...sim.internals,
     map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
     players, shots, grenades, turrets, barrels, coins,
@@ -102,6 +102,8 @@ function player(v: unknown, fresh: Player): Player {
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats: stats(characterStats(char)), items, offers: list(offer),
+    team: int(0, 1),
+    cpu: (c) => (c === null ? null : id(BOT_SKILLS)(c)),
   };
   const p = Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
     const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);
@@ -126,6 +128,8 @@ function read(data: unknown): Sim {
   sim.tick = int(0)(o.tick);
   sim.time = num(o.time);
   sim.god = bool(o.god);
+  // Older saves do not have it
+  sim.friendlyFire = o.friendlyFire === undefined ? false : bool(o.friendlyFire);
   sim.toSpawn = int(0)(o.toSpawn);
   sim.events = [];
 
@@ -156,6 +160,7 @@ function read(data: unknown): Sim {
   };
   sim.zn = fill(ZOMBIE_ARRAYS, o.zombies, MAX_ZOMBIES);
   sim.bn = fill(BULLET_ARRAYS, o.bullets, MAX_BULLETS);
-  sim.bulletHits.set(list(int(0), sim.bn * 4, sim.bn * 4)(o.bulletHits));
+  // Negative entries are players
+  sim.bulletHits.set(list(int(-saved.length), sim.bn * 4, sim.bn * 4)(o.bulletHits));
   return sim;
 }

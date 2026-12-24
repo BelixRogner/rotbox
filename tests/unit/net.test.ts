@@ -292,6 +292,59 @@ describe('Online game', () => {
     expect(w.room.dead).toBe(true);
   });
 
+  it('the creator sets up bots and friendly fire, the server checks them and hands the job on', () => {
+    const w = new World(40), a = w.client(), b = w.client();
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2);
+    expect([a.net.host, b.net.host]).toEqual([true, false]);
+    b.net.send({ t: 'settings', settings: { friendlyFire: true, bots: 3, skill: 'hard' } }); w.run(0.2);
+    expect(a.net.settings).toEqual({ friendlyFire: false, bots: 0, skill: 'normal' });
+    a.net.send({ t: 'settings', settings: { friendlyFire: 'yes', bots: 99, skill: 'toString' } as never }); w.run(0.2);
+    expect(a.net.settings).toEqual({ friendlyFire: false, bots: 0, skill: 'normal' });
+    a.net.send({ t: 'settings', settings: { friendlyFire: true, bots: 3, skill: 'hard' } }); w.run(0.2);
+    expect(b.net.settings).toEqual({ friendlyFire: true, bots: 3, skill: 'hard' });
+    expect(b.net.seats).toEqual(['remote', 'here', 'bot', 'bot']);
+    a.net.leave(); w.run(0.3);
+    expect(b.net.host).toBe(true);
+    expect(b.net.seats).toEqual(['bot', 'here', 'bot', 'bot']);
+    b.net.send({ t: 'start' }); w.run(0.5);
+    const s = w.room.sim!;
+    expect([s.friendlyFire, s.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'hard', 'hard']]);
+    expect([b.net.sim!.friendlyFire, b.net.sim!.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'hard', 'hard']]);
+    b.net.send({ t: 'settings', settings: { friendlyFire: false, bots: 0, skill: 'easy' } }); w.run(0.2);
+    expect(b.net.settings.bots).toBe(3); // not during a run
+  });
+
+  it('bots play by themselves, a person takes a free seat or else a bot, and bots alone keep no room open', () => {
+    const w = new World(40), a = w.client();
+    a.net.create(1); w.run(0.2);
+    a.net.send({ t: 'settings', settings: { friendlyFire: false, bots: 2, skill: 'hard' } });
+    a.net.send({ t: 'start' }); w.run(3);
+    const s = w.room.sim!;
+    s.god = true;
+    expect(s.players.map((p) => p.cpu)).toEqual([null, 'hard', 'hard']);
+    const x = s.players[1]!.x, y = s.players[1]!.y;
+    w.run(2);
+    expect(Math.hypot(s.players[1]!.x - x, s.players[1]!.y - y)).toBeGreaterThan(20);
+    expect(a.net.bots.size).toBe(0); // nobody has to be stood in for
+
+    const b = w.client(); b.net.join('TEST', 1); w.run(0.3);
+    expect(b.net.own).toEqual([3]);
+    s.players[1]!.money = 123;
+    const c = w.client(); c.net.join('TEST', 1); w.run(0.3);
+    expect(c.net.own).toEqual([1]);
+    expect([s.players.length, s.players[1]!.cpu, s.players[1]!.money >= 123]).toEqual([4, null, true]);
+    expect(a.net.seats).toEqual(['here', 'remote', 'bot', 'remote']);
+
+    (s as unknown as { openShop(): void }).openShop();
+    w.run(1);
+    expect(s.players[2]!.ready).toBe(false);
+    w.run(1);
+    expect(s.players.map((p) => p.ready)).toEqual([false, false, true, false]);
+
+    a.net.leave(); b.net.leave(); c.net.leave(); w.run(0.3);
+    expect(w.room.dead).toBe(true);
+  });
+
   it('needs little bandwidth even with 300 zombies', () => {
     const w = new World(40), a = w.client();
     a.net.create(1); w.run(0.2); a.net.send({ t: 'start' }); w.run(0.5);

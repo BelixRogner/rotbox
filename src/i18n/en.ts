@@ -1,4 +1,5 @@
 /** English texts. This file defines the shape every other language has to follow. */
+import type { BotSkill } from '../sim/bot';
 import type { AbilityId, CharacterId, Feed, ItemId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
@@ -15,6 +16,8 @@ const feeds: Record<Feed, FeedText> = {
   tank: { reloading: 'Changing tank', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
   belt: { reloading: 'New belt', gauge, amount: (n) => `${n}-round belt` },
 };
+
+const skills: Record<BotSkill, string> = { easy: 'easy', normal: 'normal', hard: 'hard' };
 
 const weapons: Record<WeaponId, Described> = {
   pistol: { name: 'Pistol', desc: 'Reliable and precise.' },
@@ -82,6 +85,16 @@ export const en = {
     joinOnline: 'Join online game',
     language: 'Language',
     lab: 'Lab',
+  },
+  setup: {
+    title: 'New game',
+    start: 'Start',
+    friendlyFire: 'Friendly fire',
+    bots: 'Bots',
+    skill: 'Bot skill',
+    skills,
+    back: 'Back',
+    summary: (friendlyFire: string, bots: number, skill: string) => `Friendly fire ${friendlyFire} · Bots: ${bots}${bots ? ` (${skill})` : ''}`,
   },
   keys: {
     move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', reload: 'Reload', pause: 'Pause',
@@ -194,6 +207,12 @@ export const en = {
     alive: 'Enemies alive',
     down: 'Down, back in a moment',
     seconds: (s: string) => `${s} s`,
+    opponents: 'Computer opponents',
+    addOpponent: 'Add opponent',
+    removeOpponent: 'Remove opponent',
+    opponent: (n: number) => `CPU ${n}`,
+    score: 'Kills: players : opponents',
+    opponentDamage: 'Damage to opponents',
     note: 'All players together. Overkill does not count.',
   },
 

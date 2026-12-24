@@ -5,11 +5,11 @@ import { applyStatic, nextLang, t } from './i18n';
 import { Inputs, Pad, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { NetGame, webSocketConnect } from './net/client';
-import { CODE_ALPHABET, CODE_LENGTH, normalizeCode } from './net/protocol';
+import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, readSettings, type MatchSettings, type Seat } from './net/protocol';
 import { Renderer } from './render/renderer';
 import { AutoAim } from './sim/autoaim';
-import { botInput, botShop } from './sim/bot';
-import { CHARACTERS, toCharacter, type CharacterId } from './sim/content';
+import { Bots, botInput, botShop } from './sim/bot';
+import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
 import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
@@ -24,6 +24,8 @@ const autoplay = query.has('bot');
 const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k));
 /** Milliseconds between two saves of a local run */
 const SAVE_EVERY = 2000;
+/** Computer players buy this many milliseconds after the shop has opened */
+const BOT_SHOP_MS = 1500;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
@@ -53,6 +55,10 @@ async function boot(): Promise<void> {
   /** Seed of the arena on screen, the renderer paints the ground from it */
   let seed = 0;
   let best = Number(store.get('best')) || 0, record = false, overAt = 0, shopWave = 0;
+  let settings = storedSettings();
+  /** Plays the computer players of a local game */
+  let bots = new Bots(0);
+  let shopSince = 0;
   let invited = normalizeCode(location.hash.slice(1));
   let letters = '', cursor = 0;
   let debug = stress > 0, simMs = 0, drawMs = 0, fps = 60;
@@ -91,7 +97,9 @@ async function boot(): Promise<void> {
   function showSim(next: Sim, nextSeed: number): void {
     sim = next;
     seed = nextSeed;
-    renderer.focus = null;
+    bots = new Bots(seed);
+    // With computer players on the team the camera stays with the people
+    renderer.focus = sim.players.some((p) => p.cpu) ? new Set(sim.players.filter((p) => !p.cpu).map((p) => p.id)) : null;
     renderer.reset(sim, seed);
     acc = 0;
   }
@@ -111,7 +119,9 @@ async function boot(): Promise<void> {
   }
   function startLocal(): void {
     demo = false;
-    newSim(joined.length, undefined, { characters: choices() });
+    // The stress test and the autoplayer start right away and without extras
+    const { friendlyFire, bots: wanted, skill } = stress || autoplay ? readSettings(null) : settings;
+    newSim(Math.min(MAX_PLAYERS, joined.length + wanted), (s) => { for (const p of s.players.slice(joined.length)) p.cpu = skill; }, { characters: choices(), friendlyFire });
     if (stress) {
       sim.god = true;
       sim.toSpawn = 0;
@@ -134,10 +144,13 @@ async function boot(): Promise<void> {
   function goOnline(code: string | null): void {
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
     waiting = [];
+    // Whoever creates a game brings their settings along
+    let bringSettings = code === null;
     const game: NetGame = new NetGame(webSocketConnect(url, Number(query.get('lag')) || 0), __BUILD__, {
       seats: () => {
         while (waiting.length && joined.length < game.own.length) joined.push(waiting.shift()!);
-        if (!game.seats.includes('empty')) waiting = [];
+        if (!game.seats.some(takeable)) waiting = [];
+        if (bringSettings && game.host) { bringSettings = false; game.send({ t: 'settings', settings }); }
         renderer.focus = game.sim && !demo ? new Set(game.own) : null;
         ui.refresh();
         history.replaceState(null, '', `${location.pathname}${location.search}#${game.code}`);
@@ -189,7 +202,9 @@ async function boot(): Promise<void> {
       const saved = loadSim(run?.sim);
       if (!saved || saved.phase === 'over' || typeof run.seed !== 'number') return false;
       const devices = (run.devices as string[]).map((id) => inputs.device(id)).filter((d) => d !== null);
-      if (devices.length !== saved.players.length || new Set(devices).size !== devices.length) return false;
+      // People come first, then the computer players
+      const people = saved.players.filter((p) => !p.cpu).length;
+      if (devices.length !== people || saved.players.slice(0, people).some((p) => p.cpu) || new Set(devices).size !== devices.length) return false;
       demo = false;
       joined = devices;
       shopWave = 0; // resuming in the shop has to build it again
@@ -239,8 +254,36 @@ async function boot(): Promise<void> {
 
   // ── Menus ────────────────────────────────────────────────────────
 
-  type Entry = [label: string, run: () => void];
+  /** change: what left and right do */
+  type Entry = [label: string, run: () => void, change?: (step: number) => void];
   const onOff = (b: boolean) => (b ? t.menu.on : t.menu.off);
+  function storedSettings(): MatchSettings {
+    try {
+      return readSettings(JSON.parse(store.get('setup') ?? 'null'));
+    } catch {
+      return readSettings(null);
+    }
+  }
+  function changeSettings(next: MatchSettings): void {
+    settings = next;
+    store.set('setup', JSON.stringify(next));
+    net?.send({ t: 'settings', settings });
+  }
+  /** The entries for friendly fire and bots. maxBots: how many seats are left for them. */
+  function settingEntries(now: MatchSettings, maxBots: number): Entry[] {
+    const count = Math.min(now.bots, maxBots), skills = Object.keys(BOT_SKILLS) as MatchSettings['skill'][];
+    const cycle = (i: number, step: number, n: number) => (i + step + n) % n;
+    const entry = (label: string, change: (step: number) => void): Entry => [label, () => change(1), change];
+    return [
+      entry(`${t.setup.friendlyFire}: ${onOff(now.friendlyFire)}`, () => changeSettings({ ...now, friendlyFire: !now.friendlyFire })),
+      entry(`${t.setup.bots}: ${count}`, (step) => changeSettings({ ...now, bots: cycle(count, step, maxBots + 1) })),
+      entry(`${t.setup.skill}: ${t.setup.skills[now.skill]}`, (step) => changeSettings({ ...now, skill: skills[cycle(skills.indexOf(now.skill), step, skills.length)]! })),
+    ];
+  }
+  /** A lobby seat that a person can still take */
+  const takeable = (s: Seat) => s === 'empty' || s === 'bot';
+  const lobbyBots = () => net!.seats.filter((s) => s === 'bot').length;
+  const lobbyRoom = () => net!.seats.filter(takeable).length;
   function toggleAim(): void {
     autoAim = !autoAim;
     store.set('autoaim', autoAim ? '1' : '0');
@@ -255,13 +298,23 @@ async function boot(): Promise<void> {
     language[0] = `${t.title.language}: ${t.languageName}`;
     switch (mode) {
       case 'title': return [
-        [t.title.playLocal, startLocal],
+        [t.title.playLocal, () => setMode('setup')],
         [t.title.createOnline, () => goOnline(null)],
         [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
         [t.title.lab, startLab],
       ];
-      case 'lobby': return [[t.online.start, () => net?.send({ t: 'start' })], [t.online.copy, copyLink], [t.online.leave, leaveOnline]];
+      case 'setup': return [
+        [t.setup.start, startLocal],
+        ...settingEntries(settings, MAX_PLAYERS - joined.length),
+        [t.setup.back, () => setMode('title')],
+      ];
+      case 'lobby': return [
+        [t.online.start, () => net?.send({ t: 'start' })],
+        ...(net?.host ? settingEntries(net.settings, lobbyRoom()) : []),
+        [t.online.copy, copyLink],
+        [t.online.leave, leaveOnline],
+      ];
       case 'pause': return [
         [t.menu.resume, () => setMode('game')],
         [`${t.menu.aim}: ${autoAim ? t.menu.aimAuto : t.menu.aimManual}`, toggleAim],
@@ -319,7 +372,7 @@ async function boot(): Promise<void> {
     } else if (mode === 'lobby' && net) {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.confirm && !waiting.includes(d) && net.seats.includes('empty')) { net.send({ t: 'add', char: choice(joined.length + waiting.length) }); waiting.push(d); m.confirm = false; }
+        if (i < 0 && m.confirm && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length) }); waiting.push(d); m.confirm = false; }
         else if (i >= 0 && joined.length > 1 && m.back) { net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
         else if (i >= 0 && i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
       }
@@ -348,6 +401,7 @@ async function boot(): Promise<void> {
         if (sim.phase === 'shop' && sim.players[pid]) ui.shopInput(sim, pid, m, act);
       }
       if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
+      if (!net && now - shopSince > BOT_SHOP_MS) bots.shop(sim);
       ui.shop(sim, locals(), net?.shopLeft ?? 0);
       return;
     }
@@ -357,24 +411,37 @@ async function boot(): Promise<void> {
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
       if (m.start && !m.enter && mode === 'pause') { setMode('game'); return; }
+      const change = entries()[ui.menuIndex]?.[2];
+      if (change && (m.left || m.right)) { change(m.right ? 1 : -1); sound.ui('move'); }
+      // Escape, or the back button, leaves the setup
+      if (mode === 'setup' && (m.back || (m.start && !m.enter && !(d instanceof Pad)))) { setMode('title'); break; }
       // Short lock so that holding fire while dying does not restart right away
       if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex); break; }
     }
     const labels = entries().map((e) => e[0]);
-    if (mode === 'title') ui.title(joined, inputs.devices, choices(), best, labels);
-    else if (mode === 'lobby' && net) ui.lobby(net.code, net.seats, net.chars, locals(), labels);
-    else if (mode === 'pause') ui.pause(!!net, labels);
-    else if (mode === 'over') ui.over(sim, record, labels);
+    switch (mode) {
+      case 'title': ui.title(joined, inputs.devices, choices(), best, labels); break;
+      case 'setup': ui.setup(labels); break;
+      case 'lobby': {
+        if (!net) break;
+        const summary = net.host ? '' : t.setup.summary(onOff(net.settings.friendlyFire), lobbyBots(), t.setup.skills[net.settings.skill]);
+        ui.lobby(net.code, net.seats, net.chars, locals(), labels, summary);
+        break;
+      }
+      case 'pause': ui.pause(!!net, labels); break;
+      case 'over': ui.over(sim, record, labels); break;
+    }
   }
 
   /** Switches between fighting, shop and game over to match the state of the game. */
   function followPhase(): void {
     if (demo || (mode !== 'game' && mode !== 'shop')) return;
     if (sim.phase === 'shop') {
-      if (shopWave !== sim.wave) { shopWave = sim.wave; ui.openShop(locals()); }
+      if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.openShop(locals()); }
       if (mode !== 'shop') setMode('shop');
     } else if (sim.phase === 'over') {
-      record = sim.wave > best && !stress && !isLabRun();
+      // With computer players helping it would not be the same record
+      record = sim.wave > best && !stress && !isLabRun() && !sim.players.some((p) => p.cpu);
       if (record) { best = sim.wave; store.set('best', String(best)); }
       overAt = performance.now();
       forgetRun();
@@ -392,7 +459,7 @@ async function boot(): Promise<void> {
     for (const e of events) {
       if (e.t === 'wave') ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining));
       else if (e.t === 'cleared') ui.banner(t.hud.cleared, t.hud.shopOpens);
-      else if (e.t === 'buy') sound.ui(e.ok ? 'ok' : 'no');
+      else if (e.t === 'buy' && own.some((l) => l.pid === e.player)) sound.ui(e.ok ? 'ok' : 'no');
       else if (e.t === 'hurt') own.find((l) => l.pid === e.player)?.device.rumble(0.7, 160);
     }
   }
@@ -414,7 +481,7 @@ async function boot(): Promise<void> {
     if (code === 'KeyM') sound.toggle();
     if (code === 'KeyF') fullscreen();
   };
-  for (const id of ['titleList', 'lobbyList', 'pauseList', 'overList'])
+  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
@@ -469,7 +536,7 @@ async function boot(): Promise<void> {
       acc = Math.min(acc + dt, TICK * 5);
       while (acc >= TICK && (demo || sim.phase === 'wave' || sim.phase === 'cleared')) {
         acc -= TICK;
-        sim.step(demo ? sim.players.map((p) => botInput(sim, p.id)) : readLocal());
+        sim.step(demo ? sim.players.map((p) => botInput(sim, p.id)) : bots.drive(sim, readLocal()));
         if (demo && sim.phase === 'shop') sim.players.forEach((p) => botShop(sim, p.id));
       }
       alpha = Math.min(1, acc / TICK);

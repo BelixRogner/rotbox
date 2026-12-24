@@ -253,6 +253,38 @@ export const AUTO_AIM = {
   turn: 3.6,
 };
 
+/** Share of the damage that players deal to each other when friendly fire is on */
+export const FRIENDLY_FIRE = 0.35;
+/** Push of a hit by a player, far less than the 230 of a zombie */
+export const FRIENDLY_KNOCK = 40;
+
+export interface BotLimits {
+  /** Seconds between two decisions */
+  think: number;
+  /** Seconds until a decision is carried out */
+  reaction: number;
+  /** Turning speed in rad/s */
+  turn: number;
+  /** Largest aiming error in rad */
+  error: number;
+  /** Distance it tries to keep from zombies */
+  keep: number;
+  /** 0 = does not see acid and charges coming, 1 = dodges them */
+  dodge: number;
+  /** How well it aims ahead of moving targets, 0..1 */
+  lead: number;
+  /** Randomness in the choice of where to walk */
+  clumsy: number;
+  /** Chance to use an ability when the moment is right */
+  abilities: number;
+}
+/** Limits of the computer players. They are meant to play like people, so even the best one reacts late. */
+export const BOT_SKILLS = {
+  easy: { think: 0.35, reaction: 0.38, turn: 3.8, error: 0.2, keep: 100, dodge: 0, lead: 0, clumsy: 0.7, abilities: 0.3 },
+  normal: { think: 0.22, reaction: 0.25, turn: 5.5, error: 0.11, keep: 120, dodge: 0.4, lead: 0.5, clumsy: 0.5, abilities: 0.7 },
+  hard: { think: 0.11, reaction: 0.18, turn: 8.5, error: 0.04, keep: 170, dodge: 0.6, lead: 0.9, clumsy: 0, abilities: 1 },
+} as const satisfies Record<string, BotLimits>;
+
 export const zombieHpScale = (w: number) => 1 + 0.09 * (w - 1) + 0.011 * (w - 1) ** 2;
 export const zombieDamageScale = (w: number) => 1 + 0.05 * (w - 1);
 export const isBossWave = (w: number) => w % 5 === 0;

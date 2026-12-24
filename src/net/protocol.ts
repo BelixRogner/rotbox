@@ -2,8 +2,9 @@
  * Wire format shared by the browser and the game server.
  * Rare messages (lobby, shop, inventories) are JSON text frames. Inputs and snapshots are compact binary frames.
  */
-import { ABILITIES, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
-import { BTN_ALL, type Coin, type GameEvent, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
+import type { BotSkill } from '../sim/bot';
+import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import { BTN_ALL, type Coin, type GameEvent, type GameSetup, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
 export const SNAPSHOT_TICKS = 3;
@@ -13,18 +14,38 @@ export const CODE_LENGTH = 4;
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const normalizeCode = (s: string) => [...s.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('').slice(0, CODE_LENGTH);
 
+/** What can be chosen before a game, on one screen and in the online lobby */
+export interface MatchSettings extends Pick<GameSetup, 'friendlyFire'> {
+  /** Computer players wanted. There are never more than MAX_PLAYERS altogether. */
+  bots: number;
+  skill: BotSkill;
+}
+export const DEFAULT_SETTINGS: MatchSettings = { friendlyFire: false, bots: 0, skill: 'normal' };
+
+/** Settings from outside, a client or the browser storage: whatever is not valid gets its default. */
+export function readSettings(v: unknown): MatchSettings {
+  const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  const { friendlyFire, bots, skill } = o;
+  return {
+    friendlyFire: friendlyFire === true,
+    bots: typeof bots === 'number' && Number.isInteger(bots) && bots >= 0 && bots < MAX_PLAYERS ? bots : DEFAULT_SETTINGS.bots,
+    skill: typeof skill === 'string' && Object.hasOwn(BOT_SKILLS, skill) ? (skill as BotSkill) : DEFAULT_SETTINGS.skill,
+  };
+}
+
 export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';
 
 /** Player data that changes rarely. Sent as JSON only when it differs from the last version. */
-export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage'>;
+export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage' | 'cpu'>;
 export function slowState(p: Player, withScore: boolean): SlowState {
   return {
-    char: p.char, weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready,
+    char: p.char, weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready, cpu: p.cpu,
     kills: withScore ? p.kills : 0, damage: withScore ? Math.round(p.damage) : 0,
   };
 }
 
-export type Seat = 'here' | 'remote' | 'away' | 'empty';
+/** bot: a computer player, or in the lobby a seat one will take. A person can still have it. */
+export type Seat = 'here' | 'remote' | 'away' | 'bot' | 'empty';
 
 export type ClientMessage =
   | { t: 'create'; players: number; chars?: CharacterId[]; build: string }
@@ -33,6 +54,7 @@ export type ClientMessage =
   | { t: 'add'; char?: CharacterId }
   | { t: 'drop'; pid: number }
   | { t: 'char'; pid: number; char: CharacterId }
+  | { t: 'settings'; settings: MatchSettings }
   | { t: 'start' }
   | { t: 'buy'; pid: number; index: number; slot: 0 | 1 }
   | { t: 'reroll'; pid: number }
@@ -42,8 +64,8 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'room'; code: string; token: string }
   /** seats[pid], own lists the player ids that belong to the receiver in the order of its devices */
-  | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; own: number[]; running: boolean }
-  | { t: 'run'; seed: number; count: number; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
+  | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; own: number[]; running: boolean; settings: MatchSettings; host: boolean }
+  | { t: 'run'; seed: number; count: number; friendlyFire: boolean; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
   | { t: 'player'; pid: number; s: SlowState }
   | { t: 'notice'; kind: 'joined' | 'left' | 'dropped' | 'returned'; pid: number }
   | { t: 'error'; code: ErrorCode };

@@ -6,7 +6,7 @@
 import type { CharacterId } from '../sim/content';
 import { Sim, TICK, angleDiff, type GameEvent, type PlayerInput } from '../sim/sim';
 import {
-  decodeSnapshot, encodeInput, quantizeInput, type ClientMessage, type ErrorCode, type FastState, type Seat, type ServerMessage, type Snapshot,
+  DEFAULT_SETTINGS, decodeSnapshot, encodeInput, quantizeInput, type ClientMessage, type ErrorCode, type FastState, type MatchSettings, type Seat, type ServerMessage, type Snapshot,
 } from './protocol';
 
 export interface Socket {
@@ -40,6 +40,9 @@ export class NetGame {
   /** Character per seat */
   chars: CharacterId[] = [];
   own: number[] = [];
+  /** Settings of the room. Only the host may change them. */
+  settings: MatchSettings = DEFAULT_SETTINGS;
+  host = false;
   bots = new Set<number>();
   running = false;
   sim: Sim | null = null;
@@ -126,10 +129,12 @@ export class NetGame {
         this.own = m.own;
         this.ownSet = new Set(m.own);
         this.running = m.running;
+        this.settings = m.settings;
+        this.host = m.host;
         this.cb.seats();
         break;
       case 'run': {
-        const sim = new Sim(m.seed, m.count);
+        const sim = new Sim(m.seed, m.count, { friendlyFire: m.friendlyFire });
         sim.replica = true;
         sim.events = [];
         sim.barrels = [];
