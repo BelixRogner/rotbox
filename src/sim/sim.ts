@@ -7,7 +7,7 @@ import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   ABILITIES, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  THROW, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
+  FURY, THROW, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
@@ -130,6 +130,8 @@ export type GameEvent =
   | { t: 'drop'; id: number; x: number; y: number; vx: number; vy: number; value: number }
   | { t: 'coin'; id: number; x: number; y: number; value: number }
   | { t: 'dash'; player: number }
+  /** The wave takes too long, the zombies speed up */
+  | { t: 'fury' }
   /** Reloading starts, a single round went in, the weapon is full, the trigger of an empty one was pulled */
   | { t: 'reload' | 'insert' | 'reloaded' | 'dry'; player: number; weapon: WeaponId }
   /** strength: how far a grenade was thrown, 0..1 */
@@ -784,7 +786,9 @@ export class Sim {
   }
 
   private spawnStep(): void {
+    const calm = this.phaseT < furyStart(this.wave);
     this.phaseT += TICK;
+    if (calm && this.phaseT >= furyStart(this.wave)) this.events.push({ t: 'fury' });
     if (this.bossPending && this.phaseT > 4) {
       const at = this.spawnPoint(380);
       if (at) { this.bossPending = false; this.spawnZombie(Z_BOSS, at.x, at.y, 1.6); }
@@ -807,7 +811,7 @@ export class Sim {
     const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zn, map } = this;
     const dmgScale = zombieDamageScale(this.wave);
     const kf = Math.exp(-7 * TICK);
-    const frozen = this.lab?.frozen;
+    const frozen = this.lab?.frozen, fury = this.phase === 'wave' ? waveFury(this.wave, this.phaseT) : 0;
     for (let i = 0; i < zn; i++) {
       if (zhp[i]! <= 0) continue;
       this.zflash[i]! -= TICK;
@@ -826,6 +830,7 @@ export class Sim {
       else if (tp) {
         if ((this.tick + i) % 10 === 0) zlos[i] = td < 700 && map.lineOfSight(x, y, tp.x, tp.y) ? 1 : 0;
         let sp = this.zspd[i]!, tx = tp.x, ty = tp.y;
+        sp += Math.max(0, FURY.speed - sp) * fury;
         if (!zlos[i]) { map.steer(x, y); tx = map.ox; ty = map.oy; }
         let dx = tx - x, dy = ty - y;
         const d = Math.hypot(dx, dy) || 1;

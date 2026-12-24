@@ -162,7 +162,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -207,7 +207,7 @@ function readEvent(r: Reader): GameEvent {
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
     case 'cleared': return { t, n: r.u16() };
-    case 'shop': case 'over': return { t };
+    case 'shop': case 'over': case 'fury': return { t };
     case 'buy': return { t, player: r.u8(), ok: r.u8() === 1 };
     default: throw new Error('Unknown event');
   }

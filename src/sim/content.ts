@@ -310,8 +310,28 @@ export const BOT_SKILLS = {
   hard: { think: 0.11, reaction: 0.18, turn: 8.5, error: 0.04, keep: 170, dodge: 0.6, lead: 0.9, clumsy: 0, abilities: 1 },
 } as const satisfies Record<string, BotLimits>;
 
-export const zombieHpScale = (w: number) => 1 + 0.09 * (w - 1) + 0.011 * (w - 1) ** 2;
-export const zombieDamageScale = (w: number) => 1 + 0.05 * (w - 1);
+/**
+ * Income grows with the number of zombies, and items add up: without this, a run that got past wave 10 could not be lost any more.
+ * After the first boss, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
+ */
+export const LATE = { from: 5, hp: 0.06, damage: 0.012, price: 0.08 };
+const late = (w: number) => Math.max(0, w - LATE.from) ** 2;
+export const zombieHpScale = (w: number) => 1 + 0.09 * (w - 1) + 0.011 * (w - 1) ** 2 + LATE.hp * late(w);
+export const zombieDamageScale = (w: number) => 1 + 0.05 * (w - 1) + LATE.damage * late(w);
+/** Whoever only runs away does not get to stay: when a wave takes too long, the zombies become faster than any player. */
+export const FURY = {
+  /** Seconds after the last zombie should have appeared until they start to speed up, how much longer per wave and with a boss */
+  after: 120,
+  perWave: 5,
+  boss: 90,
+  /** Seconds from then until they are at full speed */
+  rise: 45,
+  speed: 270,
+};
+/** Seconds after the start of a wave when that begins */
+export const furyStart = (w: number) => waveSpawnSeconds(w) + FURY.after + FURY.perWave * w + (isBossWave(w) ? FURY.boss : 0);
+/** 0 = calm, 1 = full speed */
+export const waveFury = (w: number, seconds: number) => Math.min(1, Math.max(0, seconds - furyStart(w)) / FURY.rise);
 export const isBossWave = (w: number) => w % 5 === 0;
 export const waveBonus = (w: number) => 10 + 3 * w;
-export const priceScale = (w: number) => 1 + 0.075 * (w - 1);
+export const priceScale = (w: number) => 1 + 0.075 * (w - 1) + LATE.price * late(w);

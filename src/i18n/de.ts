@@ -128,7 +128,7 @@ export const de: Messages = {
     down: 'Gefallen, zurück nach der Welle',
     zombies: (n) => `${n} Zombies`,
     boss: 'Der Kasten kommt!',
-    shopOpens: 'Der Shop öffnet',
+    shopOpens: 'Der Shop öffnet', fury: 'Jetzt reicht’s ihnen', furyHint: 'Die Zombies werden schneller',
     player: (n) => `Spieler ${n}`,
     short: (n) => `S${n}`,
     bot: 'Bot',

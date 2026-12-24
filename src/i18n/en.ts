@@ -144,7 +144,7 @@ export const en = {
     down: 'Down, back after the wave',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
-    shopOpens: 'The shop is opening',
+    shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
     player: (n: number) => `Player ${n}`,
     short: (n: number) => `P${n}`,
     bot: 'Bot',

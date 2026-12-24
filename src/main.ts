@@ -468,10 +468,13 @@ async function boot(): Promise<void> {
     sound.play(events);
     const own = locals();
     for (const e of events) {
-      if (e.t === 'wave') ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining));
-      else if (e.t === 'cleared') ui.banner(t.hud.cleared, t.hud.shopOpens);
-      else if (e.t === 'buy' && own.some((l) => l.pid === e.player)) sound.ui(e.ok ? 'ok' : 'no');
-      else if (e.t === 'hurt') own.find((l) => l.pid === e.player)?.device.rumble(0.7, 160);
+      switch (e.t) {
+        case 'wave': ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining)); break;
+        case 'cleared': ui.banner(t.hud.cleared, t.hud.shopOpens); break;
+        case 'fury': ui.banner(t.hud.fury, t.hud.furyHint); break;
+        case 'buy': if (own.some((l) => l.pid === e.player)) sound.ui(e.ok ? 'ok' : 'no'); break;
+        case 'hurt': own.find((l) => l.pid === e.player)?.device.rumble(0.7, 160); break;
+      }
     }
   }
 

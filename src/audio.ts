@@ -118,6 +118,7 @@ export class Sound {
           break;
         case 'windup': if (this.gate('wind', 200)) this.tone('sawtooth', 60, 125, 0.55, 0.26); break;
         case 'wave': this.tone('sawtooth', 55, 58, 1.3, e.boss ? 0.42 : 0.24); this.tone('sawtooth', 82, 87, 1.3, e.boss ? 0.36 : 0.18); break;
+        case 'fury': this.tone('sawtooth', 70, 140, 1.1, 0.3); break;
         case 'cleared': [392, 523, 659, 784].forEach((f, i) => this.tone('triangle', f, f, 0.24, 0.22, i * 0.09)); break;
         case 'over': [220, 196, 165, 110].forEach((f, i) => this.tone('sawtooth', f, f * 0.98, 0.5, 0.2, i * 0.28)); break;
       }
