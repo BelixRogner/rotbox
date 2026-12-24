@@ -2,7 +2,7 @@
  * Saves a local run and restores it so that it continues exactly where it was. Stores state only:
  * balancing comes from content.ts of whatever version loads the save.
  */
-import { ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, type ItemId, type Stats } from './content';
+import { ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, capacity, type ItemId, type Stats } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player, type Turret } from './sim';
 
@@ -94,14 +94,17 @@ function player(v: unknown, fresh: Player): Player {
   const special: Partial<Shape<Player>> = {
     id: int(fresh.id, fresh.id),
     weapons: pair(gear(WEAPONS, MAX_WEAPON_TIER)), abilities: pair(gear(ABILITIES, MAX_ABILITY_TIER)),
-    weaponCd: pair(num), abilityCd: pair(num),
+    weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats, items, offers: list(offer),
   };
-  return Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
+  const p = Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
     const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);
     return [k, o[k] === undefined ? value : read(o[k])];
   })) as unknown as Player;
+  // Saves from before weapons could run empty: full ones for the weapons that were saved
+  if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];
+  return p;
 }
 
 function read(data: unknown): Sim {

@@ -1,7 +1,8 @@
 import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
-import { WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, weapon } from '../sim/content';
+import { t } from '../i18n';
+import { FEEDS, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, weapon, type WeaponDef } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
 import type { GameEvent, Player, Sim } from '../sim/sim';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
@@ -46,7 +47,7 @@ interface Fx {
 }
 interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
 interface Label { text: BitmapText; life: number }
-interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string }
+interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string; note: BitmapText }
 
 export class Renderer {
   private atlas!: Atlas;
@@ -131,6 +132,7 @@ export class Renderer {
     this.players.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.cones.forEach((c) => c.destroy());
     this.cones = [];
+    this.views.forEach((v) => v.note.destroy());
     this.views = [];
     this.labels.forEach((l) => l.text.destroy());
     this.fx = []; this.flashes = []; this.labels = []; this.slashes = []; this.shake = 0; this.stampCount = 0;
@@ -150,7 +152,11 @@ export class Renderer {
       body.tint = PLAYER_COLORS[p.id]!;
       root.addChild(feet[0], feet[1], wp, body, head);
       this.players.addChild(root);
-      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '' });
+      // The word above a reloading player, it does not turn with them
+      const note = new BitmapText({ text: '', style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
+      note.anchor.set(0.5); note.scale.set(15 / 40); note.tint = 0xffd763;
+      this.above.addChild(note);
+      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '', note });
     }
   }
 
@@ -432,6 +438,7 @@ export class Renderer {
     sim.players.forEach((p, i) => {
       const v = this.views[i]!, { x, y } = pos[i]!;
       v.root.visible = p.alive;
+      v.note.visible = p.alive && p.reload > 0 && !!weapon(p.weapons[p.active].id).feed;
       if (!p.alive) return;
       v.root.position.set(x, y);
       v.root.rotation = p.face;
@@ -441,7 +448,13 @@ export class Renderer {
       v.feet[0].position.set(sw - 1, -7); v.feet[1].position.set(-sw - 1, 7);
       const w = p.weapons[p.active], def = WEAPONS[w.id];
       if (v.lastWeapon !== w.id) { v.weapon.texture = this.atlas.weapons[w.id]; v.lastWeapon = w.id; }
-      if (def.kind === 'melee') {
+      // Progress of the current reload step
+      const gun = weapon(w.id), done = p.reload > 0 && gun.feed ? Math.min(1, Math.max(0, 1 - p.reload / gun.reload!)) : 0;
+      if (p.reload > 0 && gun.feed) {
+        // Lowered and tilted. Single rounds: one short push each. Otherwise down once and up again at the end.
+        const single = FEEDS[gun.feed].single, push = single ? Math.sin(done * Math.PI) : 0, deep = single ? 1 : Math.min(1, done * 6, (1 - done) * 6);
+        v.weapon.rotation = 0.5 + 0.7 * deep; v.weapon.position.set(10 - 3 * deep - 4 * push, 6 + 3 * deep); v.body.rotation = 0.22 * deep + 0.12 * push;
+      } else if (def.kind === 'melee') {
         // Swing from one side to the other, held at an angle when idle
         const t = p.swing > 0 ? 1 - p.swing / Math.min(0.18, def.cooldown) : 1, ang = p.swingDir * def.arc * (t - 0.5) * 0.9;
         v.weapon.rotation = ang;
@@ -454,6 +467,8 @@ export class Renderer {
       this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, 0.35 + 0.15 * Math.sin(this.time * 20));
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: PLAYER_COLORS[i]!, glow: true, alpha: 0.5 });
+
+      if (p.reload > 0 && gun.feed) this.drawReload(v.note, x, y, gun, p.ammo[p.active], done);
 
       // Health ring around the feet
       const col = PLAYER_COLORS[i]!, hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
@@ -476,6 +491,18 @@ export class Renderer {
       const x = sim.zx[i]!, y = sim.zy[i]! - 64, f = Math.max(0, sim.zhp[i]! / sim.zmax[i]!);
       g.rect(x - 52, y, 104, 9).fill({ color: 0x000000, alpha: 0.7 }).rect(x - 50, y + 2, 100 * f, 5).fill(0xe03a2a);
     }
+  }
+
+  /** Progress bar and word above the head, for every player on the screen */
+  private drawReload(note: BitmapText, x: number, y: number, gun: WeaponDef, loaded: number, done: number): void {
+    const g = this.hud, word = t.feeds[gun.feed!].reloading;
+    g.rect(x - 27, y - 49, 54, 9).fill({ color: 0x000000, alpha: 0.75 });
+    // Single rounds get one segment each
+    const parts = FEEDS[gun.feed!].single ? gun.capacity! : 1, part = 50 / parts, gap = parts > 1 ? 1.5 : 0;
+    const filled = parts > 1 ? loaded + done : done;
+    for (let k = 0; k < filled; k++) g.rect(x - 25 + k * part, y - 47, (part - gap) * Math.min(1, filled - k), 5).fill(0xffd763);
+    if (note.text !== word) note.text = word;
+    note.position.set(x, y - 61);
   }
 
   /** Arrows at the edge of the screen point to teammates out of sight. */

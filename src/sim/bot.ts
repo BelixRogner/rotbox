@@ -1,6 +1,6 @@
-import { ABILITIES, weapon } from './content';
+import { ABILITIES, FEEDS, capacity, weapon } from './content';
 import { WORLD_H, WORLD_W } from './map';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, type PlayerInput, type Sim } from './sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -22,10 +22,20 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
 
   let buttons = 0;
   const ranged = p.weapons.findIndex((w) => weapon(w.id).kind === 'ranged'), melee = p.weapons.findIndex((w) => weapon(w.id).kind === 'melee');
-  const slot = near < 75 && melee >= 0 ? melee : ranged >= 0 ? ranged : melee;
-  if (near < 480) buttons |= slot === 1 ? BTN_SECONDARY : BTN_PRIMARY;
+  const size = ranged >= 0 && p.stats.endless <= 0 ? capacity(p.weapons[ranged]!.id) : 0, left = p.ammo[ranged] ?? 0, empty = size > 0 && left <= 0;
+  // Up close the melee weapon, also a little earlier when the gun is empty
+  const slot = melee >= 0 && near < (empty ? 90 : 75) ? melee : ranged >= 0 ? ranged : melee;
+  const trigger = slot === 1 ? BTN_SECONDARY : BTN_PRIMARY;
+  if (near < 480) buttons |= trigger;
+  // Nobody around: reload. An empty gun only has to be taken into the hand for that.
+  else if (empty && p.active !== ranged) buttons |= trigger;
+  else if (p.active === ranged && left < size && sim.tick % 6 === 0) buttons |= BTN_RELOAD;
+  // Single rounds: enemies are coming, let go once so that the next pull fires what is already in
+  const feed = weapon(p.weapons[p.active].id).feed;
+  if (near < 200 && p.reload > 0 && p.ammo[p.active] > 0 && feed && FEEDS[feed].single) buttons &= ~(p.buttons & trigger);
   // Moving direction is shooting direction: alternate between dodging and turning around
-  const flee = near < 170 && sim.tick % 36 < 22;
+  // While the gun is being reloaded, keep walking away instead of turning back towards the enemies
+  const flee = (near < 170 && sim.tick % 36 < 22) || (near < 200 && slot === ranged && (empty || p.reload > 0));
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
   if (sim.tick % 6 === 0) {
     p.abilities.forEach((a, i) => {

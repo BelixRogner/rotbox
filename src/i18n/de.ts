@@ -30,12 +30,20 @@ export const de: Messages = {
     steak: 'Altes Steak', boots: 'Laufschuhe', scope: 'Zielfernrohr', gloves: 'Boxhandschuhe', coffee: 'Kalter Kaffee', magnet: 'Magnet',
     plate: 'Blechplatte', plaster: 'Pflasterbox', clover: 'Kleeblatt', dice: 'Gezinkte Würfel', watch: 'Taschenuhr', leech: 'Blutegel',
     piggy: 'Sparschwein', gunpowder: 'Schwarzpulver', spring: 'Stahlfeder', vest: 'Schutzweste', apbullets: 'Stahlkern', energy: 'Energydrink',
-    heart: 'Zweites Herz', berserk: 'Berserkermaske', sniper: 'Scharfschützen-Diplom', glass: 'Glaskanone', exo: 'Exoskelett', brain: 'Gehirn im Glas',
+    heart: 'Zweites Herz', berserk: 'Berserkermaske', sniper: 'Scharfschützen-Diplom', glass: 'Glaskanone', exo: 'Exoskelett', brain: 'Gehirn im Glas', supply: 'Endloser Nachschub',
   },
   stats: {
     maxHp: 'Max. Leben', regen: 'Regeneration', armor: 'Rüstung', speed: 'Tempo', damage: 'Schaden', ranged: 'Fernkampf', melee: 'Nahkampf',
     attackSpeed: 'Angriffstempo', crit: 'Krit. Chance', cooldown: 'Abklingzeit', lifesteal: 'Lebensraub', pickup: 'Sammelradius', greed: 'Beute',
-    luck: 'Glück', knock: 'Rückstoß', pierce: 'Durchschlag',
+    luck: 'Glück', knock: 'Rückstoß', pierce: 'Durchschlag', endless: 'Nie mehr nachladen',
+  },
+  feeds: {
+    magazine: { reloading: 'Lädt nach', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n} Schuss` },
+    shells: { reloading: 'Patronen laden', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n} Patronen` },
+    rounds: { reloading: 'Patronen einlegen', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n} Schuss` },
+    grenades: { reloading: 'Granaten laden', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n} Granaten` },
+    tank: { reloading: 'Tank wechseln', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
+    belt: { reloading: 'Neuer Gurt', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n}er-Gurt` },
   },
   rarity: ['Gewöhnlich', 'Selten', 'Episch', 'Legendär'],
 
@@ -55,7 +63,7 @@ export const de: Messages = {
     lab: 'Labor',
   },
   keys: {
-    move: 'Laufen', aim: 'Zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', pause: 'Pause',
+    move: 'Laufen', aim: 'Zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', reload: 'Nachladen', pause: 'Pause',
     controller: 'Controller', keyboard1: 'Tastatur 1', keyboard2: 'Tastatur 2', leftStick: 'Linker Stick', rightStick: 'Rechter Stick', arrows: 'Pfeiltasten', facing: 'Laufrichtung', space: 'Leertaste',
   },
   devices: { kb1: 'Tastatur WASD', kb2: 'Tastatur Pfeile', pad: (n) => `Controller ${n}` },
@@ -123,6 +131,8 @@ export const de: Messages = {
     upgrade: 'Aufwertung.',
     weaponStats: (damage, rate) => `${damage} Schaden, ${rate}/s`,
     cooldown: (s) => `${s} s Abklingzeit`,
+    reloadTime: (s) => `${s} s Nachladen`,
+    perRound: (s) => `je ${s} s`,
     team: 'Team',
   },
 
@@ -150,6 +160,7 @@ export const de: Messages = {
     invulnerable: 'Unverwundbar',
     frozen: 'Gegner einfrieren',
     endless: 'Endlos neue Gegner',
+    unlimited: 'Unendlich Munition',
     clear: 'Gegner entfernen',
     refill: 'Heilen und aufladen',
     reset: 'Alles zurücksetzen',

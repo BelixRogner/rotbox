@@ -1,7 +1,19 @@
 /** English texts. This file defines the shape every other language has to follow. */
-import type { AbilityId, ItemId, Stats, WeaponId } from '../sim/content';
+import type { AbilityId, Feed, ItemId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
+/** reloading: shown while it happens, gauge: what is left, amount: what a full weapon holds */
+interface FeedText { reloading: string; gauge: (left: string, full: string) => string; amount: (full: string) => string }
+
+const gauge = (left: string, full: string) => `${left}/${full}`;
+const feeds: Record<Feed, FeedText> = {
+  magazine: { reloading: 'Reloading', gauge, amount: (n) => `${n} rounds` },
+  shells: { reloading: 'Loading shells', gauge, amount: (n) => `${n} shells` },
+  rounds: { reloading: 'Loading rounds', gauge, amount: (n) => `${n} rounds` },
+  grenades: { reloading: 'Loading grenades', gauge, amount: (n) => `${n} grenades` },
+  tank: { reloading: 'Changing tank', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
+  belt: { reloading: 'New belt', gauge, amount: (n) => `${n}-round belt` },
+};
 
 const weapons: Record<WeaponId, Described> = {
   pistol: { name: 'Pistol', desc: 'Reliable and precise.' },
@@ -31,19 +43,19 @@ const items: Record<ItemId, string> = {
   steak: 'Old Steak', boots: 'Running Shoes', scope: 'Scope', gloves: 'Boxing Gloves', coffee: 'Cold Coffee', magnet: 'Magnet',
   plate: 'Tin Plate', plaster: 'Box of Plasters', clover: 'Clover', dice: 'Loaded Dice', watch: 'Pocket Watch', leech: 'Leech',
   piggy: 'Piggy Bank', gunpowder: 'Gunpowder', spring: 'Steel Spring', vest: 'Body Armor', apbullets: 'Steel Core', energy: 'Energy Drink',
-  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar',
+  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar', supply: 'Endless Supply',
 };
 
 const stats: Record<keyof Stats, string> = {
   maxHp: 'Max health', regen: 'Regeneration', armor: 'Armor', speed: 'Speed', damage: 'Damage', ranged: 'Ranged', melee: 'Melee',
   attackSpeed: 'Attack speed', crit: 'Crit chance', cooldown: 'Cooldown', lifesteal: 'Lifesteal', pickup: 'Pickup radius', greed: 'Loot',
-  luck: 'Luck', knock: 'Knockback', pierce: 'Piercing',
+  luck: 'Luck', knock: 'Knockback', pierce: 'Piercing', endless: 'Never reload',
 };
 
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, items, stats,
+  weapons, abilities, items, stats, feeds,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 
   title: {
@@ -62,7 +74,7 @@ export const en = {
     lab: 'Lab',
   },
   keys: {
-    move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
+    move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', reload: 'Reload', pause: 'Pause',
     controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', rightStick: 'Right stick', arrows: 'Arrow keys', facing: 'Where you walk', space: 'Space',
   },
   devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', pad: (n: number) => `Controller ${n}` },
@@ -130,6 +142,8 @@ export const en = {
     upgrade: 'Upgrade.',
     weaponStats: (damage: string, rate: string) => `${damage} damage, ${rate}/s`,
     cooldown: (s: number) => `${s} s cooldown`,
+    reloadTime: (s: string) => `${s} s reload`,
+    perRound: (s: string) => `${s} s each`,
     team: 'Team',
   },
 
@@ -158,6 +172,7 @@ export const en = {
     invulnerable: 'Invulnerable',
     frozen: 'Freeze enemies',
     endless: 'Endless respawn',
+    unlimited: 'Unlimited ammunition',
     clear: 'Clear enemies',
     refill: 'Heal and recharge',
     reset: 'Reset all',

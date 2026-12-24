@@ -293,8 +293,8 @@ export class NetGame {
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
   p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.rage = f.rage; p.invuln = f.invuln;
-  p.using = f.using; p.swap = f.swap; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
-  p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
+  p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
+  p.ammo = [...f.ammo]; p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }
 
 /** Real WebSocket connection. lag adds artificial delay in milliseconds for testing. */

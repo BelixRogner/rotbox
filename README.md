@@ -13,15 +13,16 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
 - You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 
-| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Pause |
-|---|---|---|---|---|---|---|---|
-| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | Start |
-| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | Esc |
-| Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
+| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Pause |
+|---|---|---|---|---|---|---|---|---|
+| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
+| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | R | Esc |
+| Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num 0 | Num Enter |
 
 Keyboard 1 can also use J, K, L and I. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
 

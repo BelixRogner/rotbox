@@ -3,7 +3,8 @@ import { Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
 import { NetGame, type SocketHandlers } from '../../src/net/client';
 import { Writer, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
-import { Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+import { weapon } from '../../src/sim/content';
+import { BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -169,6 +170,37 @@ describe('Online game', () => {
     expect(Math.cos(a.me.face)).toBeGreaterThan(0.99);
     expect(a.me.x).toBeCloseTo(w.room.sim!.players[0]!.x, 1);
     expect(worst).toBeLessThan(3);
+  });
+
+  it('supplies and reloading are predicted exactly, whole and round by round', () => {
+    for (const gun of ['pistol', 'shotgun', 'flamer'] as const) {
+      const w = new World(160, 0);
+      let input: PlayerInput = idle;
+      const a = w.client(() => [input]);
+      a.net.create(1); w.run(0.4); a.net.send({ t: 'start' }); w.run(1);
+      const sim = w.room.sim!, server = () => sim.players[0]!, full = weapon(gun).capacity!;
+      sim.god = true;
+      server().weapons[0] = { id: gun, tier: 1 };
+      sim.fillWeapons(server());
+      w.run(0.5);
+      input = { mx: 0, my: 0, buttons: BTN_PRIMARY }; w.run(1);
+      input = idle; w.run(0.5);
+      expect(server().ammo[0], gun).toBeLessThan(full);
+      expect(a.me.ammo, gun).toEqual(server().ammo);
+      input = { mx: 0, my: 0, buttons: BTN_RELOAD }; w.run(0.1);
+      expect(a.me.reload, gun).toBeGreaterThan(0.3); // the server has not even answered yet
+      input = idle; w.run(4);
+      expect([a.me.ammo[0], a.me.reload, server().ammo[0]], gun).toEqual([full, 0, full]);
+      // Empty the weapon, reload by itself and go on firing
+      input = { mx: 0, my: 0, buttons: BTN_PRIMARY }; w.run(9);
+      expect(Math.abs(a.me.ammo[0] - server().ammo[0]), gun).toBeLessThanOrEqual(12); // the client is ahead
+      input = idle; w.run(4);
+      expect([a.me.ammo, a.me.reload], gun).toEqual([server().ammo, server().reload]);
+      // Own actions are heard once, from the prediction, and not again from the server
+      const heard = (t: string) => a.events.filter((e) => e.t === t).length;
+      expect(heard('reload'), gun).toBeGreaterThan(1);
+      expect(heard('reloaded'), gun).toBeLessThanOrEqual(heard('reload'));
+    }
   });
 
   it('prediction stays close on a bad line', () => {

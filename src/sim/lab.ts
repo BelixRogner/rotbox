@@ -2,7 +2,7 @@
  * The lab: an open arena without waves, shop or game over, where every weapon can be tried against every enemy.
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
-import { BASE_STATS, ZOMBIES, zombieHpScale, type AbilityId, type ItemId, type WeaponId } from './content';
+import { BASE_STATS, ZOMBIES, capacity, zombieHpScale, type AbilityId, type ItemId, type WeaponId } from './content';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
 
@@ -16,6 +16,8 @@ export class Lab {
   frozen = false;
   /** Killed enemies are replaced */
   endless = false;
+  /** Nobody ever has to reload */
+  unlimited = false;
   /** Damage dealt to enemies by anything, without overkill */
   damage = 0;
   kills = 0;
@@ -58,6 +60,7 @@ export function labStep(sim: Sim): void {
     p.hp = p.stats.maxHp;
     p.invuln = REVIVE_SECONDS;
   }
+  if (lab.unlimited) for (const p of sim.players) sim.fillWeapons(p);
   lab.recent[(sim.tick + 1) % lab.recent.length] = 0;
   if (!lab.endless) return;
   const alive = sim.players.filter((p) => p.alive);
@@ -136,6 +139,8 @@ export function giveWeapon(sim: Sim, pid: number, slot: 0 | 1, id: WeaponId, tie
   const p = sim.players[pid]!;
   p.weapons[slot] = { id, tier };
   p.weaponCd[slot] = 0;
+  p.ammo[slot] = capacity(id);
+  if (slot === p.active) p.reload = 0;
 }
 
 export function giveAbility(sim: Sim, pid: number, slot: 0 | 1, id: AbilityId, tier: number): void {
@@ -167,6 +172,7 @@ export function refill(sim: Sim, pid: number): void {
   p.hp = p.stats.maxHp;
   p.weaponCd = [0, 0];
   p.abilityCd = [0, 0];
+  sim.fillWeapons(p);
 }
 
 /** Back to the start: players, enemies, switches and measurements. Players stay where they are. */

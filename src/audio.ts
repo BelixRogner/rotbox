@@ -1,6 +1,8 @@
 /** All sounds are synthesized live with Web Audio, there are no sound files. */
 import type { GameEvent } from './sim/sim';
-import { weapon } from './sim/content';
+import { weapon, type Feed } from './sim/content';
+
+interface FeedSounds { reload: () => void; insert?: () => void; reloaded: () => void }
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -100,6 +102,10 @@ export class Sound {
         case 'down': this.tone('sawtooth', 300, 40, 1, 0.34); break;
         case 'coin': if (this.gate('coin', 35)) { const f = 980 + Math.random() * 260; this.tone('square', f, f, 0.04, 0.05); this.tone('square', f * 1.5, f * 1.5, 0.08, 0.05, 0.04); } break;
         case 'dash': this.burst(0.22, 0.32, 'bandpass', 2600, 380, 0.8); break;
+        case 'reload': case 'insert': case 'reloaded':
+          if (this.gate(`${e.t}${e.player}`, e.t === 'reload' ? 250 : 60)) this.feeds[weapon(e.weapon).feed!][e.t]?.();
+          break;
+        case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
         case 'ability':
           if (e.id === 'shockwave') { this.tone('sine', 220, 28, 0.6, 0.7); this.burst(0.5, 0.35, 'lowpass', 1600, 60); }
           else if (e.id === 'rage') this.tone('sawtooth', 90, 380, 0.4, 0.22);
@@ -112,6 +118,41 @@ export class Sound {
       }
     }
   }
+
+  private click(f: number, vol: number, at = 0): void {
+    this.burst(0.04, vol, 'bandpass', f, f * 0.7, 3, at);
+  }
+
+  /** Reload sounds per kind of supply: taking out, one single round going in, ready to fire */
+  private readonly feeds: Record<Feed, FeedSounds> = {
+    magazine: {
+      reload: () => { this.click(2400, 0.3); this.tone('triangle', 190, 70, 0.09, 0.22, 0.07); },
+      reloaded: () => { this.click(1900, 0.34); this.click(2600, 0.42, 0.09); },
+    },
+    shells: {
+      reload: () => this.click(900, 0.2),
+      insert: () => { this.click(700, 0.32); this.tone('sine', 220, 120, 0.05, 0.18); },
+      reloaded: () => { this.burst(0.09, 0.4, 'bandpass', 1500, 600, 2); this.burst(0.08, 0.45, 'bandpass', 700, 1800, 2, 0.13); },
+    },
+    rounds: {
+      reload: () => this.click(3000, 0.26),
+      insert: () => this.click(2100, 0.3),
+      reloaded: () => { this.click(1400, 0.34); this.click(3200, 0.4, 0.11); },
+    },
+    grenades: {
+      reload: () => this.tone('triangle', 150, 90, 0.1, 0.22),
+      insert: () => this.tone('sine', 310, 90, 0.11, 0.32),
+      reloaded: () => { this.click(1100, 0.38); this.tone('square', 180, 120, 0.05, 0.12); },
+    },
+    tank: {
+      reload: () => { this.burst(0.5, 0.18, 'highpass', 3000, 1200); this.tone('sine', 420, 200, 0.12, 0.16); },
+      reloaded: () => { this.tone('triangle', 260, 180, 0.14, 0.3); this.burst(0.35, 0.16, 'highpass', 1500, 4000, 1, 0.08); },
+    },
+    belt: {
+      reload: () => { this.click(600, 0.4); this.tone('square', 140, 80, 0.12, 0.14, 0.1); },
+      reloaded: () => { for (let i = 0; i < 4; i++) this.click(2000 + i * 200, 0.22, i * 0.05); this.click(700, 0.45, 0.26); },
+    },
+  };
 
   /** Simple driving beat that gets denser with the number of zombies. */
   music(): void {

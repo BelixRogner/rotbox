@@ -19,18 +19,37 @@ export interface Stats {
   luck: number;
   knock: number;
   pierce: number;
+  /** Above 0: no weapon ever runs empty, nobody has to reload */
+  endless: number;
 }
 
 export const BASE_STATS: Stats = {
   maxHp: 100, regen: 0, armor: 0, speed: 0, damage: 0, ranged: 0, melee: 0, attackSpeed: 0,
-  crit: 5, cooldown: 0, lifesteal: 0, pickup: 0, greed: 0, luck: 0, knock: 0, pierce: 0,
+  crit: 5, cooldown: 0, lifesteal: 0, pickup: 0, greed: 0, luck: 0, knock: 0, pierce: 0, endless: 0,
 };
 
 export const STAT_PERCENT = new Set<keyof Stats>([
   'speed', 'damage', 'ranged', 'melee', 'attackSpeed', 'crit', 'cooldown', 'lifesteal', 'pickup', 'greed', 'knock',
 ]);
 
+/** Stats that are either there or not, so they are shown without a number */
+export const STAT_FLAG = new Set<keyof Stats>(['endless']);
+
 export type Rarity = 0 | 1 | 2 | 3;
+
+/**
+ * What a ranged weapon is fed with. single: rounds go in one after the other and each one counts at once,
+ * otherwise the whole supply is changed in one go. Wording and units are in src/i18n, sounds in src/audio.ts.
+ */
+export const FEEDS = {
+  magazine: { single: false, icon: '▮' },
+  shells: { single: true, icon: '⦿' },
+  rounds: { single: true, icon: '❘' },
+  grenades: { single: true, icon: '●' },
+  tank: { single: false, icon: '🛢️' },
+  belt: { single: false, icon: '⛓️' },
+} as const satisfies Record<string, { single: boolean; icon: string }>;
+export type Feed = keyof typeof FEEDS;
 
 export interface WeaponDef {
   kind: 'ranged' | 'melee';
@@ -43,6 +62,13 @@ export interface WeaponDef {
   /** Speed factor while the weapon is in use */
   move: number;
   // Ranged
+  feed?: Feed;
+  /** Shots until it is empty. Reserve ammunition is unlimited. */
+  capacity?: number;
+  /** Seconds for one step of reloading: a whole magazine, tank or belt, or a single round */
+  reload?: number;
+  /** Only for the display: what a full tank holds */
+  litres?: number;
   pellets?: number;
   spread?: number;
   speed?: number;
@@ -58,13 +84,13 @@ export interface WeaponDef {
 }
 
 export const WEAPONS = {
-  pistol: { kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0 },
-  smg: { kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0 },
-  shotgun: { kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0 },
-  rifle: { kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4 },
-  flamer: { kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true },
-  launcher: { kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92 },
-  minigun: { kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1 },
+  pistol: { kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
+  smg: { kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
+  shotgun: { kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
+  rifle: { kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
+  flamer: { kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
+  launcher: { kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
+  minigun: { kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
 
   bat: { kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 1, range: 64, arc: 1.9,
     tiers: [{ cooldown: 0.68, knock: 120 }, { cooldown: 0.56, knock: 240 }, { cooldown: 0.45, knock: 360 }] },
@@ -77,6 +103,12 @@ export type WeaponId = keyof typeof WEAPONS;
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
 /** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
 export const weaponAt = (id: WeaponId, tier: number): WeaponDef => ({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] });
+/** Shots of a full weapon, 0 for melee weapons, which never run empty */
+export const capacity = (id: WeaponId) => weapon(id).capacity ?? 0;
+/** A weapon with this share of its shots or less is almost empty */
+export const LOW_AMMO = 0.25;
+/** What that many shots are in the unit of the display: litres for a tank, otherwise rounds */
+export const supplyAmount = (def: WeaponDef, shots: number) => (def.litres ? (shots * def.litres) / def.capacity! : shots);
 export const MAX_WEAPON_TIER = 4;
 export const weaponTierFactor = (tier: number) => 1 + 0.35 * (tier - 1);
 
@@ -131,6 +163,7 @@ export const ITEMS = {
   glass: { icon: '🔮', rarity: 3, price: 78, mods: { damage: 50, maxHp: -30 } },
   exo: { icon: '🦾', rarity: 3, price: 92, mods: { armor: 8, speed: 10, damage: 15 } },
   brain: { icon: '🧠', rarity: 3, price: 86, mods: { cooldown: 60, luck: 20, attackSpeed: 12 } },
+  supply: { icon: '♾️', rarity: 3, price: 150, mods: { endless: 1 } },
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
 

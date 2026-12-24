@@ -3,7 +3,7 @@
  * Rare messages (lobby, shop, inventories) are JSON text frames. Inputs and snapshots are compact binary frames.
  */
 import { ABILITIES, WEAPONS, type AbilityId, type WeaponId } from '../sim/content';
-import type { Coin, GameEvent, Phase, Player, PlayerInput, Sim } from '../sim/sim';
+import { BTN_ALL, type Coin, type GameEvent, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
 export const SNAPSHOT_TICKS = 3;
@@ -93,11 +93,14 @@ export class Reader {
 
 // ── Inputs ─────────────────────────────────────────────────────────
 
+/** Bits above the buttons of an input: an aim direction follows */
+const AIM = 32;
+
 const q = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 127);
 
 /** Rounds an input exactly like the wire does, so that prediction and server calculate the same thing. */
 export function quantizeInput(i: PlayerInput): PlayerInput {
-  const out: PlayerInput = { mx: q(i.mx) / 127, my: q(i.my) / 127, buttons: i.buttons & 15 };
+  const out: PlayerInput = { mx: q(i.mx) / 127, my: q(i.my) / 127, buttons: i.buttons & BTN_ALL };
   if (i.ax !== undefined && i.ay !== undefined) { out.ax = q(i.ax) / 127; out.ay = q(i.ay) / 127; }
   return out;
 }
@@ -109,7 +112,7 @@ export function encodeInput(seq: number, inputs: readonly PlayerInput[]): Uint8A
   for (const i of inputs) {
     const aim = i.ax !== undefined && i.ay !== undefined;
     w.i8(q(i.mx)); w.i8(q(i.my));
-    w.u8((i.buttons & 15) | (aim ? 16 : 0));
+    w.u8((i.buttons & BTN_ALL) | (aim ? AIM : 0));
     if (aim) { w.i8(q(i.ax!)); w.i8(q(i.ay!)); }
   }
   return w.bytes();
@@ -121,8 +124,8 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
     const r = new Reader(data), seq = r.u32(), n = r.u8(), inputs: PlayerInput[] = [];
     if (n > MAX_PLAYERS) return null;
     for (let k = 0; k < n; k++) {
-      const mx = r.i8() / 127, my = r.i8() / 127, b = r.u8(), i: PlayerInput = { mx, my, buttons: b & 15 };
-      if (b & 16) { i.ax = r.i8() / 127; i.ay = r.i8() / 127; }
+      const mx = r.i8() / 127, my = r.i8() / 127, b = r.u8(), i: PlayerInput = { mx, my, buttons: b & BTN_ALL };
+      if (b & AIM) { i.ax = r.i8() / 127; i.ay = r.i8() / 127; }
       inputs.push(i);
     }
     return { seq, inputs };
@@ -136,7 +139,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -150,6 +153,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'spit': case 'splash': w.coord(e.x); w.coord(e.y); break;
     case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
     case 'down': case 'dash': w.u8(e.player); break;
+    case 'reload': case 'insert': case 'reloaded': case 'dry': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); break;
     case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
     case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
     case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); break;
@@ -172,6 +176,7 @@ function readEvent(r: Reader): GameEvent {
     case 'spit': case 'splash': return { t, x: r.coord(), y: r.coord() };
     case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
     case 'down': case 'dash': return { t, player: r.u8() };
+    case 'reload': case 'insert': case 'reloaded': case 'dry': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]! };
     case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
     case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
     case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord() };
@@ -188,12 +193,16 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'rage', 'invuln', 'using', 'swap', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
+
+/** Bits above the buttons of a player in a snapshot */
+const ALIVE = 32, GONE = 64, MOVING = 128;
 
 /** Everything needed to continue calculating a player's movement exactly where the server is */
 export interface FastState extends Record<(typeof FAST)[number], number> {
   weaponCd: [number, number];
   abilityCd: [number, number];
+  ammo: [number, number];
   buttons: number;
   alive: boolean;
   gone: boolean;
@@ -238,7 +247,7 @@ export interface SnapshotInfo {
   own: ReadonlySet<number>;
 }
 
-const PREDICTED = new Set(['shot', 'swing', 'dash', 'ability']);
+const PREDICTED = new Set(['shot', 'swing', 'dash', 'ability', 'reload', 'insert', 'reloaded', 'dry']);
 
 export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
   const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;
@@ -250,8 +259,9 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   for (const p of sim.players) {
     for (const k of FAST) w.f32(p[k]);
     w.f32(p.weaponCd[0]); w.f32(p.weaponCd[1]); w.f32(p.abilityCd[0]); w.f32(p.abilityCd[1]);
-    w.u8(p.buttons | (p.alive ? 16 : 0) | (p.gone ? 32 : 0) | (p.moving ? 64 : 0) | (p.active ? 128 : 0));
-    w.u8(info.bots.has(p.id) ? 1 : 0);
+    w.u16(p.ammo[0]); w.u16(p.ammo[1]);
+    w.u8(p.buttons | (p.alive ? ALIVE : 0) | (p.gone ? GONE : 0) | (p.moving ? MOVING : 0));
+    w.u8((info.bots.has(p.id) ? 1 : 0) | (p.active ? 2 : 0));
   }
 
   const at = w.pos, bosses: number[] = [];
@@ -303,9 +313,10 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     for (const k of FAST) f[k] = r.f32();
     f.weaponCd = [r.f32(), r.f32()];
     f.abilityCd = [r.f32(), r.f32()];
-    const b = r.u8();
-    f.buttons = b & 15; f.alive = !!(b & 16); f.gone = !!(b & 32); f.moving = !!(b & 64); f.active = b & 128 ? 1 : 0;
-    f.bot = r.u8() === 1;
+    f.ammo = [r.u16(), r.u16()];
+    const b = r.u8(), c = r.u8();
+    f.buttons = b & BTN_ALL; f.alive = !!(b & ALIVE); f.gone = !!(b & GONE); f.moving = !!(b & MOVING);
+    f.bot = !!(c & 1); f.active = c & 2 ? 1 : 0;
     players.push(f);
   }
   const zn = r.u16();

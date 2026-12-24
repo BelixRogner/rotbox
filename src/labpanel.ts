@@ -44,6 +44,7 @@ export class LabPanel {
     invulnerable: { run: (c) => { c.sim.god = !c.sim.god; }, on: (c) => c.sim.god },
     frozen: { run: (c) => setFrozen(c.sim, !c.lab.frozen), on: (c) => c.lab.frozen },
     endless: { run: (c) => setEndless(c.sim, !c.lab.endless), on: (c) => c.lab.endless },
+    unlimited: { run: (c) => { c.lab.unlimited = !c.lab.unlimited; }, on: (c) => c.lab.unlimited },
     refill: { run: (c) => refill(c.sim, c.pid) },
     clear: { run: (c) => clearEnemies(c.sim) },
     reset: { run: (c) => resetLab(c.sim) },
@@ -90,7 +91,7 @@ export class LabPanel {
       <div class="grid">${ZOMBIES.map((_, i) => button('spawn', t.enemies[i] ?? `#${i}`, i)).join('')}</div>
       <h3>${t.lab.wave}</h3>
       <div class="tiers">${button('wave', '−5', -5)}${button('wave', '−1', -1)}<b data-n="wave"></b>${button('wave', '+1', 1)}${button('wave', '+5', 5)}</div>
-      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
+      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('unlimited', t.lab.unlimited)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
         Object.keys(WEAPONS).map((id) => button('weapon', t.weapons[id as WeaponId].name, id, s)).join('')}</div>`).join('')}
       ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
