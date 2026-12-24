@@ -3,7 +3,7 @@ import type { Device, Labels, MenuInput } from './input';
 import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, STAT_PERCENT, abilityCooldown, isBossWave, weapon, weaponTierFactor,
+  ABILITIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, STAT_PERCENT, abilityCooldown, isBossWave, weapon, weaponAt, weaponTierFactor,
   type ItemId, type Stats, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
@@ -238,11 +238,11 @@ export class Ui {
       icon = d.icon; name = t.items[o.id]; tag = t.rarity[o.rarity]!;
       desc = (Object.entries(d.mods) as [keyof Stats, number][]).map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${sign(k, v)} ${t.stats[k]}</span>`).join(', ');
     } else if (o.kind === 'weapon') {
-      const d = weapon(o.id), own = p.weapons.find((w) => w.id === o.id), tier = own ? own.tier + 1 : 1;
-      icon = kindIcon(o.id); name = `${t.weapons[o.id].name}${own ? ` ${roman(Math.min(MAX_WEAPON_TIER, tier))}` : ''}`;
+      const d = weapon(o.id), own = p.weapons.find((w) => w.id === o.id), tier = Math.min(MAX_WEAPON_TIER, own ? own.tier + 1 : 1);
+      icon = kindIcon(o.id); name = `${t.weapons[o.id].name}${own ? ` ${roman(tier)}` : ''}`;
       tag = `${d.kind === 'melee' ? t.shop.melee : t.shop.ranged} · ${t.rarity[o.rarity]}`;
       const dmg = `${Math.round(d.damage * weaponTierFactor(tier))}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
-      desc = `${own ? `<span class="pos">${t.shop.upgrade}</span> ` : ''}${t.weapons[o.id].desc} <span class="dim">${t.shop.weaponStats(dmg, num(1 / d.cooldown))}</span>`;
+      desc = `${own ? `<span class="pos">${t.shop.upgrade}</span> ` : ''}${t.weapons[o.id].desc} <span class="dim">${t.shop.weaponStats(dmg, num(1 / weaponAt(o.id, tier).cooldown))}</span>`;
     } else if (o.kind === 'ability') {
       const own = p.abilities.find((a) => a.id === o.id), tier = Math.min(MAX_ABILITY_TIER, own ? own.tier + 1 : 1);
       icon = ABILITIES[o.id].icon; name = `${t.abilities[o.id].name}${own ? ` ${roman(tier)}` : ''}`; tag = `${t.shop.ability} · ${t.rarity[o.rarity]}`;

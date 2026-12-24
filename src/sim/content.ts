@@ -53,6 +53,8 @@ export interface WeaponDef {
   // Melee
   range?: number;
   arc?: number;
+  /** Different values from tier II on. Without this only the damage grows with the tier. */
+  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock'>>[];
 }
 
 export const WEAPONS = {
@@ -64,7 +66,8 @@ export const WEAPONS = {
   launcher: { kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92 },
   minigun: { kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1 },
 
-  bat: { kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.42, knock: 420, move: 1, range: 64, arc: 1.9 },
+  bat: { kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 1, range: 64, arc: 1.9,
+    tiers: [{ cooldown: 0.68, knock: 120 }, { cooldown: 0.56, knock: 240 }, { cooldown: 0.45, knock: 360 }] },
   machete: { kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 1.04, range: 60, arc: 1.6 },
   sledge: { kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.88, range: 84, arc: 2.7 },
   chainsaw: { kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.9, range: 66, arc: 1.0 },
@@ -72,6 +75,8 @@ export const WEAPONS = {
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
+/** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
+export const weaponAt = (id: WeaponId, tier: number): WeaponDef => ({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] });
 export const MAX_WEAPON_TIER = 4;
 export const weaponTierFactor = (tier: number) => 1 + 0.35 * (tier - 1);
 
