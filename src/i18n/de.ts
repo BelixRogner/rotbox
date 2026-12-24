@@ -126,7 +126,7 @@ export const de: Messages = {
   },
 
   menu: {
-    pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
+    pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',
   },
 
