@@ -107,9 +107,14 @@ export class Sound {
           break;
         case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
         case 'ability':
-          if (e.id === 'shockwave') { this.tone('sine', 220, 28, 0.6, 0.7); this.burst(0.5, 0.35, 'lowpass', 1600, 60); }
-          else if (e.id === 'rage') this.tone('sawtooth', 90, 380, 0.4, 0.22);
-          else if (e.id !== 'dash') this.tone('triangle', 300, 420, 0.1, 0.2);
+          switch (e.id) {
+            case 'shockwave': this.tone('sine', 220, 28, 0.6, 0.7); this.burst(0.5, 0.35, 'lowpass', 1600, 60); break;
+            case 'rage': this.tone('sawtooth', 90, 380, 0.4, 0.22); break;
+            // A swish of cloth, then the body hits the ground
+            case 'roll': this.burst(0.2, 0.22, 'bandpass', 500, 1400, 0.9); this.burst(0.14, 0.34, 'lowpass', 700, 90, 1, 0.24); this.tone('sine', 130, 45, 0.14, 0.34, 0.24); break;
+            case 'dash': break; // has its own event
+            default: this.tone('triangle', 300, 420, 0.1, 0.2);
+          }
           break;
         case 'windup': if (this.gate('wind', 200)) this.tone('sawtooth', 60, 125, 0.55, 0.26); break;
         case 'wave': this.tone('sawtooth', 55, 58, 1.3, e.boss ? 0.42 : 0.24); this.tone('sawtooth', 82, 87, 1.3, e.boss ? 0.36 : 0.18); break;

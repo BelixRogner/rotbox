@@ -2,7 +2,7 @@
  * The lab: an open arena without waves, shop or game over, where every weapon can be tried against every enemy.
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
-import { BASE_STATS, ZOMBIES, capacity, zombieHpScale, type AbilityId, type ItemId, type WeaponId } from './content';
+import { ZOMBIES, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
 
@@ -155,14 +155,28 @@ export function addItem(sim: Sim, pid: number, id: ItemId): void {
 
 /** Rebuilds the stats from the remaining items, because limits like the minimum health cannot be subtracted again. */
 export function removeItem(sim: Sim, pid: number, id: ItemId): void {
-  const p = sim.players[pid]!, items = p.items, hp = p.hp;
-  if (!items[id]) return;
-  items[id]!--;
+  const p = sim.players[pid]!, hp = p.hp;
+  if (!p.items[id]) return;
+  p.items[id]!--;
+  rebuildStats(sim, p);
+  p.hp = Math.min(hp, p.stats.maxHp);
+}
+
+/** The character's stats plus all items */
+function rebuildStats(sim: Sim, p: Player): void {
+  const items = p.items;
   p.items = {};
-  p.stats = { ...BASE_STATS };
+  p.stats = characterStats(p.char);
   for (const [item, count] of Object.entries(items) as [ItemId, number][])
     for (let n = 0; n < count; n++) sim.giveItem(p, item);
-  p.hp = Math.min(hp, p.stats.maxHp);
+}
+
+/** Another character with its own start weapons and abilities. Items and score stay. */
+export function setCharacter(sim: Sim, pid: number, char: CharacterId): void {
+  const p = sim.players[pid]!, { items, kills, damage } = p;
+  Object.assign(p, sim.newPlayer(pid, p.x, p.y, p.face, char), { items, kills, damage });
+  rebuildStats(sim, p);
+  p.hp = p.stats.maxHp;
 }
 
 /** Full health and every weapon and ability ready */
@@ -186,5 +200,5 @@ export function resetLab(sim: Sim): void {
   sim.turrets = [];
   sim.barrels = [];
   sim.coins = [];
-  for (const p of sim.players) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face));
+  for (const p of sim.players) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face, p.char));
 }

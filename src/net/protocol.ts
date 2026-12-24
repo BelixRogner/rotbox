@@ -2,7 +2,7 @@
  * Wire format shared by the browser and the game server.
  * Rare messages (lobby, shop, inventories) are JSON text frames. Inputs and snapshots are compact binary frames.
  */
-import { ABILITIES, WEAPONS, type AbilityId, type WeaponId } from '../sim/content';
+import { ABILITIES, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
 import { BTN_ALL, type Coin, type GameEvent, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
@@ -16,10 +16,10 @@ export const normalizeCode = (s: string) => [...s.toUpperCase()].filter((c) => C
 export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';
 
 /** Player data that changes rarely. Sent as JSON only when it differs from the last version. */
-export type SlowState = Pick<Player, 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage'>;
+export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage'>;
 export function slowState(p: Player, withScore: boolean): SlowState {
   return {
-    weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready,
+    char: p.char, weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready,
     kills: withScore ? p.kills : 0, damage: withScore ? Math.round(p.damage) : 0,
   };
 }
@@ -27,11 +27,12 @@ export function slowState(p: Player, withScore: boolean): SlowState {
 export type Seat = 'here' | 'remote' | 'away' | 'empty';
 
 export type ClientMessage =
-  | { t: 'create'; players: number; build: string }
-  | { t: 'join'; code: string; players: number; build: string }
+  | { t: 'create'; players: number; chars?: CharacterId[]; build: string }
+  | { t: 'join'; code: string; players: number; chars?: CharacterId[]; build: string }
   | { t: 'resume'; token: string; build: string }
-  | { t: 'add' }
+  | { t: 'add'; char?: CharacterId }
   | { t: 'drop'; pid: number }
+  | { t: 'char'; pid: number; char: CharacterId }
   | { t: 'start' }
   | { t: 'buy'; pid: number; index: number; slot: 0 | 1 }
   | { t: 'reroll'; pid: number }
@@ -41,7 +42,7 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'room'; code: string; token: string }
   /** seats[pid], own lists the player ids that belong to the receiver in the order of its devices */
-  | { t: 'seats'; seats: Seat[]; own: number[]; running: boolean }
+  | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; own: number[]; running: boolean }
   | { t: 'run'; seed: number; count: number; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
   | { t: 'player'; pid: number; s: SlowState }
   | { t: 'notice'; kind: 'joined' | 'left' | 'dropped' | 'returned'; pid: number }
@@ -193,7 +194,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;

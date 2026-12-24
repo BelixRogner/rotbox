@@ -39,8 +39,9 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
   if (sim.tick % 6 === 0) {
     p.abilities.forEach((a, i) => {
-      const dash = a.id === 'dash';
-      if ((dash && flee && near < 60) || (!dash && !flee && crowd >= 3)) buttons |= i ? BTN_ABILITY2 : BTN_ABILITY1;
+      // A dash or a dive roll gets away, everything else is for crowds
+      const escape = a.id === 'dash' || a.id === 'roll';
+      if ((escape && flee && near < 60) || (!escape && !flee && crowd >= 3)) buttons |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
   }
   const l = Math.hypot(mx, my) || 1;
@@ -62,7 +63,8 @@ export function botShop(sim: Sim, pid: number): void {
       break;
     }
     const o = p.offers[i]!;
-    const slot = o.kind === 'weapon' && weapon(o.id).kind === 'melee' ? 1 : o.kind === 'ability' ? 1 : 0;
+    // A new weapon replaces the one of its kind, which is not the same slot for every character
+    const slot = o.kind === 'weapon' ? (p.weapons.findIndex((w) => weapon(w.id).kind === weapon(o.id).kind) === 1 ? 1 : 0) : o.kind === 'ability' ? 1 : 0;
     if (!sim.buy(pid, i, slot)) break;
   }
   sim.setReady(pid, true);

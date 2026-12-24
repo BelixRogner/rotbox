@@ -201,6 +201,20 @@ describe('Supplies', () => {
     expect(p.reload).toBeCloseTo(left - TICK);
   });
 
+  it('a dive roll cancels, and nothing is reloaded until it is over', () => {
+    const s = arena(), p = me(s);
+    p.abilities[0] = { id: 'roll', tier: 1 };
+    reloading(s);
+    run(s, 1, press(BTN_ABILITY1));
+    expect([p.roll > 0, p.reload]).toEqual([true, 0]);
+    run(s, 1);
+    run(s, 1, press(BTN_RELOAD));
+    expect(p.reload).toBe(0);
+    while (p.roll > 0) run(s, 1);
+    run(s, 1, press(BTN_RELOAD));
+    expect(p.reload).toBeGreaterThan(0);
+  });
+
   it('a dash during an automatic reload restarts it after the dash', () => {
     const s = arena(), p = empty(s);
     run(s, 40);

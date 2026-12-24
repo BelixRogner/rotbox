@@ -3,8 +3,8 @@ import type { Device, Labels, MenuInput } from './input';
 import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, FEEDS, ITEMS, LOW_AMMO, MAX_ABILITY_TIER, MAX_WEAPON_TIER, STAT_FLAG, STAT_PERCENT, abilityCooldown, isBossWave, supplyAmount, weapon, weaponAt, weaponTierFactor,
-  type ItemId, type Stats, type WeaponDef, type WeaponId,
+  ABILITIES, CHARACTERS, FEEDS, ITEMS, LOW_AMMO, MAX_ABILITY_TIER, MAX_WEAPON_TIER, STAT_FLAG, STAT_PERCENT, abilityCooldown, isBossWave, supplyAmount, weapon, weaponAt, weaponTierFactor,
+  type CharacterId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
 
@@ -18,6 +18,16 @@ const sign = (k: keyof Stats, v: number) => (STAT_FLAG.has(k) ? '' : `${v > 0 ? 
 /** A number of shots in the unit of the weapon: litres always with one decimal */
 const supply = (d: WeaponDef, shots: number) => supplyAmount(d, shots).toLocaleString(t.locale, { minimumFractionDigits: d.litres ? 1 : 0, maximumFractionDigits: 1 });
 const fullSupply = (d: WeaponDef) => num(supplyAmount(d, d.capacity!));
+
+/** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
+function profile(id: CharacterId, seat: number, own: boolean): string {
+  const c = CHARACTERS[id], text = t.characters[id];
+  const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}">${label}</button>` : '');
+  const gear = [...c.weapons.map((w) => `${kindIcon(w)} ${t.weapons[w].name}`), ...c.abilities.map((a) => `${ABILITIES[a].icon} ${t.abilities[a].name}`)];
+  return `<div class="who">${arrow(-1, '◀')}<em>${c.icon}</em>${arrow(1, '▶')}</div><strong>${text.name}</strong><p>${text.desc}</p>
+    <div class="gear">${gear.map((g) => `<span>${g}</span>`).join('')}</div>
+    <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
+}
 
 export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'over';
 
@@ -80,11 +90,11 @@ export class Ui {
 
   // ── Title and lobby ──────────────────────────────────────────────
 
-  title(joined: readonly Device[], devices: readonly Device[], best: number, entries: readonly string[]): void {
+  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], best: number, entries: readonly string[]): void {
     this.set('slots', [0, 1, 2, 3].map((i) => {
       const d = joined[i];
       return d
-        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${d.name}</span><small>${key(d.labels[2])} ${t.title.leave}</small></div>`
+        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${d.name}</span>${profile(chars[i]!, i, true)}<small>${key(d.labels[2])} ${t.title.leave}</small></div>`
         : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), key(t.keys.space), key('Num 1'))}</span></div>`;
     }).join(''));
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
@@ -97,12 +107,12 @@ export class Ui {
     this.set('codeBoxes', Array.from({ length: CODE_LENGTH }, (_, i) => `<i class="${i === cursor ? 'cur' : ''}">${letters[i] ?? ''}</i>`).join(''));
   }
 
-  lobby(code: string, seats: readonly Seat[], locals: readonly LocalPlayer[], entries: readonly string[]): void {
+  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], locals: readonly LocalPlayer[], entries: readonly string[]): void {
     text($('lobbyCode'), code);
     this.set('lobbySeats', seats.slice(0, 4).map((s, i) => {
       if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint(key('A'))}</span></div>`;
       const d = locals.find((l) => l.pid === i)?.device;
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${d ? `<small>${d.name}</small>` : ''}</div>`;
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${profile(chars[i]!, i, !!d)}${d ? `<small>${d.name}</small>` : ''}</div>`;
     }).join(''));
     this.list('lobbyList', entries);
   }

@@ -9,9 +9,10 @@ import { CODE_ALPHABET, CODE_LENGTH, normalizeCode } from './net/protocol';
 import { Renderer } from './render/renderer';
 import { AutoAim } from './sim/autoaim';
 import { botInput, botShop } from './sim/bot';
+import { CHARACTERS, toCharacter, type CharacterId } from './sim/content';
 import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
-import { Sim, TICK, type GameEvent, type PlayerInput } from './sim/sim';
+import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import { Ui, type LocalPlayer, type Screen, type ShopActions } from './ui';
 
 declare const __BUILD__: string;
@@ -24,6 +25,7 @@ const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k));
 /** Milliseconds between two saves of a local run */
 const SAVE_EVERY = 2000;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
+const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
   get: (k: string) => localStorage.getItem(`rotbox.${k}`),
   set: (k: string, v: string) => localStorage.setItem(`rotbox.${k}`, v),
@@ -64,10 +66,25 @@ async function boot(): Promise<void> {
   const isLabRun = () => sim.lab !== null;
   const locals = (): LocalPlayer[] => (net ? joined.slice(0, net.own.length).map((device, i) => ({ pid: net!.own[i]!, device })) : joined.map((device, pid) => ({ pid, device })));
 
+  // ── Characters ───────────────────────────────────────────────────
+
+  /** Remembered per seat at this screen */
+  const choice = (i: number) => toCharacter(store.get(`char${i}`));
+  const choices = () => joined.map((_, i) => choice(i));
+  /** Left and right on the title screen or in the lobby. i counts the players at this screen. */
+  function changeCharacter(i: number, step: number): void {
+    const pid = mode === 'lobby' ? net?.own[i] : undefined;
+    const from = pid === undefined ? choice(i) : toCharacter(net!.chars[pid]);
+    const next = CHARACTER_IDS[(CHARACTER_IDS.indexOf(from) + step + CHARACTER_IDS.length) % CHARACTER_IDS.length]!;
+    store.set(`char${i}`, next);
+    if (pid !== undefined) net!.choose(pid, next);
+    sound.ui('move');
+  }
+
   // ── Starting and leaving games ───────────────────────────────────
 
-  function newSim(players: number, prepare?: (s: Sim) => void): void {
-    const s = Number(query.get('seed')) || (Math.random() * 2 ** 31) | 0, next = new Sim(s, players);
+  function newSim(players: number, prepare?: (s: Sim) => void, setup?: Partial<GameSetup>): void {
+    const s = Number(query.get('seed')) || (Math.random() * 2 ** 31) | 0, next = new Sim(s, players, setup);
     prepare?.(next);
     showSim(next, s);
   }
@@ -94,7 +111,7 @@ async function boot(): Promise<void> {
   }
   function startLocal(): void {
     demo = false;
-    newSim(joined.length);
+    newSim(joined.length, undefined, { characters: choices() });
     if (stress) {
       sim.god = true;
       sim.toSpawn = 0;
@@ -110,7 +127,7 @@ async function boot(): Promise<void> {
   }
   function startLab(): void {
     demo = false;
-    newSim(joined.length, openLab);
+    newSim(joined.length, openLab, { characters: choices() });
     sound.ui('start');
     setMode('game');
   }
@@ -148,7 +165,7 @@ async function boot(): Promise<void> {
     });
     net = game;
     setMode('connecting');
-    if (code) game.join(code, joined.length); else game.create(joined.length);
+    if (code) game.join(code, joined.length, choices()); else game.create(joined.length, choices());
   }
   // ── The saved run ────────────────────────────────────────────────
 
@@ -297,12 +314,14 @@ async function boot(): Promise<void> {
           m.confirm = false;
           sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
         } else if (i >= 0 && (m.back || !d.connected)) { joined = joined.filter((x) => x !== d); sound.ui('no'); }
+        else if (i >= 0 && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
       }
     } else if (mode === 'lobby' && net) {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.confirm && !waiting.includes(d) && net.seats.includes('empty')) { waiting.push(d); net.send({ t: 'add' }); m.confirm = false; }
+        if (i < 0 && m.confirm && !waiting.includes(d) && net.seats.includes('empty')) { net.send({ t: 'add', char: choice(joined.length + waiting.length) }); waiting.push(d); m.confirm = false; }
         else if (i >= 0 && joined.length > 1 && m.back) { net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
+        else if (i >= 0 && i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
       }
     } else if (mode === 'code') {
       // Letters come from the text field, only controllers are read here
@@ -342,8 +361,8 @@ async function boot(): Promise<void> {
       if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex); break; }
     }
     const labels = entries().map((e) => e[0]);
-    if (mode === 'title') ui.title(joined, inputs.devices, best, labels);
-    else if (mode === 'lobby' && net) ui.lobby(net.code, net.seats, locals(), labels);
+    if (mode === 'title') ui.title(joined, inputs.devices, choices(), best, labels);
+    else if (mode === 'lobby' && net) ui.lobby(net.code, net.seats, net.chars, locals(), labels);
     else if (mode === 'pause') ui.pause(!!net, labels);
     else if (mode === 'over') ui.over(sim, record, labels);
   }
@@ -401,6 +420,15 @@ async function boot(): Promise<void> {
       if (!b) return;
       b.blur(); // Space and Enter belong to the game, not to the button clicked last
       pick(Number(b.dataset.i));
+    });
+  // The arrows of a character: on the title screen seats are this screen's players, in the lobby player ids
+  for (const id of ['slots', 'lobbySeats'])
+    document.getElementById(id)!.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-step]');
+      if (!b) return;
+      b.blur();
+      const seat = Number(b.dataset.seat), i = mode === 'lobby' ? net?.own.indexOf(seat) ?? -1 : seat;
+      if (i >= 0) changeCharacter(i, Number(b.dataset.step));
     });
   document.getElementById('shopCols')!.addEventListener('click', (e) => ui.shopClick(sim, e.target as HTMLElement, act));
   codeInput.addEventListener('input', () => { letters = codeInput.value = normalizeCode(codeInput.value); cursor = Math.min(letters.length, CODE_LENGTH - 1); });

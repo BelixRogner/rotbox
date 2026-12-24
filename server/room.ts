@@ -1,5 +1,6 @@
 /** One online session. The server owns the game state, so the run goes on no matter who disconnects. */
 import { botInput, botShop } from '../src/sim/bot';
+import { toCharacter, type CharacterId } from '../src/sim/content';
 import { WORLD_H, WORLD_W } from '../src/sim/map';
 import { Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
 import {
@@ -45,6 +46,8 @@ export class Room {
   private frame = 0;
   private emptyFor = 0;
   private shopTicks = 0;
+  /** Chosen character by player id */
+  private chars: CharacterId[] = [];
 
   constructor(readonly code: string, private readonly makeSeed: () => number) {}
 
@@ -62,7 +65,8 @@ export class Room {
     return Array.from({ length: MAX_PLAYERS }, (_, i) => i).filter((i) => !taken.has(i));
   }
 
-  join(link: Link, token: string, count: number): Member | 'full' {
+  /** chars comes straight from the browser, one per new player */
+  join(link: Link, token: string, count: number, chars?: unknown): Member | 'full' {
     // Whoever comes back with the code gets the characters that bots are looking after at the moment
     const away = this.members.filter((m) => !m.link);
     const vacant = away.reduce((n, m) => n + m.own.length, 0);
@@ -72,15 +76,19 @@ export class Room {
     for (const m of away)
       while (m.own.length && own.length < count) { own.push(m.own.shift()!); returned++; }
     for (const m of away) if (!m.own.length) this.members.splice(this.members.indexOf(m), 1);
-    const fresh = this.freeSeats().slice(0, count - own.length);
+    // Seats just taken back are not in any member yet, so they would still count as free
+    const fresh = this.freeSeats().filter((pid) => !own.includes(pid)).slice(0, count - own.length);
     own.push(...fresh);
+    // Characters taken back from bots stay what they were
+    const wanted: unknown[] = Array.isArray(chars) ? chars : [];
+    fresh.forEach((pid, i) => { this.chars[pid] = toCharacter(wanted[returned + i]); });
     const member: Member = { link, token, own, queue: [], last: [], ack: 0, silent: 0, awayFor: 0, sentSlow: [], events: [] };
     this.members.push(member);
     if (this.sim) {
       // Player ids have to stay contiguous
       for (const pid of [...fresh].sort((a, b) => a - b)) {
         while (this.sim.players.length < pid) this.sim.removePlayer(this.sim.addPlayer(this.sim.players.length).id);
-        this.sim.addPlayer(pid);
+        this.sim.addPlayer(pid, this.chars[pid]);
       }
     }
     this.send(member, { t: 'room', code: this.code, token });
@@ -136,12 +144,18 @@ export class Room {
         const free = this.freeSeats();
         if (this.sim || !free.length) return;
         m.own.push(free[0]!);
+        this.chars[free[0]!] = toCharacter(msg.char);
         this.sendSeats();
         break;
       }
       case 'drop':
         if (this.sim || !mine(msg.pid) || m.own.length < 2) return;
         m.own = m.own.filter((p) => p !== msg.pid);
+        this.sendSeats();
+        break;
+      case 'char':
+        if (this.sim || !mine(msg.pid)) return;
+        this.chars[msg.pid] = toCharacter(msg.char);
         this.sendSeats();
         break;
       case 'start':
@@ -166,9 +180,11 @@ export class Room {
   private start(): void {
     // Close gaps so that player ids start at 0 again
     let next = 0;
-    for (const m of this.members) m.own = m.own.map(() => next++);
+    const chars: CharacterId[] = [];
+    for (const m of this.members) m.own = m.own.map((pid) => { chars[next] = toCharacter(this.chars[pid]); return next++; });
+    this.chars = chars;
     this.seed = this.makeSeed();
-    this.sim = new Sim(this.seed, next);
+    this.sim = new Sim(this.seed, next, { characters: chars });
     this.shopTicks = 0;
     for (const m of this.members) { m.sentSlow = []; m.queue = []; m.last = []; m.ack = 0; m.events = []; m.silent = 0; }
     this.sendSeats();
@@ -243,7 +259,8 @@ export class Room {
     for (const m of this.members) {
       const seats: Seat[] = Array.from({ length: count }, () => 'empty');
       for (const o of this.members) for (const pid of o.own) seats[pid] = o === m ? 'here' : o.link ? 'remote' : 'away';
-      this.send(m, { t: 'seats', seats, own: m.own, running: !!this.sim });
+      const chars = seats.map((_, i) => toCharacter(this.sim?.players[i]?.char ?? this.chars[i]));
+      this.send(m, { t: 'seats', seats, chars, own: m.own, running: !!this.sim });
     }
   }
 

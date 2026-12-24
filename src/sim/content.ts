@@ -120,6 +120,7 @@ export interface AbilityDef {
 }
 export const ABILITIES = {
   dash: { rarity: 0, price: 22, cooldown: 2.6, icon: '💨' },
+  roll: { rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
   grenade: { rarity: 0, price: 24, cooldown: 7, icon: '💣' },
   shockwave: { rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
   mine: { rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
@@ -131,6 +132,26 @@ export const MAX_ABILITY_TIER = 3;
 export const abilityPower = (tier: number) => 1 + 0.45 * (tier - 1);
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) =>
   ABILITIES[id].cooldown * (1 - 0.15 * (tier - 1)) * (100 / (100 + Math.max(-50, cdr)));
+
+/**
+ * The dive roll: a tumble in the walking direction, then getting back on the feet. Nobody attacks during either.
+ * The times are chosen so that no phase ends right on a tick: the server and the prediction, which gets the rest
+ * time rounded from the wire, then count the same ticks.
+ */
+export const ROLL = {
+  /** Units per second while tumbling */
+  speed: 620,
+  /** Seconds of the tumble at tier I, and what every further tier adds */
+  tumble: 0.33,
+  tumblePerTier: 0.03,
+  /** Seconds of getting up afterwards, and the speed factor meanwhile */
+  recovery: 0.125,
+  recoverySpeed: 0.4,
+  /** Seconds of invulnerability from the start, shorter than the tumble */
+  invuln: 0.24,
+  invulnPerTier: 0.04,
+};
+export const rollTumble = (tier: number) => ROLL.tumble + ROLL.tumblePerTier * (tier - 1);
 
 export interface ItemDef {
   icon: string;
@@ -166,6 +187,34 @@ export const ITEMS = {
   supply: { icon: '♾️', rarity: 3, price: 150, mods: { endless: 1 } },
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
+
+// ── Characters ─────────────────────────────────────────────────────
+export interface CharacterDef {
+  /** Shown in the menus. The sprite on the field is drawn in render/atlas.ts. */
+  icon: string;
+  /** Differences to BASE_STATS */
+  stats: Partial<Stats>;
+  /** What the primary and secondary button start with */
+  weapons: readonly [WeaponId, WeaponId];
+  abilities: readonly [AbilityId, AbilityId];
+}
+export const CHARACTERS = {
+  survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], abilities: ['dash', 'grenade'] },
+  acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], abilities: ['roll', 'grenade'] },
+  tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'pistol'], abilities: ['shockwave', 'grenade'] },
+  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], abilities: ['roll', 'grenade'] },
+  engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], abilities: ['turret', 'mine'] },
+} as const satisfies Record<string, CharacterDef>;
+export type CharacterId = keyof typeof CHARACTERS;
+export const DEFAULT_CHARACTER: CharacterId = 'survivor';
+/** Anything from outside, a browser or a message, becomes a character */
+export const toCharacter = (v: unknown): CharacterId =>
+  (typeof v === 'string' && Object.hasOwn(CHARACTERS, v) ? (v as CharacterId) : DEFAULT_CHARACTER);
+export function characterStats(id: CharacterId): Stats {
+  const stats = { ...BASE_STATS };
+  for (const [k, v] of Object.entries(CHARACTERS[id].stats) as [keyof Stats, number][]) stats[k] += v;
+  return stats;
+}
 
 // ── Zombies ────────────────────────────────────────────────────────
 export const Z_WALKER = 0, Z_RUNNER = 1, Z_SPITTER = 2, Z_BLOATER = 3, Z_BRUTE = 4, Z_BOSS = 5;

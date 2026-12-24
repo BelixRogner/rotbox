@@ -4,11 +4,11 @@
  */
 import { t } from './i18n';
 import {
-  ABILITIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
-  type AbilityId, type ItemId, type WeaponId,
+  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
+  type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from './sim/content';
 import {
-  addItem, clearEnemies, giveAbility, giveWeapon, labDps, refill, removeItem, resetLab, setEndless, setFrozen, setWave, spawnGroup, type Lab,
+  addItem, clearEnemies, giveAbility, giveWeapon, labDps, refill, removeItem, resetLab, setCharacter, setEndless, setFrozen, setWave, spawnGroup, type Lab,
 } from './sim/lab';
 import type { Player, Sim } from './sim/sim';
 import type { LocalPlayer } from './ui';
@@ -31,6 +31,7 @@ export class LabPanel {
   /** One entry per kind of button, the key is its data-a */
   private readonly actions: Record<string, Action> = {
     player: { run: (c) => { this.pid = c.n; }, on: (c) => c.n === this.pid },
+    character: { run: (c) => setCharacter(c.sim, c.pid, c.id as CharacterId), on: (c) => c.p.char === c.id },
     amount: { run: (c) => { this.amount = c.n; }, on: (c) => c.n === this.amount },
     spawn: { run: (c) => spawnGroup(c.sim, c.pid, c.n, this.amount) },
     wave: { run: (c) => setWave(c.sim, c.sim.wave + c.n) },
@@ -86,6 +87,8 @@ export class LabPanel {
     return `<div class="numbers">${stat('dps', t.lab.dps)}${stat('total', t.lab.total)}${stat('kills', t.lab.kills)}${stat('killTime', t.lab.killTime)}${stat('alive', t.lab.alive)}</div>
       <small>${t.lab.note}</small>
       ${locals.length > 1 ? `<h3>${t.lab.player}</h3><div class="tiers">${locals.map((l) => button('player', t.hud.short(l.pid + 1), l.pid)).join('')}</div>` : ''}
+      <h3>${t.lab.character}</h3>
+      <div class="grid">${Object.entries(CHARACTERS).map(([id, c]) => button('character', `${c.icon} ${t.characters[id as CharacterId].name}`, id)).join('')}</div>
       <h3>${t.lab.enemies}</h3>
       <div class="tiers">${AMOUNTS.map((n) => button('amount', `×${n}`, n)).join('')}</div>
       <div class="grid">${ZOMBIES.map((_, i) => button('spawn', t.enemies[i] ?? `#${i}`, i)).join('')}</div>
