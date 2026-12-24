@@ -1,0 +1,957 @@
+/**
+ * Spiellogik von Rotbox. Kennt weder Browser noch Grafik: gleicher Seed und gleiche Eingaben ergeben
+ * immer denselben Spielverlauf. Läuft deshalb auch in Tests und später auf einem Server.
+ */
+import { Rng } from './rng';
+import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
+import {
+  ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
+  weapon, weaponTierFactor, zombieDamageScale, zombieHpScale,
+  type AbilityId, type ItemId, type Rarity, type Stats, type WeaponId,
+} from './content';
+
+export const TICK = 1 / 60;
+export const MAX_ZOMBIES = 2600;
+export const MAX_BULLETS = 1600;
+export const PLAYER_RADIUS = 14;
+export const BTN_PRIMARY = 1, BTN_SECONDARY = 2, BTN_ABILITY1 = 4, BTN_ABILITY2 = 8;
+
+export interface PlayerInput {
+  /** Laufrichtung, Länge 0..1 */
+  mx: number;
+  my: number;
+  /** Blickrichtung, falls sie von der Laufrichtung abweicht (Tastatur-Diagonalen) */
+  ax?: number;
+  ay?: number;
+  buttons: number;
+}
+
+export type Offer =
+  | { kind: 'medkit'; price: number; sold: boolean }
+  | { kind: 'item'; id: ItemId; rarity: Rarity; price: number; sold: boolean }
+  | { kind: 'weapon'; id: WeaponId; rarity: Rarity; price: number; sold: boolean }
+  | { kind: 'ability'; id: AbilityId; rarity: Rarity; price: number; sold: boolean };
+
+export interface Player {
+  id: number;
+  x: number; y: number;
+  px: number; py: number;
+  kx: number; ky: number;
+  moving: boolean;
+  face: number;
+  hp: number;
+  alive: boolean;
+  invuln: number;
+  weapons: [{ id: WeaponId; tier: number }, { id: WeaponId; tier: number }];
+  weaponCd: [number, number];
+  /** Zuletzt benutzte Waffe, wird in der Hand gezeigt */
+  active: 0 | 1;
+  swap: number;
+  using: number;
+  swing: number;
+  swingDir: number;
+  abilities: [{ id: AbilityId; tier: number }, { id: AbilityId; tier: number }];
+  abilityCd: [number, number];
+  dash: number;
+  rage: number;
+  buttons: number;
+  stats: Stats;
+  items: Partial<Record<ItemId, number>>;
+  money: number;
+  offers: Offer[];
+  rerolls: number;
+  medkits: number;
+  ready: boolean;
+  kills: number;
+  damage: number;
+}
+
+export interface EnemyShot { x: number; y: number; px: number; py: number; vx: number; vy: number; life: number; damage: number }
+export interface Grenade { x: number; y: number; px: number; py: number; vx: number; vy: number; t: number; power: number; owner: number }
+export interface Turret { x: number; y: number; face: number; life: number; cd: number; power: number; owner: number }
+export interface Barrel { x: number; y: number; hp: number }
+export interface Coin { x: number; y: number; px: number; py: number; vx: number; vy: number; value: number; age: number; pull: boolean }
+interface Fuse { x: number; y: number; t: number; r: number; damage: number; owner: number; hurts: boolean; acid: boolean }
+
+export type GameEvent =
+  | { t: 'shot'; x: number; y: number; a: number; weapon: WeaponId; player: number }
+  | { t: 'swing'; player: number; weapon: WeaponId; hits: number }
+  | { t: 'hit'; x: number; y: number; a: number; dmg: number; crit: boolean; flame: boolean }
+  | { t: 'kill'; x: number; y: number; a: number; type: number; force: number }
+  | { t: 'explosion'; x: number; y: number; r: number; acid: boolean }
+  | { t: 'spark'; x: number; y: number; a: number }
+  | { t: 'spit'; x: number; y: number }
+  | { t: 'splash'; x: number; y: number }
+  | { t: 'hurt'; player: number; dmg: number }
+  | { t: 'down'; player: number }
+  | { t: 'coin'; x: number; y: number; value: number }
+  | { t: 'dash'; player: number }
+  | { t: 'ability'; player: number; id: AbilityId; x: number; y: number }
+  | { t: 'windup'; x: number; y: number; r: number }
+  | { t: 'spawn'; x: number; y: number; type: number }
+  | { t: 'wave'; n: number; boss: boolean }
+  | { t: 'cleared'; n: number }
+  | { t: 'shop' }
+  | { t: 'buy'; player: number; ok: boolean }
+  | { t: 'over' };
+
+export type Phase = 'wave' | 'cleared' | 'shop' | 'over';
+
+const HC = 40; // Kachelgröße des Kollisionsrasters
+const HCOLS = Math.ceil(WORLD_W / HC), HROWS = Math.ceil(WORLD_H / HC);
+const MAX_RADIUS = 44;
+
+export class Sim {
+  readonly rng: Rng;
+  readonly map: GameMap;
+  readonly players: Player[] = [];
+  phase: Phase = 'wave';
+  wave = 0;
+  tick = 0;
+  time = 0;
+  events: GameEvent[] = [];
+  /** Nur für Stresstest und Demo */
+  god = false;
+
+  // Zombies als flache Arrays: schnell und später direkt nach WASM übertragbar
+  zn = 0;
+  readonly zx = new Float32Array(MAX_ZOMBIES);
+  readonly zy = new Float32Array(MAX_ZOMBIES);
+  readonly zpx = new Float32Array(MAX_ZOMBIES);
+  readonly zpy = new Float32Array(MAX_ZOMBIES);
+  readonly zkx = new Float32Array(MAX_ZOMBIES);
+  readonly zky = new Float32Array(MAX_ZOMBIES);
+  readonly zhp = new Float32Array(MAX_ZOMBIES);
+  readonly zmax = new Float32Array(MAX_ZOMBIES);
+  readonly zrot = new Float32Array(MAX_ZOMBIES);
+  readonly zspd = new Float32Array(MAX_ZOMBIES);
+  readonly zcd = new Float32Array(MAX_ZOMBIES);
+  readonly zflash = new Float32Array(MAX_ZOMBIES);
+  readonly zstun = new Float32Array(MAX_ZOMBIES);
+  /** > 0: steigt noch aus dem Boden */
+  readonly zrise = new Float32Array(MAX_ZOMBIES);
+  /** 0 laufen, 1 ausholen, 2 rammen */
+  readonly zstate = new Uint8Array(MAX_ZOMBIES);
+  readonly zt = new Float32Array(MAX_ZOMBIES);
+  readonly ztype = new Uint8Array(MAX_ZOMBIES);
+  readonly zlos = new Uint8Array(MAX_ZOMBIES);
+  readonly zid = new Int32Array(MAX_ZOMBIES);
+  readonly zwalk = new Float32Array(MAX_ZOMBIES);
+  private nextId = 1;
+
+  bn = 0;
+  readonly bx = new Float32Array(MAX_BULLETS);
+  readonly by = new Float32Array(MAX_BULLETS);
+  readonly bpx = new Float32Array(MAX_BULLETS);
+  readonly bpy = new Float32Array(MAX_BULLETS);
+  readonly bvx = new Float32Array(MAX_BULLETS);
+  readonly bvy = new Float32Array(MAX_BULLETS);
+  readonly blife = new Float32Array(MAX_BULLETS);
+  readonly bmax = new Float32Array(MAX_BULLETS);
+  readonly bdmg = new Float32Array(MAX_BULLETS);
+  readonly bknock = new Float32Array(MAX_BULLETS);
+  readonly bpierce = new Int16Array(MAX_BULLETS);
+  readonly bblast = new Float32Array(MAX_BULLETS);
+  readonly bowner = new Int8Array(MAX_BULLETS);
+  readonly bcrit = new Uint8Array(MAX_BULLETS);
+  readonly bflame = new Uint8Array(MAX_BULLETS);
+  private readonly blast = new Int32Array(MAX_BULLETS * 4); // zuletzt getroffene Zombies je Kugel
+
+  shots: EnemyShot[] = [];
+  grenades: Grenade[] = [];
+  turrets: Turret[] = [];
+  barrels: Barrel[] = [];
+  coins: Coin[] = [];
+  private fuses: Fuse[] = [];
+
+  toSpawn = 0;
+  private spawnTotal = 0;
+  private spawnAcc = 0;
+  private bossPending = false;
+  private phaseT = 0;
+
+  private readonly cellStart = new Int32Array(HCOLS * HROWS + 1);
+  private readonly cellItems = new Int32Array(MAX_ZOMBIES);
+  private readonly zcell = new Int32Array(MAX_ZOMBIES);
+
+  constructor(seed: number, playerCount: number) {
+    this.rng = new Rng(seed);
+    this.map = new GameMap(this.rng);
+    for (let i = 0; i < playerCount; i++) {
+      const a = (i / playerCount) * Math.PI * 2;
+      const x = WORLD_W / 2 + Math.cos(a) * 40 * Math.min(1, playerCount - 1), y = WORLD_H / 2 + Math.sin(a) * 40;
+      this.players.push({
+        id: i, x, y, px: x, py: y, kx: 0, ky: 0, moving: false, face: a, hp: 100, alive: true, invuln: 0,
+        weapons: [{ id: 'pistol', tier: 1 }, { id: 'bat', tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
+        swing: 0, swingDir: 1, abilities: [{ id: 'dash', tier: 1 }, { id: 'grenade', tier: 1 }], abilityCd: [0, 0],
+        dash: 0, rage: 0, buttons: 0, stats: { ...BASE_STATS }, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+        ready: false, kills: 0, damage: 0,
+      });
+    }
+    this.startWave();
+  }
+
+  // ── Ablauf ───────────────────────────────────────────────────────
+
+  startWave(): void {
+    this.wave++;
+    this.phase = 'wave';
+    this.toSpawn = this.spawnTotal = waveCount(this.wave, this.players.length);
+    this.spawnAcc = 0;
+    this.phaseT = 0;
+    this.bossPending = isBossWave(this.wave);
+    this.shots = [];
+    this.turrets = [];
+    for (const p of this.players) {
+      p.ready = false;
+      p.abilityCd = [0, 0];
+      p.weaponCd = [0, 0];
+      p.rage = 0;
+      // Der Kaufen-Knopf aus dem Shop soll nicht sofort schießen oder werfen
+      p.buttons = 15;
+    }
+    // Ein paar Sprengfässer als taktisches Element
+    while (this.barrels.length < 4 + Math.min(4, Math.floor(this.wave / 3))) {
+      const c = this.rng.int(2, COLS - 3), r = this.rng.int(2, ROWS - 3), x = (c + 0.5) * TILE, y = (r + 0.5) * TILE;
+      if (this.map.solid[r * COLS + c] || this.players.some((p) => Math.hypot(p.x - x, p.y - y) < 170)) continue;
+      this.barrels.push({ x, y, hp: 12 });
+    }
+    this.events.push({ t: 'wave', n: this.wave, boss: this.bossPending });
+  }
+
+  /** Verbleibende Gegner dieser Welle */
+  get remaining(): number {
+    return this.toSpawn + this.zn + (this.bossPending ? 1 : 0);
+  }
+
+  step(inputs: readonly PlayerInput[]): void {
+    if (this.phase === 'shop' || this.phase === 'over') return;
+    this.tick++;
+    this.time += TICK;
+    this.zpx.set(this.zx.subarray(0, this.zn));
+    this.zpy.set(this.zy.subarray(0, this.zn));
+    this.buildHash();
+    for (const p of this.players) if (p.alive) this.stepPlayer(p, inputs[p.id] ?? { mx: 0, my: 0, buttons: 0 });
+    if (this.tick % 8 === 1) this.map.updateFlow(this.players.filter((p) => p.alive));
+    this.stepZombies();
+    this.stepBullets();
+    this.stepShots();
+    this.stepGrenades();
+    this.stepTurrets();
+    this.stepFuses();
+    this.stepCoins();
+    this.removeDead();
+
+    if (this.phase === 'wave') {
+      this.spawnStep();
+      if (this.remaining === 0 && this.fuses.length === 0) {
+        this.phase = 'cleared';
+        this.phaseT = 2.2;
+        this.shots = [];
+        this.events.push({ t: 'cleared', n: this.wave });
+      }
+    } else if (this.phase === 'cleared') {
+      this.phaseT -= TICK;
+      if (this.phaseT <= 0) this.openShop();
+    }
+    if (!this.players.some((p) => p.alive)) {
+      this.phase = 'over';
+      this.events.push({ t: 'over' });
+    }
+  }
+
+  // ── Spieler ──────────────────────────────────────────────────────
+
+  private stepPlayer(p: Player, inp: PlayerInput): void {
+    p.px = p.x;
+    p.py = p.y;
+    let { mx, my } = inp;
+    const len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    p.moving = len > 0.05;
+    const ax = inp.ax ?? mx, ay = inp.ay ?? my;
+    if (Math.hypot(ax, ay) > 0.2 && p.dash <= 0) p.face = Math.atan2(ay, ax);
+
+    const s = p.stats, rage = p.rage > 0 ? 1 : 0;
+    const pressed = inp.buttons & ~p.buttons;
+    p.invuln -= TICK; p.using -= TICK; p.swing -= TICK; p.rage -= TICK; p.swap -= TICK;
+    p.weaponCd[0] -= TICK; p.weaponCd[1] -= TICK;
+    p.abilityCd[0] = Math.max(0, p.abilityCd[0] - TICK);
+    p.abilityCd[1] = Math.max(0, p.abilityCd[1] - TICK);
+    p.hp = Math.min(s.maxHp, p.hp + s.regen * TICK);
+    if (p.hp <= 0) p.hp = 1; // negative Regeneration tötet nicht
+
+    if (pressed & BTN_ABILITY1) this.useAbility(p, 0);
+    if (pressed & BTN_ABILITY2) this.useAbility(p, 1);
+
+    // Immer nur eine Waffe gleichzeitig; die zuletzt gedrückte gewinnt.
+    let slot: 0 | 1 | -1 = -1;
+    if (pressed & BTN_PRIMARY) slot = 0;
+    else if (pressed & BTN_SECONDARY) slot = 1;
+    else if (inp.buttons & (p.active ? BTN_SECONDARY : BTN_PRIMARY)) slot = p.active;
+    else if (inp.buttons & BTN_PRIMARY) slot = 0;
+    else if (inp.buttons & BTN_SECONDARY) slot = 1;
+    if (slot >= 0 && p.dash <= 0) {
+      if (slot !== p.active) { p.active = slot as 0 | 1; p.swap = 0.1; }
+      if (p.swap <= 0) {
+        // Restzeit übernehmen, damit schnelle Waffen ihre echte Rate erreichen
+        const cd = Math.max(0.03, weapon(p.weapons[p.active].id).cooldown / (Math.max(0.2, 1 + s.attackSpeed / 100) * (1 + 0.4 * rage)));
+        if (p.weaponCd[p.active] <= 0) {
+          p.weaponCd[p.active] = Math.max(p.weaponCd[p.active], -TICK) + cd;
+          this.attack(p);
+        }
+        p.using = 0.12;
+      }
+    }
+    p.buttons = inp.buttons;
+
+    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage);
+    if (p.using > 0) sp *= weapon(p.weapons[p.active].id).move;
+    let vx = mx * sp, vy = my * sp;
+    if (p.dash > 0) {
+      p.dash -= TICK;
+      vx = Math.cos(p.face) * 820;
+      vy = Math.sin(p.face) * 820;
+    }
+    const f = Math.exp(-9 * TICK);
+    p.kx *= f; p.ky *= f;
+    let nx = p.x + (vx + p.kx) * TICK, ny = p.y + (vy + p.ky) * TICK;
+    for (const b of this.barrels) {
+      const dx = nx - b.x, dy = ny - b.y, d = Math.hypot(dx, dy);
+      if (d < 28 && d > 0.01 && p.dash <= 0) { nx = b.x + (dx / d) * 28; ny = b.y + (dy / d) * 28; }
+    }
+    this.map.collide(nx, ny, PLAYER_RADIUS);
+    p.x = this.map.ox;
+    p.y = this.map.oy;
+  }
+
+  private damageOf(p: Player, base: number, kind: 'ranged' | 'melee' | 'other'): number {
+    const s = p.stats;
+    const k = kind === 'ranged' ? s.ranged : kind === 'melee' ? s.melee : 0;
+    return base * Math.max(0.1, 1 + s.damage / 100) * Math.max(0.1, 1 + k / 100);
+  }
+
+  private attack(p: Player): void {
+    const w = p.weapons[p.active], def = weapon(w.id), s = p.stats;
+    const dmg = this.damageOf(p, def.damage * weaponTierFactor(w.tier), def.kind);
+    const knock = def.knock * (1 + s.knock / 100);
+    if (def.kind === 'melee') {
+      p.swing = Math.min(0.18, def.cooldown);
+      p.swingDir = -p.swingDir;
+      const range = def.range! + PLAYER_RADIUS, half = def.arc! / 2;
+      let hits = 0;
+      this.forNear(p.x, p.y, range, (i, d) => {
+        const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
+        // Direkt am Körper trifft der Schwung immer
+        if (d > 34 && Math.abs(angleDiff(a, p.face)) > half) return;
+        const crit = this.rng.next() * 100 < s.crit;
+        this.hurtZombie(i, dmg * (crit ? 2 : 1), Math.cos(a) * knock, Math.sin(a) * knock, p.id, crit, false);
+        hits++;
+      });
+      for (const b of this.barrels) {
+        const d = Math.hypot(b.x - p.x, b.y - p.y);
+        if (d < range + 12 && Math.abs(angleDiff(Math.atan2(b.y - p.y, b.x - p.x), p.face)) < half) b.hp -= dmg;
+      }
+      // Gutes Timing lohnt sich: Nahkampf schlägt Säurekugeln weg
+      this.shots = this.shots.filter((e) => {
+        if (Math.hypot(e.x - p.x, e.y - p.y) > range + 14 || Math.abs(angleDiff(Math.atan2(e.y - p.y, e.x - p.x), p.face)) > half + 0.2) return true;
+        this.events.push({ t: 'splash', x: e.x, y: e.y });
+        return false;
+      });
+      this.events.push({ t: 'swing', player: p.id, weapon: w.id, hits });
+      return;
+    }
+    const aim = this.assist(p, def.speed! * def.life!);
+    for (let n = 0; n < def.pellets!; n++) {
+      const crit = this.rng.next() * 100 < s.crit;
+      this.spawnBullet(p.x + Math.cos(p.face) * 22, p.y + Math.sin(p.face) * 22, aim + this.rng.range(-1, 1) * def.spread!,
+        def.speed! * this.rng.range(0.95, 1.05), def.life!, dmg * (crit ? 2 : 1), knock, def.pierce! + (def.flame || def.blast ? 0 : s.pierce),
+        def.blast ?? 0, p.id, crit, !!def.flame);
+    }
+    this.events.push({ t: 'shot', x: p.x + Math.cos(p.face) * 30, y: p.y + Math.sin(p.face) * 30, a: aim, weapon: w.id, player: p.id });
+  }
+
+  /** Leichte Zielhilfe (höchstens 8°), damit Tastatur-Spieler mit 8 Richtungen mithalten. */
+  private assist(p: Player, range: number): number {
+    let best = 0.14, aim = p.face;
+    this.forNear(p.x, p.y, Math.min(range, 520), (i, d) => {
+      const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x), off = Math.abs(angleDiff(a, p.face)) + d * 0.00008;
+      if (off < best && this.map.lineOfSight(p.x, p.y, this.zx[i]!, this.zy[i]!)) { best = off; aim = a; }
+    });
+    return aim;
+  }
+
+  private spawnBullet(x: number, y: number, a: number, speed: number, life: number, dmg: number, knock: number, pierce: number, blast: number, owner: number, crit: boolean, flame: boolean): void {
+    if (this.bn >= MAX_BULLETS) return;
+    const i = this.bn++;
+    this.bx[i] = this.bpx[i] = x; this.by[i] = this.bpy[i] = y;
+    this.bvx[i] = Math.cos(a) * speed; this.bvy[i] = Math.sin(a) * speed;
+    this.blife[i] = this.bmax[i] = life; this.bdmg[i] = dmg; this.bknock[i] = knock; this.bpierce[i] = pierce;
+    this.bblast[i] = blast; this.bowner[i] = owner; this.bcrit[i] = crit ? 1 : 0; this.bflame[i] = flame ? 1 : 0;
+    this.blast.fill(0, i * 4, i * 4 + 4);
+  }
+
+  private useAbility(p: Player, slot: 0 | 1): void {
+    if (p.abilityCd[slot] > 0) return;
+    const { id, tier } = p.abilities[slot], pow = abilityPower(tier);
+    p.abilityCd[slot] = abilityCooldown(id, tier, p.stats.cooldown);
+    const cx = Math.cos(p.face), cy = Math.sin(p.face);
+    switch (id) {
+      case 'dash':
+        p.dash = 0.17 + 0.03 * (tier - 1);
+        p.invuln = Math.max(p.invuln, p.dash + 0.12);
+        this.events.push({ t: 'dash', player: p.id });
+        break;
+      case 'grenade':
+        this.grenades.push({ x: p.x, y: p.y, px: p.x, py: p.y, vx: cx * 460, vy: cy * 460, t: 0.75, power: pow, owner: p.id });
+        break;
+      case 'shockwave':
+        this.forNear(p.x, p.y, 190 + 20 * tier, (i) => {
+          const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
+          this.zstun[i] = Math.max(this.zstun[i]!, 0.9 * pow);
+          this.zstate[i] = 0;
+          this.hurtZombie(i, this.damageOf(p, 14 * pow, 'other'), Math.cos(a) * 760, Math.sin(a) * 760, p.id, false, false);
+        });
+        this.shots = this.shots.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) > 200);
+        break;
+      case 'mine': {
+        this.map.collide(p.x + cx * 38, p.y + cy * 38, 14);
+        this.barrels.push({ x: this.map.ox, y: this.map.oy, hp: 12 });
+        break;
+      }
+      case 'rage':
+        p.rage = 5 + (tier - 1) * 1.5;
+        break;
+      case 'turret':
+        this.map.collide(p.x + cx * 34, p.y + cy * 34, 14);
+        this.turrets.push({ x: this.map.ox, y: this.map.oy, face: p.face, life: 12, cd: 0.4, power: pow, owner: p.id });
+        break;
+    }
+    this.events.push({ t: 'ability', player: p.id, id, x: p.x, y: p.y });
+  }
+
+  private hurtPlayer(p: Player, dmg: number, fx: number, fy: number): void {
+    if (!p.alive || p.invuln > 0 || this.god || this.phase !== 'wave') return;
+    const a = p.stats.armor;
+    const real = Math.max(1, a >= 0 ? dmg * (15 / (15 + a)) : dmg * (1 - a / 15));
+    p.hp -= real;
+    p.invuln = 0.38;
+    const d = Math.hypot(p.x - fx, p.y - fy) || 1;
+    p.kx = ((p.x - fx) / d) * 230;
+    p.ky = ((p.y - fy) / d) * 230;
+    this.events.push({ t: 'hurt', player: p.id, dmg: real });
+    if (p.hp <= 0) {
+      p.hp = 0;
+      p.alive = false;
+      this.events.push({ t: 'down', player: p.id });
+    }
+  }
+
+  // ── Zombies ──────────────────────────────────────────────────────
+
+  private buildHash(): void {
+    const { cellStart, cellItems, zcell, zx, zy, zn } = this;
+    cellStart.fill(0);
+    for (let i = 0; i < zn; i++) {
+      const c = Math.min(HROWS - 1, Math.max(0, (zy[i]! / HC) | 0)) * HCOLS + Math.min(HCOLS - 1, Math.max(0, (zx[i]! / HC) | 0));
+      zcell[i] = c;
+      cellStart[c + 1]!++;
+    }
+    for (let c = 0; c < HCOLS * HROWS; c++) cellStart[c + 1]! += cellStart[c]!;
+    // Rückwärts einsortieren und dabei die Startwerte nutzen
+    for (let i = zn - 1; i >= 0; i--) {
+      const c = zcell[i]!;
+      cellItems[--cellStart[c + 1]!] = i;
+    }
+    // Nach dem Einsortieren zeigt cellStart[c+1] auf den Anfang von c; eins nach links schieben
+    for (let c = 0; c < HCOLS * HROWS; c++) cellStart[c] = cellStart[c + 1]!;
+    cellStart[HCOLS * HROWS] = zn;
+  }
+
+  /** Ruft fn für jeden lebenden Zombie auf, dessen Rand im Umkreis liegt. */
+  private forNear(x: number, y: number, r: number, fn: (i: number, d: number) => void): void {
+    const R = r + MAX_RADIUS;
+    const c0 = Math.max(0, ((x - R) / HC) | 0), c1 = Math.min(HCOLS - 1, ((x + R) / HC) | 0);
+    const r0 = Math.max(0, ((y - R) / HC) | 0), r1 = Math.min(HROWS - 1, ((y + R) / HC) | 0);
+    for (let cy = r0; cy <= r1; cy++)
+      for (let cx = c0; cx <= c1; cx++) {
+        const c = cy * HCOLS + cx;
+        for (let k = this.cellStart[c]!, e = this.cellStart[c + 1]!; k < e; k++) {
+          const i = this.cellItems[k]!;
+          if (this.zhp[i]! <= 0 || this.zrise[i]! > 0) continue;
+          const d = Math.hypot(this.zx[i]! - x, this.zy[i]! - y);
+          if (d <= r + ZOMBIES[this.ztype[i]!]!.radius) fn(i, d);
+        }
+      }
+  }
+
+  spawnZombie(type: number, x: number, y: number, rise = 0.8): void {
+    if (this.zn >= MAX_ZOMBIES) return;
+    const d = ZOMBIES[type]!, i = this.zn++;
+    this.zx[i] = this.zpx[i] = x; this.zy[i] = this.zpy[i] = y;
+    this.zkx[i] = this.zky[i] = 0;
+    const hp = d.hp * zombieHpScale(this.wave) * (type === Z_BOSS ? 1 + 0.7 * (this.players.length - 1) : 1);
+    this.zhp[i] = this.zmax[i] = hp;
+    this.zspd[i] = d.speed * this.rng.range(0.85, 1.15) * (1 + Math.min(0.3, this.wave * 0.01));
+    this.zrot[i] = this.rng.range(-3, 3);
+    this.zcd[i] = this.rng.range(0.5, 2);
+    this.zflash[i] = 0; this.zstun[i] = 0; this.zrise[i] = rise; this.zstate[i] = 0; this.zt[i] = 0;
+    this.ztype[i] = type; this.zlos[i] = 0; this.zid[i] = this.nextId++; this.zwalk[i] = this.rng.next() * 4;
+    if (rise > 0) this.events.push({ t: 'spawn', x, y, type });
+  }
+
+  private spawnPoint(minDist: number): { x: number; y: number } | null {
+    for (let t = 0; t < 14; t++) {
+      // Meist vom Rand, manchmal mitten aus dem Boden
+      let x = this.rng.range(40, WORLD_W - 40), y = this.rng.range(40, WORLD_H - 40);
+      if (this.rng.next() < 0.7) {
+        if (this.rng.next() < WORLD_W / (WORLD_W + WORLD_H)) y = this.rng.next() < 0.5 ? this.rng.range(30, 110) : WORLD_H - this.rng.range(30, 110);
+        else x = this.rng.next() < 0.5 ? this.rng.range(30, 110) : WORLD_W - this.rng.range(30, 110);
+      }
+      if (this.map.isSolid(x, y)) continue;
+      if (this.players.some((p) => p.alive && Math.hypot(p.x - x, p.y - y) < minDist)) continue;
+      return { x, y };
+    }
+    return null;
+  }
+
+  private rollType(): number {
+    let total = 0;
+    for (const z of ZOMBIES) if (this.wave >= z.from) total += z.weight;
+    let r = this.rng.next() * total;
+    for (let i = 0; i < ZOMBIES.length; i++) {
+      const z = ZOMBIES[i]!;
+      if (this.wave < z.from) continue;
+      r -= z.weight;
+      if (r <= 0) return i;
+    }
+    return 0;
+  }
+
+  private spawnStep(): void {
+    this.phaseT += TICK;
+    if (this.bossPending && this.phaseT > 4) {
+      const at = this.spawnPoint(380);
+      if (at) { this.bossPending = false; this.spawnZombie(Z_BOSS, at.x, at.y, 1.6); }
+    }
+    if (this.toSpawn <= 0) return;
+    // Welle schwillt an und ab; ist das Feld leer, kommt schneller Nachschub
+    const base = this.spawnTotal / waveSpawnSeconds(this.wave);
+    const surge = 1 + 0.7 * Math.sin(this.phaseT * 0.55 - 1);
+    this.spawnAcc += TICK * base * surge * (this.zn < 6 ? 2.5 : 1);
+    while (this.spawnAcc >= 1 && this.toSpawn > 0 && this.zn < 2000) {
+      this.spawnAcc--;
+      const at = this.spawnPoint(300);
+      if (!at) continue;
+      this.spawnZombie(this.rollType(), at.x, at.y);
+      this.toSpawn--;
+    }
+  }
+
+  private stepZombies(): void {
+    const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zn, map } = this;
+    const dmgScale = zombieDamageScale(this.wave);
+    const kf = Math.exp(-7 * TICK);
+    for (let i = 0; i < zn; i++) {
+      if (zhp[i]! <= 0) continue;
+      this.zflash[i]! -= TICK;
+      if (zrise[i]! > 0) { zrise[i]! -= TICK; continue; }
+      const type = ztype[i]!, def = ZOMBIES[type]!;
+      let x = zx[i]!, y = zy[i]!;
+      let tp: Player | null = null, td = 1e9;
+      for (const p of this.players) {
+        if (!p.alive) continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < td) { td = d; tp = p; }
+      }
+      let vx = 0, vy = 0;
+      if (zstun[i]! > 0) zstun[i]! -= TICK;
+      else if (tp) {
+        if ((this.tick + i) % 10 === 0) zlos[i] = td < 700 && map.lineOfSight(x, y, tp.x, tp.y) ? 1 : 0;
+        let sp = this.zspd[i]!, tx = tp.x, ty = tp.y;
+        if (!zlos[i]) { map.steer(x, y); tx = map.ox; ty = map.oy; }
+        let dx = tx - x, dy = ty - y;
+        const d = Math.hypot(dx, dy) || 1;
+        dx /= d; dy /= d;
+        zcd[i]! -= TICK;
+
+        if (type === Z_RUNNER && zlos[i] && td > 70) {
+          // Renner schlagen Haken
+          const w = Math.sin(this.time * 5 + this.zid[i]!) * 0.7, nx = dx - dy * w, ny = dy + dx * w, l = Math.hypot(nx, ny);
+          dx = nx / l; dy = ny / l;
+        } else if (type === Z_SPITTER && zlos[i]) {
+          if (td < 210) { dx = -dx; dy = -dy; sp *= 0.8; } else if (td < 300) sp = 0;
+          if (zcd[i]! <= 0 && td < 460) {
+            zcd[i] = this.rng.range(2, 3);
+            this.spit(x, y, Math.atan2(tp.y - y, tp.x - x), 255, def.damage * dmgScale);
+          }
+          if (sp === 0) zrot[i] = Math.atan2(tp.y - y, tp.x - x);
+        } else if (type === Z_BRUTE || type === Z_BOSS) {
+          if (zstate[i] === 0 && zlos[i] && zcd[i]! <= 0 && td < 380) {
+            zstate[i] = 1;
+            zt[i] = type === Z_BOSS ? 0.75 : 0.6;
+            zrot[i] = Math.atan2(tp.y - y, tp.x - x);
+            this.events.push({ t: 'windup', x, y, r: def.radius });
+          }
+          if (zstate[i]! > 0) {
+            zt[i]! -= TICK;
+            dx = Math.cos(zrot[i]!); dy = Math.sin(zrot[i]!);
+            sp = zstate[i] === 1 ? 0 : 470;
+            if (zt[i]! <= 0) {
+              if (zstate[i] === 1) { zstate[i] = 2; zt[i] = type === Z_BOSS ? 0.7 : 0.5; }
+              else {
+                zstate[i] = 0;
+                zcd[i] = this.rng.range(2.5, 4);
+                if (type === Z_BOSS) {
+                  // Der Boss beendet jeden Ansturm mit einem Säurering, der Lücken lässt
+                  const off = this.rng.next() * 6;
+                  for (let n = 0; n < 14; n++) this.spit(x, y, off + (n / 14) * Math.PI * 2, 210, 12 * dmgScale);
+                }
+              }
+            }
+          }
+        }
+        vx = dx * sp; vy = dy * sp;
+        if (sp > 0 && zstate[i] === 0) zrot[i]! += angleDiff(Math.atan2(vy, vx), zrot[i]!) * 0.16;
+        this.zwalk[i]! += sp * TICK * 0.075;
+
+        const reach = def.radius + PLAYER_RADIUS + 1;
+        if (td < reach) this.hurtPlayer(tp, def.damage * dmgScale * (zstate[i] === 2 ? 1.5 : 1), x, y);
+        if (td < reach - 3 && zstate[i] !== 2) { vx *= 0.1; vy *= 0.1; }
+      }
+      zkx[i]! *= kf; zky[i]! *= kf;
+      x += (vx + zkx[i]!) * TICK;
+      y += (vy + zky[i]!) * TICK;
+
+      // Gegenseitiges Verdrängen
+      const cell = this.zcell[i]!, cc = cell % HCOLS, cr = (cell / HCOLS) | 0;
+      let ox = 0, oy = 0;
+      for (let r = cr > 0 ? cr - 1 : 0; r <= cr + 1 && r < HROWS; r++)
+        for (let c = cc > 0 ? cc - 1 : 0; c <= cc + 1 && c < HCOLS; c++) {
+          const h = r * HCOLS + c;
+          for (let k = this.cellStart[h]!, e = this.cellStart[h + 1]!; k < e; k++) {
+            const j = this.cellItems[k]!;
+            if (j === i || zhp[j]! <= 0) continue;
+            const dx = x - zx[j]!, dy = y - zy[j]!, rj = ZOMBIES[ztype[j]!]!.radius, min = (def.radius + rj) * 0.92, d2 = dx * dx + dy * dy;
+            if (d2 >= min * min || d2 < 1e-4) continue;
+            const d = Math.sqrt(d2), push = ((min - d) / d) * (rj / (rj + def.radius)) * 0.5;
+            ox += dx * push; oy += dy * push;
+          }
+        }
+      const ol = Math.hypot(ox, oy);
+      if (ol > 5) { ox *= 5 / ol; oy *= 5 / ol; }
+      map.collide(x + ox, y + oy, Math.min(22, def.radius));
+      zx[i] = map.ox;
+      zy[i] = map.oy;
+    }
+  }
+
+  private spit(x: number, y: number, a: number, speed: number, damage: number): void {
+    this.shots.push({ x, y, px: x, py: y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, life: 2.6, damage });
+    this.events.push({ t: 'spit', x, y });
+  }
+
+  private hurtZombie(i: number, dmg: number, kx: number, ky: number, owner: number, crit: boolean, flame: boolean): void {
+    if (this.zhp[i]! <= 0) return;
+    const def = ZOMBIES[this.ztype[i]!]!;
+    const p = this.players[owner];
+    const dealt = Math.min(dmg, this.zhp[i]!);
+    if (p) {
+      p.damage += dealt;
+      if (p.alive && p.stats.lifesteal > 0) p.hp = Math.min(p.stats.maxHp, p.hp + (dealt * p.stats.lifesteal) / 100);
+    }
+    this.zhp[i]! -= dmg;
+    this.zkx[i]! += kx * def.push;
+    this.zky[i]! += ky * def.push;
+    this.zflash[i] = 0.09;
+    const x = this.zx[i]!, y = this.zy[i]!, a = Math.atan2(ky, kx);
+    this.events.push({ t: 'hit', x, y, a, dmg, crit, flame });
+    if (this.zhp[i]! > 0) return;
+    if (p) p.kills++;
+    this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
+    if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true });
+    const n = def.coins > 10 ? 15 : 1;
+    for (let c = 0; c < n; c++) this.dropCoin(x, y, def.coins / n);
+  }
+
+  private dropCoin(x: number, y: number, value: number): void {
+    if (this.coins.length > 700) { this.coins[this.coins.length - 1]!.value += value; return; }
+    const a = this.rng.next() * 6.28, s = this.rng.range(40, 150);
+    this.coins.push({ x, y, px: x, py: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, value, age: 0, pull: false });
+  }
+
+  private removeDead(): void {
+    for (let i = this.zn - 1; i >= 0; i--) {
+      if (this.zhp[i]! > 0) continue;
+      const l = --this.zn;
+      if (l === i) continue;
+      for (const a of [this.zx, this.zy, this.zpx, this.zpy, this.zkx, this.zky, this.zhp, this.zmax, this.zrot, this.zspd, this.zcd,
+        this.zflash, this.zstun, this.zrise, this.zstate, this.zt, this.ztype, this.zlos, this.zid, this.zwalk]) a[i] = a[l]!;
+    }
+  }
+
+  // ── Geschosse und Explosionen ────────────────────────────────────
+
+  private stepBullets(): void {
+    for (let i = this.bn - 1; i >= 0; i--) {
+      this.bpx[i] = this.bx[i]!; this.bpy[i] = this.by[i]!;
+      this.blife[i]! -= TICK;
+      let gone = this.blife[i]! <= 0;
+      const flame = this.bflame[i] === 1, blast = this.bblast[i]!;
+      const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : 5;
+      if (flame) { this.bvx[i]! *= 0.975; this.bvy[i]! *= 0.975; }
+      const a = Math.atan2(this.bvy[i]!, this.bvx[i]!);
+      for (let step = 0; step < 2 && !gone; step++) {
+        const x = (this.bx[i]! += this.bvx[i]! * TICK * 0.5), y = (this.by[i]! += this.bvy[i]! * TICK * 0.5);
+        if (this.map.isSolid(x, y)) {
+          gone = true;
+          if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
+          break;
+        }
+        for (const b of this.barrels)
+          if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR) { b.hp -= this.bdmg[i]!; if (!flame) gone = true; }
+        if (gone) break;
+        this.forNear(x, y, hitR, (z) => {
+          if (gone || this.zhp[z]! <= 0) return;
+          const id = this.zid[z]!, o = i * 4;
+          if (this.blast[o] === id || this.blast[o + 1] === id || this.blast[o + 2] === id || this.blast[o + 3] === id) return;
+          this.blast.copyWithin(o + 1, o, o + 3);
+          this.blast[o] = id;
+          if (blast) { gone = true; return; }
+          this.hurtZombie(z, this.bdmg[i]!, Math.cos(a) * this.bknock[i]!, Math.sin(a) * this.bknock[i]!, this.bowner[i]!, this.bcrit[i] === 1, flame);
+          if (--this.bpierce[i]! < 0) gone = true;
+        });
+      }
+      if (!gone) continue;
+      if (blast) this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false);
+      const l = --this.bn;
+      if (l !== i) {
+        for (const arr of [this.bx, this.by, this.bpx, this.bpy, this.bvx, this.bvy, this.blife, this.bmax, this.bdmg, this.bknock,
+          this.bpierce, this.bblast, this.bowner, this.bcrit, this.bflame]) arr[i] = arr[l]!;
+        this.blast.copyWithin(i * 4, l * 4, l * 4 + 4);
+      }
+    }
+  }
+
+  private explode(x: number, y: number, r: number, dmg: number, owner: number, hurts: boolean, acid = false): void {
+    this.events.push({ t: 'explosion', x, y, r, acid });
+    this.forNear(x, y, r, (i, d) => {
+      const a = Math.atan2(this.zy[i]! - y, this.zx[i]! - x), f = 1 - 0.5 * Math.min(1, d / r);
+      this.hurtZombie(i, dmg * f, Math.cos(a) * 520 * f, Math.sin(a) * 520 * f, owner, false, false);
+    });
+    for (const b of this.barrels) if (Math.hypot(b.x - x, b.y - y) < r + 10) b.hp = 0;
+    if (hurts) for (const p of this.players) if (Math.hypot(p.x - x, p.y - y) < r + 4) this.hurtPlayer(p, 16 * zombieDamageScale(this.wave), x, y);
+  }
+
+  private stepFuses(): void {
+    this.barrels = this.barrels.filter((b) => {
+      if (b.hp > 0) return true;
+      this.fuses.push({ x: b.x, y: b.y, t: 0.09, r: 135, damage: 60 * zombieHpScale(this.wave), owner: -1, hurts: true, acid: false });
+      return false;
+    });
+    const due: Fuse[] = [];
+    this.fuses = this.fuses.filter((f) => {
+      f.t -= TICK;
+      if (f.t > 0) return true;
+      due.push(f);
+      return false;
+    });
+    for (const f of due) this.explode(f.x, f.y, f.r, f.damage, f.owner, f.hurts, f.acid);
+  }
+
+  private stepShots(): void {
+    this.shots = this.shots.filter((s) => {
+      s.px = s.x; s.py = s.y;
+      s.x += s.vx * TICK; s.y += s.vy * TICK;
+      s.life -= TICK;
+      let gone = s.life <= 0 || this.map.isSolid(s.x, s.y);
+      for (const p of this.players)
+        if (!gone && p.alive && Math.hypot(p.x - s.x, p.y - s.y) < PLAYER_RADIUS + 7) {
+          if (p.dash > 0) continue;
+          this.hurtPlayer(p, s.damage, s.x - s.vx * 0.1, s.y - s.vy * 0.1);
+          gone = true;
+        }
+      if (gone) this.events.push({ t: 'splash', x: s.x, y: s.y });
+      return !gone;
+    });
+  }
+
+  private stepGrenades(): void {
+    this.grenades = this.grenades.filter((g) => {
+      g.px = g.x; g.py = g.y;
+      g.t -= TICK;
+      const nx = g.x + g.vx * TICK, ny = g.y + g.vy * TICK;
+      if (this.map.isSolid(nx, g.y)) g.vx *= -0.5; else g.x = nx;
+      if (this.map.isSolid(g.x, ny)) g.vy *= -0.5; else g.y = ny;
+      g.vx *= 0.975; g.vy *= 0.975;
+      if (g.t > 0) return true;
+      this.explode(g.x, g.y, 125 + 10 * g.power, this.damageOf(this.players[g.owner]!, 70 * g.power, 'other'), g.owner, false);
+      return false;
+    });
+  }
+
+  private stepTurrets(): void {
+    this.turrets = this.turrets.filter((t) => {
+      t.life -= TICK;
+      t.cd -= TICK;
+      let best = 1e9, bi = -1;
+      this.forNear(t.x, t.y, 380, (i, d) => {
+        if (d < best && this.map.lineOfSight(t.x, t.y, this.zx[i]!, this.zy[i]!)) { best = d; bi = i; }
+      });
+      if (bi >= 0) {
+        t.face = Math.atan2(this.zy[bi]! - t.y, this.zx[bi]! - t.x);
+        if (t.cd <= 0) {
+          t.cd = 0.14;
+          const x = t.x + Math.cos(t.face) * 20, y = t.y + Math.sin(t.face) * 20;
+          this.spawnBullet(x, y, t.face + this.rng.range(-0.05, 0.05), 900, 0.5,
+            this.damageOf(this.players[t.owner]!, 8 * t.power, 'ranged'), 50, 0, 0, t.owner, false, false);
+          this.events.push({ t: 'shot', x, y, a: t.face, weapon: 'smg', player: -1 });
+        }
+      }
+      return t.life > 0;
+    });
+  }
+
+  private stepCoins(): void {
+    const alive = this.players.filter((p) => p.alive);
+    if (!alive.length) return;
+    this.coins = this.coins.filter((c) => {
+      c.px = c.x; c.py = c.y;
+      c.age += TICK;
+      let tp = alive[0]!, td = 1e9;
+      for (const p of alive) {
+        const d = Math.hypot(p.x - c.x, p.y - c.y);
+        if (d < td) { td = d; tp = p; }
+      }
+      if (this.phase === 'cleared' || (c.age > 0.25 && td < 74 * (1 + tp.stats.pickup / 100))) c.pull = true;
+      if (c.pull) {
+        const s = 380 + c.age * 90 + (this.phase === 'cleared' ? 600 : 0);
+        c.vx = ((tp.x - c.x) / td) * s;
+        c.vy = ((tp.y - c.y) / td) * s;
+        if (td < 20) {
+          // Koop: Jede Münze zählt für alle, niemand klaut Beute
+          for (const p of this.players) p.money += c.value * (1 + p.stats.greed / 100);
+          this.events.push({ t: 'coin', x: c.x, y: c.y, value: c.value });
+          return false;
+        }
+      } else { c.vx *= 0.92; c.vy *= 0.92; }
+      c.x += c.vx * TICK;
+      c.y += c.vy * TICK;
+      if (!c.pull) { this.map.collide(c.x, c.y, 6); c.x = this.map.ox; c.y = this.map.oy; }
+      return true;
+    });
+  }
+
+  // ── Shop ─────────────────────────────────────────────────────────
+
+  private openShop(): void {
+    const left = this.coins.reduce((n, c) => n + c.value, 0);
+    this.coins = [];
+    this.bn = 0;
+    this.grenades = [];
+    this.phase = 'shop';
+    for (const p of this.players) {
+      p.money = Math.floor(p.money + (left + waveBonus(this.wave)) * (1 + p.stats.greed / 100));
+      // Wer gefallen ist, kommt mit halbem Leben zurück
+      if (!p.alive) { p.alive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 1; }
+      p.rerolls = 0;
+      p.medkits = 0;
+      p.ready = false;
+      this.rollOffers(p);
+    }
+    this.events.push({ t: 'shop' });
+  }
+
+  medkitPrice(p: Player): number {
+    return Math.round(9 * priceScale(this.wave) * (1 + 0.6 * p.medkits));
+  }
+  rerollPrice(p: Player): number {
+    return Math.round((3 + this.wave * 0.7) * (1 + 0.6 * p.rerolls));
+  }
+
+  private rollOffers(p: Player): void {
+    p.offers = [{ kind: 'medkit', price: this.medkitPrice(p), sold: false }];
+    const scale = priceScale(this.wave), luck = Math.max(0.2, 1 + p.stats.luck / 100);
+    const weights = [10, (1.5 + this.wave * 0.7) * luck, (this.wave - 1) * 0.42 * luck, Math.max(0, this.wave - 4) * 0.16 * luck];
+    const used = new Set<string>();
+    for (let n = 0; n < 4; n++) {
+      for (let tries = 0; tries < 40; tries++) {
+        const r = this.rng.next(), kind = r < 0.58 ? 'item' : r < 0.86 ? 'weapon' : 'ability';
+        let roll = this.rng.next() * weights.reduce((a, b) => a + b, 0), rarity = 0;
+        while (rarity < 3 && (roll -= weights[rarity]!) > 0) rarity++;
+        const pool = kind === 'item' ? ITEMS : kind === 'weapon' ? WEAPONS : ABILITIES;
+        const ids = Object.entries(pool).filter(([id, d]) => d.rarity === rarity && !used.has(id)
+          && !p.weapons.some((w) => w.id === id && w.tier >= MAX_WEAPON_TIER)
+          && !p.abilities.some((a) => a.id === id && a.tier >= MAX_ABILITY_TIER));
+        if (!ids.length) continue;
+        const [id, d] = this.rng.pick(ids);
+        used.add(id);
+        // Aufwertungen vorhandener Waffen und Fähigkeiten werden pro Stufe teurer
+        const own = kind === 'weapon' ? p.weapons.find((w) => w.id === id) : kind === 'ability' ? p.abilities.find((a) => a.id === id) : undefined;
+        const price = Math.round(d.price * scale * this.rng.range(0.92, 1.08) * (own ? 0.8 + 0.35 * own.tier : 1));
+        p.offers.push({ kind, id, rarity: rarity as Rarity, price, sold: false } as Offer);
+        break;
+      }
+    }
+  }
+
+  /** Kauft ein Angebot. slot bestimmt bei Waffen und Fähigkeiten den Platz. */
+  buy(pid: number, index: number, slot: 0 | 1 = 0): boolean {
+    const p = this.players[pid], o = p?.offers[index];
+    const ok = this.phase === 'shop' && !!p && !!o && !p.ready && !o.sold && p.money >= o.price && this.apply(p, o, slot);
+    if (ok) p!.money -= o!.price;
+    if (ok && o!.kind === 'medkit') { p!.medkits++; o!.price = this.medkitPrice(p!); }
+    else if (ok) o!.sold = true;
+    this.events.push({ t: 'buy', player: pid, ok });
+    return ok;
+  }
+
+  private apply(p: Player, o: Offer, slot: 0 | 1): boolean {
+    if (o.kind === 'medkit') {
+      if (p.hp >= p.stats.maxHp) return false;
+      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * 0.35);
+    } else if (o.kind === 'item') {
+      p.items[o.id] = (p.items[o.id] ?? 0) + 1;
+      for (const [k, v] of Object.entries(ITEMS[o.id].mods) as [keyof Stats, number][]) {
+        p.stats[k] += v;
+        if (k === 'maxHp') { p.stats.maxHp = Math.max(10, p.stats.maxHp); p.hp = Math.min(p.stats.maxHp, Math.max(1, p.hp + Math.max(0, v))); }
+      }
+    } else if (o.kind === 'weapon') {
+      const own = p.weapons.find((w) => w.id === o.id);
+      if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
+      else p.weapons[slot] = { id: o.id, tier: 1 };
+    } else {
+      const own = p.abilities.find((a) => a.id === o.id);
+      if (own) own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
+      else p.abilities[slot] = { id: o.id, tier: 1 };
+    }
+    return true;
+  }
+
+  reroll(pid: number): boolean {
+    const p = this.players[pid];
+    const ok = this.phase === 'shop' && !!p && !p.ready && p.money >= this.rerollPrice(p);
+    if (ok) {
+      p!.money -= this.rerollPrice(p!);
+      p!.rerolls++;
+      this.rollOffers(p!);
+    }
+    this.events.push({ t: 'buy', player: pid, ok });
+    return ok;
+  }
+
+  setReady(pid: number, ready: boolean): void {
+    const p = this.players[pid];
+    if (this.phase !== 'shop' || !p) return;
+    p.ready = ready;
+    if (this.players.every((q) => q.ready)) this.startWave();
+  }
+}
+
+export function angleDiff(a: number, b: number): number {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  else if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}

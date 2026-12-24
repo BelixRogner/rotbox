@@ -1,0 +1,515 @@
+import {
+  Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
+} from 'pixi.js';
+import { WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, weapon } from '../sim/content';
+import { WORLD_H, WORLD_W } from '../sim/map';
+import type { GameEvent, Sim } from '../sim/sim';
+import { S, buildAtlas, buildCone, type Atlas } from './atlas';
+import { BORDER, buildGround, buildProps } from './ground';
+
+export const PLAYER_COLORS = [0x4aa8ff, 0xff6b57, 0x5fd66b, 0xffc845];
+export const PLAYER_CSS = ['#4aa8ff', '#ff6b57', '#5fd66b', '#ffc845'];
+const K = 1 / S;
+const BLOOD = 0x8c1010, ACID = 0x9fe02c;
+
+/** Viele gleichartige Sprites in einem Draw Call. Jeder Frame wird komplett neu gefüllt. */
+class Batch {
+  readonly view: ParticleContainer;
+  private pool: Particle[] = [];
+  private n = 0;
+  constructor(texture: Texture, blend: 'normal' | 'add' = 'normal') {
+    this.view = new ParticleContainer({ texture, dynamicProperties: { position: true, vertex: true, rotation: true, uvs: true, color: true } });
+    this.view.blendMode = blend;
+  }
+  begin(): void { this.n = 0; }
+  put(t: Texture, x: number, y: number, rot = 0, sx = 1, sy = sx, tint = 0xffffff, alpha = 1, ax = 0.5, ay = 0.5): void {
+    let p = this.pool[this.n];
+    if (!p) this.pool.push((p = new Particle({ texture: t })));
+    this.n++;
+    p.texture = t; p.x = x; p.y = y; p.rotation = rot; p.scaleX = sx * K; p.scaleY = sy * K; p.tint = tint; p.alpha = alpha;
+    p.anchorX = ax; p.anchorY = ay;
+  }
+  end(): void {
+    const list = this.view.particleChildren;
+    if (list.length === this.n) return;
+    if (list.length > this.n) list.length = this.n;
+    else for (let i = list.length; i < this.n; i++) list.push(this.pool[i]!);
+    this.view.update();
+  }
+}
+
+interface Fx {
+  tex: Texture; x: number; y: number; vx: number; vy: number; rot: number; vr: number; life: number; max: number;
+  size: number; grow: number; drag: number; tint: number; alpha: number; glow: boolean;
+  /** Bleibt nach Ablauf als Fleck auf dem Boden */
+  stain: boolean;
+}
+interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
+interface Label { text: BitmapText; life: number }
+interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string }
+
+export class Renderer {
+  private atlas!: Atlas;
+  private cone!: Texture;
+  private readonly below = new Container();
+  private readonly above = new Container();
+  private ground = new Sprite();
+  private props = new Sprite();
+  private decalTex!: RenderTexture;
+  private lightTex!: RenderTexture;
+  private lightSprite = new Sprite();
+  private readonly lightScene = new Container();
+  private readonly lightWorld = new Container();
+  private readonly stamps = new Container();
+  private stampPool: Sprite[] = [];
+  private stampCount = 0;
+  private shadows!: Batch;
+  private zombies!: Batch;
+  private things!: Batch;
+  private fxBatch!: Batch;
+  private glow!: Batch;
+  private lights!: Batch;
+  private readonly players = new Container();
+  private readonly hud = new Graphics();
+  private views: PlayerView[] = [];
+  private cones: Sprite[] = [];
+  private fx: Fx[] = [];
+  private flashes: Light[] = [];
+  private labels: Label[] = [];
+  private shake = 0;
+  private slashes: { player: number; t: number; dir: number; range: number; arc: number }[] = [];
+  private cam = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1, init: false };
+  private time = 0;
+  shakeOn = true;
+
+  constructor(readonly app: Application) {}
+
+  static async create(host: HTMLElement, preference: 'webgl' | 'webgpu'): Promise<Renderer> {
+    const app = new Application();
+    await app.init({
+      preference, background: 0x08090c, resizeTo: window, antialias: false, autoDensity: true,
+      resolution: Math.min(window.devicePixelRatio || 1, 2), autoStart: false, powerPreference: 'high-performance',
+    });
+    host.appendChild(app.canvas);
+    const r = new Renderer(app);
+    r.init();
+    return r;
+  }
+
+  get backend(): string {
+    return this.app.renderer.name;
+  }
+
+  private init(): void {
+    this.atlas = buildAtlas();
+    this.cone = buildCone();
+    const t = this.atlas.dot;
+    this.shadows = new Batch(t); this.zombies = new Batch(t); this.things = new Batch(t); this.fxBatch = new Batch(t);
+    this.glow = new Batch(t, 'add'); this.lights = new Batch(t, 'add');
+    this.decalTex = RenderTexture.create({ width: WORLD_W, height: WORLD_H });
+    this.ground.position.set(-BORDER);
+    this.below.addChild(this.ground, new Sprite(this.decalTex), this.shadows.view, this.props, this.things.view, this.zombies.view, this.players, this.fxBatch.view);
+    this.above.addChild(this.glow.view, this.hud);
+
+    this.lightTex = RenderTexture.create({ width: 64, height: 64 });
+    this.lightWorld.addChild(this.lights.view);
+    this.lightScene.addChild(this.lightWorld);
+    this.lightSprite.texture = this.lightTex;
+    this.lightSprite.blendMode = 'multiply';
+    this.app.stage.addChild(this.below, this.lightSprite, this.above);
+  }
+
+  /** Neue Arena aufbauen */
+  reset(sim: Sim, seed: number): void {
+    for (const s of [this.ground, this.props]) { const old = s.texture; s.texture = Texture.EMPTY; if (old !== Texture.EMPTY) old.destroy(true); }
+    this.ground.texture = buildGround(sim.map, seed);
+    this.props.texture = buildProps(sim.map, seed);
+    this.app.renderer.render({ container: new Container(), target: this.decalTex, clear: true, clearColor: [0, 0, 0, 0] });
+    this.players.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.cones.forEach((c) => c.destroy());
+    this.labels.forEach((l) => l.text.destroy());
+    this.fx = []; this.flashes = []; this.labels = []; this.slashes = []; this.shake = 0; this.stampCount = 0;
+    this.cam.init = false;
+    this.cones = sim.players.map(() => {
+      const s = new Sprite(this.cone);
+      s.anchor.set(0, 0.5); s.blendMode = 'add'; s.tint = 0xfff0d2;
+      this.lightWorld.addChild(s);
+      return s;
+    });
+    this.views = sim.players.map((p) => {
+      const mk = (tex: Texture, ax = 0.5) => { const s = new Sprite(tex); s.anchor.set(ax, 0.5); s.scale.set(K); return s; };
+      const root = new Container(), feet: [Sprite, Sprite] = [mk(this.atlas.foot), mk(this.atlas.foot)];
+      const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(this.atlas.playerBody), head = mk(this.atlas.playerHead);
+      body.tint = PLAYER_COLORS[p.id]!;
+      root.addChild(feet[0], feet[1], wp, body, head);
+      this.players.addChild(root);
+      return { root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '' };
+    });
+  }
+
+  // ── Effekte aus Spielereignissen ──────────────────────────────────
+
+  private emit(f: Partial<Fx> & { x: number; y: number }): void {
+    if (this.fx.length > 2200) return;
+    this.fx.push({ tex: this.atlas.dot, vx: 0, vy: 0, rot: 0, vr: 0, life: 0.4, max: 0, size: 1, grow: 0, drag: 4, tint: 0xffffff, alpha: 1, glow: false, stain: false, ...f });
+    const l = this.fx[this.fx.length - 1]!;
+    l.max = l.life;
+  }
+  private light(x: number, y: number, r: number, tint: number, life: number): void {
+    if (this.flashes.length < 60) this.flashes.push({ x, y, r, tint, life, max: life });
+  }
+  private stamp(tex: Texture, x: number, y: number, rot: number, scale: number, tint: number, alpha: number): void {
+    if (this.stampCount > 400) return;
+    let s = this.stampPool[this.stampCount];
+    if (!s) { s = new Sprite(); s.anchor.set(0.5); this.stampPool.push(s); }
+    this.stampCount++;
+    s.texture = tex; s.position.set(x, y); s.rotation = rot; s.scale.set(scale * K); s.tint = tint; s.alpha = alpha;
+    this.stamps.addChild(s);
+  }
+  private label(text: string, x: number, y: number, color: number, size: number): void {
+    if (this.labels.length > 36) return;
+    const t = new BitmapText({ text, style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
+    t.anchor.set(0.5); t.scale.set(size / 40); t.tint = color; t.position.set(x + rand(-8, 8), y - 14);
+    this.above.addChild(t);
+    this.labels.push({ text: t, life: 0.7 });
+  }
+  private blood(x: number, y: number, a: number, n: number, speed: number, tint: number): void {
+    for (let i = 0; i < n; i++) {
+      const d = a + rand(-0.7, 0.7), v = speed * rand(0.25, 1.1);
+      this.emit({ x, y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, life: rand(0.15, 0.42), size: rand(0.35, 1), tint, drag: 5, stain: Math.random() < 0.35 });
+    }
+  }
+
+  handle(events: readonly GameEvent[], sim: Sim): void {
+    const A = this.atlas, busy = events.length > 160 ? 0.35 : 1;
+    for (const e of events) {
+      switch (e.t) {
+        case 'shot': {
+          const w = weapon(e.weapon), big = w.damage * (w.pellets ?? 1) > 30;
+          if (w.flame) { if (sim.tick % 3 === 0) this.light(e.x, e.y, 230, 0xff8a30, 0.1); break; }
+          this.light(e.x, e.y, big ? 420 : 260, 0xffc67a, 0.07);
+          this.emit({ tex: A.glow, x: e.x, y: e.y, life: 0.055, size: big ? 0.75 : 0.42, tint: 0xffd58a, glow: true });
+          this.emit({ tex: A.smoke, x: e.x, y: e.y, vx: Math.cos(e.a) * 60, vy: Math.sin(e.a) * 60, life: 0.4, size: 0.3, grow: 1.2, alpha: 0.3, tint: 0xb8bcc4 });
+          const s = e.a + Math.PI / 2 + rand(-0.4, 0.4);
+          this.emit({ tex: A.shell, x: e.x - Math.cos(e.a) * 22, y: e.y - Math.sin(e.a) * 22, vx: Math.cos(s) * rand(90, 170), vy: Math.sin(s) * rand(90, 170), vr: rand(-20, 20), life: 0.42, drag: 5, stain: true });
+          if (e.player >= 0) this.shake = Math.min(9, this.shake + (big ? 2.6 : 0.7));
+          break;
+        }
+        case 'swing': {
+          const w = weapon(e.weapon);
+          this.slashes.push({ player: e.player, t: 0.15, dir: sim.players[e.player]!.swingDir, range: w.range!, arc: w.arc! });
+          if (e.hits) this.shake = Math.min(9, this.shake + (w.damage > 50 ? 4 : 1.2));
+          break;
+        }
+        case 'hit':
+          if (e.flame) { if (Math.random() < 0.3) this.emit({ tex: A.glow, x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), vy: -40, life: 0.3, size: 0.2, tint: 0xff7a20, glow: true }); }
+          else this.blood(e.x, e.y, e.a, Math.ceil((e.crit ? 7 : 3) * busy), 260, BLOOD);
+          if (e.crit) this.label(String(Math.round(e.dmg)), e.x, e.y, 0xffd84a, 21);
+          break;
+        case 'kill': {
+          const d = ZOMBIES[e.type]!, k = d.radius / 14, tint = e.type === 3 ? ACID : BLOOD;
+          this.blood(e.x, e.y, e.a, Math.ceil(9 * k * busy), 330, tint);
+          for (let i = 0; i < 2 * k; i++) this.stamp(A.blood[(Math.random() * 5) | 0]!, e.x + rand(-12, 12) * k, e.y + rand(-12, 12) * k, rand(0, 6), rand(0.5, 1) * k, tint, 0.75);
+          for (let i = 0; i < Math.ceil((e.force > 300 ? 4 : 2) * k * busy); i++) {
+            const a = e.a + rand(-1, 1), v = rand(60, 120 + e.force * 0.5);
+            this.emit({ tex: A.gib[(Math.random() * 3) | 0]!, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vr: rand(-16, 16), life: rand(0.35, 0.7), drag: 4, size: Math.min(1.8, k), stain: true });
+          }
+          if (e.type === Z_BOSS) { this.shake = 26; this.light(e.x, e.y, 900, 0xff5a3a, 0.8); }
+          break;
+        }
+        case 'explosion': {
+          const k = e.r / 100, hot = e.acid ? 0xa8ff3a : 0xff9a3a;
+          this.light(e.x, e.y, e.r * 6, hot, 0.38);
+          this.shake = Math.min(24, this.shake + 9 * k);
+          this.stamp(A.crater, e.x, e.y, rand(0, 6), k * 1.5, e.acid ? 0x3b5a10 : 0x000000, 0.8);
+          this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.28, size: 0.3 * k, grow: 6.5 * k, tint: hot, glow: true, alpha: 0.9 });
+          this.emit({ tex: A.glow, x: e.x, y: e.y, life: 0.2, size: 3.2 * k, tint: e.acid ? 0xd8ff8a : 0xffe0a8, glow: true });
+          for (let i = 0; i < 16; i++) {
+            const a = rand(0, 6.28), v = rand(40, 340) * k;
+            this.emit({ tex: A.glow, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.2, 0.5), size: rand(0.25, 0.8) * k, tint: hot, glow: true, drag: 5 });
+          }
+          for (let i = 0; i < 10; i++) {
+            const a = rand(0, 6.28), v = rand(20, 130) * k;
+            this.emit({ tex: A.smoke, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vr: rand(-1, 1), life: rand(0.7, 1.4), size: rand(0.8, 1.4) * k, grow: 0.9, tint: e.acid ? 0x6f8f2a : 0x35363a, alpha: 0.6, drag: 3 });
+          }
+          break;
+        }
+        case 'spark':
+          for (let i = 0; i < 4 * busy; i++) { const a = e.a + Math.PI + rand(-0.9, 0.9); this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * rand(60, 240), vy: Math.sin(a) * rand(60, 240), life: 0.16, size: 0.35, tint: 0xffd27a, glow: true }); }
+          break;
+        case 'spit': this.emit({ tex: A.glow, x: e.x, y: e.y, life: 0.15, size: 0.5, tint: ACID, glow: true }); break;
+        case 'splash':
+          this.blood(e.x, e.y, 0, 5, 90, ACID);
+          this.stamp(A.blood[(Math.random() * 5) | 0]!, e.x, e.y, rand(0, 6), 0.5, ACID, 0.45);
+          break;
+        case 'hurt': {
+          const p = sim.players[e.player]!;
+          this.shake = Math.min(16, this.shake + 7);
+          this.blood(p.x, p.y, rand(0, 6), 9, 240, 0xc01818);
+          this.label(`-${Math.round(e.dmg)}`, p.x, p.y - 12, 0xff5a4a, 23);
+          break;
+        }
+        case 'down': {
+          const p = sim.players[e.player]!;
+          this.shake = 20;
+          this.blood(p.x, p.y, 0, 30, 340, 0xc01818);
+          this.stamp(A.blood[0]!, p.x, p.y, 0, 2, 0xa01212, 0.9);
+          break;
+        }
+        case 'coin': this.emit({ tex: A.glow, x: e.x, y: e.y, life: 0.14, size: 0.3, tint: 0xffdf6a, glow: true }); break;
+        case 'dash': {
+          const p = sim.players[e.player]!;
+          for (let i = 0; i < 8; i++) this.emit({ tex: A.smoke, x: p.x + rand(-8, 8), y: p.y + rand(-8, 8), life: 0.45, size: 0.5, grow: 1, alpha: 0.45, tint: 0xd8dde6 });
+          break;
+        }
+        case 'ability':
+          if (e.id === 'shockwave') {
+            this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.35, size: 0.4, grow: 10, tint: 0x7ad0ff, glow: true });
+            this.light(e.x, e.y, 700, 0x6ac0ff, 0.35);
+            this.shake = Math.min(18, this.shake + 9);
+          }
+          if (e.id === 'rage') { this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.2, grow: 4, tint: 0xff5a2a, glow: true }); this.light(e.x, e.y, 420, 0xff5a2a, 0.4); }
+          break;
+        case 'windup': this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.5, size: (e.r / 30) * 1.6, grow: -1.6, tint: 0xff4030, glow: true }); break;
+        case 'spawn':
+          for (let i = 0; i < 4 * busy; i++) this.emit({ tex: A.smoke, x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vy: rand(-20, 6), life: rand(0.5, 0.9), size: rand(0.4, 0.8), grow: 0.5, tint: 0x5a4a3a, alpha: 0.7 });
+          this.stamp(A.crater, e.x, e.y, 0, 0.45, 0x1a120c, 0.6);
+          break;
+        case 'wave': this.fadeDecals(); break;
+      }
+    }
+  }
+
+  private fadeDecals(): void {
+    const s = new Sprite(Texture.WHITE);
+    s.setSize(WORLD_W, WORLD_H);
+    s.blendMode = 'erase';
+    s.alpha = 0.4;
+    const c = new Container();
+    c.addChild(s);
+    this.app.renderer.render({ container: c, target: this.decalTex, clear: false });
+    c.destroy({ children: true });
+  }
+
+  // ── Bild zeichnen ─────────────────────────────────────────────────
+
+  /** alpha: Anteil zwischen dem letzten und dem nächsten Simulationsschritt */
+  render(sim: Sim, alpha: number, dt: number): void {
+    this.time += dt;
+    const A = this.atlas, lerp = (a: number, b: number) => a + (b - a) * alpha;
+    const pos = sim.players.map((p) => ({ x: lerp(p.px, p.x), y: lerp(p.py, p.y) }));
+    const view = this.camera(sim, pos, dt);
+
+    this.shadows.begin(); this.zombies.begin(); this.things.begin(); this.fxBatch.begin(); this.glow.begin(); this.lights.begin();
+
+    // Zombies
+    for (let i = 0; i < sim.zn; i++) {
+      const x = lerp(sim.zpx[i]!, sim.zx[i]!), y = lerp(sim.zpy[i]!, sim.zy[i]!), type = sim.ztype[i]!, r = ZOMBIES[type]!.radius;
+      if (x < view.l - 70 || x > view.r + 70 || y < view.t - 70 || y > view.b + 70) continue;
+      const rise = sim.zrise[i]!, up = rise > 0 ? Math.max(0.15, 1 - rise / 0.8) : 1, rot = sim.zrot[i]!;
+      const flash = sim.zflash[i]! > 0, wind = sim.zstate[i] === 1 ? 1 + 0.07 * Math.sin(this.time * 50) : 1;
+      const v = 0.93 + ((sim.zid[i]! * 7919) % 100) / 700, s = v * up * wind * (flash ? 1.1 : 1);
+      this.shadows.put(A.shadow, x + 5, y + 7, 0, (r / 20) * up);
+      const tint = flash ? 0xff9a90 : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : 0xffffff;
+      this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, y, rot, s, s, tint, up);
+      const h = type === Z_BOSS ? 16 : type === Z_BRUTE ? 11 : 7;
+      if (up === 1) this.glow.put(A.eyes, x + Math.cos(rot) * h, y + Math.sin(rot) * h, rot, h / 7, h / 7, type === 2 ? 0xb8ff30 : sim.zstate[i] ? 0xff2010 : 0xff9a20, 0.75);
+      if (flash) this.glow.put(A.glow, x, y, 0, r / 42, r / 42, 0xffffff, 0.35);
+    }
+
+    // Gegenstände
+    for (const c of sim.coins) {
+      const x = lerp(c.px, c.x), y = lerp(c.py, c.y);
+      this.shadows.put(A.shadow, x + 2, y + 4, 0, 0.2);
+      this.things.put(A.coin, x, y, 0, Math.abs(Math.cos(this.time * 4 + c.x)) * 0.7 + 0.3, 1);
+      this.glow.put(A.glow, x, y, 0, 0.16, 0.16, 0xffc93a, 0.35);
+    }
+    for (const b of sim.barrels) { this.shadows.put(A.shadow, b.x + 6, b.y + 8, 0, 0.75); this.things.put(A.barrel, b.x, b.y); }
+    for (const t of sim.turrets) {
+      this.shadows.put(A.shadow, t.x + 4, t.y + 6, 0, 0.75);
+      this.things.put(A.turretBase, t.x, t.y);
+      this.things.put(A.turretGun, t.x, t.y, t.face, 1, 1, t.life < 2 && this.time % 0.3 < 0.15 ? 0xff8080 : 0xffffff);
+      this.lights.put(A.glow, t.x, t.y, 0, 3.4, 3.4, 0xffd890, 0.5);
+    }
+    for (const g of sim.grenades) {
+      const x = lerp(g.px, g.x), y = lerp(g.py, g.y), hgt = Math.sin(Math.min(1, g.t / 0.75) * Math.PI) * 26;
+      this.shadows.put(A.shadow, x + 2, y + 3, 0, 0.3);
+      this.things.put(A.grenade, x, y - hgt, this.time * 14, 1.2);
+      this.glow.put(A.glow, x, y - hgt, 0, 0.22, 0.22, 0xff3020, this.time % 0.16 < 0.08 ? 0.9 : 0.1);
+    }
+    for (const s of sim.shots) {
+      const x = lerp(s.px, s.x), y = lerp(s.py, s.y);
+      this.fxBatch.put(A.dot, x, y, 0, 1.7, 1.7, 0xcaff4a);
+      this.glow.put(A.glow, x, y, 0, 0.6, 0.6, 0x9aff20, 0.7);
+      this.lights.put(A.glow, x, y, 0, 1.7, 1.7, 0xa0ff40, 0.6);
+    }
+    for (let i = 0; i < sim.bn; i++) {
+      const x = lerp(sim.bpx[i]!, sim.bx[i]!), y = lerp(sim.bpy[i]!, sim.by[i]!), a = Math.atan2(sim.bvy[i]!, sim.bvx[i]!);
+      if (sim.bflame[i]) {
+        const f = 1 - sim.blife[i]! / sim.bmax[i]!;
+        this.glow.put(A.glow, x, y, 0, 0.22 + f * 0.75, 0.22 + f * 0.75, f < 0.35 ? 0xffd070 : f < 0.7 ? 0xff7a20 : 0xc03010, 0.6 * (1 - f * 0.7));
+        if (i % 4 === 0) this.lights.put(A.glow, x, y, 0, 2.6, 2.6, 0xff8a30, 0.35);
+      } else if (sim.bblast[i]) {
+        this.fxBatch.put(A.grenade, x, y, this.time * 20, 1.1);
+        this.glow.put(A.bullet, x, y, a, 1, 1.6, 0xffa040, 0.8, 1);
+      } else this.glow.put(A.bullet, x, y, a, sim.bcrit[i] ? 1.3 : 1, sim.bcrit[i] ? 1.7 : 1.1, sim.bcrit[i] ? 0xffe060 : 0xffe9b8, 1, 0.8);
+    }
+
+    this.stepFx(dt);
+    this.drawPlayers(sim, pos, dt);
+    this.drawLights(sim, pos, dt);
+    for (const b of [this.shadows, this.zombies, this.things, this.fxBatch, this.glow, this.lights]) b.end();
+    this.flushStamps();
+    this.renderLight();
+    this.app.renderer.render(this.app.stage);
+  }
+
+  private camera(sim: Sim, pos: { x: number; y: number }[], dt: number): { l: number; r: number; t: number; b: number } {
+    const { width: W, height: H } = this.app.screen;
+    let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
+    sim.players.forEach((p, i) => {
+      if (!p.alive && sim.players.some((q) => q.alive)) return;
+      const q = pos[i]!;
+      l = Math.min(l, q.x); r = Math.max(r, q.x); t = Math.min(t, q.y); b = Math.max(b, q.y);
+    });
+    const cam = this.cam, base = H / 740;
+    const zoom = Math.max(Math.min(W / (WORLD_W + 60), H / (WORLD_H + 220)), Math.min(base, W / (r - l + 520), H / (b - t + 460)));
+    const hw = W / 2 / zoom, hh = H / 2 / zoom, m = 40;
+    // Unten bleibt Platz für die Anzeige, damit sie keinen Spieler verdeckt
+    const clamp = (v: number, half: number, size: number, end: number) => (half * 2 > size + m + end ? (size + end - m) / 2 : Math.min(size + end - half, Math.max(half - m, v)));
+    const tx = clamp((l + r) / 2, hw, WORLD_W, m), ty = clamp((t + b) / 2 + 45 / zoom, hh, WORLD_H, 135 / zoom);
+    const k = cam.init ? 1 - Math.exp(-9 * dt) : 1;
+    cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.zoom += (zoom - cam.zoom) * (cam.init ? 1 - Math.exp(-4 * dt) : 1);
+    cam.init = true;
+    this.shake *= Math.exp(-9 * dt);
+    const sh = this.shakeOn ? this.shake : 0, ox = rand(-sh, sh), oy = rand(-sh, sh);
+    for (const c of [this.below, this.above]) { c.scale.set(cam.zoom); c.position.set(W / 2 - cam.x * cam.zoom + ox, H / 2 - cam.y * cam.zoom + oy); }
+    return { l: cam.x - W / 2 / cam.zoom, r: cam.x + W / 2 / cam.zoom, t: cam.y - H / 2 / cam.zoom, b: cam.y + H / 2 / cam.zoom };
+  }
+
+  private stepFx(dt: number): void {
+    let n = 0;
+    for (const f of this.fx) {
+      f.life -= dt;
+      const d = Math.exp(-f.drag * dt);
+      f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= d; f.vy *= d; f.rot += f.vr * dt; f.size = Math.max(0.01, f.size + f.grow * dt);
+      if (f.life <= 0) {
+        if (f.stain) this.stamp(f.tex, f.x, f.y, f.rot, f.size * (f.tex === this.atlas.dot ? 0.8 : 0.95), f.tint, 0.85);
+        continue;
+      }
+      const q = f.life / f.max;
+      (f.glow ? this.glow : this.fxBatch).put(f.tex, f.x, f.y, f.rot, f.size, f.size, f.tint, f.alpha * (f.stain ? 1 : Math.min(1, q * 1.6)));
+      this.fx[n++] = f;
+    }
+    this.fx.length = n;
+    n = 0;
+    for (const l of this.labels) {
+      l.life -= dt;
+      if (l.life <= 0) { l.text.destroy(); continue; }
+      l.text.y -= 46 * dt;
+      l.text.alpha = Math.min(1, l.life * 3);
+      this.labels[n++] = l;
+    }
+    this.labels.length = n;
+  }
+
+  private drawPlayers(sim: Sim, pos: { x: number; y: number }[], dt: number): void {
+    const g = this.hud;
+    g.clear();
+    sim.players.forEach((p, i) => {
+      const v = this.views[i]!, { x, y } = pos[i]!;
+      v.root.visible = p.alive;
+      if (!p.alive) return;
+      v.root.position.set(x, y);
+      v.root.rotation = p.face;
+      v.root.alpha = p.invuln > 0 && p.dash <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1;
+      if (p.moving) v.walk += dt * 13;
+      const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
+      v.feet[0].position.set(sw - 1, -7); v.feet[1].position.set(-sw - 1, 7);
+      const w = p.weapons[p.active], def = WEAPONS[w.id];
+      if (v.lastWeapon !== w.id) { v.weapon.texture = this.atlas.weapons[w.id]; v.lastWeapon = w.id; }
+      if (def.kind === 'melee') {
+        // Schwung von einer Seite zur anderen, in Ruhe schräg gehalten
+        const t = p.swing > 0 ? 1 - p.swing / Math.min(0.18, def.cooldown) : 1, ang = p.swingDir * def.arc * (t - 0.5) * 0.9;
+        v.weapon.rotation = ang;
+        v.weapon.position.set(Math.cos(ang) * 14, Math.sin(ang) * 14);
+        v.body.rotation = ang * 0.35;
+      } else {
+        const kick = p.weaponCd[p.active] > def.cooldown * 0.6 ? 3.5 : 0;
+        v.weapon.rotation = 0; v.weapon.position.set(15 - kick, 0); v.body.rotation = 0;
+      }
+      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8);
+      if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, 0.35 + 0.15 * Math.sin(this.time * 20));
+      if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: PLAYER_COLORS[i]!, glow: true, alpha: 0.5 });
+
+      // Lebensring um die Füße
+      const col = PLAYER_COLORS[i]!, hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
+      g.circle(x, y, 25).stroke({ width: 3, color: 0x000000, alpha: 0.45 });
+      if (hp > 0) g.moveTo(x + Math.cos(a0) * 25, y + Math.sin(a0) * 25).arc(x, y, 25, a0, a0 + Math.PI * 2 * Math.min(0.9999, hp)).stroke({ width: 3, color: hp < 0.3 ? 0xff3020 : col, alpha: 0.95 });
+      // Richtungspfeil
+      const fx = Math.cos(p.face), fy = Math.sin(p.face);
+      g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 });
+    });
+    this.slashes = this.slashes.filter((s) => {
+      s.t -= dt;
+      if (s.t <= 0) return false;
+      const p = sim.players[s.player]!, q = pos[s.player]!, f = 1 - s.t / 0.15, sc = (s.range + 14) / 50;
+      this.glow.put(this.atlas.slash, q.x, q.y, p.face + s.dir * s.arc * (f - 0.5) * 0.5, sc, sc * s.dir * Math.min(1.25, s.arc / 2), 0xdce8ff, 0.85 * (1 - f));
+      return true;
+    });
+    // Boss-Leben über dem Kopf
+    for (let i = 0; i < sim.zn; i++) {
+      if (sim.ztype[i] !== Z_BOSS || sim.zrise[i]! > 0) continue;
+      const x = sim.zx[i]!, y = sim.zy[i]! - 64, f = Math.max(0, sim.zhp[i]! / sim.zmax[i]!);
+      g.rect(x - 52, y, 104, 9).fill({ color: 0x000000, alpha: 0.7 }).rect(x - 50, y + 2, 100 * f, 5).fill(0xe03a2a);
+    }
+  }
+
+  private drawLights(sim: Sim, pos: { x: number; y: number }[], dt: number): void {
+    const L = this.lights, A = this.atlas;
+    sim.map.lamps.forEach((l, i) => {
+      const f = 0.85 + 0.15 * Math.sin(this.time * 9 + i * 7) * Math.sin(this.time * 23 + i);
+      L.put(A.glow, l.x, l.y, 0, 7.5, 7.5, 0xffb868, 0.62 * f);
+      this.glow.put(A.glow, l.x, l.y, 0, 0.5, 0.5, 0xffc880, 0.5 * f);
+    });
+    sim.players.forEach((p, i) => {
+      const c = this.cones[i]!;
+      c.visible = p.alive;
+      if (!p.alive) return;
+      const q = pos[i]!;
+      c.position.set(q.x, q.y); c.rotation = p.face; c.scale.set(680 / 512); c.alpha = 0.95;
+      L.put(A.glow, q.x, q.y, 0, 6, 6, 0xffeccc, 0.55);
+    });
+    this.flashes = this.flashes.filter((f) => {
+      f.life -= dt;
+      if (f.life <= 0) return false;
+      L.put(A.glow, f.x, f.y, 0, f.r / 64, f.r / 64, f.tint, f.life / f.max);
+      return true;
+    });
+  }
+
+  private flushStamps(): void {
+    if (!this.stampCount) return;
+    this.app.renderer.render({ container: this.stamps, target: this.decalTex, clear: false });
+    this.stamps.removeChildren();
+    this.stampCount = 0;
+  }
+
+  /** Licht in Viertelauflösung sammeln und über das Bild multiplizieren. */
+  private renderLight(): void {
+    const { width: W, height: H } = this.app.screen, q = 0.25, w = Math.ceil(W * q), h = Math.ceil(H * q);
+    if (this.lightTex.width !== w || this.lightTex.height !== h) this.lightTex.resize(w, h);
+    this.lightSprite.setSize(W, H);
+    this.lightWorld.scale.set(this.below.scale.x * q);
+    this.lightWorld.position.set(this.below.x * q, this.below.y * q);
+    this.app.renderer.render({ container: this.lightScene, target: this.lightTex, clear: true, clearColor: [0.43, 0.47, 0.6, 1] });
+  }
+
+  get effectCount(): number {
+    return this.fx.length;
+  }
+}
+
+function rand(a: number, b: number): number {
+  return a + Math.random() * (b - a);
+}

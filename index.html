@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotbox</title>
+<meta name="description" content="Zombie-Roguelike für 1 bis 4 Spieler an einem Bildschirm. Direkt im Browser.">
+<meta name="theme-color" content="#08090c">
+<link rel="icon" href="/favicon.svg">
+</head>
+<body data-screen="title">
+<div id="stage"></div>
+<div id="vignette"></div>
+
+<div id="hud">
+  <div id="waveBox"><b id="wave"></b><span id="left"></span></div>
+  <div id="players"></div>
+</div>
+<div id="banner"></div>
+
+<main id="title" class="screen">
+  <h1>ROT<span>BOX</span></h1>
+  <p class="lead">Laufen. Zielen. Aufräumen. Einkaufen. Und dann kommen noch mehr.</p>
+  <div id="slots"></div>
+  <button id="startBtn" disabled><kbd>Start</kbd> oder <kbd>Enter</kbd> Los geht's</button>
+  <p id="padinfo"></p>
+  <table class="keys">
+    <tr><th></th><th>Laufen und zielen</th><th>Primärwaffe</th><th>Sekundärwaffe</th><th>Fähigkeit 1</th><th>Fähigkeit 2</th><th>Pause</th></tr>
+    <tr><td>Controller</td><td>Linker Stick</td><td><kbd>A</kbd></td><td><kbd>X</kbd></td><td><kbd>B</kbd></td><td><kbd>Y</kbd></td><td><kbd>Start</kbd></td></tr>
+    <tr><td>Tastatur 1</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td><kbd>J</kbd></td><td><kbd>K</kbd></td><td><kbd>L</kbd></td><td><kbd>I</kbd></td><td><kbd>Esc</kbd></td></tr>
+    <tr><td>Tastatur 2</td><td>Pfeiltasten</td><td><kbd>Num 1</kbd></td><td><kbd>Num 2</kbd></td><td><kbd>Num 3</kbd></td><td><kbd>Num 5</kbd></td><td><kbd>Num Enter</kbd></td></tr>
+  </table>
+  <p id="best"></p>
+</main>
+
+<main id="shop" class="screen">
+  <h2 id="shopTitle"></h2><p id="shopSub"></p>
+  <div id="shopCols"></div>
+</main>
+
+<main id="pause" class="screen"><h2>Pause</h2><div id="pauseList" class="list"></div></main>
+<main id="over" class="screen"><div id="overText"></div><div id="overList" class="list"></div></main>
+<div id="debug"></div>
+<div id="fail" hidden><h2>Rotbox konnte nicht starten</h2><p>Dein Browser braucht WebGL. Aktiviere die Hardwarebeschleunigung oder probiere einen aktuellen Chrome, Edge oder Firefox.</p><pre></pre></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

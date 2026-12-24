@@ -1,0 +1,134 @@
+/** Alle Geräusche entstehen live per Web Audio, es gibt keine Sounddateien. */
+import type { GameEvent } from './sim/sim';
+import { weapon } from './sim/content';
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private out!: GainNode;
+  private sfx!: GainNode;
+  private noise!: AudioBuffer;
+  private last: Record<string, number> = {};
+  private beat = 0;
+  private nextBeat = 0;
+  /** 0 = Menü/Shop, 1 = volle Welle */
+  intensity = 0;
+  muted = localStorage.getItem('rotbox.muted') === '1';
+
+  /** Browser erlauben Ton erst nach einer Eingabe. */
+  unlock(): void {
+    if (!this.ctx) {
+      this.ctx = new AudioContext();
+      const c = this.ctx;
+      this.out = c.createGain();
+      this.out.gain.value = this.muted ? 0 : 0.5;
+      const comp = c.createDynamicsCompressor();
+      comp.threshold.value = -16; comp.ratio.value = 8;
+      this.out.connect(comp).connect(c.destination);
+      this.sfx = c.createGain();
+      this.sfx.connect(this.out);
+      this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  toggle(): void {
+    this.muted = !this.muted;
+    localStorage.setItem('rotbox.muted', this.muted ? '1' : '0');
+    if (this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
+  }
+
+  private burst(len: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q = 1, at = 0): void {
+    const c = this.ctx!, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise;
+    f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    s.connect(f).connect(g).connect(this.sfx);
+    s.start(t, Math.random() * 0.8, len + 0.02);
+  }
+
+  private tone(type: OscillatorType, f0: number, f1: number, len: number, vol: number, at = 0): void {
+    const c = this.ctx!, t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(this.sfx);
+    o.start(t); o.stop(t + len + 0.02);
+  }
+
+  /** Begrenzt gleiche Geräusche, sonst wird aus 200 Treffern Brei. */
+  private gate(key: string, ms: number): boolean {
+    const now = performance.now();
+    if (now - (this.last[key] ?? -1e9) < ms) return false;
+    this.last[key] = now;
+    return true;
+  }
+
+  ui(kind: 'move' | 'ok' | 'no' | 'start'): void {
+    if (!this.ctx) return;
+    if (kind === 'move') this.tone('square', 520, 480, 0.04, 0.06);
+    else if (kind === 'ok') { this.tone('triangle', 620, 640, 0.08, 0.22); this.tone('triangle', 930, 950, 0.12, 0.2, 0.06); }
+    else if (kind === 'no') this.tone('sawtooth', 160, 110, 0.14, 0.14);
+    else { this.tone('sawtooth', 110, 440, 0.3, 0.14); this.burst(0.35, 0.2, 'lowpass', 400, 4000); }
+  }
+
+  play(events: readonly GameEvent[]): void {
+    if (!this.ctx || this.muted) return;
+    for (const e of events) {
+      switch (e.t) {
+        case 'shot': {
+          if (!this.gate(`shot${e.player}`, 28)) break;
+          const w = weapon(e.weapon);
+          if (w.flame) { if (this.gate('flame', 70)) this.burst(0.18, 0.16, 'bandpass', 700, 300, 0.7); break; }
+          const k = Math.min(1, (w.damage * (w.pellets ?? 1)) / 60), v = Math.random() * 0.15 + 0.92;
+          this.burst(0.07 + k * 0.22, 0.24 + k * 0.32, 'lowpass', 5200 * v, 420 - k * 250);
+          this.tone('triangle', (190 - k * 70) * v, 45, 0.08 + k * 0.12, 0.3 + k * 0.25);
+          break;
+        }
+        case 'swing':
+          if (weapon(e.weapon).cooldown < 0.1) { if (this.gate('saw', 65)) this.tone('sawtooth', 95 + Math.random() * 25 + (e.hits ? 40 : 0), 80, 0.09, 0.14); break; }
+          this.burst(0.13, 0.2, 'bandpass', 500, 1900, 1.4);
+          if (e.hits) { this.burst(0.1, 0.42, 'lowpass', 900, 130, 1, 0.02); this.tone('sine', 150, 50, 0.13, 0.42, 0.02); }
+          break;
+        case 'hit': if (!e.flame && this.gate('hit', 38)) this.burst(0.05, e.crit ? 0.26 : 0.12, 'bandpass', e.crit ? 1600 : 800, 300, 1.2); break;
+        case 'kill': if (this.gate('kill', 45)) { this.burst(0.17, 0.24, 'lowpass', 1100 * (0.8 + Math.random() * 0.5), 110, 3); this.tone('sawtooth', 110 + Math.random() * 60, 48, 0.2, 0.09); } break;
+        case 'explosion': if (this.gate('boom', 50)) { this.burst(0.65, 0.75, 'lowpass', 2200, 50); this.tone('sine', 110, 24, 0.55, 0.8); } break;
+        case 'spit': if (this.gate('spit', 60)) this.tone('sine', 700, 180, 0.16, 0.1); break;
+        case 'hurt': this.tone('sawtooth', 210, 75, 0.2, 0.32); this.burst(0.12, 0.3, 'lowpass', 1300, 180); break;
+        case 'down': this.tone('sawtooth', 300, 40, 1, 0.34); break;
+        case 'coin': if (this.gate('coin', 35)) { const f = 980 + Math.random() * 260; this.tone('square', f, f, 0.04, 0.05); this.tone('square', f * 1.5, f * 1.5, 0.08, 0.05, 0.04); } break;
+        case 'dash': this.burst(0.22, 0.32, 'bandpass', 2600, 380, 0.8); break;
+        case 'ability':
+          if (e.id === 'shockwave') { this.tone('sine', 220, 28, 0.6, 0.7); this.burst(0.5, 0.35, 'lowpass', 1600, 60); }
+          else if (e.id === 'rage') this.tone('sawtooth', 90, 380, 0.4, 0.22);
+          else if (e.id !== 'dash') this.tone('triangle', 300, 420, 0.1, 0.2);
+          break;
+        case 'windup': if (this.gate('wind', 200)) this.tone('sawtooth', 60, 125, 0.55, 0.26); break;
+        case 'wave': this.tone('sawtooth', 55, 58, 1.3, e.boss ? 0.42 : 0.24); this.tone('sawtooth', 82, 87, 1.3, e.boss ? 0.36 : 0.18); break;
+        case 'cleared': [392, 523, 659, 784].forEach((f, i) => this.tone('triangle', f, f, 0.24, 0.22, i * 0.09)); break;
+        case 'over': [220, 196, 165, 110].forEach((f, i) => this.tone('sawtooth', f, f * 0.98, 0.5, 0.2, i * 0.28)); break;
+      }
+    }
+  }
+
+  /** Einfacher treibender Beat, der mit der Zahl der Zombies dichter wird. */
+  music(): void {
+    const c = this.ctx;
+    if (!c || this.muted || c.state !== 'running') return;
+    if (this.nextBeat < c.currentTime) this.nextBeat = c.currentTime + 0.05;
+    while (this.nextBeat < c.currentTime + 0.12) {
+      const at = this.nextBeat - c.currentTime, s = this.beat % 32, n = this.intensity;
+      const root = [41.2, 41.2, 49, 36.7][Math.floor(this.beat / 32) % 4]!;
+      if (n > 0) {
+        if (s % 8 === 0 || (n > 0.6 && s % 8 === 6)) this.tone('sine', 120, 36, 0.16, 0.36, at);
+        if (s % 8 === 4) this.burst(0.1, 0.12, 'highpass', 1500, 2500, 1, at);
+        if (n > 0.35 && s % 2 === 0) this.burst(0.025, 0.045, 'highpass', 7000, 8000, 1, at);
+        if ([0, 3, 6, 10, 12, 16, 19, 22, 26, 29].includes(s)) this.tone('sawtooth', root * (s % 12 === 10 ? 2 : 1), root, 0.17, 0.09 + 0.05 * n, at);
+      } else if (s % 16 === 0) this.tone('triangle', root * 2, root * 2, 1.8, 0.07, at);
+      this.beat++;
+      this.nextBeat += 0.125;
+    }
+  }
+}
