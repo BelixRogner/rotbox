@@ -21,8 +21,8 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await expect(a.locator('#slots .slot.on')).toHaveCount(2);
   await a.locator('#titleList [data-i="1"]').click();
   await mode(a).toBe('lobby');
+  await expect(a.locator('#lobbyCode')).toHaveText(/^[A-Z]{4}$/);
   const code = (await a.locator('#lobbyCode').textContent())!;
-  expect(code).toMatch(/^[A-Z]{4}$/);
 
   const b = await open(browser);
   await b.locator('#titleList [data-i="2"]').click();
@@ -47,8 +47,10 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await expect.poll(async () => (await state(a)).players[2].x - before.players[2].x).toBeGreaterThan(60);
   await stick(a, 0, 0, 0); await stick(a, 1, 0, 0);
   await b.keyboard.up('KeyD');
+  // The map is random. Shoot back across the middle, which is always clear, otherwise a wall close by can swallow every bullet between two checks
+  await b.keyboard.press('KeyA', { delay: 60 });
   await b.keyboard.down('KeyJ');
-  await expect.poll(async () => (await state(a)).bullets).toBeGreaterThan(0);
+  await expect.poll(async () => (await state(a)).bullets, { intervals: [70] }).toBeGreaterThan(0);
   await b.keyboard.up('KeyJ');
   await a.waitForTimeout(400);
   const [sa, sb] = [await state(a), await state(b)];
