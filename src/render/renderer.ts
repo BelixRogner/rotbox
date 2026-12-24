@@ -111,7 +111,8 @@ export class Renderer {
     this.below.addChild(this.ground, new Sprite(this.decalTex), this.shadows.view, this.props, this.things.view, this.zombies.view, this.players, this.fxBatch.view);
     this.above.addChild(this.glow.view, this.hud);
 
-    this.lightTex = RenderTexture.create({ width: 64, height: 64 });
+    // dynamic: sonst behält lightSprite nach resize() die alte Größe und das Licht verrutscht
+    this.lightTex = RenderTexture.create({ width: 64, height: 64, dynamic: true });
     this.lightWorld.addChild(this.lights.view);
     this.lightScene.addChild(this.lightWorld);
     this.lightSprite.texture = this.lightTex;
