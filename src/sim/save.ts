@@ -1,0 +1,153 @@
+/**
+ * Saves a local run and restores it so that it continues exactly where it was. Stores state only:
+ * balancing comes from content.ts of whatever version loads the save.
+ */
+import { ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, type ItemId, type Stats } from './content';
+import { COLS, ROWS, type Prop } from './map';
+import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player, type Turret } from './sim';
+
+/** Raise it only when old saves can no longer be read. */
+export const SAVE_VERSION = 1;
+
+export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk'] as const;
+export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame'] as const;
+
+/** Parts of the result still point into the running sim, so turn it into JSON right away. Events are left out. */
+export function saveSim(sim: Sim) {
+  const rows = <K extends (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number]>(names: readonly K[], n: number) =>
+    Object.fromEntries(names.map((k) => [k, Array.from(sim[k].subarray(0, n))])) as Record<K, number[]>;
+  const { phase, wave, tick, time, god, toSpawn, players, shots, grenades, turrets, barrels, coins } = sim;
+  const { solid, props, lamps, dist } = sim.map;
+  return {
+    version: SAVE_VERSION,
+    rng: sim.rng.state,
+    phase, wave, tick, time, god, toSpawn,
+    ...sim.internals,
+    map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
+    players, shots, grenades, turrets, barrels, coins,
+    zombies: rows(ZOMBIE_ARRAYS, sim.zn),
+    bullets: rows(BULLET_ARRAYS, sim.bn),
+    bulletHits: Array.from(sim.bulletHits.subarray(0, sim.bn * 4)),
+  };
+}
+
+/** null for anything this version cannot read: a damaged save, another version, unknown content. */
+export function loadSim(data: unknown): Sim | null {
+  try {
+    return read(data);
+  } catch {
+    return null;
+  }
+}
+
+// ── Checks. Each one throws on a value the game could not work with. ──
+
+type Check<T> = (v: unknown) => T;
+type Shape<T> = { [K in keyof T]: Check<T[K]> };
+
+function check(ok: boolean): asserts ok {
+  if (!ok) throw new Error('bad save');
+}
+/** JSON turns NaN and Infinity into null, so those are rejected here too. */
+const num: Check<number> = (v) => (check(typeof v === 'number' && Number.isFinite(v)), v);
+const int = (min: number, max = Number.MAX_SAFE_INTEGER): Check<number> => (v) => {
+  const n = num(v);
+  check(Number.isInteger(n) && n >= min && n <= max);
+  return n;
+};
+const bool: Check<boolean> = (v) => (check(typeof v === 'boolean'), v);
+const obj: Check<Record<string, unknown>> = (v) => (check(typeof v === 'object' && v !== null && !Array.isArray(v)), v as Record<string, unknown>);
+const list = <T>(item: Check<T>, min = 0, max = 10000): Check<T[]> => (v) => {
+  check(Array.isArray(v) && v.length >= min && v.length <= max);
+  return v.map(item);
+};
+const shape = <T>(fields: Shape<T>): Check<T> => (v) => {
+  const o = obj(v);
+  return Object.fromEntries(Object.entries<Check<unknown>>(fields).map(([k, f]) => [k, f(o[k])])) as T;
+};
+const id = <T extends object>(table: T): Check<keyof T & string> => (v) => (check(typeof v === 'string' && Object.hasOwn(table, v)), v as keyof T & string);
+const pair = <T>(item: Check<T>): Check<[T, T]> => (v) => list(item, 2, 2)(v) as [T, T];
+/** A tier above the current maximum can only come from older balancing. */
+const gear = <T extends object>(table: T, maxTier: number) => shape<{ id: keyof T & string; tier: number }>({ id: id(table), tier: (v) => Math.min(maxTier, int(1)(v)) });
+
+const offer: Check<Offer> = (v) => {
+  const o = obj(v), base = { price: num(o.price), sold: bool(o.sold) };
+  if (o.kind === 'medkit') return { kind: 'medkit', ...base };
+  const rarity = int(0, 3)(o.rarity) as 0 | 1 | 2 | 3;
+  if (o.kind === 'item') return { kind: 'item', id: id(ITEMS)(o.id), rarity, ...base };
+  if (o.kind === 'weapon') return { kind: 'weapon', id: id(WEAPONS)(o.id), rarity, ...base };
+  check(o.kind === 'ability');
+  return { kind: 'ability', id: id(ABILITIES)(o.id), rarity, ...base };
+};
+
+const items: Check<Player['items']> = (v) =>
+  Object.fromEntries(Object.entries(obj(v)).map(([k, n]) => [id(ITEMS)(k), int(1)(n)])) as Partial<Record<ItemId, number>>;
+
+const stats: Check<Stats> = (v) => {
+  const o = obj(v);
+  return Object.fromEntries(Object.entries(BASE_STATS).map(([k, base]) => [k, o[k] === undefined ? base : num(o[k])])) as unknown as Stats;
+};
+
+/** fresh is a new player: whatever the save does not have keeps its value. */
+function player(v: unknown, fresh: Player): Player {
+  const o = obj(v);
+  const special: Partial<Shape<Player>> = {
+    id: int(fresh.id, fresh.id),
+    weapons: pair(gear(WEAPONS, MAX_WEAPON_TIER)), abilities: pair(gear(ABILITIES, MAX_ABILITY_TIER)),
+    weaponCd: pair(num), abilityCd: pair(num),
+    active: (a) => int(0, 1)(a) as 0 | 1,
+    stats, items, offers: list(offer),
+  };
+  return Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
+    const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);
+    return [k, o[k] === undefined ? value : read(o[k])];
+  })) as unknown as Player;
+}
+
+function read(data: unknown): Sim {
+  const o = obj(data);
+  check(o.version === SAVE_VERSION);
+  const saved = list(obj, 1, 4)(o.players);
+  const sim = new Sim(0, saved.length);
+  const owner = int(0, saved.length - 1);
+  saved.forEach((p, i) => { sim.players[i] = player(p, sim.players[i]!); });
+
+  sim.rng.state = int(0, 0xffffffff)(o.rng);
+  sim.phase = id({ wave: 0, cleared: 0, shop: 0, over: 0 } satisfies Record<Phase, 0>)(o.phase);
+  sim.wave = int(1)(o.wave);
+  sim.tick = int(0)(o.tick);
+  sim.time = num(o.time);
+  sim.god = bool(o.god);
+  sim.toSpawn = int(0)(o.toSpawn);
+  sim.events = [];
+
+  const pos = { x: num, y: num }, moving = { ...pos, px: num, py: num, vx: num, vy: num };
+  sim.internals = {
+    nextId: int(1)(o.nextId), nextShot: int(1)(o.nextShot), nextCoin: int(1)(o.nextCoin),
+    spawnTotal: int(0)(o.spawnTotal), spawnAcc: num(o.spawnAcc), bossPending: bool(o.bossPending), phaseT: num(o.phaseT),
+    fuses: list(shape<Fuse>({ ...pos, t: num, r: num, damage: num, owner: int(-1, saved.length - 1), hurts: bool, acid: bool }))(o.fuses),
+  };
+  sim.shots = list(shape<EnemyShot>({ ...moving, id: int(1), life: num, damage: num }))(o.shots);
+  sim.grenades = list(shape<Grenade>({ ...moving, t: num, power: num, owner }))(o.grenades);
+  sim.turrets = list(shape<Turret>({ ...pos, face: num, life: num, cd: num, power: num, owner }))(o.turrets);
+  sim.barrels = list(shape<Barrel>({ ...pos, hp: num }))(o.barrels);
+  sim.coins = list(shape<Coin>({ ...moving, id: int(1), value: num, age: num, pull: bool }))(o.coins);
+
+  const map = obj(o.map), tiles = COLS * ROWS;
+  sim.map.solid.set(list(int(0, 1), tiles, tiles)(map.solid));
+  sim.map.dist.set(list(int(-1, tiles), tiles, tiles)(map.dist));
+  const prop = shape<Prop>({ c: int(0, COLS - 1), r: int(0, ROWS - 1), w: int(1, COLS), h: int(1, ROWS), variant: int(0, 3) });
+  sim.map.props.splice(0, Infinity, ...list(prop)(map.props));
+  sim.map.lamps.splice(0, Infinity, ...list(shape<{ x: number; y: number }>(pos))(map.lamps));
+
+  // Flat arrays: every one has to hold the same number of entries
+  const fill = (names: readonly (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number][], source: unknown, max: number): number => {
+    const from = obj(source), n = list(num, 0, max)(from[names[0]!]).length;
+    for (const k of names) sim[k].set(list(k === 'ztype' ? int(0, ZOMBIES.length - 1) : num, n, n)(from[k]));
+    return n;
+  };
+  sim.zn = fill(ZOMBIE_ARRAYS, o.zombies, MAX_ZOMBIES);
+  sim.bn = fill(BULLET_ARRAYS, o.bullets, MAX_BULLETS);
+  sim.bulletHits.set(list(int(0), sim.bn * 4, sim.bn * 4)(o.bulletHits));
+  return sim;
+}

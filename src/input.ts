@@ -136,19 +136,18 @@ class Keyboard extends Device {
 
 export class Pad extends Device {
   readonly id: string;
-  readonly labels: Labels;
+  labels: Labels = ['A', 'X', 'B', 'Y'];
   get name(): string { return t.devices.pad(this.index + 1); }
-  constructor(readonly index: number, pad: Gamepad) {
+  constructor(readonly index: number) {
     super();
     this.id = `pad${index}`;
-    const sony = /054c|playstation|dualshock|dualsense/i.test(pad.id);
-    this.labels = sony ? ['✕', '□', '○', '△'] : ['A', 'X', 'B', 'Y'];
   }
   protected read(): void {
-    const p = navigator.getGamepads()[this.index];
+    const p = navigator.getGamepads?.()[this.index];
     this.connected = !!p?.connected;
     this.buttons = 0; this.mx = 0; this.my = 0; this.ax = 0; this.ay = 0;
     if (!p) return;
+    if (/054c|playstation|dualshock|dualsense/i.test(p.id)) this.labels = ['✕', '□', '○', '△'];
     const x = p.axes[0] ?? 0, y = p.axes[1] ?? 0, len = Math.hypot(x, y), dead = 0.22;
     if (len > dead) { const s = Math.min(1, (len - dead) / (0.92 - dead)) / len; this.mx = x * s; this.my = y * s; }
     // Without the standard mapping, Linux reports the triggers as axes 2 and 5 and the right stick as 3 and 4
@@ -198,11 +197,22 @@ export class Inputs {
     addEventListener('blur', () => held.clear());
   }
 
+  /**
+   * The device with this id. A browser reports a controller only after a button press, so one that is not there
+   * yet gets its place now and works as soon as it shows up.
+   */
+  device(id: string): Device | null {
+    let found = this.devices.find((d) => d.id === id);
+    const pad = /^pad(\d+)$/.exec(id);
+    if (!found && pad) this.devices.push((found = new Pad(Number(pad[1]))));
+    return found ?? null;
+  }
+
   /** joined: the devices in use. The arrow keys aim for keyboard 1 as long as nobody walks with them. */
   poll(joined: readonly Device[]): void {
     this.kb1.aimMap = joined.includes(this.kb2) ? null : KEYS2;
     for (const p of navigator.getGamepads?.() ?? [])
-      if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index, p));
+      if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index));
     for (const d of this.devices) d.poll();
     tapped.clear();
   }
