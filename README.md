@@ -31,10 +31,10 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Gunner | Dive Roll, which also loads part of both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and some kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
-| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: hold it next to a fallen friend to revive them in the middle of a wave, as long as no zombie comes close and nothing hits the medic; otherwise a shock all around | Bedside Manner: the medic and friends nearby slowly heal |
+| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: hold it next to a fallen friend to revive them in the middle of a wave, as long as nothing hits the medic; otherwise a shock all around | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
 | Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby slowly repair themselves |
-| Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul, more of them with every level | Souls: deaths nearby give souls |
+| Necromancer | Wraith Walk: untouchable ghost, heals the raised | Raise Dead: whatever died nearby a moment ago gets up again and fights along until its health, which runs down by itself, is gone | Souls: deaths nearby give souls, which make the raised stronger |
 | Hunter | Leap: backwards, leaving caltrops | Fetch!: the dog holds down whoever you aim at | Companion: a dog that fights along |
 | Pyromaniac | Fire Dash: leaves a trail of fire | Inferno: a spreading ring of fire | Fireproof: no harm from fire, more damage to burning zombies |
 | Vampire | Bat Form: fly over everything | Blood Nova: costs health, drains everybody close by | Thirst: loses health in a wave, heals by hurting and killing |
@@ -59,6 +59,8 @@ The pause menu and the settings below it belong to the player who opened it, nob
 Everyone can enter a name in their player slot, on the title screen or in the online lobby. It is remembered in the browser and online everybody sees it. Typing needs a keyboard, also for players with a controller.
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
+
+Rest the mouse on a weapon, ability, item, stat or character to read what it is: on the title screen, in the lobby, in the shop, in the lab and on your panel during a game, where it takes a little longer so that aiming never opens it.
 
 The catalog in the title menu lists every character, weapon, ability, item and enemy with its description and values, also per tier. Up and down scroll, left and right change the section, the mouse wheel works as well.
 
@@ -104,6 +106,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |
 | `src/values.ts`, `src/measure.ts` | The values of weapons and abilities for shop, showcase and catalog. What is not written down in `content.ts` is tried out in a small simulation. |
 | `src/showcase/` | The showcase of the lab |
+| `src/info.ts`, `src/infobox.ts` | The info box at the mouse: elements are marked with `about(kind, id)`, everything else happens in one place |
 | `src/icons.ts`, `src/icons/` | What every thing looks like in the interface: one SVG each, called `<kind>-<id>.svg`. Something new in `content.ts` needs one, the tests say which is missing. |
 | `tools/icons/` | Draws these SVGs, see [the icon style](docs/icon-style.md) |
 | `src/sim/tally.ts` | Statistics per wave and run, written by the simulation and never read by it |

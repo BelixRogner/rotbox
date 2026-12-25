@@ -1,5 +1,5 @@
 import { DEFIB, REVIVE, byTier, reviveSeconds } from '../../sim/content';
-import { crowded, fallen, patient } from '../../sim/kits/medic';
+import { fallen, patient } from '../../sim/kits/medic';
 import { t } from '../../i18n';
 import { ARM, circle, eyes, face, rr, type Ctx } from '../draw';
 import type { Renderer } from '../renderer';
@@ -82,7 +82,7 @@ export const medic: Look = {
       }
       case 'interrupted': {
         const p = sim.players[e.player]!;
-        r.label(t.hud.tooClose, p.x, p.y - 26, ALARM, 19);
+        r.label(t.hud.interrupted, p.x, p.y - 26, ALARM, 19);
         return;
       }
       case 'revived': {
@@ -109,9 +109,8 @@ export const medic: Look = {
       }
       if (!own) continue;
       const d = Math.hypot(o.x - x, o.y - y), a = Math.atan2(o.y - y, o.x - x);
-      // Nobody may come inside this circle
-      if (d < 260) r.hud.circle(o.x, o.y, REVIVE.clear).stroke({ width: 2, color: crowded(sim, o) ? ALARM : HEAL, alpha: 0.55 });
-      if (d < REVIVE.reach * 1.5) r.hud.circle(x, y, REVIVE.clear).stroke({ width: 2, color: crowded(sim, p) ? ALARM : HEAL, alpha: 0.55 });
+      // From inside this circle they can be revived, green once that works right now
+      if (d < 260) r.hud.circle(o.x, o.y, REVIVE.reach).stroke({ width: 2, color: d <= REVIVE.reach && p.abilityCd[1] <= 0 ? HEAL : ALARM, alpha: 0.55 });
       if (d <= 150) continue;
       const at = (l: number, off: number) => [x + Math.cos(a) * 44 + Math.cos(a + off) * l, y + Math.sin(a) * 44 + Math.sin(a + off) * l] as const;
       r.hud.poly([...at(9, 0), ...at(8, 2.4), ...at(8, -2.4)]).fill({ color: ALARM, alpha: 0.9 });

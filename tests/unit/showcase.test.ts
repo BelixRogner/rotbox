@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ABILITIES, CHARACTERS, ITEMS, WEAPONS, Z_SPITTER, fits, type AbilityId, type CharacterId, type ItemId, type WeaponId } from '../../src/sim/content';
-import { giveWeapon, openLab, opponents } from '../../src/sim/lab';
+import { ABILITIES, CHARACTERS, ITEMS, WEAPONS, Z_SPITTER, fits, raiseMost, type AbilityId, type CharacterId, type ItemId, type WeaponId } from '../../src/sim/content';
+import { rising } from '../../src/sim/corpses';
+import { giveWeapon, openLab, opponents, setCharacter } from '../../src/sim/lab';
 import { SCENES, abilityScene, characterScene, playScene, weaponScene, type SceneId } from '../../src/sim/scenes';
 import { Sim, TICK } from '../../src/sim/sim';
 import { RELEASED, carriers, isNew, isReworked, slotFor, usefulFor } from '../../src/showcase/catalog';
@@ -45,12 +46,26 @@ describe('Scenes of the lab', () => {
     expect(s.lab!.frozen).toBe(true);
   });
 
+  it('a graveyard always has somebody to raise, for whoever can', () => {
+    const s = arena(), p = s.players[0]!;
+    playScene(s, 0, 'graveyard');
+    run(s, 1);
+    expect(s.corpses).toEqual([]);
+    setCharacter(s, 0, 'necromancer');
+    run(s, 1);
+    expect(rising(s, p)).toHaveLength(raiseMost(1));
+    for (let n = 0; n < 40; n++) { run(s, 0.5); expect(rising(s, p).length).toBeGreaterThan(0); }
+    expect(s.corpses.length).toBeLessThan(60);
+    playScene(s, 0, 'crowd');
+    expect(s.corpses).toEqual([]);
+  });
+
   it('there is one for everything that can be looked at', () => {
     for (const id of Object.keys(CHARACTERS) as CharacterId[]) expect(SCENES[characterScene(id)]).toBeDefined();
     for (const id of Object.keys(WEAPONS) as WeaponId[]) expect(SCENES[weaponScene(id)]).toBeDefined();
     for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(SCENES[abilityScene(id)]).toBeDefined();
-    // Specials against a crowd, utilities against a mix, the shield against those who spit, and the defibrillator needs a patient
-    const own: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue' };
+    // Specials against a crowd, utilities against a mix, the shield against those who spit, the defibrillator needs a patient and raising the dead
+    const own: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue', raise: 'graveyard' };
     for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(abilityScene(id), id).toBe(own[id] ?? (ABILITIES[id].kind === 'special' ? 'crowd' : 'mixed'));
     expect(characterScene('knight')).toBe('spitters');
     expect(weaponScene('buckler')).toBe('spitters');

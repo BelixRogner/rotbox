@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, RAISE, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, ZOMBIES, ZONES, byTier, raiseMost, reviveHealth, reviveSeconds, stockOf,
+  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, reviveHealth, reviveSeconds, stockOf,
   abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
@@ -64,7 +64,9 @@ describe('Values of the catalogue', () => {
       expect(at('turret', tier).health).toBeCloseTo(UNITS.turret.hp * pow);
       expect(at('grenade', tier).damage / at('grenade', 1).damage).toBeCloseTo(pow / abilityPower(1));
       expect(at('wall', tier)).toMatchObject({ count: 1, stock: stockOf('wall', tier), health: UNITS.wall.hp * pow });
-      expect(at('raise', tier).count).toBe(raiseMost(tier));
+      expect(at('raise', tier)).toMatchObject({ count: raiseMost(tier), radius: raiseReach(tier), window: raiseWindow(tier), range: 0 });
+      expect(at('raise', tier).health).toBeCloseTo(UNITS.risenWalker.hp * pow);
+      expect(at('raise', tier).seconds).toBeCloseTo(raiseSeconds(tier));
       expect(at('defib', tier)).toMatchObject({ revive: reviveSeconds(tier), revived: reviveHealth(tier) });
       expect(at('medpack', tier).mends).toBeCloseTo(ZONES.medpack.heals * pow);
       expect(at('firedash', tier).seconds).toBeCloseTo(byTier(ZONES.trail.life, FIRE.trailPerTier, tier), 1);
@@ -154,14 +156,15 @@ describe('Numbers in the descriptions', () => {
       says(p.nimble.desc, PASSIVES.nimble.mods.dodge);
       says(p.overcharge.desc, PASSIVES.overcharge.mods.recharge);
       says(p.ambusher.desc, AMBUSH_SECONDS, BACKSTAB.factor);
-      says(p.souls.desc, SOULS.max);
+      expect(WRAITH.most).toBe(0.5); // written as a word
+      says(p.souls.desc, SOULS.max, SOULS.power * 100);
       says(p.companion.desc, DOG.back);
       says(p.fireproof.desc, Math.round((FIRE.bonus - 1) * 100));
       says(t.abilities.bloodnova.desc, NOVA.cost * 100);
       says(t.shop.medkit.desc, MEDKIT_HEAL * 100);
     }
     // Written as words
-    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, RAISE.colossusTier, UNITS.turret.limit, TRAPS, KNIVES.count]).toEqual([100, 0.5, MAX_ABILITY_TIER, 2, 8, 7]);
+    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, UNITS.turret.limit, TRAPS, KNIVES.count]).toEqual([100, 0.5, 2, 8, 7]);
   });
 
   it('do not name a duration that changes with the tier', () => {

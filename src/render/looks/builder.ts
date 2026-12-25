@@ -179,6 +179,10 @@ export const builder: Look = {
     const s = plan(sim, p), color = s.ok ? 0x7dffa0 : 0xff5a4a;
     r.fxBatch.put(r.atlas.extra.wall1!, s.x, s.y, 0, 1, 1, color, 0.45 + 0.1 * Math.sin(r.time * 7));
     r.hud.rect(s.x - TILE / 2 + 1, s.y - TILE / 2 + 1, TILE - 2, TILE - 2).stroke({ width: 2, color, alpha: 0.9 });
+    if (s.ok) return;
+    // Crossed out, because red alone is hard to see on bricks
+    const c = 11;
+    r.hud.moveTo(s.x - c, s.y - c).lineTo(s.x + c, s.y + c).moveTo(s.x + c, s.y - c).lineTo(s.x - c, s.y + c).stroke({ width: 5, color, alpha: 0.95 });
   },
   // Sparkles on what is just repairing itself close by
   frame(r, sim, p) {

@@ -1,23 +1,39 @@
 /** Necromancer: see CHARACTERS in content.ts */
-import { raiseMost, RAISE, SOULS, WRAITH, unit, wraithSeconds } from '../content';
-import { BTN_ABILITY1, TICK } from '../sim';
+import { RAISE, RISEN, SOULS, WRAITH, raiseMost, raiseSeconds, unit, wraithSeconds, zombieHpScale } from '../content';
+import { rising } from '../corpses';
+import { BTN_ABILITY1, TICK, type Player, type Sim } from '../sim';
+import { SOURCE } from '../tally';
 import { addUnit } from '../units';
 import type { Kit } from './types';
 
+/** Everything of this player that was raised */
+const raised = (sim: Sim, p: Player) => sim.units.filter((u) => u.owner === p.id && unit(u.kind).source === 'raise');
+
 export const necromancer: Kit = {
+  usable: { raise: (sim, p) => rising(sim, p).length > 0 },
   abilities: {
     wraith(_sim, p, tier) {
       p.form = wraithSeconds(tier);
       p.invuln = Math.max(p.invuln, p.form);
     },
     raise(sim, p, tier, power) {
-      const n = Math.min(raiseMost(tier), Math.max(1, p.souls));
+      const strength = power * (1 + SOULS.power * p.souls);
       p.souls = 0;
-      for (let k = 0; k < n; k++) {
-        const a = p.face + (k / n) * Math.PI * 2;
-        addUnit(sim, p, 'skeleton', p.x + Math.cos(a) * RAISE.ring, p.y + Math.sin(a) * RAISE.ring, power);
+      if (sim.replica) return;
+      const dead = rising(sim, p), before = raised(sim, p);
+      sim.corpses = sim.corpses.filter((c) => !dead.includes(c));
+      // No more than the level allows: the oldest crumble
+      for (const u of before.slice(0, Math.max(0, before.length + dead.length - raiseMost(tier)))) u.hp = 0;
+      for (const c of dead) {
+        const u = addUnit(sim, p, RISEN[c.type]!, c.x, c.y, strength);
+        if (u) { u.life = raiseSeconds(tier); u.state = Math.round(RAISE.rise / TICK); }
       }
-      if (tier >= RAISE.colossusTier) addUnit(sim, p, 'colossus', p.x + Math.cos(p.face) * RAISE.ring * 1.5, p.y + Math.sin(p.face) * RAISE.ring * 1.5, power);
+    },
+  },
+  ends: {
+    risenBloater(sim, u) {
+      const d = unit(u.kind), p = sim.players[u.owner]!;
+      sim.explode(u.x, u.y, d.bursts!, sim.damageOf(p, d.damage! * u.power * zombieHpScale(sim.wave), 'other'), u.owner, false, SOURCE.raise, true);
     },
   },
   steps: {
@@ -29,9 +45,11 @@ export const necromancer: Kit = {
       // What was left of the protection ends with the form
       if (p.form <= 0) { p.invuln = Math.min(p.invuln, 0.25); return; }
       if (sim.replica) return;
-      for (const u of sim.units) {
-        if (u.owner !== p.id || unit(u.kind).source !== 'raise' || Math.hypot(u.x - p.x, u.y - p.y) > WRAITH.healRange) continue;
-        u.hp = Math.min(u.max, u.hp + u.max * WRAITH.heal * TICK);
+      for (const u of raised(sim, p)) {
+        if (Math.hypot(u.x - p.x, u.y - p.y) > WRAITH.healRange) continue;
+        const mended = u.mended ?? 0, gain = Math.max(0, Math.min(u.max - u.hp, u.max * WRAITH.heal * TICK, u.max * WRAITH.most - mended));
+        u.hp += gain;
+        u.mended = mended + gain;
       }
     },
   },

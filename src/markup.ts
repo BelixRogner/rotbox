@@ -17,8 +17,8 @@ export function key(l: string): string {
 }
 /** An amount of money */
 export const coins = (n: number) => `<span class="coins">${Math.floor(n)}${icon('thing', 'coin')}</span>`;
-/** A picture and its name, never torn apart by a line break */
-export const named = (picture: string, name: string) => `<span class="named">${picture}${name}</span>`;
+/** A picture and its name, never torn apart by a line break. info: what about() says, if it is explained at the mouse */
+export const named = (picture: string, name: string, info = '') => `<span class="named"${info}>${picture}${name}</span>`;
 /** A value that left and right change */
 export const choice = (value: string) => `<span class="choice">${icon('ui', 'left')} ${value} ${icon('ui', 'right')}</span>`;
 export const keys = (codes: readonly string[]) => codes.map((k) => key(keyLabel(k))).join(' ');
@@ -30,7 +30,7 @@ export const sign = (k: keyof Stats, v: number) => (STAT_FLAG.has(k) ? '' : `${v
 export const supply = (d: WeaponDef, shots: number) => supplyAmount(d, shots).toLocaleString(t.locale, { minimumFractionDigits: d.litres ? 1 : 0, maximumFractionDigits: 1 });
 export const fullSupply = (d: WeaponDef) => num(supplyAmount(d, d.capacity!));
 /** What a gun is fed with and how long it takes to reload */
-export const feedText = (d: WeaponDef) => (d.feed ? `${icon('ammo', d.feed)} ${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '');
+export const feedText = (d: WeaponDef) => (d.feed ? `${icon('ammo', d.feed)}&nbsp;${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '');
 /** Changes of the stats, good ones green and bad ones red */
 export const modifiers = (mods: Partial<Stats>) => (Object.entries(mods) as [keyof Stats, number][]).map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${`${sign(k, v)} ${t.stats[k]}`.trim()}</span>`);
 

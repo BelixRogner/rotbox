@@ -31,7 +31,7 @@ async function check(page: Page, name: string, least: number): Promise<void> {
     ].filter((s) => pictograph.test(s)).map((s) => `${around(e)}: ${s}`));
     const icons = seen.filter((e) => e.classList.contains('icon')), images = [...document.images];
     // Where an icon sits: it stays inside its box, clear of the text there, and level with the first line or the row
-    const boxes = 'button, .cell, .row, .line, .load > div, .skill, .item, .passive, article, .card, .slot, .pl, kbd, h3';
+    const boxes = 'button, .cell, .row, .line, .load > div, .skill, .item, .passive, article, .card, .slot, .pl, kbd, h3, #info';
     const box = (e: Element) => (e.closest(boxes) ?? e.parentElement!);
     const lines = (e: Element) => {
       const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), out: DOMRect[] = [];
@@ -138,6 +138,15 @@ for (const lang of ['en', 'de'] as const) {
     });
     await mode(page).toBe('shop');
     await check(page, 'shop-offers', offers * 2);
+    // The mouse on the picture itself: that lets it through to what is explained
+    for (const [what, name] of [['.row [data-info^="weapon:katana"]', 'weapon'], ['.row [data-info^="item:vest"]', 'item'], ['.load [data-info^="ability"]', 'ability']] as const) {
+      const r = (await page.locator('.col').first().locator(what).first().locator('.icon').first().boundingBox())!;
+      await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 3 });
+      await expect(page.locator('#info header .icon')).toBeVisible();
+      await check(page, `info-${name}`, offers * 2 + 1);
+      await page.mouse.move(5, 5);
+      await expect(page.locator('#info')).toBeHidden();
+    }
     for (const name of ['stats', 'round']) {
       for (const pad of [0, 1]) await press(page, pad, 8);
       await check(page, `shop-${name}`, 8);

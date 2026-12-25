@@ -2,6 +2,7 @@
 import { t } from './i18n';
 import type { Labels, MenuInput } from './input';
 import { icon } from './icons';
+import { about } from './info';
 import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
@@ -14,7 +15,7 @@ import { helps } from './sim/benefit';
 import { shieldStrength } from './sim/kits/shield';
 import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
-import { growing } from './values';
+import { growing, rangeOf } from './values';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -228,20 +229,25 @@ const weaponName = (w: { id: WeaponId; tier: number }) => `${t.weapons[w.id].nam
 const abilityName = (a: { id: AbilityId; tier: number }) => `${t.abilities[a.id].name} ${roman(a.tier)}`;
 
 function loadout(p: Player, l: Labels): string {
-  const cell = (label: string, picture: string, what: string) => `<div>${key(label)}<em>${picture}</em><span>${what}</span></div>`;
-  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), weaponName(w))).join('')}${
-    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), abilityName(a))).join('')}</div>`;
+  // A long name is cut off, its tier never
+  const cell = (label: string, picture: string, what: string, tier: number, info: string) => `<div${info}>${key(label)}<em>${picture}</em><span>${what}</span>&nbsp;${roman(tier)}</div>`;
+  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), t.weapons[w.id].name, w.tier, about('weapon', w.id, p.id, w.tier))).join('')}${
+    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), t.abilities[a.id].name, a.tier, about('ability', a.id, p.id, a.tier))).join('')}</div>`;
 }
 
 // ── Offers ─────────────────────────────────────────────────────────
 
-interface Card { icon: string; name: string; tag: string; desc: string }
+/** Between two values. A line never starts with it. */
+const DOT = '&nbsp;· ';
+
+/** info: marks icon and name for the info box */
+interface Card { icon: string; name: string; tag: string; desc: string; info?: string }
 
 function offer(o: Offer, p: Player, v: View, r: number): string {
-  const c = card(o, p), selected = r === v.row && !p.ready;
+  const c = card(o, p), { info = '' } = c, selected = r === v.row && !p.ready;
   const useless = !o.sold && !helps(p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
-  return `<div class="${cls}" data-row="${r}"><em>${c.icon}</em><div><b>${c.name}</b><small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : coins(o.price)}</strong></div>`;
+  return `<div class="${cls}" data-row="${r}"><em${info}>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : coins(o.price)}</strong><b${info}>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
 }
 
 const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
@@ -265,7 +271,7 @@ function card(o: Offer, p: Player): Card {
   switch (o.kind) {
     case 'medkit': return { icon: icon('thing', 'medkit'), ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
-      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '),
+      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '), info: about('item', o.id, p.id),
     };
     case 'weapon': return weaponCard(o.id, o.rarity, p);
     case 'ability': return abilityCard(o.id, o.rarity, p);
@@ -279,19 +285,19 @@ const upgrade = (own: unknown) => (own ? `<span class="pos">${t.shop.upgrade}</s
 
 function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const d = weapon(id), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
-  const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name;
-  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
+  const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name, info = about('weapon', id, p.id, tier);
+  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
   const damage = `${num(d.damage * weaponTierFactor(tier), d.damage < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
-  const ammo = d.feed ? ` · ${feedText(d)}` : '';
+  const ammo = d.feed ? `${DOT}${feedText(d)}` : '';
   return {
-    icon: icon('weapon', id), name, tag,
+    icon: icon('weapon', id), name, tag, info,
     desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
   };
 }
 
 /** What using it does to the own feet: its weight, and the recoil where it is strong */
 const handlingText = (d: WeaponDef) =>
-  `${d.move < 1 ? ` · ${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? ` · ${t.shop.kicks}` : ''}`;
+  `${d.move < 1 ? `${DOT}${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? `${DOT}${t.shop.kicks}` : ''}`;
 
 /** A shield is not measured in damage per second but in what it keeps away */
 function shieldText(id: WeaponId, tier: number, stats: Stats): string {
@@ -302,8 +308,8 @@ function shieldText(id: WeaponId, tier: number, stats: Stats): string {
 function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
-    icon: icon('ability', id), name: abilityName({ id, tier }), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}: ${v.at(tier)}`)].join(' · ')}</span>`,
+    icon: icon('ability', id), name: abilityName({ id, tier }), info: about('ability', id, p.id, tier), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
+    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
   };
 }
 
@@ -336,7 +342,7 @@ function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
     return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
   }
   const now = weaponPower(old.id, old.tier, p.stats).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats).dps;
-  const from = weaponAt(old.id, old.tier).range ?? 0, to = weaponAt(id, nextTier(own, MAX_WEAPON_TIER)).range ?? 0;
+  const from = rangeOf(old.id, old.tier), to = rangeOf(id, nextTier(own, MAX_WEAPON_TIER));
   return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now)
     + (to === from ? '' : changeLine(t.catalogue.values.range, num(from, 0), num(to, 0), to > from));
 }
@@ -354,20 +360,21 @@ function abilityChange(id: AbilityId, p: Player): string {
 // ── Own stats ──────────────────────────────────────────────────────
 
 function statLines(sim: Sim, p: Player): string[] {
-  const line = (title: string, value: string, why: string, cls = '') => `<div class="top"><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
+  const line = (info: string, title: string, value: string, why: string, cls = '') => `<div class="top"${info}><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
   const { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
-  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => `<span class="named">${icon('item', id)}${t.items[id]}${n > 1 ? ` ×${n}` : ''}</span>`);
+  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, about('item', id, p.id)));
   const weapons = p.weapons.map((w) => {
-    if (weapon(w.id).kind === 'shield') return line(named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(w.id, w.tier, p.stats)}.`);
+    const info = about('weapon', w.id, p.id, w.tier);
+    if (weapon(w.id).kind === 'shield') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(w.id, w.tier, p.stats)}.`);
     const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats);
-    return line(named(icon('weapon', w.id), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
+    return line(info, named(icon('weapon', w.id), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
   });
   return [
-    line(named(icon('passive', passive), t.passives[passive].name), '', t.passives[passive].desc),
-    ...used.map((k) => line(t.stats[k], statValue(t, k, p.stats[k]), explain(t, k, p, sim.wave), p.stats[k] < 0 ? 'neg' : '')),
+    line(about('passive', passive), named(icon('passive', passive), t.passives[passive].name), '', t.passives[passive].desc),
+    ...used.map((k) => line(about('stat', k, p.id), t.stats[k], statValue(t, k, p.stats[k]), explain(t, k, p, sim.wave), p.stats[k] < 0 ? 'neg' : '')),
     ...weapons,
     ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
-    ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => t.stats[k]).join(', ')}</p>`] : []),
+    ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => `<span${about('stat', k, p.id)}>${t.stats[k]}</span>`).join(', ')}</p>`] : []),
   ];
 }
 
@@ -377,9 +384,9 @@ const EXTRA_ICONS = { thorns: icon('item', 'cactus'), barrel: icon('thing', 'bar
 const isWeapon = (s: Source): s is WeaponId => Object.hasOwn(WEAPONS, s);
 const isAbility = (s: Source): s is AbilityId => Object.hasOwn(ABILITIES, s);
 
-function sourceName(s: Source): string {
-  if (isWeapon(s)) return named(icon('weapon', s), t.weapons[s].name);
-  if (isAbility(s)) return named(icon('ability', s), t.abilities[s].name);
+function sourceName(s: Source, pid: number): string {
+  if (isWeapon(s)) return named(icon('weapon', s), t.weapons[s].name, about('weapon', s, pid));
+  if (isAbility(s)) return named(icon('ability', s), t.abilities[s].name, about('ability', s, pid));
   return named(EXTRA_ICONS[s], t.tally.sources[s]);
 }
 
@@ -400,14 +407,14 @@ function roundLines(sim: Sim, p: Player, v: View): string[] {
   return [
     `<div class="scope">${scope('wave', `${icon('ui', 'left')} ${t.tally.wave(sim.wave)}`, !v.run)}${scope('run', `${t.tally.run} ${icon('ui', 'right')}`, v.run)}</div>
     <div class="big">${big(num(sum, 0), t.tally.damage)}${big(num(kills, 0), t.tally.kills)}${big(num(s.alive ? sum / s.alive : 0), t.tally.dps)}</div>${rows.length ? '' : `<p>${t.tally.nothing}</p>`}`,
-    ...rows.map(([id, r]) => sourceLine(id, r, sum ? r.damage / sum : 0, r.damage / most)),
+    ...rows.map(([id, r]) => sourceLine(p.id, id, r, sum ? r.damage / sum : 0, r.damage / most)),
     facts(s),
   ];
 }
 
-function sourceLine(id: Source, r: SourceTally, share: number, bar: number): string {
+function sourceLine(pid: number, id: Source, r: SourceTally, share: number, bar: number): string {
   const more = [t.tally.killed(num(r.kills, 0)), r.uses && usesOf(id, num(r.uses, 0)), r.tries && !isShield(id) && t.tally.hitRate(percent(t, (r.hits / r.tries) * 100)), isShield(id) && r.hits && t.tally.blocked(num(r.hits, 0))].filter(Boolean).join(' · ');
-  return `<div class="top"><b>${sourceName(id)}</b><strong>${num(r.damage, 0)}</strong><u>${percent(t, share * 100)}</u></div>
+  return `<div class="top"><b>${sourceName(id, pid)}</b><strong>${num(r.damage, 0)}</strong><u>${percent(t, share * 100)}</u></div>
     <div class="share"><i style="width:${(bar * 100).toFixed(1)}%"></i></div><p>${more}</p>`;
 }
 
