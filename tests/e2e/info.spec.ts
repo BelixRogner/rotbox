@@ -105,7 +105,6 @@ test('shop: items, stats and own abilities, and the box survives a rebuilt colum
 test('shop: every spot of an offer opens the box, also with a mouse that keeps moving, and the next one follows at once', async ({ page }) => {
   await open(page, '/?seed=5');
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await page.evaluate(() => (window as any).__ROTBOX__.sim.openShop());
   await mode(page).toBe('shop');
