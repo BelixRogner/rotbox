@@ -3,11 +3,12 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, type ItemId, type Stats,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, type ItemId, type Stats, type UnitKind,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player } from './sim';
+import type { Corpse } from './corpses';
 import type { Unit, Zone } from './units';
 
 /** Raise it only when old saves can no longer be read. */
@@ -22,7 +23,7 @@ export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', '
 export function saveSim(sim: Sim) {
   const rows = <K extends (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number]>(names: readonly K[], n: number) =>
     Object.fromEntries(names.map((k) => [k, Array.from(sim[k].subarray(0, n))])) as Record<K, number[]>;
-  const { phase, wave, tick, time, god, friendlyFire, toSpawn, players, shots, grenades, units, zones, barrels, coins } = sim;
+  const { phase, wave, tick, time, god, friendlyFire, toSpawn, players, shots, grenades, units, zones, corpses, barrels, coins } = sim;
   const { solid, props, lamps, dist } = sim.map;
   return {
     version: SAVE_VERSION,
@@ -32,7 +33,7 @@ export function saveSim(sim: Sim) {
     phase, wave, tick, time, god, friendlyFire, toSpawn,
     ...sim.internals,
     map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
-    players, shots, grenades, units, zones, barrels, coins,
+    players, shots, grenades, units, zones, corpses, barrels, coins,
     zombies: rows(ZOMBIE_ARRAYS, sim.zn),    bullets: rows(BULLET_ARRAYS, sim.bn),
     bulletHits: Array.from(sim.bulletHits.subarray(0, sim.bn * 4)),
   };
@@ -76,6 +77,8 @@ const shape = <T>(fields: Shape<T>): Check<T> => (v) => {
 };
 const id = <T extends object>(table: T): Check<keyof T & string> => (v) => (check(typeof v === 'string' && Object.hasOwn(table, v)), v as keyof T & string);
 const pair = <T>(item: Check<T>): Check<[T, T]> => (v) => list(item, 2, 2)(v) as [T, T];
+/** Raise Dead used to bring skeletons */
+const unitKind: Check<UnitKind> = (v) => (v === 'skeleton' ? 'risenWalker' : id(UNITS)(v));
 /** A tier above the current maximum can only come from older balancing. */
 const gear = <T extends object>(table: T, maxTier: number) => shape<{ id: keyof T & string; tier: number }>({ id: id(table), tier: (v) => Math.min(maxTier, int(1)(v)) });
 
@@ -160,8 +163,9 @@ function read(data: unknown): Sim {
   sim.shots = list(shape<EnemyShot>({ ...moving, id: int(1), life: num, damage: num }))(o.shots);
   sim.grenades = list(shape<Grenade>({ ...moving, t: num, power: num, owner }))(o.grenades);
   // Older saves have turrets instead, which only lasted for seconds
-  sim.units = list(shape<Unit>({ ...pos, px: num, py: num, id: int(1), kind: id(UNITS), owner, face: num, hp: num, max: num, life: num, cd: num, power: num, state: maybe(num), aim: maybe(num) }))(o.units ?? []);
+  sim.units = list(shape<Unit>({ ...pos, px: num, py: num, id: int(1), kind: unitKind, owner, face: num, hp: num, max: num, life: num, cd: num, power: num, state: maybe(num), aim: maybe(num) }))(o.units ?? []);
   sim.zones = list(shape<Zone>({ ...pos, kind: id(ZONES), owner, r: num, life: num, power: num }))(o.zones ?? []);
+  sim.corpses = list(shape<Corpse>({ ...pos, type: int(0, ZOMBIES.length - 1), age: num }))(o.corpses ?? []);
   sim.barrels = list(shape<Barrel>({ ...pos, hp: num, ...credit }))(o.barrels);
   sim.coins = list(shape<Coin>({ ...moving, id: int(1), value: num, age: num, pull: bool }))(o.coins);
 

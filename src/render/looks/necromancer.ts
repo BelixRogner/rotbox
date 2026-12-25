@@ -1,5 +1,6 @@
-import { RAISE, SOULS, UNITS, ghost, wraithSeconds } from '../../sim/content';
-import type { Player } from '../../sim/sim';
+import { RAISE, RISEN, SOULS, UNITS, ghost, raiseReach, raiseWindow, wraithSeconds } from '../../sim/content';
+import { rising } from '../../sim/corpses';
+import { TICK, abilityWait, type Player, type Sim } from '../../sim/sim';
 import type { Unit } from '../../sim/units';
 import { circle, rr, shade, type Ctx } from '../draw';
 import type { PlayerView, Renderer } from '../renderer';
@@ -27,13 +28,6 @@ function skull(g: Ctx, x: number, y: number, r: number): void {
   circle(g, x, y, r, '#f4eedc', 1.3);
   rr(g, x + r * 0.5, y - r * 0.55, r * 0.8, r * 1.1, r * 0.25, '#e3dcc4', '#17140f', 1);
   for (const s of [-1, 1]) circle(g, x + r * 0.45, y + s * r * 0.4, r * 0.27, '#12201a');
-}
-function skeletonArt(g: Ctx): void {
-  for (const s of [-1, 1]) { bone(g, -5, s * 4, -9, s * 6); bone(g, 0, s * 9, 7, s * 11); bone(g, 7, s * 11, 14, s * 7, 2.2); circle(g, 14.5, s * 7, 2, '#efe8d3', 1); }
-  bone(g, -9, 0, 3, 0, 3);
-  for (const x of [-4.5, -0.5, 3]) bone(g, x, -7 - x * 0.2, x, 7 + x * 0.2, 2);
-  bone(g, 1, -10, 1, 10, 2.4);
-  skull(g, 3, 0, 6.2);
 }
 function colossusArt(g: Ctx): void {
   for (const s of [-1, 1]) {
@@ -100,26 +94,43 @@ function burst(r: Renderer, x: number, y: number, n: number, speed: number): voi
   }
 }
 
+/** Zombies in the colour of soul fire, the boss as a heap of bones */
+const RAISED = 0x74ffb4, CLIMB = Math.round(RAISE.rise / TICK), COLOSSUS = 5;
+const bodyOf = (r: Renderer, type: number, step: number) => (type === COLOSSUS ? r.atlas.extra.colossus! : r.atlas.zombies[type]![step & 3]!);
+
 function raisedUnit(r: Renderer, u: Unit, x: number, y: number): void {
-  const big = u.kind === 'colossus', size = big ? 1.7 : 1, age = UNITS[u.kind].life - u.life, A = r.atlas;
-  const art = big ? A.extra.colossus! : A.extra.skeleton!;
-  if (age < RAISE.rise) {
-    // A hole in the ground, green light from below, and the bones turn their way up
-    const k = Math.max(0, age / RAISE.rise), up = 0.3 + 0.7 * k;
+  const type = RISEN.indexOf(u.kind), bones = type === COLOSSUS, size = UNITS[u.kind].radius / 13, A = r.atlas, tint = bones ? 0xffffff : RAISED;
+  if (u.state) {
+    // A hole in the ground, green light from below, and the body turns its way up
+    const k = 1 - u.state / CLIMB, up = 0.3 + 0.7 * k;
     r.things.put(A.extra.grave!, x, y, u.id, size * Math.min(1, k * 3));
     r.glow.put(A.glow, x, y, 0, size * (1 - k * 0.6), size * (1 - k * 0.6), SOUL, 0.7);
-    r.zombies.put(art, x + rand(-1.5, 1.5), y + rand(-1.5, 1.5), u.face + (1 - k) * 2.2, up, up, 0xffffff, Math.min(1, k * 2.5));
+    r.zombies.put(bodyOf(r, type, 0), x + rand(-1.5, 1.5), y + rand(-1.5, 1.5), u.face + (1 - k) * 2.2, up, up, tint, Math.min(1, k * 2.5));
     if (Math.random() < 0.5) r.emit({ x: x + rand(-12, 12) * size, y: y + rand(-12, 12) * size, vx: rand(-70, 70), vy: rand(-110, 20), life: rand(0.25, 0.5), size: rand(0.4, 0.9), tint: 0x6b5236 });
     return;
   }
-  const walking = u.x !== u.px || u.y !== u.py, rot = u.face + (walking ? Math.sin(r.time * 11 + u.id * 2) * 0.16 : 0);
-  // Flickers shortly before it falls apart
-  const alpha = u.life < 2.5 && r.time % 0.25 < 0.1 ? 0.4 : 1;
-  r.glow.put(A.ring, x, y, 0, 0.3 * size, 0.3 * size, SOUL, 0.35 * alpha);
-  r.zombies.put(art, x, y, rot, 1, 1, 0xffffff, alpha);
-  const cx = Math.cos(rot), cy = Math.sin(rot), ahead = big ? 11.5 : 5.8, apart = big ? 3.8 : 2.5;
-  for (const s of [-1, 1]) r.glow.put(A.glow, x + cx * ahead - cy * s * apart, y + cy * ahead + cx * s * apart, 0, 0.1 * size, 0.1 * size, SOUL, alpha);
+  const walking = u.x !== u.px || u.y !== u.py, rot = u.face + (walking ? Math.sin(r.time * 11 + u.id * 2) * 0.1 : 0);
+  // Flickers shortly before it crumbles
+  const alpha = u.life < 1.5 && r.time % 0.25 < 0.1 ? 0.4 : 1, body = bodyOf(r, type, walking ? Math.floor(r.time * 9 + u.id) : 0);
+  r.glow.put(A.ring, x, y, 0, 0.32 * size, 0.32 * size, SOUL, 0.28 * alpha);
+  r.zombies.put(body, x, y, rot, 1, 1, tint, alpha);
+  // The same once more as light: it burns from the inside
+  if (!bones) r.glow.put(body, x, y, rot, 1.04, 1.04, SOUL, (0.13 + 0.05 * Math.sin(r.time * 7 + u.id)) * alpha);
+  const cx = Math.cos(rot), cy = Math.sin(rot), ahead = bones ? 11.5 : 7 * size, apart = bones ? 3.8 : 3.4 * size;
+  for (const s of [-1, 1]) r.glow.put(A.glow, x + cx * ahead - cy * s * apart, y + cy * ahead + cx * s * apart, 0, 0.08 * size, 0.08 * size, PALE, 0.9 * alpha);
+  if (Math.random() < 0.12) r.emit({ tex: A.glow, x: x + rand(-9, 9) * size, y: y + rand(-9, 9) * size, vy: rand(-55, -25), life: rand(0.3, 0.6), size: rand(0.1, 0.2), tint: SOUL, glow: true, drag: 1 });
   r.lights.put(A.glow, x, y, 0, 1.6 * size, 1.6 * size, SOUL, 0.35);
+}
+
+/** What the key would bring back glows faintly where it fell, only for whoever can do it */
+function restless(r: Renderer, sim: Sim, p: Player): void {
+  if (!r.isOwn(p)) return;
+  const { tier } = p.abilities[1], ready = abilityWait(p, 1) <= 0 ? 1 : 0.35;
+  for (const c of rising(sim, p)) {
+    const left = Math.min(1, (raiseWindow(tier) - c.age) * 1.5, c.age * 4), beat = 0.8 + 0.2 * Math.sin(r.time * 4 + c.x), size = UNITS[RISEN[c.type]!].radius / 13;
+    r.glow.put(bodyOf(r, c.type, 1), c.x, c.y, c.x + c.y, 1, 1, SOUL, 0.42 * left * beat * ready);
+    r.glow.put(r.atlas.glow, c.x, c.y, 0, 0.55 * size, 0.55 * size, SOUL, 0.3 * left * beat * ready);
+  }
 }
 
 /** Bones fly apart and stay lying */
@@ -165,7 +176,6 @@ export const necromancer: Look = {
     },
   },
   textures: {
-    skeleton: [40, 34, (g) => { g.translate(-2, 0); skeletonArt(g); }],
     colossus: [64, 60, (g) => { g.translate(-3, 0); colossusArt(g); }],
     skullbit: [16, 16, (g) => skull(g, -1, 0, 5)],
     grave: [44, 44, (g) => {
@@ -175,16 +185,17 @@ export const necromancer: Look = {
     // Narrow where it hangs on the right, torn at the free end
     necroTail: [28, 14, (g) => shape(g, [13, -3.5, 4, -6.3, -13, -6, -8, -2, -13, 0.5, -7, 2.5, -12, 6.3, 4, 6.3, 13, 3.5], '#3d2860', '#8a68b8', 1.4)],
   },
-  units: { skeleton: raisedUnit, colossus: raisedUnit },
-  broken: {
-    skeleton: (r, e) => collapse(r, e.x, e.y, 1),
-    colossus: (r, e) => { collapse(r, e.x, e.y, 2.6); r.shake = Math.min(14, r.shake + 4); },
-  },
+  units: Object.fromEntries(RISEN.map((kind) => [kind, raisedUnit])),
+  broken: Object.fromEntries(RISEN.map((kind) => {
+    const size = UNITS[kind].radius / 13;
+    return [kind, (r: Renderer, e: { x: number; y: number }) => { collapse(r, e.x, e.y, size); if (size > 1.5) r.shake = Math.min(14, r.shake + 3); }];
+  })),
   abilities: {
-    raise: (r, e) => {
+    raise: (r, e, p) => {
+      const reach = raiseReach(p.abilities[1].tier) / 57; // the ring is that wide at size 1
       r.shake = Math.min(14, r.shake + 5);
       r.light(e.x, e.y, 460, SOUL, 0.7);
-      r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.45, size: 0.2, grow: 4.4, tint: SOUL, glow: true });
+      r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.45, size: 0.2, grow: (reach - 0.2) / 0.45, tint: SOUL, glow: true });
       r.emit({ tex: r.atlas.glow, x: e.x, y: e.y, life: 0.35, size: 2, tint: SOUL, glow: true, alpha: 0.7 });
       burst(r, e.x, e.y, 22, 420);
     },
@@ -211,6 +222,7 @@ export const necromancer: Look = {
   },
   bullets: {
     wand: (r, x, y, a) => bolt(r, x, y, a, 0.8),
+    raise: (r, x, y, a) => bolt(r, x, y, a, 0.8), // a raised spitter
     skullstaff: (r, x, y, a) => { bolt(r, x, y, a, 1.35); r.fxBatch.put(r.atlas.extra.skullbit!, x, y, a, 1.15, 1.15, 0xbfffd8); },
     soulstorm: (r, x, y, a) => bolt(r, x + Math.cos(a + 1.57) * Math.sin(r.time * 18 + a * 9) * 2.5, y + Math.sin(a + 1.57) * Math.sin(r.time * 18 + a * 9) * 2.5, a, 1),
   },
@@ -224,7 +236,8 @@ export const necromancer: Look = {
     if (s.had < SOULS.max && s.fly.length < 12) s.fly.push({ x: e.x, y: e.y, t: 0, bend: rand(-45, 45) });
   },
   // Half transparent and green as a wraith, with a ring that shrinks as the time runs out
-  every: (r, _sim, p, v, x, y, dt) => {
+  every: (r, sim, p, v, x, y, dt) => {
+    restless(r, sim, p);
     const was = ghosts.get(p);
     if (!ghost(p)) {
       if (was === undefined) return;

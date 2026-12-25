@@ -3,7 +3,7 @@
  * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
  */
 import {
-  BASE_STATS, SOULS, byTier, reviveHealth, reviveSeconds, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
+  BASE_STATS, byTier, raiseMost, raiseReach, raiseWindow, reviveHealth, reviveSeconds, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
   type AbilityId, type CharacterId, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
@@ -48,6 +48,8 @@ export interface Effect {
   revive: number; revived: number; mends: number;
   /** Uses that can be saved up, if more than one */
   stock: number;
+  /** Raising: seconds that the dead may have been dead */
+  window: number;
 }
 
 /** The trail of the fire dash is laid by its character */
@@ -57,7 +59,8 @@ const LONGEST = 40 / TICK;
 function start(id: AbilityId, tier: number): Arena & { button: number } {
   const slot = abilitySlot(id), a = arena(OWNER[id]);
   a.p.abilities[slot] = { id, tier };
-  a.p.souls = SOULS.max;
+  // As many of the dead as there can be, right at the feet
+  if (id === 'raise') for (let n = 0; n < raiseMost(tier); n++) a.sim.corpses.push({ x: a.p.x, y: a.p.y, type: Z_WALKER, age: 0 });
   return { ...a, button: slot ? BTN_ABILITY2 : BTN_ABILITY1 };
 }
 
@@ -124,18 +127,20 @@ function tryAbility(id: AbilityId, tier: number): Effect {
   const fighter = first && unit(first.kind);
   const effect: Effect = {
     distance: m.distance, invulnerable: m.invulnerable, speed: m.speed, attackSpeed: m.attackSpeed,
-    seconds: m.lasts || most(lying.map((z) => (z.def.stays ? 0 : z.life))) || (fighter?.becomes ? 0 : (fighter?.life ?? 0)),
+    seconds: m.lasts || most(lying.map((z) => (z.def.stays ? 0 : z.life))) || (first && fighter?.life && !fighter.becomes ? first.life + TICK : 0),
     armor: most(zones.map((z) => z.def.armor ?? 0)), slow: most(zones.map((z) => z.def.slow)),
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
     count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
-    revive: 0, revived: 0, mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0,
+    revive: 0, revived: 0, mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, window: 0,
   };
   return { ...effect, ...SPECIAL[id]?.(tier, power) };
 }
 
 /** What cannot be seen from the outside, straight from the numbers the simulation uses */
 const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partial<Effect>>> = {
+  // Its reach is where the dead lie, not how far they go
+  raise: (tier) => ({ radius: raiseReach(tier), window: raiseWindow(tier), range: 0 }),
   storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
   bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
   medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),

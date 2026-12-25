@@ -15,8 +15,9 @@ import type { BotSkill } from './bot';
 import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, SOURCES, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
-import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS } from './kits';
+import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS, KIT_USABLE } from './kits';
 import { plan } from './kits/builder';
+import { bury, stepCorpses, type Corpse } from './corpses';
 import { addUnit, baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, lurer, zoneArmor, type Unit, type Zone } from './units';
 import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
 
@@ -289,6 +290,8 @@ export class Sim {
   grenades: Grenade[] = [];
   units: Unit[] = [];
   zones: Zone[] = [];
+  /** Where zombies died a moment ago, see corpses.ts. On clients only what their own players could raise. */
+  corpses: Corpse[] = [];
   barrels: Barrel[] = [];
   coins: Coin[] = [];
   fuses: Fuse[] = [];
@@ -385,6 +388,7 @@ export class Sim {
     this.phaseT = 0;
     this.bossPending = isBossWave(this.wave);
     this.shots = [];
+    this.corpses = [];
     refitUnits(this);
     this.map.setBlocked(walls(this.units));
     for (const p of this.players) {
@@ -446,6 +450,7 @@ export class Sim {
     this.stepFuses();
     this.stepCoins();
     this.removeDead();
+    stepCorpses(this);
     if (this.lab) { labStep(this); return; }
 
     if (this.phase === 'wave') {
@@ -819,6 +824,7 @@ export class Sim {
     const { id, tier } = p.abilities[slot], pow = abilityPower(tier);
     // Nothing else during a dive roll or a ram or while invisible, and no other utility out of a dash
     if (abilityWait(p, slot) > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || (id !== 'dash' && !slot && p.dash > 0)) return false;
+    if (KIT_USABLE[id]?.(this, p) === false) return false;
     p.abilityCd[slot] += abilityCooldown(id, tier, p.stats.cooldown);
     this.countUse(p, SOURCE[id]);
     const cx = Math.cos(p.face), cy = Math.sin(p.face), { x, y } = p;
@@ -1264,6 +1270,7 @@ export class Sim {
     if (p) { p.kills++; this.reward(p); if (p.alive) KITS[p.char]?.kill?.(this, p, x, y); }
     for (const o of this.players) if (o.alive) KITS[o.char]?.reap?.(this, o, x, y);
     this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
+    bury(this, x, y, this.ztype[i]!);
     if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true, by: credit });
     const n = def.coins > 10 ? 15 : 1;
     for (let c = 0; c < n; c++) this.dropCoin(x, y, def.coins / n);

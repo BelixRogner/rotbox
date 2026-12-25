@@ -19,4 +19,5 @@ export const KIT_LASTING = Object.values(KITS).flatMap((k) => (k.lasting ? [k.la
 /** Abilities that are not part of sim.ts */
 export const KIT_ABILITIES: Kit['abilities'] = Object.assign({}, ...Object.values(KITS).map((k) => k.abilities)) as Partial<Record<AbilityId, never>>;
 export const KIT_RECASTS: NonNullable<Kit['recasts']> = Object.assign({}, ...Object.values(KITS).map((k) => k.recasts)) as NonNullable<Kit['recasts']>;
+export const KIT_USABLE: NonNullable<Kit['usable']> = Object.assign({}, ...Object.values(KITS).map((k) => k.usable)) as NonNullable<Kit['usable']>;
 export const KIT_ENDS: NonNullable<Kit['ends']> = Object.assign({}, ...Object.values(KITS).map((k) => k.ends)) as NonNullable<Kit['ends']>;

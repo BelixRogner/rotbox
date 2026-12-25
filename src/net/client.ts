@@ -371,6 +371,8 @@ export class NetGame {
       return { ...u, x, y, px: x, py: y, face: n ? u.face + angleDiff(n.face, u.face) * f : u.face };
     });
     sim.zones = a.zones;
+    // Those of the newest state: whether the key does anything is predicted
+    sim.corpses = this.buffer.at(-1)!.corpses;
   }
 }
 

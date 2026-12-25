@@ -1,10 +1,11 @@
-import { byTier, MEDKIT_HEAL, medkitShare,
+import { byTier, MEDKIT_HEAL, medkitShare, raiseMost,
   BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
 import { KITS } from './kits';
 import { crowded, fallen, patient } from './kits/medic';
+import { rising } from './corpses';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
@@ -213,7 +214,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   }),
   clone: (s) => s.crowd >= 3 || (s.danger && s.crowd >= 1),
   trap: (s) => s.crowd >= 3,
-  raise: (s) => s.around >= 3 && (s.p.souls >= 3 || s.crowd >= 2 || s.boss || s.health < 0.5),
+  // Worth it with enough of the dead around, earlier when it gets tight
+  raise: (s) => { const n = rising(s.sim, s.p).length; return n > 0 && s.around >= 2 && (n >= Math.min(4, raiseMost(s.p.abilities[1].tier)) || s.crowd >= 3 || s.boss || s.health < 0.5); },
   sic: (s) => !!s.target && s.target.d < DOG.range - 40,
   inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   // It costs health: worth it with a crowd, earlier when the health is missing

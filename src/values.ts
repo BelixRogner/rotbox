@@ -78,6 +78,7 @@ export function abilityValues(id: AbilityId): Value[] {
     first.health > 0 && abilityEffect(id, MAX_ABILITY_TIER).count > 1 && { label: v.count, at: (n) => whole(abilityEffect(id, n).count) },
     shown('health', v.health, whole),
     shown('seconds', v.duration, seconds),
+    shown('window', v.window, seconds),
     shown('heal', v.heal, share),
     shown('stun', v.stun, seconds),
     shown('radius', v.radius, whole),
