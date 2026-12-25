@@ -6,8 +6,8 @@ import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
-  Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, newcomer, priceScale, spawnWeight, waveBonus, waveCount, waveSpawnSeconds,
+  AMBUSH_SECONDS, BLINK, BOSS_RING, SEEK, WAVE, WRAITH, bossHealth, coinShare, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
@@ -1042,12 +1042,13 @@ export class Sim {
       }
   }
 
-  spawnZombie(type: number, x: number, y: number, rise = 0.8): void {
+  /** health: share of the usual health */
+  spawnZombie(type: number, x: number, y: number, rise = 0.8, health = 1): void {
     if (this.zn >= MAX_ZOMBIES) return;
     const d = ZOMBIES[type]!, i = this.zn++;
     this.zx[i] = this.zpx[i] = x; this.zy[i] = this.zpy[i] = y;
     this.zkx[i] = this.zky[i] = 0;
-    const hp = d.hp * zombieHpScale(this.wave) * (type === Z_BOSS ? 1 + 0.7 * (this.headcount - 1) : 1);
+    const hp = d.hp * health * zombieHpScale(this.wave) * (type === Z_BOSS ? 1 + WAVE.bossPerPlayer * (this.headcount - 1) : 1);
     this.zhp[i] = this.zmax[i] = hp;
     this.zspd[i] = d.speed * this.rng.range(0.85, 1.15) * (1 + Math.min(0.3, this.wave * 0.01));
     this.zrot[i] = this.rng.range(-3, 3);
@@ -1074,16 +1075,12 @@ export class Sim {
   }
 
   private rollType(): number {
-    let total = 0;
-    for (const z of ZOMBIES) if (this.wave >= z.from) total += z.weight;
-    let r = this.rng.next() * total;
-    for (let i = 0; i < ZOMBIES.length; i++) {
-      const z = ZOMBIES[i]!;
-      if (this.wave < z.from) continue;
-      r -= z.weight;
-      if (r <= 0) return i;
-    }
-    return 0;
+    const fresh = newcomer(this.wave, this.spawnTotal - this.toSpawn, this.spawnTotal);
+    if (fresh) return fresh;
+    const weights = ZOMBIES.map((_, i) => spawnWeight(i, this.wave));
+    let r = this.rng.next() * weights.reduce((sum, x) => sum + x, 0);
+    // A kind that does not come yet has no weight and is never drawn
+    return Math.max(0, weights.findIndex((x) => x > 0 && (r -= x) <= 0));
   }
 
   private spawnStep(): void {
@@ -1092,7 +1089,7 @@ export class Sim {
     if (calm && this.phaseT >= furyStart(this.wave)) this.events.push({ t: 'fury' });
     if (this.bossPending && this.phaseT > 4) {
       const at = this.spawnPoint(380);
-      if (at) { this.bossPending = false; this.spawnZombie(Z_BOSS, at.x, at.y, 1.6); }
+      if (at) { this.bossPending = false; this.spawnZombie(Z_BOSS, at.x, at.y, 1.6, bossHealth(this.wave)); }
     }
     if (this.toSpawn <= 0) return;
     // Waves ebb and flow; an empty field gets reinforcements faster
@@ -1163,7 +1160,9 @@ export class Sim {
           const w = Math.sin(this.time * 5 + this.zid[i]!) * 0.7, nx = dx - dy * w, ny = dy + dx * w, l = Math.hypot(nx, ny);
           dx = nx / l; dy = ny / l;
         } else if (type === Z_SPITTER && zlos[i]) {
-          if (td < 210) { dx = -dx; dy = -dy; sp *= 0.8; } else if (td < 300) sp = 0;
+          // The more furious, the closer they come: otherwise the last one could keep away from short weapons forever
+          const shy = 1 - fury;
+          if (td < 210 * shy) { dx = -dx; dy = -dy; sp *= 0.8; } else if (td < 300 * shy) sp = 0;
           if (zcd[i]! <= 0 && td < 460) {
             zcd[i] = this.rng.range(2, 3);
             this.spit(x, y, Math.atan2(tp.y - y, tp.x - x), 255, def.damage * dmgScale);
@@ -1188,7 +1187,7 @@ export class Sim {
                 if (type === Z_BOSS) {
                   // The boss ends every charge with a ring of acid that leaves gaps
                   const off = this.rng.next() * 6;
-                  for (let n = 0; n < 14; n++) this.spit(x, y, off + (n / 14) * Math.PI * 2, 210, 12 * dmgScale);
+                  for (let n = 0; n < BOSS_RING.shots; n++) this.spit(x, y, off + (n / BOSS_RING.shots) * Math.PI * 2, BOSS_RING.speed, BOSS_RING.damage * dmgScale);
                 }
               }
             }
@@ -1279,8 +1278,8 @@ export class Sim {
     this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
     bury(this, x, y, this.ztype[i]!);
     if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true, by: credit });
-    const n = def.coins > 10 ? 15 : 1;
-    for (let c = 0; c < n; c++) this.dropCoin(x, y, def.coins / n);
+    const n = def.coins > 10 ? 15 : 1, value = def.coins * coinShare(this.headcount);
+    for (let c = 0; c < n; c++) this.dropCoin(x, y, value / n);
   }
 
   /** Passive effects of a kill */

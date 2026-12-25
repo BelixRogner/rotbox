@@ -12,6 +12,7 @@
 import { Bots, type BotSkill } from '../../src/sim/bot';
 import * as content from '../../src/sim/content';
 import { Sim } from '../../src/sim/sim';
+import { applyChanges, arg, listed } from './options';
 
 const MAX_WAVE = 25;
 interface Run { seed: number; wave: number; kills: number; minutes: number; uses: [number, number]; gear: string }
@@ -30,17 +31,6 @@ function play(char: content.CharacterId, skill: BotSkill, seed: number): Run {
   return { seed, wave: sim.wave, kills: p.kills, minutes: sim.time / 60, uses, gear: [...[...p.weapons, ...p.abilities].map((g) => `${g.id}${g.tier}`), ...items].join(' ') };
 }
 
-const arg = (name: string, fallback: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]!; };
-const listed = <T extends string>(name: string, all: T[]) => { const want = arg(name, '').split(',').filter(Boolean); return want.length ? all.filter((x) => want.includes(x)) : all; };
-
-/** CHARACTERS.tank.stats.maxHp=40 */
-function change(text: string): void {
-  const [path, value] = text.split('=') as [string, string], keys = path.split('.'), last = keys.pop()!;
-  const at = keys.reduce<any>((o, k) => o?.[k], content);
-  if (!at || keys.length < 1) throw new Error(`No such number: ${path}`);
-  at[last] = Number(value);
-}
-
 function report(char: string, skill: string, runs: Run[]): void {
   if (process.argv.includes('--json')) { console.log(JSON.stringify({ char, skill, runs })); return; }
   const w = runs.map((r) => r.wave).sort((a, b) => a - b), n = w.length;
@@ -51,7 +41,7 @@ function report(char: string, skill: string, runs: Run[]): void {
     `kills ${mean((r) => r.kills).toFixed(0)}`, `uses/min ${[0, 1].map((i) => (mean((r) => r.uses[i]!) / mean((r) => r.minutes)).toFixed(1)).join(' ')}`].join('  '));
 }
 
-arg('set', '').split(',').filter(Boolean).forEach(change);
+applyChanges();
 const seeds = Number(arg('seeds', '48')), first = Number(arg('first', '1000'));
 for (const skill of listed('skills', Object.keys(content.BOT_SKILLS) as BotSkill[]))
   for (const char of listed('chars', Object.keys(content.CHARACTERS) as content.CharacterId[]))
