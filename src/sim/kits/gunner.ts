@@ -1,6 +1,51 @@
-/** Gunner: see CHARACTERS in content.ts */
+/** Gunner: two guns at once (see akimbo in sim.ts), a dive roll that loads them and the bullet storm */
+import { AKIMBO, MIN_COOLDOWN, STORM, abilityPower, attackRate, capacity, weapon, weaponAt } from '../content';
+import { SOURCE } from '../tally';
+import { TICK, type Player, type Sim } from '../sim';
 import type { Kit } from './types';
 
+const SLOTS = [0, 1] as const;
+/** What somebody without any gun storms with */
+const SIDEARM = { id: 'pistol', tier: 1 } as const;
+
+/** Where the storm points right now. It only depends on the time left, so that the prediction turns the same way. */
+export const stormAngle = (p: Player) => p.storm * STORM.turn;
+
+/** Every ranged weapon fires on its own, the second one the opposite way. A single one fires both ways. */
+function storm(sim: Sim, p: Player): void {
+  if (p.storm <= 0) return;
+  p.storm = Math.max(0, p.storm - TICK);
+  const power = abilityPower(p.abilities.find((a) => a.id === 'storm')?.tier ?? 1), a = stormAngle(p);
+  const ranged = SLOTS.filter((s) => weapon(p.weapons[s].id).kind === 'ranged');
+  const guns = ranged.length ? ranged.map((s) => ({ slot: s, gun: p.weapons[s] })) : [{ slot: 0 as const, gun: SIDEARM }];
+  guns.forEach(({ slot, gun }, n) => {
+    if (p.weaponCd[slot] > 0) return;
+    const cd = Math.max(MIN_COOLDOWN, (weaponAt(gun.id, gun.tier).cooldown * STORM.rate) / attackRate(p.stats.attackSpeed));
+    p.weaponCd[slot] = Math.max(p.weaponCd[slot], -TICK) + cd;
+    const ways = guns.length > 1 ? [n * Math.PI] : [0, Math.PI];
+    for (const turned of ways) sim.attack(p, slot, { gun, angle: a + turned, boost: power, source: SOURCE.storm });
+  });
+  p.using = 0.12;
+}
+
 export const gunner: Kit = {
-  abilities: {},
+  akimbo: true,
+  abilities: {
+    // Comes out of it with both guns full
+    storm: (sim, p, tier) => {
+      p.storm = STORM.seconds + STORM.perTier * (tier - 1);
+      p.weaponCd = [0, 0];
+      sim.fillWeapons(p);
+    },
+  },
+  lasting: storm,
+  used(sim, p, id, tier) {
+    if (id !== 'roll' || p.stats.endless > 0) return;
+    for (const slot of SLOTS) {
+      const gun = p.weapons[slot].id, size = capacity(gun);
+      if (p.ammo[slot] >= size) continue;
+      p.ammo[slot] = Math.min(size, p.ammo[slot] + Math.ceil(size * (AKIMBO.roll + AKIMBO.rollPerTier * (tier - 1))));
+      sim.events.push({ t: 'reloaded', player: p.id, weapon: gun });
+    }
+  },
 };

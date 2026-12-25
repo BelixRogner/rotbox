@@ -14,7 +14,7 @@ const usesAmmo = (p: Player) => p.stats.endless <= 0 && canCarry(p, (d) => !!d.f
 const HELPS: Partial<Record<keyof Stats, (p: Player) => boolean>> = {
   ranged: (p) => knows(p, 'turret') || canCarry(p, (d) => d.kind === 'ranged'),
   melee: (p) => knows(p, 'knives', 'ram') || canCarry(p, (d) => d.kind === 'melee'),
-  pierce: (p) => canCarry(p, (d) => d.kind === 'ranged' && !d.flame && !d.blast),
+  pierce: (p) => canCarry(p, (d) => d.kind === 'ranged' && !d.flame && !d.blast && d.pierce! < 90),
   endless: usesAmmo,
   refund: (p) => usesAmmo(p) && p.stats.refund < 100,
   crit: (p) => p.stats.crit < 100,

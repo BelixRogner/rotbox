@@ -60,7 +60,8 @@ describe('Lab', () => {
           const s = arena();
           giveWeapon(s, 0, 0, id, tier);
           target(s, type);
-          run(s, 40, { ...idle, buttons: BTN_PRIMARY });
+          run(s, 50, { ...idle, buttons: BTN_PRIMARY });
+          run(s, 30); // a bow shoots on release
           expect(s.lab!.damage, `${id} ${tier} against ${type}`).toBeGreaterThan(0);
         }
   });

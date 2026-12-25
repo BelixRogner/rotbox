@@ -19,6 +19,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
+- The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
 
 ### Characters
 
@@ -27,9 +28,11 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | All-Rounder | Dash | Grenade | Haggler: more coins |
 | Acrobat | Dive Roll | Grenade | Nimble: avoids some hits |
 | Bulldozer | Ram: knock over everything in the way | Shockwave | Spikes: whoever bites gets hurt |
-| Gunner | Dive Roll | Adrenaline | Scavenger: kills bring back ammunition |
+| Gunner | Dive Roll, which also loads both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
-| Ninja | Vanish: unseen, but cannot attack | Throwing Knives | Ambush: double damage after showing up again |
+| Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage after showing up again, blades hit harder from behind |
+| Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul | Souls: deaths nearby give souls |
+| Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
 
 The shop sells other utilities and specials, and items that add passive effects.
 
@@ -48,7 +51,7 @@ Keyboard 1 can also use J, K, L and I. These are the defaults: every key and but
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
 
-The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
+The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best. A showcase at the left (`B`) presents characters, weapons, abilities and items with pictures: one click tries them, ready-made scenes put fitting enemies there, a demo lets the computer play, and thumbs and notes can be copied as text.
 
 ## Playing online
 
