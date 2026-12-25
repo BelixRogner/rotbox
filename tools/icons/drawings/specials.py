@@ -1,7 +1,7 @@
 """Abilities: specials"""
 import math
 
-from kit import Icon, blob, box, ell, polar, poly, star, tube, icon
+from kit import HEART, Icon, blob, box, ell, polar, poly, star, tube, icon
 
 
 @icon('ability-turret')
@@ -223,9 +223,9 @@ def clone():
     return k
 
 
-@icon('ability-trap')
+@icon('weapon-trap')
 def trap():
-    k = Icon('ability-trap')
+    k = Icon('weapon-trap')
 
     def spike(x, y, h, w, bloody=False, lean=0):
         with k.at(x, y, lean):
@@ -365,9 +365,27 @@ def bloodnova():
     return k
 
 
-@icon('ability-defib')
+@icon('ability-adrenaline')
+def adrenaline():
+    k = Icon('ability-adrenaline')
+    # Speed streaks behind it
+    for y, x, w in ((34, 4, 34), (56, -4, 32), (78, 6, 30)):
+        k.limb(f'M{x},{y}L{x + w},{y}', 7, 'gold')
+    # A heart that cannot sit still any more: it runs, in boots
+    k.limb('M62,88L50,104L34,102', 11, 'pink', lo=3)
+    k.part(poly([(38, 92, 4), (38, 114, 4), (20, 112, 5), (24, 92, 5)]), 'gun+', lo=4)
+    k.limb('M80,88L94,98L92,112', 11, 'pink', lo=3)
+    k.part(poly([(84, 106, 4), (100, 106, 4), (116, 116, 5), (112, 124, 4), (84, 124, 4)]), 'gun+', lo=4)
+    with k.at(74, 52, 12):
+        k.part(HEART, 'pink', lo=10, hi=6)
+        # Its own heartbeat
+        k.line('M-40,-4L-18,-4L-8,-24L6,18L16,-4L40,-4', 'bone+', 8, clip=True)
+    return k
+
+
+@icon('weapon-defib')
 def defib():
-    k = Icon('ability-defib')
+    k = Icon('weapon-defib')
     with k.at(64, 64, -38):
         # The spark that brings them back
         k.part(poly([(-24, -40, 2), (-4, -22, 1), (4, -50, 2), (12, -24, 1), (24, -36, 2), (24, 36, 2), (6, 22, 1), (-4, 50, 2), (-10, 22, 1), (-24, 40, 2)]), 'glass')

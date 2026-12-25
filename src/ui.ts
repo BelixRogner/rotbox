@@ -10,20 +10,29 @@ import type { Osk } from './osk';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, rescuer, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
 import { opposes } from './sim/lab';
+import { toolWait } from './sim/tools';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
+import { words } from './words';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
-const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
+const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, adrenaline: (p) => p.rush };
 /** The second use of the defibrillator recharges on its own: a heart that is lit while somebody can be revived, otherwise the seconds until then */
-export function reviving(sim: Sim, p: Player, a: AbilityId, cell: HTMLElement): void {
+export function reviving(sim: Sim, p: Player, w: WeaponId, cell: HTMLElement): void {
   const mark = cell.querySelector<HTMLElement>('.mend')!, team = sim.players.some((o) => o !== p && !o.gone && o.team === p.team);
-  mark.hidden = a !== 'defib' || !team;
+  mark.hidden = w !== 'defib' || !team;
   mark.classList.toggle('ready', p.mendCd <= 0);
   text(mark.querySelector('i')!, p.mendCd > 0 ? String(Math.ceil(p.mendCd)) : '');
+}
+/** How long it still takes to get somebody back up */
+export const reviveLeft = (p: Player): string => timeLeft(p.mend > 0 ? reviveSeconds(rescuer(p)) - p.mend : 0);
+/** How much a tool without a supply still has to recharge, 1 to 0, like an ability */
+export function toolShare(p: Player, n: 0 | 1): number {
+  const { id, tier } = p.weapons[n], d = weapon(id);
+  return d.kind === 'tool' && !d.feed ? Math.min(1, Math.max(0, p.weaponCd[n]! / toolWait(id, tier, p.stats.cooldown))) : 0;
 }
 /** The corner of an ability: how many it would raise, what is in stock, or the seconds it lasts */
 export function abilityNote(sim: Sim, p: Player, n: 0 | 1): string {
@@ -36,7 +45,7 @@ export const abilityShare = (p: Player, n: 0 | 1): number => Math.min(1, ability
 /** Without a medic the fallen have to wait for the end of the wave */
 function downText(sim: Sim, p: Player): string {
   if (sim.arena) return t.arena.down;
-  if (sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib')) return t.hud.downMedic;
+  if (sim.players.some((o) => o.alive && o.team === p.team && rescuer(o))) return t.hud.downMedic;
   return sim.lab ? t.lab.down : t.hud.down;
 }
 /** Below the round: who has won it, or what the ring is up to */
@@ -49,18 +58,18 @@ function roundState(sim: Sim): string {
 const colored = (pid: number) => `<b style="--c:${PLAYER_CSS[pid]}">${playerName(pid)}</b>`;
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
-/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here */
-function character(id: CharacterId, seat: number, arrows: string | null): string {
-  const c = CHARACTERS[id], text = t.characters[id];
+/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here. arena: whether that is what comes next */
+function character(id: CharacterId, seat: number, arrows: string | null, arena: boolean): string {
+  const c = CHARACTERS[id], said = words(arena), text = said.characters[id];
   const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
   const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
   const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
   const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
-  const passive = t.passives[c.passive], self = about('character', id, seat);
+  const passive = said.passives[c.passive], self = about('character', id, seat);
   return `<div class="who">${arrow(-1, icon('ui', 'left'))}<em${self}>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div><strong${self}>${text.name}</strong><p>${text.desc}</p>
     <div class="gear">${gear.join('')}</div>
     <div class="kit">${kit.join('')}</div>
-    <div class="passive"${about('passive', c.passive)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
+    <div class="passive"${about('passive', c.passive, seat)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
     <ul${self}>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
@@ -91,13 +100,15 @@ const hints = (...all: string[]) => `<small class="hints">${all.map((s) => `<spa
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
   private slotHtml = new Map<string, string>();
-  private hudParts = new Map<number, { hp: HTMLElement; hpText: HTMLElement; money: HTMLElement | null; cells: HTMLElement[]; cds: HTMLElement[]; ammo: HTMLElement[]; names: HTMLElement[]; reloads: HTMLElement[]; root: HTMLElement }>();
+  private hudParts = new Map<number, { hp: HTMLElement; hpText: HTMLElement; money: HTMLElement | null; cells: HTMLElement[]; cds: HTMLElement[]; ammo: HTMLElement[]; names: HTMLElement[]; reloads: HTMLElement[]; rush: HTMLElement; root: HTMLElement }>();
   private hudKey = '';
   private bannerTimer = 0;
   menuIndex = 0;
   sound: (k: 'move' | 'ok' | 'no') => void = () => {};
   /** Chosen names as plain text, empty if there is none */
   deviceName: (d: Device) => string = () => '';
+  /** Whether the match being prepared is one in the arena. Set by main.ts. */
+  forArena: () => boolean = () => false;
   /** The keyboard on the screen that somebody types their name with */
   typing: (d: Device) => Osk | null = () => null;
   /** The controller used last: hints for everybody show its letters. null: there is none */
@@ -236,7 +247,7 @@ export class Ui {
     // Left and right belong to a bot as long as the cursor of this player is there
     const keys = team.by === d && team.at >= 0 ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
     const leave = leaves ? `<button tabindex="-1" class="leave tap-only" data-pad="back" data-do="leave" data-seat="${seat}" aria-label="${t.title.leave}">${icon('ui', 'cross')}</button>` : '';
-    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${leave}${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${leave}${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`, this.forArena())}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
   }
 
   /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
@@ -256,7 +267,7 @@ export class Ui {
       ? [`${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
       : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
     return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
-      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null)}${hints(...keys)}</div>`;
+      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null, this.forArena())}${hints(...keys)}</div>`;
   }
 
   private keysTable(layouts: Layouts): void {
@@ -284,7 +295,7 @@ export class Ui {
       if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `${t.online.addHint}<br>${this.joinHint(devices)}`);
       const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
       if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null)}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null, this.forArena())}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
     }));
     this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);
@@ -303,17 +314,17 @@ export class Ui {
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
-        const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = `<div class="bar"><i></i><span></span>${l ? '' : icon('ui', 'dead')}</div>`;
-        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
+        const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = `<div class="bar"><i></i><span></span>${l ? '' : icon('ui', 'dead')}</div>`, rush = `<div class="rush" hidden>${icon('ability', 'adrenaline')}<i></i>${icon('ui', 'heart')}</div>`;
+        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
-        return `<div class="pl${touched.has(p.id) ? ' touched' : ''}" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
-          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
-          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, `<b class="mend" hidden>${icon('item', 'heart')}<i></i></b><b class="left"></b>`)).join('')}</div></div>`;
+        return `<div class="pl${touched.has(p.id) ? ' touched' : ''}" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
+          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>${w.id === 'defib' ? `<b class="mend" hidden>${icon('ui', 'heart')}<i></i></b><b class="left"></b>` : ''}`)).join('')}${
+          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
         return [p.id, {
-          root: r, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u i'),
+          root: r, rush: r.querySelector<HTMLElement>('.rush')!, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u i'),
           cells: [...r.querySelectorAll<HTMLElement>('.cell')], cds: [...r.querySelectorAll<HTMLElement>('.cd')],
           ammo: [...r.querySelectorAll<HTMLElement>('.ammo i')], names: [...r.querySelectorAll<HTMLElement>('.cell span')], reloads: [...r.querySelectorAll<HTMLElement>('.rl')],
         }];
@@ -325,22 +336,28 @@ export class Ui {
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
       h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
       text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? downText(sim, p) : '');
+      // Whoever has adrenaline in their blood, not only the medic. The heart: it still blocks a killing blow
+      h.rush.hidden = !p.alive || p.rush <= 0;
+      h.rush.classList.toggle('safe', p.lifeline > 0);
+      text(h.rush.querySelector('i')!, timeLeft(p.rush));
       if (!h.money) continue;
       text(h.money, String(Math.floor(p.money)));
-      p.abilities.forEach((a, n) => {
-        reviving(sim, p, a.id, h.cells[n + 2]!);
+      p.abilities.forEach((_, n) => {
         h.cds[n + 2]!.style.transform = `scaleY(${abilityShare(p, n as 0 | 1)})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, abilityNote(sim, p, n as 0 | 1));
       });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
+        if (w.id === 'defib') { reviving(sim, p, w.id, h.cells[n]!); text(h.cells[n]!.querySelector<HTMLElement>('.left')!, reviveLeft(p)); }
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
-        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0;
+        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0, tool = d.kind === 'tool', wait = tool ? toolWait(w.id, w.tier, p.stats.cooldown) : d.reload ?? 0;
         text(h.ammo[n]!, !d.feed ? '' : endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d)));
-        text(h.names[n]!, busy ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
+        text(h.names[n]!, busy && !tool ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
-        // Single rounds fill the bar in steps, everything else in one long go
-        const done = !busy ? 0 : FEEDS[d.feed!].single ? left / d.capacity! : 1 - reload / d.reload!;
+        // Single rounds fill the bar in steps, everything else in one long go. One more for a tool takes so long that it has a bar of its own.
+        const done = !busy ? 0 : FEEDS[d.feed!].single && !tool ? left / d.capacity! : 1 - reload / wait;
+        // A tool without a supply recharges like an ability
+        h.cds[n]!.style.transform = `scaleY(${toolShare(p, n as 0 | 1)})`;
         h.reloads[n]!.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
       });
     }

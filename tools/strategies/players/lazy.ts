@@ -73,7 +73,8 @@ const list = (wants: readonly Want[], main?: WeaponId, rerolls = 3): Shop => (si
       const r = o.id === main ? -1 : wants.indexOf(o.id);
       if ((r >= 0 || o.id === main) && r < rank) { rank = r; pick = i; }
     });
-    if (pick >= 0) { if (!sim.buy(0, pick, 0)) break; } else if (p.money < sim.rerollPrice(p) * rerolls || !sim.reroll(0)) break;
+    if (pick >= 0) { if (!sim.buy(0, pick, 0)) break; continue; }
+    if (p.money < sim.rerollPrice(p) * rerolls || !sim.reroll(0)) break;
   }
 };
 

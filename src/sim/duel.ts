@@ -1,8 +1,8 @@
 /** What a hit does to a player of another side, beyond the damage: in the arena and against the opponents of the lab. Numbers in DUEL in content.ts. */
-import { ARENA, BURN, DUEL, WEAPONS, armorFactor, damageBoost, weaponTierFactor, type WeaponId, type ZoneDef } from './content';
+import { ARENA, BURN, DUEL, WEAPONS, arenaShare, armorFactor, damageBoost, heated, weaponTierFactor, type WeaponId, type ZoneDef } from './content';
 import { KITS } from './kits';
 import { SOURCE, SOURCES, countHit } from './tally';
-import { PLAYER_RADIUS, TICK, type Player, type Sim } from './sim';
+import { PLAYER_RADIUS, TICK, moving, type Player, type Sim } from './sim';
 import type { Zone } from './units';
 
 /** More about a hit than its damage. Everything can be left out. */
@@ -18,18 +18,19 @@ export interface Blow {
 
 export const foes = (a: Player, b: Player): boolean => a.team !== b.team;
 
-/** What armour adds to the damage or takes away again, because it counts differently against some weapons */
-function grip(sim: Sim, p: Player, source: number): number {
-  const what = SOURCES[source]!, times = ARENA.armor[WEAPONS[what as WeaponId]?.cat ?? what];
-  return sim.arena && times !== undefined ? armorFactor(Math.min(ARENA.plate, p.stats.armor)) ** (times - 1) : 1;
+/** Metal gets hot: armour does not help against fire in the arena, it makes it worse */
+function heat(sim: Sim, p: Player, source: number): number {
+  const what = SOURCES[source]!, { armor } = p.stats;
+  if (!sim.arena || armor <= 0 || !(WEAPONS[what as WeaponId]?.cat === 'fire' || ARENA.hot.includes(what))) return 1;
+  return heated(armor) / armorFactor(armor);
 }
 /** Share of the damage that gets through */
-const share = (sim: Sim, by: Player, source: number) => (sim.arena ? (ARENA.damage * (ARENA.power[by.char] ?? 1) * (ARENA.share[SOURCES[source]!] ?? 1)) / (1 + ARENA.tougher * (sim.wave - 1)) : 1);
+const share = (sim: Sim, by: Player, source: number) => (sim.arena ? arenaShare(by.char, sim.headcount, sim.wave) * (ARENA.share[SOURCES[source]!] ?? 1) : 1);
 
 /** A hit by `by` against p, who is on another side. Server and local games only. */
 export function hit(sim: Sim, p: Player, by: Player, damage: number, fx: number, fy: number, blow: Blow): void {
   const { source = -1, crit = false, seeping = false } = blow, before = p.hp;
-  const full = (KITS[by.char]?.deal?.(by, damage, p.burn > 0) ?? damage) * share(sim, by, source) * grip(sim, p, source);
+  const full = (KITS[by.char]?.deal?.(by, damage, p.burn > 0) ?? damage) * share(sim, by, source) * heat(sim, p, source);
   // Remembered before, because the hit may be the last one
   if (sim.arena) sim.arena.hits[p.id] = { by: by.id, at: sim.arena.t };
   const real = sim.hurtPlayer(p, full, fx, fy, by.id, { seeping, push: blow.knock === undefined ? undefined : blow.knock * DUEL.knock });
@@ -72,11 +73,12 @@ export function scald(p: Player, by: Player, source: number, seconds: number, dp
 
 /** Ticks between two bites. A function, because this file may be loaded before sim.ts */
 const every = () => Math.round(DUEL.bite / TICK);
+/** Whoever dashes, rolls, leaps, rams or hops puts out their flames */
 export function stepScalds(sim: Sim): void {
   for (const p of sim.players) {
     if (p.burn <= 0) continue;
-    p.burn = p.alive ? Math.max(0, p.burn - TICK) : 0;
-    if (p.alive && sim.tick % every() === 0) sim.strike(p, p.burnBy, p.burnDps * DUEL.bite, p.x, p.y, { source: p.burnSource, seeping: true });
+    p.burn = p.alive && !moving(p) ? Math.max(0, p.burn - TICK) : 0;
+    if (p.alive && p.burn > 0 && sim.tick % every() === 0) sim.strike(p, p.burnBy, p.burnDps * DUEL.bite, p.x, p.y, { source: p.burnSource, seeping: true });
   }
 }
 

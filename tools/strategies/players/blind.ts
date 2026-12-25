@@ -25,8 +25,8 @@ function shopFor(wishes: readonly Wish[], sim: Sim): void {
   const p = sim.players[0]!;
   for (let guard = 0; guard < 100; guard++) {
     const wish = wishes.find((w) => p.offers.some((o) => !o.sold && o.price <= p.money && w(o, p)));
-    if (wish) sim.buy(0, p.offers.findIndex((o) => !o.sold && o.price <= p.money && wish(o, p)), 0);
-    else if (p.money < sim.rerollPrice(p) * 4 || !sim.reroll(0)) return;
+    if (wish) { sim.buy(0, p.offers.findIndex((o) => !o.sold && o.price <= p.money && wish(o, p)), 0); continue; }
+    if (p.money < sim.rerollPrice(p) * 4 || !sim.reroll(0)) return;
   }
 }
 

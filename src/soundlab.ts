@@ -188,12 +188,15 @@ export class SoundLab {
     if (m.scroll) (at?.closest(SCROLLERS) ?? this.root.querySelector('.entries')!).scrollBy(0, m.scroll * SCROLL_SPEED);
     if (m.prev || m.next) { this.turn(SECTIONS[(SECTIONS.indexOf(this.section) + (m.next ? 1 : SECTIONS.length - 1)) % SECTIONS.length]!); return false; }
     if (m.alt || m.extra) { this.judge(m.alt ? 1 : -1); return false; }
-    if (by && at?.dataset.slide) this.sliders[at.dataset.slide]!.step(by);
-    else if (dir) focus.move(dir);
-    if (!m.confirm && !m.enter) return false;
-    if (at === this.note) this.host.type(d, this.note, this.writer());
-    else if (at && !at.dataset.slide) this.click(at);
+    const slide = at?.dataset.slide;
+    if (by && slide) this.sliders[slide]!.step(by); else this.go(dir);
+    if (m.confirm || m.enter) this.press(d, at);
     return false;
+  }
+  private go(dir: ReturnType<typeof direction>): void { if (dir) this.focus.move(dir); }
+  private press(d: Device, at: HTMLElement | null): void {
+    if (at === this.note) { this.host.type(d, this.note, this.writer()); return; }
+    if (at && !at.dataset.slide) this.click(at);
   }
   /** Writes the note of what is picked right now, also if something else is picked later */
   private writer(): (note: string) => void {

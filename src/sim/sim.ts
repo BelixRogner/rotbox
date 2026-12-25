@@ -5,10 +5,10 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, upgradePrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, newcomer, priceScale, spawnWeight, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, ARENA, BACKSTAB, DUEL, BLINK, BOSS_RING, SEEK, WAVE, WRAITH, bossHealth, coinShare, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
-  medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
+  AMBUSH_SECONDS, ARENA, BACKSTAB, DUEL, BLINK, BOSS_RING, SEEK, WAVE, WRAITH, bossHealth, coinShare, fits, ghost, hopping, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  ADRENALINE, rushPace, rushRate, medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
@@ -19,8 +19,10 @@ import { SOURCE, SOURCES, addTally, countHit, from, newTally, type Tally } from 
 import { helps } from './benefit';
 import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS, KIT_USABLE } from './kits';
 import { plan } from './kits/builder';
+import { spare } from './kits/medic';
 import { bury, stepCorpses, type Corpse } from './corpses';
 import { addUnit, baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, lurer, zoneArmor, type Unit, type Zone } from './units';
+import { hastenTools, isTool, stepTools } from './tools';
 import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
 
 export const TICK = 1 / 60;
@@ -102,7 +104,7 @@ export interface Player {
   dashA: number;
   /** Rest of the current dive roll in seconds, tumble and getting up */
   roll: number;
-  /** Seconds the key of a grenade or a wall has been held, 0 = nothing is being aimed, see heldSlot */
+  /** Seconds the key of a grenade or a wall has been held, 0 = nothing is being aimed, see heldSlot. Below 0: just called off, the attack buttons count again once they are let go */
   windup: number;
   rage: number;
   /** Seconds left of a ram, of being invisible, and of the extra damage after a utility */
@@ -111,7 +113,7 @@ export interface Player {
   ambush: number;
   /** Deadly hits survived in this wave */
   winds: number;
-  /** Strength left of the shield, seconds left of another form (wraith, bats), strength of a drawn bow 0..1, souls collected */
+  /** Strength left of the shield, seconds left of another form (wraith, bats, in the air of a hop), strength of a drawn bow 0..1, souls collected */
   guard: number;
   form: number;
   charge: number;
@@ -120,6 +122,10 @@ export interface Player {
   mend: number;
   /** Seconds until this player can revive somebody again */
   mendCd: number;
+  /** Seconds of adrenaline left, below 0: until it works on this player again. The level it came with, and 1 while it still blocks a killing blow */
+  rush: number;
+  rushTier: number;
+  lifeline: number;
   /** What players of other sides have done to them, see duel.ts. stun: seconds left, below 0 until it can happen again. slow: share of the speed that is missing on this ground */
   stun: number;
   slow: number;
@@ -199,8 +205,15 @@ export type GameEvent =
   | { t: 'stab'; x: number; y: number; a: number; dmg: number }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
   | { t: 'dodge' | 'saved' | 'appear'; player: number }
+  /** Back on the ground after a hop */
+  | { t: 'touchdown'; player: number }
+  /** A tool was used by tapping it */
+  | { t: 'tool'; player: number; weapon: WeaponId; x: number; y: number }
   /** A fallen player is back in the middle of a wave */
   | { t: 'revived'; player: number }
+  /** Adrenaline reaches a friend of the medic who gave it. It has just blocked a killing blow. */
+  | { t: 'surge'; player: number; by: number }
+  | { t: 'spared'; player: number }
   /** Lightning jumps from here to there. n: how many jumps came before it */
   | { t: 'bolt'; x: number; y: number; tx: number; ty: number; n: number }
   /** Somebody picked up a first aid pack */
@@ -372,7 +385,7 @@ export class Sim {
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0, raise: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
-      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, mend: 0, mendCd: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, mend: 0, mendCd: 0, rush: 0, rushTier: 0, lifeline: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
@@ -429,7 +442,7 @@ export class Sim {
       p.rage = p.storm = 0;
       p.roll = 0;
       p.windup = 0;
-      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = p.mend = p.mendCd = 0;
+      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = p.mend = p.mendCd = p.rush = p.lifeline = 0;
       // The buy button from the shop must not shoot or throw right away
       p.buttons = BTN_ALL;
     }
@@ -484,18 +497,21 @@ export class Sim {
     if (this.lab) { labStep(this); return; }
     if (this.arena) { arenaStep(this); return; }
 
-    if (this.phase === 'wave') {
-      this.clock();
-      this.spawnStep();
-      if (this.remaining === 0 && this.fuses.length === 0) {
-        this.phase = 'cleared';
-        this.phaseT = 2.2;
-        this.shots = [];
-        this.events.push({ t: 'cleared', n: this.wave });
-      }
-    } else if (this.phase === 'cleared') {
-      this.phaseT -= TICK;
-      if (this.phaseT <= 0) this.openShop();
+    switch (this.phase) {
+      case 'wave':
+        this.clock();
+        this.spawnStep();
+        if (this.remaining === 0 && this.fuses.length === 0) {
+          this.phase = 'cleared';
+          this.phaseT = 2.2;
+          this.shots = [];
+          this.events.push({ t: 'cleared', n: this.wave });
+        }
+        break;
+      case 'cleared':
+        this.phaseT -= TICK;
+        if (this.phaseT <= 0) this.openShop();
+        break;
     }
     if (!this.players.some((p) => p.alive)) this.finish();
   }
@@ -533,8 +549,7 @@ export class Sim {
     let pressed = inp.buttons & ~p.buttons;
     p.invuln -= TICK; p.using -= TICK; p.swing -= TICK; p.rage -= TICK; p.swap -= TICK;
     p.ambush = Math.max(0, p.ambush - TICK);
-    if (p.vanish > 0 && ((p.vanish -= TICK) <= 0 || pressed & BTN_ABILITY1)) this.appear(p);
-    else if (pressed & BTN_ABILITY1 && this.startAbility(p, 0)) p.reload = p.reload2 = 0;
+    this.stepUtility(p, pressed);
     p.weaponCd[0] -= TICK; p.weaponCd[1] -= TICK;
     p.abilityCd[0] = Math.max(0, p.abilityCd[0] - TICK);
     p.abilityCd[1] = Math.max(0, p.abilityCd[1] - TICK);
@@ -548,32 +563,39 @@ export class Sim {
     // In another form there is no walking, attacking or special
     const form = p.form > 0 ? FORMS[p.abilities[0].id] : undefined;
     if (form) {
-      p.buttons = inp.buttons;
+      // What is pressed in the air of a hop counts on landing, if it is still held then
+      p.buttons = hopping(p) ? inp.buttons & (p.buttons | BTN_ABILITY1) : inp.buttons;
+      stepTools(this, p, 0, 0);
       form(this, p, mx, my);
       for (const lasting of KIT_LASTING) lasting(this, p);
       return;
     }
     // Doing anything cancels a reload, walking and aiming do not count
     if (p.windup > 0 && this.stepAiming(p, inp.buttons, pressed)) pressed = 0;
-    if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) p.reload = p.reload2 = 0;
+    if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) stopReload(p);
     for (const lasting of KIT_LASTING) lasting(this, p);
+    // The button that has called something off does not attack as well
+    if (p.windup < 0 && !(inp.buttons & BOTH)) p.windup = 0;
+    const attack = p.windup < 0 ? inp.buttons & ~BOTH : inp.buttons;
+    if (p.windup < 0) pressed &= ~BOTH;
+    stepTools(this, p, p.mend > 0 || canFire(p) ? attack : 0, pressed);
 
     const both = akimbo(p);
-    if (both) this.fireBoth(p, inp.buttons, pressed, rage);
-    else this.fireOne(p, inp.buttons, pressed, rage);
+    if (both) this.fireBoth(p, attack, pressed, rage);
+    else this.fireOne(p, attack, pressed, rage);
     p.buttons = inp.buttons;
 
-    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1);
+    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1) * rushPace(p);
     sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
     sp *= 1 - p.slow;
     const usual = sp;
-    if (p.using > 0) sp *= handling(p, inp.buttons);
+    if (p.using > 0) sp *= handling(p, attack);
     // The square of the sine up to 90 degrees, all of it beyond: half at 45, next to nothing for small corrections of the aim
     sp *= 1 - STRAFE_SLOW * (1 - Math.max(0, Math.cos(walk - p.face)) ** 2);
     // A storm is fired and a friend revived standing firm: no walking, and nothing pushes
     if (p.storm > 0 || p.mend > 0) sp = p.kx = p.ky = 0;
     let vx = mx * sp, vy = my * sp;
-    const kick = recoil(p, inp.buttons, rage);
+    const kick = recoil(p, attack, rage);
     if (kick > 0) {
       vx -= Math.cos(p.face) * kick;
       vy -= Math.sin(p.face) * kick;
@@ -596,7 +618,8 @@ export class Sim {
     if (tumbling(p)) {
       vx = Math.cos(p.dashA) * ROLL.speed;
       vy = Math.sin(p.dashA) * ROLL.speed;
-    } else if (p.roll > 0) {
+    }
+    if (p.roll > 0 && !tumbling(p)) {
       vx *= ROLL.recoverySpeed;
       vy *= ROLL.recoverySpeed;
     }
@@ -617,22 +640,31 @@ export class Sim {
     for (const slot of both ? ([0, 1] as const) : [p.active]) this.startReload(p, supply(p, slot), asked, slot);
   }
 
+  /** The utility key uses the ability. While invisible it means showing up again, which also happens when the time is over. */
+  private stepUtility(p: Player, pressed: number): void {
+    if (p.vanish > 0 && ((p.vanish -= TICK) <= 0 || pressed & BTN_ABILITY1)) { this.appear(p); return; }
+    if (pressed & BTN_ABILITY1 && this.startAbility(p, 0)) stopReload(p);
+  }
+
   /** Only one weapon at a time, the one pressed last wins. */
   private fireOne(p: Player, buttons: number, pressed: number, rage: number): void {
+    // Tools are never in the hand. Only the lab hands out two of them.
+    if (isTool(p, p.active)) p.active = p.active ? 0 : 1;
+    if (isTool(p, p.active)) return;
     const slot = wantedSlot(p, buttons, pressed);
     // With a melee weapon in hand, the reload button takes out the gun
     const other = p.active ? 0 : 1;
-    if (slot < 0 && pressed & BTN_RELOAD && !moving(p) && !capacity(p.weapons[p.active].id) && p.ammo[other] < capacity(p.weapons[other].id)) { p.active = other; p.swap = 0.1; }
+    if (slot < 0 && pressed & BTN_RELOAD && !moving(p) && !capacity(p.weapons[p.active].id) && !isTool(p, other) && p.ammo[other] < capacity(p.weapons[other].id)) { p.active = other; p.swap = 0.1; }
     const trigger = slot >= 0 && canFire(p);
-    if (trigger && slot !== p.active) { if (weapon(p.weapons[p.active].id).draw) p.charge = 0; p.active = slot as 0 | 1; p.swap = 0.1; p.reload = 0; }
+    if (trigger && slot !== p.active) { if (weapon(p.weapons[p.active].id).draw) p.charge = 0; p.active = slot as 0 | 1; p.swap = 0.1; stopReload(p); }
     const size = supply(p, p.active);
     const pulled = !!(pressed & (p.active ? BTN_SECONDARY : BTN_PRIMARY));
     // Pulling the trigger cancels the reload as long as there is something to fire. One that is merely held does not:
     // reloading while firing would be impossible, and single rounds would be fired the moment they are in.
-    if (trigger && pulled && p.ammo[p.active] > 0) p.reload = 0;
+    if (trigger && pulled && p.ammo[p.active] > 0) stopReload(p);
     this.stepReload(p, size, p.active);
     const draw = weapon(p.weapons[p.active].id).draw;
-    if (draw) { this.stepDraw(p, buttons, pressed, draw / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage))); return; }
+    if (draw) { this.stepDraw(p, buttons, pressed, draw / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * rushRate(p))); return; }
     if (trigger) this.pullTrigger(p, p.active, size, pulled, rage);
   }
 
@@ -641,6 +673,7 @@ export class Sim {
     p.active = 0;
     const free = canFire(p), widen = (buttons & BOTH) === BOTH ? AKIMBO.spread : 1;
     for (const slot of [0, 1] as const) {
+      if (isTool(p, slot)) continue;
       const button = slot ? BTN_SECONDARY : BTN_PRIMARY, trigger = free && !!(buttons & button), pulled = !!(pressed & button), size = supply(p, slot);
       if (trigger && pulled && p.ammo[slot] > 0) p[timerOf(p, slot)] = 0;
       this.stepReload(p, size, slot);
@@ -682,7 +715,7 @@ export class Sim {
     }
     if (!p.charge || !ready) return;
     const w = p.weapons[p.active];
-    p.weaponCd[p.active] = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / attackRate(p.stats.attackSpeed));
+    p.weaponCd[p.active] = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * rushRate(p)));
     this.attack(p);
     p.charge = 0;
     p.using = 0.12;
@@ -693,9 +726,10 @@ export class Sim {
     const timer = timerOf(p, slot);
     if (p[timer] <= 0) return;
     if (!size) { p[timer] = 0; return; }
-    p[timer] -= TICK;
-    // Half a tick of slack, so that the rounded numbers of a snapshot end in the same tick
-    if (p[timer] > TICK / 2) return;
+    p[timer] -= TICK * rushRate(p);
+    // Almost half a tick of slack, so that the rounded numbers of a snapshot end in the same tick. Not exactly half: adrenaline
+    // takes away one and a half at a time, and what is left would then be right on the edge
+    if (p[timer] > TICK * 0.47) return;
     const id = p.weapons[slot].id, def = weapon(id);
     p.ammo[slot] = FEEDS[def.feed!].single ? p.ammo[slot] + 1 : size;
     const full = p.ammo[slot] >= size;
@@ -721,7 +755,7 @@ export class Sim {
   attack(p: Player, slot: 0 | 1 = p.active, { gun = p.weapons[slot], angle, side = 0, widen = 1, boost = 1, source: from }: Aim = {}): void {
     const w = gun, base = drawnAt(weaponAt(w.id, w.tier), p.charge), s = p.stats;
     const def = widen === 1 ? base : { ...base, spread: base.spread! * widen };
-    if (def.kind === 'shield') return; // see kits/knight.ts
+    if (def.kind === 'shield' || def.kind === 'tool') return; // see kits/knight.ts and tools.ts
     const dmg = this.damageOf(p, def.damage * boost * weaponTierFactor(w.tier), def.kind), source = from ?? SOURCE[w.id];
     const knock = def.knock * (1 + s.knock / 100);
     if (def.kind === 'melee') {
@@ -856,11 +890,11 @@ export class Sim {
     if (!(buttons & key)) {
       // Nothing can be built here: that costs nothing either
       if (p.abilities[slot]!.id === 'wall' && !plan(this, p).ok) { p.windup = 0; return false; }
-      if (this.useAbility(p, slot as 0 | 1)) p.windup = p.reload = p.reload2 = 0;
+      if (this.useAbility(p, slot as 0 | 1)) { p.windup = 0; stopReload(p); }
       return false;
     }
     // Buttons that went down together with the key do not call it off
-    if (p.abilities[slot]!.id === 'wall' && pressed & ~key && !(pressed & key)) { p.windup = 0; return true; }
+    if (p.abilities[slot]!.id === 'wall' && pressed & ~key && !(pressed & key)) { p.windup = -1; return true; }
     p.windup = Math.min(THROW.full + TICK, p.windup + TICK);
     return false;
   }
@@ -1033,6 +1067,8 @@ export class Sim {
         const away = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
         this.hurtZombie(i, (THORNS.damage * zombieHpScale(this.wave) * p.stats.thorns) / 100, Math.cos(away) * 60, Math.sin(away) * 60, p.id, false, false, SOURCE.thorns);
       });
+    // Before the second wind: that one lasts for the whole wave
+    if (p.hp <= 0 && spare(this, p)) return real;
     if (p.hp <= 0 && p.winds < p.stats.secondWind) {
       p.winds++;
       p.hp = p.stats.maxHp * SECOND_WIND.health;
@@ -1044,7 +1080,7 @@ export class Sim {
       p.hp = 0;
       p.alive = false;
       p.round.downs++;
-      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = p.mend = 0;
+      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = p.mend = p.rush = p.lifeline = 0;
       p.roll = 0;
       p.windup = 0;
       this.events.push({ t: 'down', player: p.id });
@@ -1192,8 +1228,9 @@ export class Sim {
       const challenger = lurer(this, x, y);
       if (challenger) { tp = challenger; td = Math.hypot(challenger.x - x, challenger.y - y); }
       let vx = 0, vy = 0;
-      if (zstun[i]! > 0) zstun[i]! -= TICK;
-      else if (tp) {
+      const dazed = zstun[i]! > 0;
+      if (dazed) zstun[i]! -= TICK;
+      if (tp && !dazed) {
         if ((this.tick + i) % 10 === 0) zlos[i] = td < 700 && map.lineOfSight(x, y, tp.x, tp.y) ? 1 : 0;
         let sp = this.zspd[i]!, tx = tp.x, ty = tp.y;
         sp += Math.max(0, FURY.speed - sp) * fury;
@@ -1204,43 +1241,53 @@ export class Sim {
         dx /= d; dy /= d;
         zcd[i]! -= TICK;
 
-        if (type === Z_RUNNER && zlos[i] && td > 70) {
-          // Runners zigzag
-          const w = Math.sin(this.time * 5 + this.zid[i]!) * 0.7, nx = dx - dy * w, ny = dy + dx * w, l = Math.hypot(nx, ny);
-          dx = nx / l; dy = ny / l;
-        } else if (type === Z_SPITTER && zlos[i]) {
-          // The more furious, the closer they come: otherwise the last one could keep away from short weapons forever
-          const shy = 1 - fury;
-          if (td < 210 * shy) { dx = -dx; dy = -dy; sp *= 0.8; } else if (td < 300 * shy) sp = 0;
-          if (zcd[i]! <= 0 && td < 460) {
-            zcd[i] = this.rng.range(2, 3);
-            this.spit(x, y, Math.atan2(tp.y - y, tp.x - x), 255, def.damage * dmgScale);
+        switch (type) {
+          case Z_RUNNER: {
+            if (!zlos[i] || td <= 70) break;
+            // Runners zigzag
+            const w = Math.sin(this.time * 5 + this.zid[i]!) * 0.7, nx = dx - dy * w, ny = dy + dx * w, l = Math.hypot(nx, ny);
+            dx = nx / l; dy = ny / l;
+            break;
           }
-          if (sp === 0) zrot[i] = Math.atan2(tp.y - y, tp.x - x);
-        } else if (type === Z_BRUTE || type === Z_BOSS) {
-          if (zstate[i] === 0 && zlos[i] && zcd[i]! <= 0 && td < 380) {
-            zstate[i] = 1;
-            zt[i] = type === Z_BOSS ? 0.75 : 0.6;
-            zrot[i] = Math.atan2(tp.y - y, tp.x - x);
-            this.events.push({ t: 'windup', x, y, r: def.radius });
+          case Z_SPITTER: {
+            if (!zlos[i]) break;
+            // The more furious, the closer they come: otherwise the last one could keep away from short weapons forever
+            const shy = 1 - fury;
+            const near = td < 210 * shy;
+            if (near) { dx = -dx; dy = -dy; sp *= 0.8; }
+            if (!near && td < 300 * shy) sp = 0;
+            if (zcd[i]! <= 0 && td < 460) {
+              zcd[i] = this.rng.range(2, 3);
+              this.spit(x, y, Math.atan2(tp.y - y, tp.x - x), 255, def.damage * dmgScale);
+            }
+            if (sp === 0) zrot[i] = Math.atan2(tp.y - y, tp.x - x);
+            break;
           }
-          if (zstate[i]! > 0) {
-            zt[i]! -= TICK;
-            dx = Math.cos(zrot[i]!); dy = Math.sin(zrot[i]!);
-            sp = zstate[i] === 1 ? 0 : 470;
-            if (zt[i]! <= 0) {
-              if (zstate[i] === 1) { zstate[i] = 2; zt[i] = type === Z_BOSS ? 0.7 : 0.5; }
-              else {
-                zstate[i] = 0;
-                zcd[i] = this.rng.range(2.5, 4);
-                if (type === Z_BOSS) {
-                  // The boss ends every charge with a ring of acid that leaves gaps
-                  const off = this.rng.next() * 6;
-                  for (let n = 0; n < BOSS_RING.shots; n++) this.spit(x, y, off + (n / BOSS_RING.shots) * Math.PI * 2, BOSS_RING.speed, BOSS_RING.damage * dmgScale);
+          case Z_BRUTE: case Z_BOSS:
+            if (zstate[i] === 0 && zlos[i] && zcd[i]! <= 0 && td < 380) {
+              zstate[i] = 1;
+              zt[i] = type === Z_BOSS ? 0.75 : 0.6;
+              zrot[i] = Math.atan2(tp.y - y, tp.x - x);
+              this.events.push({ t: 'windup', x, y, r: def.radius });
+            }
+            if (zstate[i]! > 0) {
+              zt[i]! -= TICK;
+              dx = Math.cos(zrot[i]!); dy = Math.sin(zrot[i]!);
+              sp = zstate[i] === 1 ? 0 : 470;
+              if (zt[i]! <= 0) {
+                if (zstate[i] === 1) { zstate[i] = 2; zt[i] = type === Z_BOSS ? 0.7 : 0.5; }
+                else {
+                  zstate[i] = 0;
+                  zcd[i] = this.rng.range(2.5, 4);
+                  if (type === Z_BOSS) {
+                    // The boss ends every charge with a ring of acid that leaves gaps
+                    const off = this.rng.next() * 6;
+                    for (let n = 0; n < BOSS_RING.shots; n++) this.spit(x, y, off + (n / BOSS_RING.shots) * Math.PI * 2, BOSS_RING.speed, BOSS_RING.damage * dmgScale);
+                  }
                 }
               }
             }
-          }
+            break;
         }
         vx = dx * sp; vy = dy * sp;
         if (sp > 0 && zstate[i] === 0) zrot[i]! += angleDiff(Math.atan2(vy, vx), zrot[i]!) * 0.16;
@@ -1337,6 +1384,7 @@ export class Sim {
     const share = (n: 0 | 1) => p.ammo[n] / (capacity(p.weapons[n].id) || 1);
     const s = p.stats, slot = akimbo(p) && share(1) < share(0) ? 1 : p.active, size = capacity(p.weapons[slot].id);
     if (s.recharge > 0) p.abilities.forEach((a, n) => { p.abilityCd[n as 0 | 1] = Math.max(0, p.abilityCd[n]! - (abilityCooldown(a.id, a.tier, s.cooldown) * s.recharge * worth) / 100); });
+    if (s.recharge > 0) hastenTools(p, (s.recharge * worth) / 100);
     if (s.refund > 0 && p.ammo[slot] < size && this.rng.next() * 100 < s.refund * worth) p.ammo[slot] = Math.min(size, p.ammo[slot] + Math.max(1, Math.round(size * REFUND)));
   }
 
@@ -1410,7 +1458,7 @@ export class Sim {
           if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR && entered(b.x, b.y, 14 + hitR)) { if (!this.replica) hitBarrel(b, this.bdmg[i]!, this.bowner[i]!); if (!flame && !boomerang) gone = true; }
         for (const u of this.units) {
           // Flames lick at it and go on
-          if (unit(u.kind).block || !this.shootable(u, this.bowner[i]!) || !reaches(u, x, y, 4) || !entered(u.x, u.y, unit(u.kind).radius + 4)) continue;
+          if (unit(u.kind).block || unit(u.kind).becomes || !this.shootable(u, this.bowner[i]!) || !reaches(u, x, y, 4) || !entered(u.x, u.y, unit(u.kind).radius + 4)) continue;
           hurtUnit(this, u, this.bdmg[i]! * (flame ? 0.3 : 1));
           if (!flame && !boomerang) gone = true;
         }
@@ -1423,14 +1471,13 @@ export class Sim {
           if (blast) { gone = true; return; }
           if (fresh) this.countBulletHit(i);
           this.hurtZombie(z, this.bdmg[i]!, Math.cos(a) * this.bknock[i]!, Math.sin(a) * this.bknock[i]!, this.bowner[i]!, this.bcrit[i] === 1, flame, this.bsource[i]!);
-          if (--this.bpierce[i]! < 0) gone = true;
-          else if (def?.ricochet) bounced = this.ricochet(i, x, y, def.ricochet);
+          if (--this.bpierce[i]! < 0) { gone = true; return; }
+          if (def?.ricochet) bounced = this.ricochet(i, x, y, def.ricochet);
         });
       }
       if (!gone) { if (def?.trail) shotTrail(this, i, def); continue; }
       if (this.blife[i]! <= 0 && this.isArrow(i)) this.events.push({ t: 'landed', x: this.bx[i]!, y: this.by[i]!, a });
-      if (def?.burst) { if (burstShot(this, i, def)) this.countBulletHit(i); }
-      else if (blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!)) this.countBulletHit(i);
+      if (this.goOff(i, blast, def)) this.countBulletHit(i);
       const l = --this.bn;
       if (l !== i) {
         for (const arr of [this.bx, this.by, this.bpx, this.bpy, this.bvx, this.bvy, this.blife, this.bmax, this.bdmg, this.bknock,
@@ -1438,6 +1485,12 @@ export class Sim {
         this.blast.copyWithin(i * 4, l * 4, l * 4 + 4);
       }
     }
+  }
+
+  /** What bullet i does where its way ends, if it is one that bursts or explodes. True if it hurt a zombie. */
+  private goOff(i: number, blast: number, def: WeaponDef | undefined): boolean {
+    if (def?.burst) return burstShot(this, i, def);
+    return !!blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!);
   }
 
   private isArrow(i: number): boolean {
@@ -1510,7 +1563,7 @@ export class Sim {
   private bulletStrike(i: number, x: number, y: number, r: number, explosive: boolean): boolean {
     const owner = this.bowner[i]!;
     for (const p of this.players) {
-      if (!p.alive || p.dash > 0 || !this.harm(owner, p) || Math.hypot(p.x - x, p.y - y) >= PLAYER_RADIUS + r || !this.firstContact(i, -(p.id + 1))) continue;
+      if (!p.alive || p.dash > 0 || hopping(p) || !this.harm(owner, p) || Math.hypot(p.x - x, p.y - y) >= PLAYER_RADIUS + r || !this.firstContact(i, -(p.id + 1))) continue;
       if (explosive) return true;
       if (this.bflame[i] && KITS[p.char]?.fireproof !== undefined) continue;
       this.strike(p, owner, this.bdmg[i]!, x - this.bvx[i]! * 0.1, y - this.bvy[i]! * 0.1, { source: this.bsource[i]!, crit: this.bcrit[i] === 1, knock: this.bknock[i]! });
@@ -1540,8 +1593,8 @@ export class Sim {
       const proof = KITS[p.char]?.fireproof;
       const f = 1 - 0.5 * Math.min(1, d / r);
       if (hurts && this.arena && this.players[credit] && credit !== p.id) this.arena.hits[p.id] = { by: credit, at: this.arena.t };
-      if (hurts) this.hurtPlayer(p, 16 * zombieDamageScale(this.wave) * (proof ?? 1), x, y);
-      else if (proof === undefined) this.strike(p, owner, dmg * f, x, y, { source, knock: 520 * f });
+      if (hurts) { this.hurtPlayer(p, 16 * zombieDamageScale(this.wave) * (proof ?? 1), x, y); continue; }
+      if (proof === undefined) this.strike(p, owner, dmg * f, x, y, { source, knock: 520 * f });
     }
     return hit;
   }
@@ -1571,7 +1624,7 @@ export class Sim {
       for (const p of this.players)
         if (!gone && p.alive && Math.hypot(p.x - s.x, p.y - s.y) < PLAYER_RADIUS + 7) {
           // Passes through a dash and through the invulnerable start of a dive roll
-          if (p.dash > 0 || (p.roll > 0 && p.invuln > 0)) continue;
+          if (p.dash > 0 || hopping(p) || (p.roll > 0 && p.invuln > 0)) continue;
           this.hurtPlayer(p, s.damage, s.x - s.vx * 0.1, s.y - s.vy * 0.1);
           gone = true;
         }
@@ -1667,11 +1720,13 @@ export class Sim {
     p.offers = this.arena ? [] : [{ kind: 'medkit', price: this.medkitPrice(p), sold: false }];
     const scale = priceScale(this.wave), weights = rarityWeights(this.wave, p.stats.luck);
     const used = new Set<string>();
-    // The abilities belong to the character, the shop makes them better: one of the two in every offer until both are perfect
-    const better = p.abilities.filter((a) => a.tier < MAX_ABILITY_TIER);
+    // The abilities and the tool belong to the character, the shop makes them better: one of them in every offer until all are perfect
+    const tool = p.weapons.find((w) => weapon(w.id).kind === 'tool' && w.tier < MAX_WEAPON_TIER);
+    const better = [...p.abilities.filter((a) => a.tier < MAX_ABILITY_TIER), ...(tool ? [tool] : [])];
     if (better.length) {
-      const own = this.rng.pick(better), d = ABILITIES[own.id];
-      p.offers.push({ kind: 'ability', id: own.id, rarity: d.rarity, price: Math.round(d.price * scale * this.rng.range(0.92, 1.08) * levelPrice(own.tier)), sold: false });
+      const own = this.rng.pick(better), isTool = own === tool, d = isTool ? weapon(tool!.id) : ABILITIES[own.id as AbilityId];
+      const price = Math.round(d.price * scale * this.rng.range(0.92, 1.08) * (isTool ? upgradePrice(own.tier) : levelPrice(own.tier)));
+      p.offers.push({ kind: isTool ? 'weapon' : 'ability', id: own.id, rarity: d.rarity, price, sold: false } as Offer);
     }
     while (p.offers.length < 5) {
       const before = p.offers.length;
@@ -1681,7 +1736,7 @@ export class Sim {
         while (rarity < 3 && (roll -= weights[rarity]!) > 0) rarity++;
         const pool = kind === 'item' ? ITEMS : WEAPONS;
         const ids = Object.entries(pool).filter(([id, d]) => d.rarity === rarity && !used.has(id) && !(this.arena && ARENA.without.includes(id))
-          && !p.weapons.some((w) => w.id === id && w.tier >= MAX_WEAPON_TIER)
+          && !p.weapons.some((w) => w.id === id && w.tier >= MAX_WEAPON_TIER) && !('kind' in d && d.kind === 'tool')
           && (kind !== 'weapon' || fits(p.char, 0, id as WeaponId) || fits(p.char, 1, id as WeaponId))
           // A second endless supply would do nothing
           && !(p.stats.endless > 0 && 'mods' in d && 'endless' in d.mods));
@@ -1690,7 +1745,7 @@ export class Sim {
         used.add(id);
         // Upgrades of owned weapons get more expensive per tier, like those of abilities
         const own = kind === 'weapon' ? p.weapons.find((w) => w.id === id) : undefined;
-        const price = Math.round(d.price * scale * this.rng.range(0.92, 1.08) * (own ? 0.8 + 0.35 * own.tier : 1));
+        const price = Math.round(d.price * scale * this.rng.range(0.92, 1.08) * (own ? upgradePrice(own.tier) : 1));
         p.offers.push({ kind, id, rarity: rarity as Rarity, price, sold: false } as Offer);
         break;
       }
@@ -1702,32 +1757,40 @@ export class Sim {
   buy(pid: number, index: number, slot: 0 | 1 = 0): boolean {
     const p = this.players[pid], o = p?.offers[index];
     const ok = this.phase === 'shop' && !!p && !!o && !p.ready && !o.sold && p.money >= o.price && helps(p, o) && this.apply(p, o, slot);
-    if (ok) p!.money -= o!.price;
-    if (ok && o!.kind === 'medkit') { p!.medkits++; o!.price = this.medkitPrice(p!); }
-    else if (ok) o!.sold = true;
+    if (ok) {
+      p!.money -= o!.price;
+      if (o!.kind === 'medkit') { p!.medkits++; o!.price = this.medkitPrice(p!); }
+      else o!.sold = true;
+    }
     this.events.push({ t: 'buy', player: pid, ok });
     return ok;
   }
 
   private apply(p: Player, o: Offer, slot: 0 | 1): boolean {
-    if (o.kind === 'medkit') {
-      if (p.hp >= p.stats.maxHp) return false;
-      const hp = p.hp;
-      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char));
-      // The wave is over, but this is where the player looks at its numbers
-      p.last.medkit += p.hp - hp;
-      p.total.medkit += p.hp - hp;
-    } else if (o.kind === 'item') {
-      this.giveItem(p, o.id);
-    } else if (o.kind === 'weapon') {
-      const own = p.weapons.find((w) => w.id === o.id);
-      if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
-      else p.weapons[fits(p.char, slot, o.id) ? slot : slot ? 0 : 1] = { id: o.id, tier: 1 };
-      this.fillWeapons(p);
-    } else {
-      const own = p.abilities.find((a) => a.id === o.id);
-      if (!own) return false;
-      own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
+    switch (o.kind) {
+      case 'medkit': {
+        if (p.hp >= p.stats.maxHp) return false;
+        const hp = p.hp;
+        p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char));
+        // The wave is over, but this is where the player looks at its numbers
+        p.last.medkit += p.hp - hp;
+        p.total.medkit += p.hp - hp;
+        break;
+      }
+      case 'item': this.giveItem(p, o.id); break;
+      case 'weapon': {
+        const own = p.weapons.find((w) => w.id === o.id);
+        if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
+        else p.weapons[fits(p.char, slot, o.id) ? slot : slot ? 0 : 1] = { id: o.id, tier: 1 };
+        this.fillWeapons(p);
+        break;
+      }
+      case 'ability': {
+        const own = p.abilities.find((a) => a.id === o.id);
+        if (!own) return false;
+        own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
+        break;
+      }
     }
     return true;
   }
@@ -1793,22 +1856,31 @@ export class Sim {
 
   /** Shows an action the server reported for somebody else's player or a turret. */
   replayEvent(e: GameEvent): void {
-    if (e.t === 'shot') {
-      const p = this.players[e.player] ?? this.players[0]!, lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1, def = drawnAt(weaponAt(e.weapon, lvl), e.draw ?? 1);
-      this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
-    } else if (e.t === 'swing') {
-      const p = this.players[e.player]!, def = weapon(e.weapon);
-      p.swing = Math.min(0.18, def.cooldown);
-      p.swingDir = -p.swingDir;
-      if (e.hits) this.sweep(p, def, def.damage, def.knock, SOURCE[e.weapon]);
-    } else if (e.t === 'ability') {
-      const p = this.players[e.player]!;
-      if (e.id === 'grenade') this.throwGrenade(p, e.x, e.y, e.strength, 1);
-      if (e.id === 'knives') this.throwKnives(p, e.x, e.y, 1);
-    } else if (e.t === 'drop') this.coins.push({ id: e.id, x: e.x, y: e.y, px: e.x, py: e.y, vx: e.vx, vy: e.vy, value: e.value, age: 0, pull: false });
-    else if (e.t === 'coin') {
-      const i = this.coins.findIndex((c) => c.id === e.id);
-      if (i >= 0) this.coins.splice(i, 1);
+    switch (e.t) {
+      case 'shot': {
+        const p = this.players[e.player] ?? this.players[0]!, lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1, def = drawnAt(weaponAt(e.weapon, lvl), e.draw ?? 1);
+        this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
+        break;
+      }
+      case 'swing': {
+        const p = this.players[e.player]!, def = weapon(e.weapon);
+        p.swing = Math.min(0.18, def.cooldown);
+        p.swingDir = -p.swingDir;
+        if (e.hits) this.sweep(p, def, def.damage, def.knock, SOURCE[e.weapon]);
+        break;
+      }
+      case 'ability': {
+        const p = this.players[e.player]!;
+        if (e.id === 'grenade') this.throwGrenade(p, e.x, e.y, e.strength, 1);
+        if (e.id === 'knives') this.throwKnives(p, e.x, e.y, 1);
+        break;
+      }
+      case 'drop': this.coins.push({ id: e.id, x: e.x, y: e.y, px: e.x, py: e.y, vx: e.vx, vy: e.vy, value: e.value, age: 0, pull: false }); break;
+      case 'coin': {
+        const i = this.coins.findIndex((c) => c.id === e.id);
+        if (i >= 0) this.coins.splice(i, 1);
+        break;
+      }
     }
   }
 }
@@ -1832,7 +1904,9 @@ const STILL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 export function abilityWait(p: Player, slot: 0 | 1): number {
   const { id, tier } = p.abilities[slot];
   const wait = p.abilityCd[slot] - (stockOf(id, tier) - 1) * abilityCooldown(id, tier, p.stats.cooldown);
-  return wait > 1e-6 ? wait : 0;
+  // Nobody gets adrenaline twice in a row, so its key has to wait as well
+  const calm = id !== 'adrenaline' ? 0 : p.rush > 0 ? p.rush + ADRENALINE.rest : -p.rush;
+  return Math.max(calm, wait) > 1e-6 ? Math.max(calm, wait) : 0;
 }
 /** How many uses are ready */
 export function abilityStock(p: Player, slot: 0 | 1): number {
@@ -1849,34 +1923,42 @@ export function heldSlot(p: Player): number {
 /** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
 
-/** The buttons whose place holds a shield: they raise it instead of attacking */
-const shieldButtons = (p: Player): number =>
-  (weapon(p.weapons[0].id).kind === 'shield' ? BTN_PRIMARY : 0) | (weapon(p.weapons[1].id).kind === 'shield' ? BTN_SECONDARY : 0);
+/** The buttons whose place holds a shield or a tool: they do that instead of attacking */
+const otherButtons = (p: Player): number => {
+  const other = (slot: 0 | 1) => ['shield', 'tool'].includes(weapon(p.weapons[slot].id).kind);
+  return (other(0) ? BTN_PRIMARY : 0) | (other(1) ? BTN_SECONDARY : 0);
+};
 
-/** In the middle of a dash, dive roll or ram: no attacks, no reloading */
-export const moving = (p: Player): boolean => p.dash > 0 || p.roll > 0 || p.ram > 0;
-/** Zombies and computer opponents can see this player */
-const canFire = (p: Player): boolean => !moving(p) && p.vanish <= 0 && p.storm <= 0 && p.mend <= 0 && !ghost(p);
+/** In the middle of a dash, dive roll, ram or hop: no attacks, no reloading */
+export const moving = (p: Player): boolean => p.dash > 0 || p.roll > 0 || p.ram > 0 || hopping(p);
+export const canFire = (p: Player): boolean => !moving(p) && p.vanish <= 0 && p.storm <= 0 && p.mend <= 0 && !ghost(p);
 /** The weapon whose button counts: the one pressed last, then the one in hand. -1 if none is held. */
 function wantedSlot(p: Player, all: number, fresh: number): 0 | 1 | -1 {
-  // A shield never takes the place of the weapon in hand
-  const shields = shieldButtons(p), buttons = all & ~shields, pressed = fresh & ~shields;
+  // A shield or a tool never takes the place of the weapon in hand
+  const others = otherButtons(p), buttons = all & ~others, pressed = fresh & ~others;
   if (pressed & BTN_PRIMARY) return 0;
   if (pressed & BTN_SECONDARY) return 1;
   if (buttons & (p.active ? BTN_SECONDARY : BTN_PRIMARY)) return p.active;
   if (buttons & BTN_PRIMARY) return 0;
   return buttons & BTN_SECONDARY ? 1 : -1;
 }
+/** Zombies and computer opponents can see this player */
 export const visible = (p: Player): boolean => p.alive && p.vanish <= 0;
 
 /** Fires both weapons at once */
 export const akimbo = (p: Player): boolean => !!KITS[p.char]?.akimbo;
+/** Each slot refills for itself: with two guns at once, and with tools, which do so all the time */
+const apart = (p: Player): boolean => akimbo(p) || isTool(p, 0) || isTool(p, 1);
 /** Where the reload of a weapon slot is kept */
-export const timerOf = (p: Player, slot: 0 | 1): 'reload' | 'reload2' => (slot && akimbo(p) ? 'reload2' : 'reload');
-/** Seconds left of the reload step of a weapon, 0 = not reloading. Only two guns at once can reload at the same time. */
-export const reloadOf = (p: Player, slot: 0 | 1): number => (akimbo(p) || slot === p.active ? p[timerOf(p, slot)] : 0);
-/** Shots a slot holds when full, 0 where there is nothing to reload: melee, or a weapon that never runs empty */
-const supply = (p: Player, slot: 0 | 1): number => (p.stats.endless > 0 ? 0 : capacity(p.weapons[slot].id));
+export const timerOf = (p: Player, slot: 0 | 1): 'reload' | 'reload2' => (slot && apart(p) ? 'reload2' : 'reload');
+/** Seconds left of the reload step of a weapon, 0 = not reloading */
+export const reloadOf = (p: Player, slot: 0 | 1): number => (apart(p) || slot === p.active ? p[timerOf(p, slot)] : 0);
+/** Breaks off reloading. Tools go on refilling whatever their owner does. */
+function stopReload(p: Player): void {
+  for (const slot of [0, 1] as const) if (!isTool(p, slot)) p[timerOf(p, slot)] = 0;
+}
+/** Shots a slot holds when full, 0 where there is nothing to reload: melee, a weapon that never runs empty, or tools, which do that themselves */
+const supply = (p: Player, slot: 0 | 1): number => (p.stats.endless > 0 || isTool(p, slot) ? 0 : capacity(p.weapons[slot].id));
 const BOTH = BTN_PRIMARY | BTN_SECONDARY;
 /** How much what is being used slows down */
 function handling(p: Player, buttons: number): number {
@@ -1888,7 +1970,7 @@ function handling(p: Player, buttons: number): number {
 /** Seconds between two attacks with the weapon in this slot */
 const cooldownOf = (p: Player, slot: 0 | 1, rage: number): number => {
   const w = p.weapons[slot];
-  return Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * (KITS[p.char]?.haste?.(p) ?? 1)));
+  return Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * rushRate(p) * (KITS[p.char]?.haste?.(p) ?? 1)));
 };
 /** How fast the guns push their owner backwards right now. Read off the running cooldowns, so there is nothing to save or send. */
 function recoil(p: Player, buttons: number, rage: number): number {
@@ -1909,8 +1991,8 @@ export interface Aim { gun?: { id: WeaponId; tier: number }; angle?: number; sid
 export const tumbling = (p: Player): boolean => p.roll > ROLL.recovery;
 
 export function angleDiff(a: number, b: number): number {
-  let d = (a - b) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  else if (d < -Math.PI) d += Math.PI * 2;
+  const d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) return d - Math.PI * 2;
+  if (d < -Math.PI) return d + Math.PI * 2;
   return d;
 }

@@ -27,7 +27,7 @@ import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, cleanName, isOpen
 import { PLAYER_CSS, Renderer } from './render/renderer';
 import { Bots, botInput, botShop } from './sim/bot';
 import { leaders, ringCloses } from './sim/arena';
-import { ARENA, BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
+import { ARENA, BOT_SKILLS, CHARACTERS, arenaShare, toCharacter, type CharacterId } from './sim/content';
 import { openLab, opponents } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { MODES, Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
@@ -36,6 +36,7 @@ import { Touch, isHandheld } from './touch';
 import { OPACITIES, SIZES, readTouch, type TouchSettings } from './touchlayout';
 import { Arranger, TouchView } from './touchview';
 import { Ui, type LocalPlayer, type Screen, type Team } from './ui';
+import { shareOf } from './statinfo';
 
 declare const __BUILD__: string;
 
@@ -149,6 +150,7 @@ async function boot(): Promise<void> {
     if (net && own) net.send({ t: 'profile', pid: own.pid, profile: profile(d) });
   }
   ui.deviceName = deviceName;
+  ui.forArena = () => (net?.settings ?? settings).mode === 'arena';
   names.of = (pid) => (net ? net.profiles[pid]?.name ?? '' : joined[pid] ? deviceName(joined[pid]) : '');
 
   // ── Characters ───────────────────────────────────────────────────
@@ -169,9 +171,12 @@ async function boot(): Promise<void> {
   /** Whose values and keys the info box shows. Before a game: what the chosen character starts with. */
   function owner(pid: number): Owner | null {
     const labels = locals().find((l) => l.pid === pid)?.device.labels;
-    if (!playing()) return { gear: starter(team()[openSeats().indexOf(pid)]?.char ?? (net ? toCharacter(net.chars[pid]) : choice(pid))), labels, wave: 0 };
+    if (!playing()) {
+      const char = team()[openSeats().indexOf(pid)]?.char ?? (net ? toCharacter(net.chars[pid]) : choice(pid));
+      return { gear: starter(char), labels, wave: 0, through: ui.forArena() ? arenaShare(char, Math.max(2, fighters()), 1) : undefined };
+    }
     const gear = sim.players[pid];
-    return gear ? { gear, labels, wave: sim.wave, arena: !!sim.arena } : null;
+    return gear ? { gear, labels, wave: sim.wave, through: shareOf(sim, gear) } : null;
   }
   const mouseInfo = new InfoBox((ref) => describe(ref, owner));
 
@@ -876,8 +881,8 @@ async function boot(): Promise<void> {
     navigator.clipboard?.writeText(link).then(() => ui.toast(t.online.copied), () => ui.toast(link));
   }
   function fullscreen(): void {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else if (touch.active) void fillScreen().then((ok) => { if (!ok) ui.toast(t.menu.homeScreen, false, 12_000); });
+    if (document.fullscreenElement) { void document.exitFullscreen(); return; }
+    if (touch.active) void fillScreen().then((ok) => { if (!ok) ui.toast(t.menu.homeScreen, false, 12_000); });
     else document.documentElement.requestFullscreen?.().catch(() => ui.toast(t.menu.noFullscreen));
   }
   /** Whatever somebody holds down right now must not press anything in the menu that opens */
@@ -914,6 +919,74 @@ async function boot(): Promise<void> {
     for (const d of devices) if (read(d).confirm) continueFor(net?.own[seatFor(d)]);
   }
 
+  /** What every device has pressed in this frame, for the menus */
+  type Pressed = ReadonlyMap<Device, MenuInput>;
+  function titleMenu(read: Pressed): void {
+    for (const [d, m] of read) {
+      const i = joined.indexOf(d);
+      if (i < 0) {
+        if (!m.join || joined.length >= MAX_PLAYERS) continue;
+        joined.push(d);
+        m.confirm = false;
+        sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
+        continue;
+      }
+      if (!d.connected || (m.back && mayLeave(d))) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); continue; }
+      if (m.alt) typeName(d);
+      if ((m.left || m.right) && !busyWithBot(d)) changeCharacter(i, m.right ? 1 : -1);
+    }
+    keepCursor();
+  }
+  function lobbyMenu(read: Pressed, game: NetGame): void {
+    for (const [d, m] of read) {
+      const i = joined.indexOf(d);
+      if (i < 0) {
+        if (!m.join || waiting.includes(d) || !game.seats.some(isOpen)) continue;
+        game.send({ t: 'add', char: choice(joined.length + waiting.length), profile: profile(d) });
+        waiting.push(d);
+        m.confirm = false;
+        continue;
+      }
+      if (joined.length > 1 && m.back && mayLeave(d)) { padMenu.drop(d); game.send({ t: 'drop', pid: game.own[i]! }); joined = joined.filter((x) => x !== d); continue; }
+      if (joined.length === 1 && m.back && !busyWithBot(d)) ui.menuIndex = menuLength() - 1; // alone it would end the game, so it only points there
+      if (m.alt) typeName(d);
+      if (busyWithBot(d)) continue;
+      if (i < game.own.length && !game.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
+    }
+    keepCursor();
+  }
+  function codeMenu(read: Pressed): void {
+    // Before anything moves: the selection leaves what cannot be seen
+    codeKeys.hidden = !touch.active && !inputs.devices.some((d) => isPad(d) && d.connected);
+    // Letters come from the text field, only controllers are read here
+    for (const [d, m] of read) {
+      if (!(d instanceof Pad)) continue;
+      const dir = direction(m);
+      if (dir && codeFocus.move(dir)) sound.ui('move');
+      if (m.alt) { codeLetters(letters.slice(0, -1)); sound.ui('move'); }
+      if (m.start) { submitCode(); return; }
+      if (m.back) { setMode('title'); return; }
+      if (m.confirm) { codeFocus.current?.click(); return; }
+    }
+    codeFocus.update();
+    ui.code(letters, cursor);
+  }
+  function soundLabMenu(read: Pressed, now: number): void {
+    const leaving = operators().find((d) => soundLab.input(d, read.get(d)!));
+    if (!leaving) { soundLab.update(now); return; }
+    closeSoundLab();
+    if (isPad(leaving)) leaving.hush(); // the button does nothing in the game
+  }
+  function shopMenu(read: Pressed, now: number): void {
+    for (const [d, m] of read) if (m.start && !m.enter && seatFor(d) >= 0) { pause(d); return; }
+    if (net?.pause) confirmPause(inputs.devices, (d) => read.get(d)!);
+    for (const { pid, device } of net?.pause ? [] : locals())
+      if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, read.get(device)!, act);
+    if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
+    if (!net && now - shopSince > BOT_SHOP_MS) bots.shop(sim);
+    ui.shop.draw(sim, locals(), net?.shopLeft ?? 0);
+  }
+
   const pressed = (m: MenuInput) => m.up || m.down || m.left || m.right || m.confirm || m.alt || m.back || m.extra || m.start;
   function menus(now: number): void {
     if (mode === 'pads') {
@@ -926,71 +999,15 @@ async function boot(): Promise<void> {
     const read = new Map<Device, MenuInput>(inputs.devices.map((d) => [d, inputs.asking ? d.menu(now) : padMenu.take(d, d.menu(now))]));
     if (inputs.asking) { draw(); return; }
     followBots(now);
-    if (mode === 'title') {
-      for (const [d, m] of read) {
-        const i = joined.indexOf(d);
-        if (i < 0) {
-          if (!m.join || joined.length >= MAX_PLAYERS) continue;
-          joined.push(d);
-          m.confirm = false;
-          sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
-          continue;
-        }
-        if (!d.connected || (m.back && mayLeave(d))) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); continue; }
-        if (m.alt) typeName(d);
-        if ((m.left || m.right) && !busyWithBot(d)) changeCharacter(i, m.right ? 1 : -1);
-      }
-      keepCursor();
-    } else if (mode === 'lobby' && net) {
-      for (const [d, m] of read) {
-        const i = joined.indexOf(d);
-        if (i < 0) {
-          if (!m.join || waiting.includes(d) || !net.seats.some(isOpen)) continue;
-          net.send({ t: 'add', char: choice(joined.length + waiting.length), profile: profile(d) });
-          waiting.push(d);
-          m.confirm = false;
-          continue;
-        }
-        if (joined.length > 1 && m.back && mayLeave(d)) { padMenu.drop(d); net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); continue; }
-        if (joined.length === 1 && m.back && !busyWithBot(d)) ui.menuIndex = menuLength() - 1; // alone it would end the game, so it only points there
-        if (m.alt) typeName(d);
-        if (busyWithBot(d)) continue;
-        if (i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
-      }
-      keepCursor();
-    } else if (mode === 'code') {
-      // Letters come from the text field, only controllers are read here
-      for (const [d, m] of read) {
-        if (!(d instanceof Pad)) continue;
-        const dir = direction(m);
-        if (dir && codeFocus.move(dir)) sound.ui('move');
-        if (m.alt) { codeLetters(letters.slice(0, -1)); sound.ui('move'); }
-        if (m.start) { submitCode(); return; }
-        if (m.back) { setMode('title'); return; }
-        if (m.confirm) { codeFocus.current?.click(); return; }
-      }
-      codeKeys.hidden = !touch.active && !inputs.devices.some((d) => isPad(d) && d.connected);
-      codeFocus.update();
-      ui.code(letters, cursor);
-      return;
-    } else if (mode === 'catalogue') {
-      if (operators().some((d) => !padMenu.isLooking(d) && catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
-      return;
-    } else if (mode === 'soundlab') {
-      const leaving = operators().find((d) => soundLab.input(d, read.get(d)!));
-      if (!leaving) { soundLab.update(now); return; }
-      closeSoundLab();
-      if (isPad(leaving)) leaving.hush(); // the button does nothing in the game
-      return;
-    } else if (mode === 'shop') {
-      for (const [d, m] of read) if (m.start && !m.enter && seatFor(d) >= 0) { pause(d); return; }
-      if (net?.pause) confirmPause(inputs.devices, (d) => read.get(d)!);
-      for (const { pid, device } of net?.pause ? [] : locals())
-        if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, read.get(device)!, act);
-      if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
-      if (!net && now - shopSince > BOT_SHOP_MS) bots.shop(sim);
-      ui.shop.draw(sim, locals(), net?.shopLeft ?? 0);
-      return;
+    switch (mode) {
+      case 'title': titleMenu(read); break;
+      case 'lobby': if (net) lobbyMenu(read, net); break;
+      case 'code': codeMenu(read); return;
+      case 'catalogue':
+        if (operators().some((d) => !padMenu.isLooking(d) && catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
+        return;
+      case 'shop': shopMenu(read, now); return;
+      case 'soundlab': soundLabMenu(read, now); return;
     }
 
     if (mode === 'connecting') { if ([...read.values()].some((m) => m.back || (m.start && !m.enter))) title(); return; }
@@ -1060,17 +1077,22 @@ async function boot(): Promise<void> {
   /** Switches between fighting, shop and game over to match the state of the game. */
   function followPhase(): void {
     if (demo || (mode !== 'game' && mode !== 'shop')) return;
-    if (sim.phase === 'shop') {
-      if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.shop.open(sim, locals()); }
-      if (mode !== 'shop') { releaseKeys(); setMode('shop'); }
-    } else if (sim.phase === 'over') {
-      // With computer players helping it would not be the same record
-      record = sim.wave > best && !stress && !sim.arena && !isLabRun() && !sim.players.some((p) => p.cpu);
-      if (record) { best = sim.wave; store.set('best', String(best)); }
-      overAt = performance.now();
-      forgetRun();
-      setMode('over');
-    } else if (mode === 'shop') setMode('game');
+    switch (sim.phase) {
+      case 'shop':
+        if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.shop.open(sim, locals()); }
+        if (mode !== 'shop') { releaseKeys(); setMode('shop'); }
+        break;
+      case 'over':
+        // With computer players helping it would not be the same record
+        record = sim.wave > best && !stress && !sim.arena && !isLabRun() && !sim.players.some((p) => p.cpu);
+        if (record) { best = sim.wave; store.set('best', String(best)); }
+        overAt = performance.now();
+        forgetRun();
+        setMode('over');
+        break;
+      default:
+        if (mode === 'shop') setMode('game');
+    }
   }
 
   /** Online: tells the server about our menu, closes it when the game goes on without us, and shows who has paused. */
@@ -1262,7 +1284,12 @@ async function boot(): Promise<void> {
   codeInput.addEventListener('input', () => codeLetters(codeInput.value));
   codeKeys.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the real keys
   codeKeys.addEventListener('click', (e) => { const c = (e.target as HTMLElement).dataset.c; if (c) addLetter(c); });
-  codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCode(); else if (e.key === 'Escape') { codeInput.blur(); setMode('title'); } });
+  codeInput.addEventListener('keydown', (e) => {
+    switch (e.key) {
+      case 'Enter': submitCode(); break;
+      case 'Escape': codeInput.blur(); setMode('title'); break;
+    }
+  });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);
   document.getElementById('codeBack')!.addEventListener('click', () => setMode('title'));
   document.getElementById('codeErase')!.addEventListener('click', () => { codeLetters(letters.slice(0, -1)); sound.ui('move'); });
@@ -1282,6 +1309,23 @@ async function boot(): Promise<void> {
     });
   }
 
+  /** The game goes on by dt seconds, if it is running. Returns how far the picture is between the last two steps, 0 to 1. */
+  function advance(dt: number): number {
+    if (net && playing()) {
+      const alpha = net.update(dt, readLocal);
+      react(net.takeEvents());
+      return alpha;
+    }
+    if (!demo && (mode !== 'game' || startsIn > 0)) return 1;
+    acc = Math.min(acc + dt, TICK * 5);
+    while (acc >= TICK && (demo || sim.phase === 'wave' || sim.phase === 'cleared')) {
+      acc -= TICK;
+      sim.step(demo ? sim.players.map((p) => botInput(sim, p.id)) : bots.drive(sim, readLocal()));
+      if (demo && sim.phase === 'shop') sim.players.forEach((p) => botShop(sim, p.id));
+    }
+    return Math.min(1, acc / TICK);
+  }
+
   function frame(now: number): void {
     requestAnimationFrame(frame);
     if (!limiter.ready(now, graphics.fps)) return;
@@ -1299,20 +1343,8 @@ async function boot(): Promise<void> {
     followRound(dt);
     followPause();
 
-    let alpha = 1;
     const t0 = performance.now();
-    if (net && playing()) {
-      alpha = net.update(dt, readLocal);
-      react(net.takeEvents());
-    } else if (demo || (mode === 'game' && startsIn <= 0)) {
-      acc = Math.min(acc + dt, TICK * 5);
-      while (acc >= TICK && (demo || sim.phase === 'wave' || sim.phase === 'cleared')) {
-        acc -= TICK;
-        sim.step(demo ? sim.players.map((p) => botInput(sim, p.id)) : bots.drive(sim, readLocal()));
-        if (demo && sim.phase === 'shop') sim.players.forEach((p) => botShop(sim, p.id));
-      }
-      alpha = Math.min(1, acc / TICK);
-    }
+    const alpha = advance(dt);
     if (!net || demo) { const ev = sim.events; sim.events = []; react(ev); }
     followPhase();
     simMs += (performance.now() - t0 - simMs) * 0.05;

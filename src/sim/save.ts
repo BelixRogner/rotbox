@@ -3,7 +3,7 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, type ItemId, type Stats, type UnitKind,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, fits, weapon, weaponTierFactor, type ItemId, type Stats, type UnitKind, type WeaponId,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
@@ -104,9 +104,31 @@ const stats = (fallback: Stats): Check<Stats> => (v) => {
   return Object.fromEntries(Object.entries(fallback).map(([k, base]) => [k, o[k] === undefined ? base : num(o[k])])) as unknown as Stats;
 };
 
-/** fresh is a new player: whatever the save does not have keeps its value. */
-function player(v: unknown, fresh: Player): Player {
-  const o = obj(v);
+/**
+ * Some abilities have become tools of the same name, first the spike trap. A character that has a tool today but not in
+ * this save gets it with the level of that ability, and keeps the better one of the two old weapons if it fits, and
+ * every ability it still has. Whoever else had bought such an ability has the one of their character instead.
+ */
+function abilitiesToTools(o: Record<string, unknown>, more: number): Record<string, unknown> {
+  if (!Array.isArray(o.abilities)) return o;
+  const char = o.char === undefined ? DEFAULT_CHARACTER : id(CHARACTERS)(o.char), own = CHARACTERS[char], saved = o.abilities.map(obj);
+  const moved = (v: unknown) => typeof v === 'string' && !Object.hasOwn(ABILITIES, v) && Object.hasOwn(WEAPONS, v) && weapon(v as WeaponId).kind === 'tool';
+  const offers = Array.isArray(o.offers) ? o.offers.map((v) => { const n = obj(v); return n.kind === 'ability' && moved(n.id) ? { ...n, kind: 'weapon' } : n; }) : o.offers;
+  const place = ([0, 1] as const).find((n) => weapon(own.weapons[n]).kind === 'tool'), weapons = pair(gear(WEAPONS, MAX_WEAPON_TIER))(o.weapons);
+  if (place === undefined || weapons[place].id === own.weapons[place]) return { ...o, offers, abilities: saved.map((a, n) => (moved(a.id) ? { ...a, id: own.abilities[n === 0 ? 0 : 1] } : a)) };
+  const tool = own.weapons[place], other = place ? 0 : 1, before = saved.find((a) => a.id === tool);
+  const value = (w: (typeof weapons)[number]) => weapon(w.id).price * weaponTierFactor(w.tier);
+  const best = weapons.filter((w) => fits(char, other, w.id)).sort((a, b) => value(b) - value(a))[0] ?? { id: own.weapons[other], tier: 1 };
+  const level = { id: tool, tier: before ? Math.min(MAX_WEAPON_TIER, int(1)(before.tier) + more) : 1 };
+  return {
+    ...o, offers, weapons: place ? [best, level] : [level, best], abilities: own.abilities.map((a) => saved.find((s) => s.id === a) ?? { id: a, tier: 1 }),
+    ammo: undefined, active: other, reload: 0, reload2: 0, windup: 0, form: 0, weaponCd: [0, 0], abilityCd: [0, 0],
+  };
+}
+
+/** fresh is a new player: whatever the save does not have keeps its value. more: levels that every ability gets on top */
+function player(v: unknown, fresh: Player, more: number): Player {
+  const o = abilitiesToTools(obj(v), more);
   // Saves from before there were characters are all survivors
   const char = o.char === undefined ? DEFAULT_CHARACTER : id(CHARACTERS)(o.char);
   const tally: Check<Tally> = (t) => readTally(obj(t));
@@ -117,7 +139,7 @@ function player(v: unknown, fresh: Player): Player {
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats: stats(characterStats(char)), items, offers: list(offer),
-    team: int(0, MAX_SIDES),
+    team: int(0, MAX_SIDES), rushTier: int(0, MAX_ABILITY_TIER), lifeline: int(0, 1),
     cpu: (c) => (c === null ? null : id(BOT_SKILLS)(c)),
   };
   const p = Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
@@ -148,8 +170,8 @@ function read(data: unknown): Sim {
   const saved = list(obj, 1, 4)(o.players);
   const sim = new Sim(0, saved.length);
   const owner = int(0, saved.length - 1), credit = { by: maybe(int(-1, saved.length - 1)), keg: maybe(bool) };
-  saved.forEach((p, i) => { sim.players[i] = player(p, sim.players[i]!); });
   const old = o.levels === undefined;
+  saved.forEach((p, i) => { sim.players[i] = player(p, sim.players[i]!, old ? 2 : 0); });
   check(old || o.levels === MAX_ABILITY_TIER);
   if (old) for (const p of sim.players) for (const a of p.abilities) a.tier = Math.min(MAX_ABILITY_TIER, a.tier + 2);
 

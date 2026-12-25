@@ -13,7 +13,8 @@ import {
 import { SCENES, type Scene, type SceneId } from './sim/scenes';
 import type { Player } from './sim/sim';
 import { explain, statValue } from './statinfo';
-import { abilityText, abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
+import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
+import { words } from './words';
 
 /** note: a button whose name alone does not say enough, scene: a scene of the showcase */
 export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'ui'> | 'stat' | 'note' | 'scene';
@@ -23,8 +24,10 @@ export type NoteId = keyof typeof t.info.notes;
 export const about = (kind: InfoKind, id: string | number, pid?: number, tier?: number): string => ` data-info="${kind}:${id}:${pid ?? ''}:${tier ?? ''}"`;
 
 type Gear = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items'>;
-/** labels: their keys, if they play at this screen */
-export interface Owner { gear: Gear; labels?: Labels; wave: number; arena?: boolean }
+/** labels: their keys, if they play at this screen. through: only in the arena, see shareOf */
+export interface Owner { gear: Gear; labels?: Labels; wave: number; through?: number }
+/** The texts that are true for them */
+const say = (owner: Owner | null) => words(owner?.through !== undefined);
 
 /** What a character has before the first wave */
 export function starter(char: CharacterId): Gear {
@@ -38,14 +41,14 @@ type Describe = (id: string, owner: Owner | null, tier: number | undefined) => P
 
 const MOST_VALUES = 6;
 const rows = (all: readonly Value[], tier: number) => all.map((v): [string, string] => [v.label, v.at(tier)]);
-const mods = (m: Partial<Stats>) => { const all = modifiers(m); return all.length ? `<p class="mods">${all.join('')}</p>` : ''; };
+const mods = (m: Partial<Stats>, owner: Owner | null) => { const all = modifiers(m, say(owner)); return all.length ? `<p class="mods">${all.join('')}</p>` : ''; };
 const keyOf = (owner: Owner | null, button: number) => (button >= 0 && owner?.labels ? key(owner.labels[button]!) : '');
 
 const weaponInfo: Describe = (at, owner, wanted) => {
   const id = at as WeaponId, d = weapon(id), hand = owner?.gear.weapons.findIndex((w) => w.id === id) ?? -1, tier = wanted ?? owner?.gear.weapons[hand]?.tier ?? 1;
   return {
     picture: icon('weapon', id), name: t.weapons[id].name, tags: [t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
-    desc: t.weapons[id].desc, rows: rows(weaponValues(id, owner?.gear.stats).filter((v) => !v.minor), tier),
+    desc: say(owner).weapons[id].desc, rows: rows(weaponValues(id, owner?.gear.stats, owner?.through).filter((v) => !v.minor), tier),
   };
 };
 
@@ -54,20 +57,22 @@ const abilityInfo: Describe = (at, owner, wanted) => {
   const wait = stockOf(id, tier) > 1 ? t.info.refill : t.shop.cooldownName;
   return {
     picture: icon('ability', id), name: t.abilities[id].name, tags: [slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
-    key: keyOf(owner, has ? slot + 2 : -1), desc: abilityText(id, owner?.arena),
-    rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id).filter((v) => !owner?.arena || !v.team).slice(0, MOST_VALUES), tier)],
+    key: keyOf(owner, has ? slot + 2 : -1), desc: say(owner).abilities[id].desc,
+    rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id, owner?.through).slice(0, MOST_VALUES), tier)],
     more: owner && Object.keys(owner.gear.items).length ? `<p class="dim">${t.info.plain}</p>` : '',
   };
 };
 
-const characterInfo: Describe = (at) => {
-  const id = at as CharacterId, c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
+const characterInfo: Describe = (at, owner) => {
+  const id = at as CharacterId, c = CHARACTERS[id], text = say(owner).characters[id], passive = say(owner).passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
-  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all) => all.map((k) => named(categoryIcon(k), t.categories[k])).join(', ')) as [string, string];
+  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all, n) =>
+    // A tool is the only thing that ever is in its place
+    all.map((k) => (k === 'tool' ? named(icon('weapon', c.weapons[n]!), t.weapons[c.weapons[n]!].name) : named(categoryIcon(k), t.categories[k]))).join(', ')) as [string, string];
   const carries: [string, string][] = first === second ? [[t.catalogue.carries, first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
   return {
     picture: icon('character', id), name: text.name, desc: text.desc, rows: carries,
-    more: `<ul>${points.join('')}</ul>${mods(c.stats)}<p><b>${named(icon('passive', c.passive), passive.name)}</b> ${passive.desc}</p>`,
+    more: `<ul>${points.join('')}</ul>${mods(c.stats, owner)}<p><b>${named(icon('passive', c.passive), passive.name)}</b> ${passive.desc}</p>`,
   };
 };
 
@@ -83,7 +88,7 @@ function sources(k: keyof Stats, { char, items }: Gear): [string, string][] {
 }
 
 function sceneInfo(id: SceneId): Parts {
-  const scene: Scene = SCENES[id], extra = [scene.frozen && t.info.notes.frozen, scene.patient && t.info.patient].filter(Boolean).join(' ');
+  const scene: Scene = SCENES[id], extra = [scene.frozen && t.info.notes.frozen, scene.patient && t.info.patient, scene.friend && t.info.friend].filter(Boolean).join(' ');
   return {
     name: t.lab.show.scenes[id], desc: `${t.info.scene} ${extra}`,
     rows: [...scene.spawn.map(([type, n]): [string, string] => [named(icon('enemy', ENEMIES[type]!), t.enemies[type]!), `× ${n}`]), ...(scene.opponent ? [[t.lab.opponents, '× 1'] as [string, string]] : [])],
@@ -94,18 +99,18 @@ const DESCRIBE: Record<InfoKind, Describe> = {
   weapon: weaponInfo,
   ability: abilityInfo,
   character: characterInfo,
-  passive: (id) => {
-    const text = t.passives[id as PassiveId];
-    return { picture: icon('passive', id as PassiveId), name: text.name, tags: [t.lab.show.passive], desc: text.desc, more: mods(PASSIVES[id as PassiveId].mods) };
+  passive: (id, owner) => {
+    const text = say(owner).passives[id as PassiveId];
+    return { picture: icon('passive', id as PassiveId), name: text.name, tags: [t.lab.show.passive], desc: text.desc, more: mods(PASSIVES[id as PassiveId].mods, owner) };
   },
   item: (at, owner) => {
     const id = at as ItemId, n = owner?.gear.items[id] ?? 0;
-    return { picture: icon('item', id), name: t.items[id], tags: [t.rarity[ITEMS[id].rarity]!, ...(n ? [t.lab.show.have(n)] : [])], desc: t.itemDescs[id], more: mods(ITEMS[id].mods) };
+    return { picture: icon('item', id), name: t.items[id], tags: [t.rarity[ITEMS[id].rarity]!, ...(n ? [t.lab.show.have(n)] : [])], desc: say(owner).itemDescs[id], more: mods(ITEMS[id].mods, owner) };
   },
   enemy: (id) => ({ picture: icon('enemy', ENEMIES[Number(id)]!), name: t.enemies[Number(id)], desc: t.enemyDescs[Number(id)], rows: rows(enemyValues(Number(id)), 1), more: `<p class="dim">${t.catalogue.notes.enemies}</p>` }),
   stat: (id, owner) => {
     const k = id as keyof Stats;
-    return { name: t.stats[k], desc: owner ? explain(t, k, owner.gear, owner.wave) : '', rows: owner ? sources(k, owner.gear) : [] };
+    return { name: say(owner).stats[k], desc: owner ? explain(say(owner), k, owner.gear, owner.wave, owner.through !== undefined) : '', rows: owner ? sources(k, owner.gear) : [] };
   },
   note: (id) => ({ desc: t.info.notes[id as NoteId] }),
   scene: (id) => sceneInfo(id as SceneId),

@@ -13,7 +13,7 @@ const press = (buttons: number): PlayerInput => ({ mx: 0, my: 0, buttons });
 /** Ticks of one reload step */
 const ticks = (id: WeaponId) => Math.ceil(weapon(id).reload! / TICK - 0.5);
 const PISTOL = ticks('pistol'), SHELL = ticks('shotgun');
-const RANGED = (Object.keys(WEAPONS) as WeaponId[]).filter((id) => !!weapon(id).feed);
+const RANGED = (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).kind === 'ranged' && !!weapon(id).feed);
 
 /** Empty arena without reinforcements, pistol and bat unless another gun goes into slot 1 */
 function arena(gun: WeaponId = 'pistol'): Sim {
@@ -58,6 +58,7 @@ describe('Supplies', () => {
   it('every ranged weapon has a kind, a capacity and a reload time, melee weapons have none', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const w = weapon(id);
+      if (w.kind === 'tool') continue; // tests/unit/kits/builder.test.ts
       if (w.kind !== 'ranged' || w.cat === 'bow' || w.returns) expect([w.feed, w.capacity, w.reload], id).toEqual([undefined, undefined, undefined]);
       else expect([w.feed! in FEEDS, w.capacity! > 0, w.reload! > 0], id).toEqual([true, true, true]);
     }

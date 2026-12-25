@@ -75,9 +75,9 @@ describe('Characters', () => {
     for (const id of IDS) {
       const s = arena(id), p = s.players[0]!, own = characterStats(id);
       for (const item of Object.keys(ITEMS) as ItemId[]) { addItem(s, 0, item); removeItem(s, 0, item); expect(p.stats, `${id} ${item}`).toEqual(own); }
-      for (let n = 0; n < 5; n++) addItem(s, 0, 'glass');
+      for (let n = 0; n < 6; n++) addItem(s, 0, 'glass');
       expect(p.stats.maxHp).toBe(10);
-      for (let n = 0; n < 5; n++) removeItem(s, 0, 'glass');
+      for (let n = 0; n < 6; n++) removeItem(s, 0, 'glass');
       expect(p.stats).toEqual(own);
       addItem(s, 0, 'steak');
       resetLab(s);
@@ -96,7 +96,7 @@ describe('Characters', () => {
 
   it('are saved; old saves are all-rounders and unknown ones invalid', () => {
     const s = new Sim(1, 2, { characters: ['tank', 'acrobat'] });
-    expect(loadSim(json(s))!.players.map((p) => [p.char, p.stats.maxHp])).toEqual([['tank', 160], ['acrobat', 70]]);
+    expect(loadSim(json(s))!.players.map((p) => [p.char, p.stats.maxHp])).toEqual([['tank', characterStats('tank').maxHp], ['acrobat', 70]]);
     const old = json(s);
     for (const p of old.players) { delete p.char; delete p.roll; }
     expect(loadSim(old)!.players.map((p) => [p.char, p.roll])).toEqual([['survivor', 0], ['survivor', 0]]);

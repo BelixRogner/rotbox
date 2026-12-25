@@ -101,36 +101,41 @@ export function buildProps(map: GameMap, seed: number): Texture {
   };
   for (const p of map.props) {
     const x = p.c * TILE, y = p.r * TILE, w = p.w * TILE, h = p.h * TILE, area = p.w * p.h;
-    if (area === 1) {
-      // Wooden crate with a visible front
-      box(x + 1, y + 6, w - 2, h - 3, 3, '#5b3c22');
-      box(x + 1, y - 6, w - 2, h - 5, 3, '#a87643');
-      g.fillStyle = 'rgba(0,0,0,.2)'; for (let i = 1; i < 4; i++) g.fillRect(x + 4, y - 6 + i * 11, w - 8, 1.6);
-      g.lineWidth = 6; g.strokeStyle = '#8a5d32'; g.strokeRect(x + 6, y - 1, w - 12, h - 15);
-      g.beginPath(); g.moveTo(x + 8, y + 1); g.lineTo(x + w - 8, y + h - 18); g.stroke();
-      lit(x + 2, y - 5, w - 4, h - 7);
-    } else if (area === 2) {
-      // Car wreck
-      g.save(); g.translate(x + w / 2, y + h / 2); if (p.h > p.w) g.rotate(Math.PI / 2); if (rng.next() < 0.5) g.scale(-1, 1);
-      for (const [a, b] of [[-32, -24], [20, -24], [-32, 17], [20, 17]] as const) box(a, b, 16, 8, 2, '#121315', 0);
-      box(-48, -21, 96, 42, 11, CAR[p.variant]!);
-      box(-24, -17, 46, 34, 7, '#1c2329'); box(-14, -15, 27, 30, 5, CAR[p.variant]!, 1);
-      g.fillStyle = 'rgba(170,205,225,.3)'; g.fillRect(15, -13, 5, 26);
-      for (const s of [-1, 1]) { box(41, s * 14 - 4, 6, 8, 2, '#d8d2b0', 1); box(-47, s * 14 - 4, 4, 8, 1, '#7a1e1a', 1); }
-      g.fillStyle = 'rgba(90,46,20,.5)'; for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(rng.range(-42, 42), rng.range(-18, 18), rng.range(2, 8), rng.range(2, 5), 1, 0, 7); g.fill(); }
-      lit(-48, -21, 96, 42); g.restore();
-    } else if (area === 3) {
-      // Container
-      const col = BOX[p.variant]!;
-      box(x + 1, y + 8, w - 2, h - 2, 2, '#15191c'); box(x + 1, y - 8, w - 2, h - 2, 2, col);
-      g.fillStyle = 'rgba(0,0,0,.24)';
-      if (p.w > p.h) for (let i = 8; i < w - 6; i += 10) g.fillRect(x + i, y - 5, 4, h - 8); else for (let i = 4; i < h - 8; i += 10) g.fillRect(x + 5, y - 6 + i, w - 10, 4);
-      lit(x + 2, y - 7, w - 4, h - 4);
-    } else {
-      // Concrete bunker with sandbags
-      box(x + 1, y + 8, w - 2, h - 2, 6, '#33363a'); box(x + 1, y - 8, w - 2, h - 2, 6, '#7d8287');
-      box(x + 16, y + 8, w - 32, h - 34, 4, '#5c6166', 1.5); lit(x + 2, y - 7, w - 4, h - 4);
-      for (let i = 0; i < 5; i++) box(x + 4 + i * 19, y + h - 16, 18, 11, 5, i % 2 ? '#a8966c' : '#97855d', 1.4);
+    switch (area) {
+      case 1:
+        // Wooden crate with a visible front
+        box(x + 1, y + 6, w - 2, h - 3, 3, '#5b3c22');
+        box(x + 1, y - 6, w - 2, h - 5, 3, '#a87643');
+        g.fillStyle = 'rgba(0,0,0,.2)'; for (let i = 1; i < 4; i++) g.fillRect(x + 4, y - 6 + i * 11, w - 8, 1.6);
+        g.lineWidth = 6; g.strokeStyle = '#8a5d32'; g.strokeRect(x + 6, y - 1, w - 12, h - 15);
+        g.beginPath(); g.moveTo(x + 8, y + 1); g.lineTo(x + w - 8, y + h - 18); g.stroke();
+        lit(x + 2, y - 5, w - 4, h - 7);
+        break;
+      case 2:
+        // Car wreck
+        g.save(); g.translate(x + w / 2, y + h / 2); if (p.h > p.w) g.rotate(Math.PI / 2); if (rng.next() < 0.5) g.scale(-1, 1);
+        for (const [a, b] of [[-32, -24], [20, -24], [-32, 17], [20, 17]] as const) box(a, b, 16, 8, 2, '#121315', 0);
+        box(-48, -21, 96, 42, 11, CAR[p.variant]!);
+        box(-24, -17, 46, 34, 7, '#1c2329'); box(-14, -15, 27, 30, 5, CAR[p.variant]!, 1);
+        g.fillStyle = 'rgba(170,205,225,.3)'; g.fillRect(15, -13, 5, 26);
+        for (const s of [-1, 1]) { box(41, s * 14 - 4, 6, 8, 2, '#d8d2b0', 1); box(-47, s * 14 - 4, 4, 8, 1, '#7a1e1a', 1); }
+        g.fillStyle = 'rgba(90,46,20,.5)'; for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(rng.range(-42, 42), rng.range(-18, 18), rng.range(2, 8), rng.range(2, 5), 1, 0, 7); g.fill(); }
+        lit(-48, -21, 96, 42); g.restore();
+        break;
+      case 3: {
+        // Container
+        const col = BOX[p.variant]!;
+        box(x + 1, y + 8, w - 2, h - 2, 2, '#15191c'); box(x + 1, y - 8, w - 2, h - 2, 2, col);
+        g.fillStyle = 'rgba(0,0,0,.24)';
+        if (p.w > p.h) for (let i = 8; i < w - 6; i += 10) g.fillRect(x + i, y - 5, 4, h - 8); else for (let i = 4; i < h - 8; i += 10) g.fillRect(x + 5, y - 6 + i, w - 10, 4);
+        lit(x + 2, y - 7, w - 4, h - 4);
+        break;
+      }
+      default:
+        // Concrete bunker with sandbags
+        box(x + 1, y + 8, w - 2, h - 2, 6, '#33363a'); box(x + 1, y - 8, w - 2, h - 2, 6, '#7d8287');
+        box(x + 16, y + 8, w - 32, h - 34, 4, '#5c6166', 1.5); lit(x + 2, y - 7, w - 4, h - 4);
+        for (let i = 0; i < 5; i++) box(x + 4 + i * 19, y + h - 16, 18, 11, 5, i % 2 ? '#a8966c' : '#97855d', 1.4);
     }
   }
   return Texture.from(c);

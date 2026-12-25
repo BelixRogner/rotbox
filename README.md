@@ -30,6 +30,7 @@ The other mode, chosen on the title screen or by whoever created an online game:
 - Every round pays everybody some coins, a kill and winning the round pay more, and whoever is behind gets a little extra. Between rounds you go shopping as usual. Everybody starts the next round healthy.
 - After 20 seconds a ring closes in. Outside of it you lose health, more and more.
 - Weapons and abilities do less damage to players than to zombies, stuns are short. Fire burns, traps slow down, stabs from behind hurt more, and the Necromancer finds old graves to raise the dead from.
+- Metal gets hot: armor softens every hit except fire, which hurts more. Dashing, rolling, ramming, leaping or hopping puts out the flames.
 - Nobody plays for somebody who is gone: whoever loses the connection is out after 5 seconds and back in the next round.
 
 ### Characters
@@ -42,15 +43,15 @@ The other mode, chosen on the title screen or by whoever created an online game:
 | Gunner | Dive Roll, which also loads part of both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and some kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
-| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: a bolt that jumps from zombie to zombie and stuns them; next to a fallen friend, hold it to revive them in the middle of a wave, even while being bitten. Both recharge separately | Bedside Manner: the medic and friends nearby slowly heal |
+| Medic | First Aid Pack: heals the first hurt player who steps on it | Adrenaline: the medic and all friends nearby move, attack and reload faster for a few seconds. From level IV on it also blocks one killing blow for each of them | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
-| Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby slowly repair themselves |
+| Builder | Wall Hop: a leap over own walls, building sites and zombies | Wall: one tough piece at a time, out of a stock that refills. Each takes a while to build, and only a finished one protects | Mason: structures nearby slowly repair themselves |
 | Necromancer | Wraith Walk: untouchable ghost, heals the raised | Raise Dead: whatever died nearby a moment ago gets up again and fights along until its health, which runs down by itself, is gone | Souls: deaths nearby give souls, which make the raised stronger |
 | Hunter | Leap: backwards, leaving caltrops | Fetch!: the dog holds down whoever you aim at | Companion: a dog that fights along |
 | Pyromaniac | Fire Dash: leaves a trail of fire | Inferno: a spreading ring of fire | Fireproof: no harm from fire, more damage to burning zombies |
 | Vampire | Bat Form: fly over everything | Blood Nova: costs health, drains everybody close by | Thirst: loses health in a wave, heals by hurting and killing |
 
-Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. Items add passive effects.
+Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. Two characters have a fixed tool instead of a secondary weapon, which gets ready again by itself and is upgraded in the shop like the abilities. The Builder lays spike traps. The Medic has a defibrillator: pressed, a bolt jumps from zombie to zombie and stuns them; held next to a fallen friend, it revives them in the middle of a wave, even while being bitten. Both recharge separately. Items add passive effects.
 
 ### Controls
 

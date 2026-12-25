@@ -94,16 +94,18 @@ export const FEEDS = {
   bottles: { single: true },
   // Comes back bit by bit
   mana: { single: true },
+  // Put together by hand, one after the other and whatever else is in the hand
+  traps: { single: true },
 } as const satisfies Record<string, { single: boolean }>;
 export type Feed = keyof typeof FEEDS;
 
 /** What characters may carry depends on this, see `slots` in CHARACTERS */
-export const CATEGORIES = ['gun', 'fire', 'bow', 'magic', 'thrown', 'blade', 'heavy', 'shield'] as const;
+export const CATEGORIES = ['gun', 'fire', 'bow', 'magic', 'thrown', 'blade', 'heavy', 'shield', 'tool'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export interface WeaponDef {
   cat: Category;
-  /** shield: does not attack, holding its button blocks */
-  kind: 'ranged' | 'melee' | 'shield';
+  /** shield: does not attack, holding its button blocks. tool: belongs to one character and does something of its own, see tools.ts */
+  kind: 'ranged' | 'melee' | 'shield' | 'tool';
   rarity: Rarity;
   price: number;
   damage: number;
@@ -158,7 +160,7 @@ export interface WeaponDef {
   trail?: ZoneKind;
   burst?: ZoneKind;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
-  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range'>>[];
+  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range' | 'reload'>>[];
 }
 
 export const WEAPONS = {
@@ -207,6 +209,11 @@ export const WEAPONS = {
   // Vampire
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 0.9, range: 52, arc: 1.7 },
   scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.7, range: 90, arc: 3.6, pull: 330 },
+  // Tools. With a feed they have a supply and cooldown is the pause between two uses, without one cooldown is the wait.
+  // Builder: what a trap does is in ZONES.spikes and trapPower, reload is the time until one more is ready
+  trap: { cat: 'tool', kind: 'tool', rarity: 0, price: 26, damage: 0, cooldown: 0.45, knock: 0, move: 1, feed: 'traps', capacity: 3, reload: 9, tiers: [{ reload: 7.5 }, { reload: 6 }, { reload: 5 }] },
+  // Medic: what the shock does is in DEFIB, cooldown is the time until the next one. Reviving has its own, see REVIVE.
+  defib: { cat: 'tool', kind: 'tool', rarity: 1, price: 34, damage: 0, cooldown: 6.5, knock: 90, move: 1, tiers: [{ cooldown: 5.6 }, { cooldown: 4.8 }, { cooldown: 4 }] },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 /** What is left of a bow's values after a mere tap, a full draw gives all of them */
@@ -255,10 +262,9 @@ export const ABILITIES = {
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6 },
   vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9 },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
-  // cooldown: until one more piece is ready, see stockOf
-  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 2.5 },
+  hop: { kind: 'utility', rarity: 1, price: 32, cooldown: 3.2 },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9 },
-  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
+  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 5 },
   firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4 },
   bats: { kind: 'utility', rarity: 2, price: 50, cooldown: 8 },
   grenade: { kind: 'special', rarity: 0, price: 24, cooldown: 7 },
@@ -270,13 +276,14 @@ export const ABILITIES = {
   turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20 },
   taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12 },
   clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12 },
-  trap: { kind: 'special', rarity: 1, price: 34, cooldown: 8 },
+  // cooldown: until one more piece is ready, see stockOf
+  wall: { kind: 'special', rarity: 1, price: 34, cooldown: 2.5 },
   raise: { kind: 'special', rarity: 2, price: 54, cooldown: 10 },
   sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7 },
   inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12 },
   bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10 },
   medpack: { kind: 'utility', rarity: 1, price: 34, cooldown: 10 },
-  defib: { kind: 'special', rarity: 2, price: 54, cooldown: 13 },
+  adrenaline: { kind: 'special', rarity: 2, price: 54, cooldown: 22 },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -291,10 +298,14 @@ export const abilityPower = (tier: number) => nth(POWER, tier);
 export const byTier = (at: number, per: number, tier: number) =>
   // In hundredths, like times travel to the clients: otherwise their prediction ends on another tick
   Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
-const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+/** What the stat cooldown does to every wait */
+export const cooldownFactor = (cdr: number) => 100 / (100 + Math.max(-50, cdr));
+const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * cooldownFactor(cdr);
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) => recharge(ABILITIES[id].cooldown, tier, cdr);
 /** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
 export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
+/** What the next tier of an own weapon costs, compared with the price in WEAPONS */
+export const upgradePrice = (tier: number) => 0.8 + 0.35 * tier;
 /** What the next level costs, compared with the price in ABILITIES */
 export const levelPrice = (tier: number) => 0.65 + 0.3 * tier;
 
@@ -348,9 +359,25 @@ export const WALL = {
   /** Pieces that can be saved up, and what every level adds */
   stock: 5,
   stockPerTier: 1,
+  /** Seconds until one piece stands, by level. They are built one after the other. */
+  seconds: [4.5, 3.5, 2.7, 2.1, 1.6],
+  /** Share of its health a building site begins with, the rest comes as it grows */
+  begun: 0.15,
 };
+export const buildSeconds = (tier: number) => nth(WALL.seconds, tier);
+/** How far a building site is, 0..1. state: the level it is built with, 0 in saves from before that counted */
+export const builtShare = (u: { life: number; state?: number }) => Math.min(1, Math.max(0, 1 - u.life / buildSeconds(u.state || 3)));
 /** Spike traps of one player. Laying one onto another renews that one instead. */
 export const TRAPS = 8;
+/** What a spike trap does and lasts, compared with ZONES.spikes, by the tier of the weapon */
+export const TRAP_POWER = [0.9, 1.25, 1.7, 2.3];
+export const trapPower = (tier: number) => nth(TRAP_POWER, tier);
+/**
+ * The hop of the builder: a leap over their own walls and over zombies, not over trucks. extra: it goes this much further
+ * where it would otherwise come down on something. least: a shorter one is not worth it and does not begin.
+ */
+export const HOP = { speed: 360, distance: 200, perTier: 30, extra: 65, least: 24, invuln: 0.15 };
+export const hopDistance = (tier: number) => byTier(HOP.distance, HOP.perTier, tier);
 /**
  * The mason: structures within this range repair this share of their health per second.
  */
@@ -412,6 +439,9 @@ export const raiseSeconds = (tier: number) => nth(RAISE.seconds, tier);
 export const wraithSeconds = (tier: number) => byTier(WRAITH.seconds, WRAITH.perTier, tier);
 /** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
 export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
+
+/** In the air of a hop: nothing reaches them, and they cannot attack */
+export const hopping = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'hop';
 
 export interface ItemDef {
   rarity: Rarity;
@@ -490,12 +520,12 @@ export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
   wall: { hp: 400, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
-  // Zombies and players still walk through, and only its life tells how far it is. One at a time, see finish
-  site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
+  // Zombies and players still walk through and shots fly over it, whoever fires them. One at a time, see finish. life: see WALL.seconds
+  site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 4.5, becomes: 'wall', limit: 48, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
-  dog: { hp: 130, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
+  dog: { hp: 80, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
   // The raised dead. RAISE says how many there are and how fast their health runs down
   risenWalker: { hp: 42, radius: 13, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 125, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
   risenRunner: { hp: 28, radius: 12, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 215, damage: 7, cooldown: 0.35, range: 420, source: 'raise' },
@@ -549,7 +579,7 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
-  source: AbilityId | 'flaregun' | 'molotov' | 'dragon';
+  source: AbilityId | 'flaregun' | 'molotov' | 'dragon' | 'trap';
   /** It moves with its owner, and every zombie in it goes for them */
   lure?: boolean;
   /** Extra armor of the owner while it lasts */
@@ -568,7 +598,7 @@ export interface ZoneDef {
 export const ZONES = {
   fire: { radius: 46, life: 3, damage: 12, slow: 0, source: 'inferno', burns: true },
   // Left behind by the fire dash
-  trail: { radius: 30, life: 2.6, damage: 14, slow: 0, source: 'firedash', burns: true },
+  trail: { radius: 30, life: 2.6, damage: 11, slow: 0, source: 'firedash', burns: true },
   // Where a flare, a bottle or a ball of the dragon cannon came down
   embers: { radius: 46, life: 2.4, damage: 9, slow: 0, source: 'flaregun', burns: true },
   oil: { radius: 68, life: 4, damage: 13, slow: 0.25, source: 'molotov', burns: true },
@@ -670,7 +700,7 @@ export interface CharacterDef {
   stats: Partial<Stats>;
   /** What the primary and secondary button start with */
   weapons: readonly [WeaponId, WeaponId];
-  /** What the shop offers for the primary and for the secondary weapon */
+  /** What the shop offers for the primary and for the secondary weapon. ['tool']: the tool from weapons stays there, see tools.ts */
   slots: readonly [readonly Category[], readonly Category[]];
   /** Utility and special */
   abilities: readonly [AbilityId, AbilityId];
@@ -681,17 +711,17 @@ export interface CharacterDef {
 export const CHARACTERS = {
   survivor: { stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
   acrobat: { stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
-  tank: { stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
+  tank: { stats: { maxHp: 85, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
   gunner: { stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
   engineer: { stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
   ninja: { stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
   knight: { stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
-  builder: { stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
+  builder: { stats: { maxHp: 20, melee: 25, ranged: -15 }, weapons: ['hammer', 'trap'], slots: [['heavy', 'gun'], ['tool']], abilities: ['hop', 'wall'], passive: 'mason' },
   necromancer: { stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
-  hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
-  pyro: { stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
+  hunter: { stats: { maxHp: -25, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
+  pyro: { stats: { maxHp: -25, damage: 4 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
-  medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'machete'], slots: [['gun'], ['blade']], abilities: ['medpack', 'defib'], passive: 'bedside' },
+  medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'defib'], slots: [['gun'], ['tool']], abilities: ['medpack', 'adrenaline'], passive: 'bedside' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 /** Share of the maximum health that the first aid kit of the shop restores for this character */
@@ -702,23 +732,43 @@ export const PACK = { throw: 60, self: 0.5, full: 0.95 };
 /**
  * Reviving a fallen friend: the medic stands still within reach until it is done. Bites hurt as always, but do not
  * break it off. Letting go does, then it begins from the start.
- * health: share the friend comes back with. cooldown: seconds until the next one, at level III. The shock has its own.
+ * By tier of the defibrillator: seconds it takes, share of their health the friend comes back with, and cooldown until the
+ * next one. The shock has its own.
  */
-export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, cooldown: 15 };
-export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
-export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
-export const reviveCooldown = (tier: number, cdr: number) => recharge(REVIVE.cooldown, tier, cdr);
+export const REVIVE = { seconds: [3.75, 3, 2.3, 1.75], reach: 46, health: [0.2, 0.3, 0.42, 0.55], invuln: 1.5, cooldown: [22, 18, 14, 10.5] };
+export const reviveSeconds = (tier: number) => nth(REVIVE.seconds, tier);
+export const reviveHealth = (tier: number) => nth(REVIVE.health, tier);
+export const reviveCooldown = (tier: number, cdr: number) => nth(REVIVE.cooldown, tier) * cooldownFactor(cdr);
 /**
- * The defibrillator with nobody to revive: a bolt at the first one in front (up to angle off the aim) or else at the
- * closest around, which goes on to the closest one within jump, until it has hit as many as targets says.
+ * The defibrillator tapped: a bolt at the first one in front (up to angle off the aim) or else at the closest around,
+ * which goes on to the closest one within jump, until it has hit as many as targets says. By tier: reach of the first
+ * jump, targets, damage to each and the seconds they are stunned.
  */
-export const DEFIB = { reach: 200, reachPerTier: 20, angle: 0.7, jump: 110, targets: 10, targetsPerTier: 1, damage: 64, stun: 1, stunPerTier: 0.25, knock: 90 };
-export const boltTargets = (tier: number) => Math.round(byTier(DEFIB.targets, DEFIB.targetsPerTier, tier));
+export const DEFIB = { angle: 0.7, jump: 110, reach: [200, 215, 230, 245], targets: [4, 5, 6, 8], damage: [20, 29, 40, 52], stun: [0.45, 0.6, 0.8, 1] };
+export const shockOf = (tier: number) => ({ reach: nth(DEFIB.reach, tier), targets: nth(DEFIB.targets, tier), damage: nth(DEFIB.damage, tier), stun: nth(DEFIB.stun, tier) });
+/** The tier of the defibrillator somebody has, 0: none, so they cannot bring back the fallen */
+export const rescuer = (p: { weapons: readonly { id: WeaponId; tier: number }[] }): number => p.weapons.find((w) => w.id === 'defib')?.tier ?? 0;
+/**
+ * Adrenaline for the medic and every friend within radius: they walk (speed), attack and reload (attack) faster by these shares.
+ * rest: seconds after it has worn off during which nobody can get it again, whoever has it to give. So it is never always on
+ * and several medics do not add up. lifeline: by level, the health somebody goes on with after a killing blow, 0: it is deadly.
+ */
+export const ADRENALINE = {
+  seconds: 6, perTier: 0.5, radius: 200, radiusPerTier: 40, speed: 0.3, speedPerTier: 0.025, attack: 0.5, attackPerTier: 0.05,
+  rest: 8, lifeline: [0, 0, 0, 0.15, 0.25], invuln: 1,
+};
+export const rushSeconds = (tier: number, arena = false) => arena ? ARENA.rush : byTier(ADRENALINE.seconds, ADRENALINE.perTier, tier);
+export const rushRadius = (tier: number) => byTier(ADRENALINE.radius, ADRENALINE.radiusPerTier, tier);
+export const lifelineHealth = (tier: number) => nth(ADRENALINE.lifeline, tier);
+/** Part of the prediction: how many times as fast somebody walks, and attacks and reloads, with adrenaline in their blood */
+interface Rushed { rush: number; rushTier: number }
+export const rushPace = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALINE.speed, ADRENALINE.speedPerTier, p.rushTier) : 1);
+export const rushRate = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALINE.attack, ADRENALINE.attackPerTier, p.rushTier) : 1);
 /** Friends this close to the medic get back so much health per second */
 export const BEDSIDE = { range: 150, heal: 1 };
 
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
-export const THIRST = { drain: 1.5, killHeal: 1.7, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };
+export const THIRST = { drain: 0.8, killHeal: 3.5, killReach: 130, speed: 0.25, attack: 0.35, damage: 0.3 };
 /** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
 export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
 export const batSeconds = (tier: number): number => byTier(BATS.seconds, BATS.perTier, tier);
@@ -730,8 +780,9 @@ export const DEFAULT_CHARACTER: CharacterId = 'survivor';
 /** Anything from outside, a browser or a message, becomes a character */
 export const toCharacter = (v: unknown): CharacterId =>
   (typeof v === 'string' && Object.hasOwn(CHARACTERS, v) ? (v as CharacterId) : DEFAULT_CHARACTER);
-/** The shop only has weapons that fit into one of the two places of the character */
-export const fits = (char: CharacterId, slot: 0 | 1, id: WeaponId): boolean => (CHARACTERS[char].slots[slot] as readonly Category[]).includes(weapon(id).cat);
+/** The shop only has weapons that fit into one of the two places of the character. A tool only fits whoever starts with it. */
+export const fits = (char: CharacterId, slot: 0 | 1, id: WeaponId): boolean =>
+  (CHARACTERS[char].slots[slot] as readonly Category[]).includes(weapon(id).cat) && (weapon(id).kind !== 'tool' || CHARACTERS[char].weapons[slot] === id);
 export function characterStats(id: CharacterId): Stats {
   const stats = { ...BASE_STATS };
   for (const mods of [CHARACTERS[id].stats, PASSIVES[CHARACTERS[id].passive].mods])
@@ -759,17 +810,17 @@ export interface ZombieDef {
 export const ZOMBIES: readonly ZombieDef[] = [
   { hp: 22, speed: 74, damage: 8, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
   { hp: 15, speed: 158, damage: 6, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 26, speed: 72, damage: 9, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
+  { hp: 26, speed: 72, damage: 7, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
   { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 1.3 }, // bloater
-  { hp: 190, speed: 56, damage: 20, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
-  { hp: 1500, speed: 66, damage: 16, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
+  { hp: 190, speed: 56, damage: 15, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
+  { hp: 1500, speed: 66, damage: 13, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
 /**
  * How many zombies a wave has: base + perWave * w + square * w².
  * For every further player there are perPlayer times as many on top, and the boss has bossPerPlayer times its health on top.
  */
-export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1.3 };
+export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1 };
 export const BOSS_EVERY = 5;
 export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
 /**
@@ -784,7 +835,7 @@ export const DEBUT = {
   /** Share of its weight in the waves after that, then all of it */
   ramp: [0.4, 0.7],
   /** Share of the health that the first bosses have, all later ones have all of it */
-  boss: [0.3, 0.4, 0.7],
+  boss: [0.3, 0.4, 0.55, 0.75],
 };
 /** The kind that is new in this wave, 0 = none: walkers are there from the start */
 export const newKind = (w: number): number => Math.max(0, ZOMBIES.findIndex((z) => z.from === w && z.from > 1));
@@ -815,7 +866,7 @@ export const newcomer = (w: number, n: number, total: number): number => {
   return turn(n) > turn(n - 1) ? newKind(w) : 0;
 };
 /** The ring of acid at the end of every charge of the boss */
-export const BOSS_RING = { shots: 14, speed: 210, damage: 7 };
+export const BOSS_RING = { shots: 14, speed: 210, damage: 5 };
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
@@ -847,7 +898,7 @@ export const DUEL = {
   steady: 2,
   slow: 0.7,
   /** A challenge cannot tell anybody where to go, so it holds on to them instead */
-  challenge: 0.45,
+  challenge: 0.2,
   knock: 0.8,
   /** Shots that turn towards their target follow a player only this well, so that stepping aside helps */
   seek: 0.3,
@@ -861,7 +912,7 @@ export const DUEL = {
   hold: 1.4,
   pounce: 0.5,
   /** Share of a hit that thorns give back per 100 of the stat, to whoever stands this close */
-  thorns: 0.25,
+  thorns: 0.15,
   thornsReach: 120,
 };
 
@@ -878,24 +929,29 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.6, knight: 0.77, gunner: 0.74, tank: 1.06, medic: 0.99, survivor: 1.02, engineer: 1.34, ninja: 1.71, vampire: 1.5, necromancer: 1.34, builder: 1.36, pyro: 0.92, acrobat: 1.1 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.72, knight: 0.99, gunner: 0.72, tank: 0.7, medic: 0.82, survivor: 1, engineer: 1.55, ninja: 1.78, vampire: 1.56, necromancer: 1.36, builder: 1.17, pyro: 1.42, acrobat: 1.08 } as Partial<Record<CharacterId, number>>,
+  /** On top of that with four players, half of it with three: most of the time somebody else gets shot at, and there is always a third one around */
+  crowd: { hunter: 1.12, knight: 1.52, gunner: 0.95, tank: 0.84, medic: 1.01, survivor: 0.89, ninja: 0.77, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.93 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
-  /**
-   * How many times armour counts against a kind of weapon or an ability, the usual is once. Below 0 it makes things worse:
-   * steel gets hot. Only so that those in armour are not hopeless to fight for some and helpless against others.
-   * Armour beyond plate counts as usual, otherwise buying it would be a mistake.
-   */
-  armor: { fire: -3, inferno: -3, firedash: -3, bow: 3, sic: 3, heavy: 5 } as Partial<Record<string, number>>,
-  plate: 5,
+  /** Metal gets hot: every point of armour adds this share to the damage of fire instead of taking some away, up to most in all */
+  heat: { armor: 0.3, most: 2 },
+  /** What burns besides the weapons of the category fire */
+  hot: ['inferno', 'firedash', 'molotov'] as readonly string[],
   /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
   ring: { calm: 20, closing: 40, damage: 5, growth: 0.35 },
-  /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader */
-  gold: { round: 48, kill: 20, win: 8, behind: 9, behindMost: 4 },
+  /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader. Winning a round with a kill never brings less than being behind. */
+  gold: { round: 48, kill: 20, win: 8, behind: 14, behindMost: 2 },
   /** All of it grows by this share of the first round with every further one */
   goldGrowth: 0.2,
   /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
   credit: 5,
+  /** Adrenaline: seconds it lasts on every level. The rest of a fight between two is not much longer. */
+  rush: 3,
+  /** Stun of the defibrillator before DUEL.stun, on every level: a better one hurts more instead */
+  shock: 0.45,
+  /** What is left after a killing blow that adrenaline has blocked, and the seconds without damage then: another moment, not another fight */
+  lifeline: { health: 0.08, invuln: 0.35 },
   /** A player counts like so many zombies for what a kill gives: recharging, refilling, healing */
   prey: 8,
   /** Share of the thirst of a vampire, who has nobody to bite most of the time */
@@ -910,6 +966,11 @@ export const ARENA = {
   sight: 750,
   hearing: 650,
 };
+/** Times the damage of fire that somebody with this much armour takes in the arena */
+export const heated = (armor: number): number => Math.min(ARENA.heat.most, 1 + ARENA.heat.armor * Math.max(0, armor));
+/** Share of the damage of a character that gets through to others in the arena. ARENA.share is on top of that. */
+export const arenaShare = (char: CharacterId, players: number, round: number): number =>
+  (ARENA.damage * (ARENA.power[char] ?? 1) * (ARENA.crowd[char] ?? 1) ** ((players - 2) / 2)) / (1 + ARENA.tougher * (round - 1));
 /** Gold of a round grows, because the prices do */
 export const arenaGold = (base: number, round: number) => Math.round(base * (1 + ARENA.goldGrowth * (round - 1)));
 
@@ -946,12 +1007,12 @@ export const BOT_SKILLS = {
 } as const satisfies Record<string, BotLimits>;
 
 /**
- * Income grows with the number of zombies, and items add up: without this, a run that got past wave 10 could not be lost any more.
+ * Income grows with the number of zombies, and items add up: without this, a run that got past wave 16 could not be lost any more.
  * After wave `from`, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
  */
-export const LATE = { from: 10, hp: 0.025, damage: 0.011, price: 0.04 };
+export const LATE = { from: 16, hp: 0.07, damage: 0.035, price: 0.04 };
 /** What every wave adds, from the first one on */
-export const GROWTH = { hp: 0.05, damage: 0.015, price: 0.06 };
+export const GROWTH = { hp: 0.05, damage: 0.01, price: 0.06 };
 /** Coins for surviving a wave: base + perWave * w */
 export const BONUS = { base: 10, perWave: 3 };
 const late = (w: number) => Math.max(0, w - LATE.from) ** 2;

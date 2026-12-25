@@ -47,7 +47,7 @@ export function play(strategy: Strategy, seed: number, char: CharacterId = strat
     fresh = false;
     let aim: number | undefined;
     if (now.spin) aim = spin += now.spin * TICK;
-    else if (now.aim !== undefined) aim = spin = Math.round(now.aim / EIGHTH) * EIGHTH;
+    if (!now.spin && now.aim !== undefined) aim = spin = Math.round(now.aim / EIGHTH) * EIGHTH;
     if (aim !== undefined) { input.ax = Math.cos(aim); input.ay = Math.sin(aim); }
     sim.step([strategy.autoAim ? aimer.apply(sim, 0, input, aim !== undefined) : input]);
     sim.events = [];

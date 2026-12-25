@@ -3,7 +3,7 @@
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ZOMBIES, abilitySlot, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
+import { ZOMBIES, abilitySlot, capacity, characterStats, rescuer, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
 import { dig, rising } from './corpses';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { MAX_ZOMBIES, TICK, akimbo, timerOf, type Player, type Sim } from './sim';
@@ -66,7 +66,7 @@ export function labStep(sim: Sim): void {
   for (const p of sim.players) {
     if (p.alive || p.gone) { lab.down[p.id] = 0; continue; }
     lab.down[p.id] = (lab.down[p.id] ?? 0) + TICK;
-    const helped = sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib');
+    const helped = sim.players.some((o) => o.alive && o.team === p.team && rescuer(o));
     if (lab.down[p.id]! < (helped ? MEDIC_SECONDS : REVIVE_SECONDS)) continue;
     p.alive = true;
     p.hp = p.stats.maxHp;
@@ -127,7 +127,7 @@ export function addOpponent(sim: Sim, skill: BotSkill): Player | null {
   return p;
 }
 
-/** A computer player on the side of the first player, already down, for trying out a medic */
+/** A computer player on the side of the first player, already down, for trying out a medic. Close enough for adrenaline to reach them once they stand. */
 export function addPatient(sim: Sim): Player {
   const id = sim.players.find((p) => p.cpu && !p.team && p.gone)?.id ?? sim.players.length, near = sim.players[0]!;
   sim.map.collide(near.x + (near.x < WORLD_W / 2 ? 170 : -170), near.y, 14);
@@ -258,7 +258,7 @@ export function refill(sim: Sim, pid: number): void {
   p.hp = p.stats.maxHp;
   p.weaponCd = [0, 0];
   p.abilityCd = [0, 0];
-  p.mendCd = 0;
+  p.mendCd = p.rush = p.lifeline = 0;
   sim.fillWeapons(p);
 }
 

@@ -107,7 +107,11 @@ describe('The player', () => {
   it('is silent if a file is missing, and waits with the old track for a slow one', async () => {
     let arrive = () => {};
     const { run } = setup((t) => new Promise((done, fail) => {
-      if (t === 'boss') fail(new Error('gone')); else if (t === 'wave') arrive = () => done(new ArrayBuffer(8)); else done(new ArrayBuffer(8));
+      switch (t) {
+        case 'boss': fail(new Error('gone')); break;
+        case 'wave': arrive = () => done(new ArrayBuffer(8)); break;
+        default: done(new ArrayBuffer(8));
+      }
     }));
     await run(scene('menu', 'wave'), 3);
     expect((await run(scene('wave', 'menu'), 3)).playing).toMatchObject({ menu: { fade: 1 } });

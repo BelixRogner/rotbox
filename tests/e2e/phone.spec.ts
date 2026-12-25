@@ -150,6 +150,7 @@ test('from the title through all menus and back, everything is large enough', as
       await measure(page, 'soundlab');
       await page.locator('#soundlab .back').tap();
       await mode(page).toBe('sound');
+      await frames(page); // the list is drawn again after coming back
       // Values go up, and down again on the arrow at their left
       const music = page.locator('#soundList button').first(), before = await music.textContent();
       const arrow = (await music.locator('.choice').boundingBox())!;
