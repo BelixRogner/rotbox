@@ -1,6 +1,6 @@
 import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rescuer, rushRadius, shockOf,
   BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
-  type AbilityId, type BotLimits, type ItemId, type WeaponId,
+  type AbilityId, type BotLimits, type ItemId, type WeaponDef, type WeaponId,
 } from './content';
 import { helps } from './benefit';
 import { beyondRing, ringRadius } from './arena';
@@ -83,8 +83,7 @@ export function botShop(sim: Sim, pid: number): void {
     if (p.hp < p.stats.maxHp * medkitBelow(p, 0.7) && sim.buy(pid, 0)) continue;
     const wanted = (o: Offer) => {
       if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
-      if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (rivals(p, w.id, o.id) && weapon(w.id).price < weapon(o.id).price));
-      return true;
+      return o.kind !== 'weapon' || better(p, o.id);
     };
     // Whoever has a tool has only one weapon, and that comes first
     const arm = toolSlot(p) === undefined ? -1 : p.offers.findIndex((o) => o.kind === 'weapon' && weapon(o.id).kind !== 'tool' && wanted(o));
@@ -197,10 +196,12 @@ const drawnEnough = (p: Player, slot: 0 | 1, dist: number) => !!weapon(p.weapons
 
 /** When tapping a tool makes sense, once it is ready. Holding one is up to Kit.bot, like everything else that is held. */
 const TOOLS: Partial<Record<WeaponId, (s: Pick<Scene, 'sim' | 'p' | 'crowd' | 'target'>) => boolean>> = {
-  // Where it will be walked over, under a bot that is being followed, and where no good one lies already
+  // Where it will be walked over, under a bot that is being followed, and where no good one lies already.
+  // With a full supply already when somebody comes, because no further one is made until then.
   trap(s) {
     const old = underfoot(s.sim, s.p), foe = s.target;
     if (trapsFull(s.sim, s.p) || (old && old.life > ZONES.spikes.life * 0.4)) return false;
+    if (!s.sim.arena && foe && foe.d < 330 && s.p.ammo[toolSlot(s.p)!] >= capacity('trap')) return true;
     return s.crowd >= 2 || (!!foe && foe.d < 200 && (foe.player || foe.type === Z_BRUTE || foe.type === Z_BOSS));
   },
   // Often: as soon as the bolt has a few to jump to, or somebody gets too close. Reviving is up to Kit.bot.
@@ -603,7 +604,7 @@ class SkillBot implements Bot {
     const r = p.weapons[ranged as 0 | 1], m = p.weapons[melee as 0 | 1];
     // Melee only when it is about to be bitten anyway. Never a swing at a bloater, which explodes.
     const big = target?.type === Z_BRUTE || target?.type === Z_BOSS, bite = target?.player ? 75 : (!big && KITS[p.char]?.bite) || 45;
-    const close = !!target && target.d - target.r < bite && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
+    const close = !!target && target.d - target.r < bite && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || might(p, m.id, m.tier) >= might(p, r.id, r.tier));
     return (close ? melee : ranged) as 0 | 1;
   }
 
@@ -702,6 +703,30 @@ function power(id: WeaponId, tier: number): number {
   return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.range! < 250 ? 0.75 : 1);
 }
 
+/** The same in the hands of this player */
+function might(p: Player, id: WeaponId, tier: number): number {
+  const { kind } = weapon(id);
+  return power(id, tier) * (1 + (kind === 'melee' ? p.stats.melee : p.stats.ranged) / 100);
+}
+
+/** Next to a tool there is only one weapon. Then a blade counts for less, because it can never keep anybody away. */
+const alone = (id: WeaponId) => (weapon(id).kind === 'melee' ? 0.45 : 1);
+/** How many times as good a new weapon is as the one it would replace */
+const gain = (p: Player, own: Player['weapons'][number], id: WeaponId): number =>
+  toolSlot(p) === undefined ? power(id, 1) / power(own.id, own.tier) : (might(p, id, 1) * alone(id)) / (might(p, own.id, own.tier) * alone(own.id));
+
+/** Two blades and nothing to shoot with: only the first one is ever used, see pickSlot */
+const idle = (p: Player, slot: number) => slot === 1 && p.weapons.every((w) => weapon(w.id).kind === 'melee');
+
+/** An upgrade, or a better weapon than the one it takes the place of. Whoever has only one does not trade a good one for a mere expensive one. */
+function better(p: Player, id: WeaponId): boolean {
+  const own = p.weapons.findIndex((w) => w.id === id);
+  if (own >= 0) return !idle(p, own);
+  const cur = p.weapons[replaced(p, id)];
+  if (!rivals(p, cur.id, id)) return false;
+  return toolSlot(p) === undefined ? weapon(cur.id).price < weapon(id).price : gain(p, cur, id) > 1;
+}
+
 /** What the items are worth to a good player, who mainly shoots */
 const ITEM_WORTH: Record<ItemId, number> = {
   steak: 14, boots: 16, scope: 26, gloves: 3, coffee: 24, magnet: 5, plate: 14, plaster: 20, clover: 6, dice: 28, watch: 18, leech: 40, piggy: 26,
@@ -709,15 +734,21 @@ const ITEM_WORTH: Record<ItemId, number> = {
   cactus: 12, feather: 24, pouch: 22, mask: 8, battery: 24, phoenix: 90,
 };
 
+/** How much a kind of weapon matters. A blade does when there is nothing to shoot with. */
+function weaponShare(p: Player, kind: WeaponDef['kind']): number {
+  if (kind === 'tool') return 70;
+  const main = kind === 'ranged' || (kind === 'melee' && !p.weapons.some((w) => weapon(w.id).kind === 'ranged'));
+  return main ? 110 : 20;
+}
+
 function worth(p: Player, o: Offer): number {
   if (o.kind === 'medkit') return Math.max(0, medkitBelow(p, 0.75) - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
   if (o.kind === 'item') return ITEM_WORTH[o.id];
   if (o.kind === 'ability') return 30;
-  const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : kind === 'tool' ? 70 : 20;
-  const own = p.weapons.find((w) => w.id === o.id);
-  if (own) return own.tier < MAX_WEAPON_TIER ? share * 0.45 : 0;
+  const share = weaponShare(p, WEAPONS[o.id].kind), own = p.weapons.findIndex((w) => w.id === o.id);
+  if (own >= 0) return p.weapons[own]!.tier < MAX_WEAPON_TIER && !idle(p, own) ? share * 0.45 : 0;
   const cur = akimbo(p) ? p.weapons[replaced(p, o.id)] : p.weapons.find((w) => rivals(p, w.id, o.id));
-  return cur ? Math.min(1.5, power(o.id, 1) / power(cur.id, cur.tier) - 1.1) * share : 0;
+  return cur ? Math.min(1.5, gain(p, cur, o.id) - 1.1) * share : 0;
 }
 
 /** A new weapon would take the place of this one. Whoever has a tool has only one place left for everything else. */

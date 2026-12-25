@@ -23,9 +23,13 @@ export function plan(sim: Sim, p: Player): { x: number; y: number; ok: boolean }
   return { x, y, ok: have < unit('wall').limit && free(sim, x, y) };
 }
 
-/** Zombies standing where a block went up are shoved to its far side */
-function shove(sim: Sim, x: number, y: number, dx: number, dy: number): void {
-  const out = TILE / 2 + 16;
+/**
+ * Zombies standing where a block went up are shoved to its far side, or to another one where that is taken:
+ * wedged between a block and a truck they would never get out again.
+ */
+function shove(sim: Sim, x: number, y: number, fx: number, fy: number): void {
+  const out = TILE / 2 + 16, sides: [number, number][] = [[fx, fy], [fy, fx], [-fy, -fx], [-fx, -fy]];
+  const [dx, dy] = sides.find(([sx, sy]) => !sim.map.isSolid(x + sx * TILE, y + sy * TILE) && !sim.map.isBlocked(x + sx * TILE, y + sy * TILE)) ?? sides[0]!;
   sim.forNear(x, y, TILE / 2, (i) => {
     const zx = sim.zx[i]!, zy = sim.zy[i]!;
     if (Math.abs(zx - x) > TILE / 2 + 8 || Math.abs(zy - y) > TILE / 2 + 8) return;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Bots, type BotSkill } from '../../src/sim/bot';
-import { BOT_SKILLS, Z_WALKER, furyStart, type CharacterId } from '../../src/sim/content';
+import { BOT_SKILLS, Z_WALKER, furyStart, type CharacterId, type WeaponId } from '../../src/sim/content';
 import { addOpponent, openLab, setFrozen } from '../../src/sim/lab';
 import { loadSim, saveSim } from '../../src/sim/save';
-import { BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, TICK, angleDiff, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, TICK, angleDiff, type Offer, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 const SKILLS = Object.keys(BOT_SKILLS) as BotSkill[];
@@ -44,6 +44,25 @@ describe('Computer players', () => {
     Object.assign(p, { hp: p.stats.maxHp * 0.6, money: 40, offers: p.offers.slice(0, 1) });
     bots.shop(s);
     expect(p.last.medkit).toBe(0);
+  });
+
+  it('only buy weapons that are better than the one they give away', () => {
+    const buys = (char: CharacterId, own: WeaponId, tier: number, id: WeaponId) => {
+      const s = new Sim(1, 1, { characters: [char] }), p = s.players[0]!;
+      p.cpu = 'normal';
+      p.weapons[0] = { ...p.weapons[0], id: own, tier };
+      s.openShop();
+      p.money = 100;
+      p.offers = [p.offers[0]!, { ...p.offers[1]!, kind: 'weapon', id, price: 30, sold: false } as Offer];
+      new Bots(1).shop(s);
+      return p.weapons[0].id === id;
+    };
+    // The bat in the other hand of the Bulldozer is cheaper still, but the sledgehammer would be gone
+    expect(buys('tank', 'sledge', 1, 'hammer')).toBe(false);
+    // Whoever has a tool has no other gun left for those who get close
+    expect(buys('medic', 'rifle', 3, 'launcher')).toBe(false);
+    expect(buys('medic', 'pistol', 1, 'rifle')).toBe(true);
+    expect(buys('builder', 'hammer', 1, 'smg')).toBe(true);
   });
 
   it('go and get the last zombies when a wave takes too long', () => {

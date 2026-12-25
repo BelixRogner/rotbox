@@ -264,7 +264,7 @@ export const ABILITIES = {
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
   hop: { kind: 'utility', rarity: 1, price: 32, cooldown: 3.2 },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9 },
-  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
+  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 5 },
   firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4 },
   bats: { kind: 'utility', rarity: 2, price: 50, cooldown: 8 },
   grenade: { kind: 'special', rarity: 0, price: 24, cooldown: 7 },
@@ -525,7 +525,7 @@ export const UNITS = {
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
-  dog: { hp: 130, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
+  dog: { hp: 80, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
   // The raised dead. RAISE says how many there are and how fast their health runs down
   risenWalker: { hp: 42, radius: 13, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 125, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
   risenRunner: { hp: 28, radius: 12, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 215, damage: 7, cooldown: 0.35, range: 420, source: 'raise' },
@@ -718,7 +718,7 @@ export const CHARACTERS = {
   knight: { stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
   builder: { stats: { maxHp: 20, melee: 25, ranged: -15 }, weapons: ['hammer', 'trap'], slots: [['heavy', 'gun'], ['tool']], abilities: ['hop', 'wall'], passive: 'mason' },
   necromancer: { stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
-  hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
+  hunter: { stats: { maxHp: -25, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { stats: { maxHp: -25, damage: 4 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
   medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'defib'], slots: [['gun'], ['tool']], abilities: ['medpack', 'adrenaline'], passive: 'bedside' },

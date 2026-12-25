@@ -162,6 +162,16 @@ describe('building', () => {
     for (const u of walls(s)) expect(reaches(u, s.zx[i]!, s.zy[i]!, 12)).toBe(false);
     expect(s.zx[i]!).toBeGreaterThan(1000);
   });
+  it('does not wedge a zombie between the block and a truck', () => {
+    const s = arena();
+    s.map.solid[14 * 48 + 20] = 1; // the tile behind the building site
+    s.spawnZombie(Z_WALKER, 975, 725, 0);
+    s.zstun[only(s)] = 1e9;
+    build(s, 0);
+    const i = only(s), x = s.zx[i]!, y = s.zy[i]!;
+    expect([walls(s).length, s.map.isSolid(x, y), s.map.isBlocked(x, y)]).toEqual([1, false, false]);
+    expect(Math.abs(y - 725)).toBeGreaterThan(TILE / 2);
+  });
   it('goes up piece by piece, and is open until then', () => {
     const s = arena();
     for (const face of [0, Math.PI / 2, Math.PI]) tap(s, face);
