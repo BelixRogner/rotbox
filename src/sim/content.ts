@@ -704,11 +704,11 @@ export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARAC
 /** First aid packs land this far in front. self: share that whoever dropped it gets. full: with more of their health than this, nobody picks one up. */
 export const PACK = { throw: 60, self: 0.5, full: 0.95 };
 /**
- * Reviving a fallen friend, hard on purpose: the medic stands still within reach until it is done. A zombie closer than
- * `clear` to either of them, or any hit, breaks it off, then it takes `retry` seconds to begin again, from the start.
+ * Reviving a fallen friend: the medic stands still within reach until it is done, however close the zombies are. Any hit
+ * breaks it off, then it takes `retry` seconds to begin again, from the start.
  * health: share the friend comes back with.
  */
-export const REVIVE = { seconds: 5, reach: 46, clear: 85, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
+export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
 export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
 export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
 /** The defibrillator with nobody to revive: a shock all around */

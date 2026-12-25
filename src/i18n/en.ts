@@ -93,7 +93,7 @@ const abilities: Record<AbilityId, Described> = {
   inferno: { name: 'Inferno', desc: 'A ring of fire spreads outwards from you, and the ground at your feet keeps burning.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of the health you have left. Then it hurts everybody close by, pulls them closer and heals you for each.' },
   medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
-  defib: { name: 'Defibrillator', desc: 'Hold it next to a fallen friend to bring them back. Any hit or a zombie coming close breaks it off. With nobody down: a shock that hurts and stuns all around.' },
+  defib: { name: 'Defibrillator', desc: 'Hold it next to a fallen friend to bring them back. Any hit breaks it off. With nobody down: a shock that hurts and stuns all around.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -293,7 +293,7 @@ export const en = {
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
-    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', tooClose: 'Zombies too close!', revived: 'Back on their feet!',
+    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', interrupted: 'Interrupted!', revived: 'Back on their feet!',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
     shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',

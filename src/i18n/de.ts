@@ -68,7 +68,7 @@ export const de: Messages = {
     inferno: { name: 'Inferno', desc: 'Ein Feuerring breitet sich von dir aus, und der Boden unter dir brennt weiter.' },
     bloodnova: { name: 'Blutwelle', desc: 'Kostet 15 % deines übrigen Lebens. Verletzt dann alle in der Nähe, zieht sie heran und heilt dich für jeden.' },
     medpack: { name: 'Verbandspäckchen', desc: 'Lässt ein Päckchen fallen, das den ersten Verletzten heilt, der drauftritt. Dich selbst nur halb so viel.' },
-    defib: { name: 'Defibrillator', desc: 'Neben einem gefallenen Freund halten, um ihn zurückzuholen. Jeder Treffer und jeder Zombie, der nahe kommt, bricht es ab. Liegt niemand da: ein Stromschlag, der ringsum verletzt und betäubt.' },
+    defib: { name: 'Defibrillator', desc: 'Neben einem gefallenen Freund halten, um ihn zurückzuholen. Jeder Treffer bricht es ab. Liegt niemand da: ein Stromschlag, der ringsum verletzt und betäubt.' },
   },
   characters: {
     survivor: { name: 'Allrounder', desc: 'Von allem etwas.', plus: ['Pistole und Schläger', 'Bekommt mehr Münzen'], minus: ['Keine besondere Stärke'] },
@@ -268,7 +268,7 @@ export const de: Messages = {
     left: (n) => `${n} übrig`,
     cleared: 'Geschafft!',
     down: 'Gefallen, zurück nach der Welle',
-    downMedic: 'Am Boden, ein Sanitäter kann helfen', tooClose: 'Zombies zu nah!', revived: 'Wieder auf den Beinen!',
+    downMedic: 'Am Boden, ein Sanitäter kann helfen', interrupted: 'Unterbrochen!', revived: 'Wieder auf den Beinen!',
     zombies: (n) => `${n} Zombies`,
     boss: 'Der Kasten kommt!',
     shopOpens: 'Der Shop öffnet', fury: 'Jetzt reicht’s ihnen', furyHint: 'Die Zombies werden schneller',

@@ -4,7 +4,7 @@ import { byTier, MEDKIT_HEAL, medkitShare, raiseMost,
 } from './content';
 import { helps } from './benefit';
 import { KITS } from './kits';
-import { crowded, fallen, patient } from './kits/medic';
+import { fallen, patient } from './kits/medic';
 import { rising } from './corpses';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
@@ -221,11 +221,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
   medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
-  // Next to somebody who is down it revives, which only works in peace
-  defib: (s) => {
-    const o = patient(s.sim, s.p);
-    return o ? !crowded(s.sim, s.p) && !crowded(s.sim, o) : s.crowd >= 3 || (s.danger && s.crowd >= 2);
-  },
+  // Next to somebody who is down it revives
+  defib: (s) => !!patient(s.sim, s.p) || s.crowd >= 3 || (s.danger && s.crowd >= 2),
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
