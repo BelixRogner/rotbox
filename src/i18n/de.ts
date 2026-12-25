@@ -450,7 +450,7 @@ export const de: Messages = {
     sections: { music: 'Musik', fight: 'Kampf', weapon: 'Waffen', ability: 'Fähigkeiten', enemy: 'Gegner', player: 'Spieler', arena: 'Wellen und Arena', menu: 'Menüs' },
     tracks: { menu: 'Menü, Shop und Labor', wave: 'Wellen', boss: 'Der Kasten, und der Ring in der Arena' },
     play: 'Abspielen', pause: 'Pause',
-    seam: (seconds) => `${seconds} s vor der Naht`,
+    seam: (seconds) => `Übergang anhören (${seconds} s davor)`,
     changes: 'Wie das Spiel die Musik verändert',
     intensity: 'Intensität', muffled: 'Gedämpft wie in der Pause', menuSame: 'Die Musik im Menü bleibt immer gleich.',
     fights: { wave: 'Eine Welle', boss: 'Eine Welle mit dem Kasten' },

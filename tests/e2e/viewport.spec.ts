@@ -85,7 +85,10 @@ const problems = (page: Page): Promise<string[]> => page.evaluate(() => {
   // Nothing is cut off at the edge
   const parts = shown.filter((e) => e.parentElement!.matches('.screen, #hold, #fail, #hud, #players, #shopCols, #catalogue > header') || e.matches('#lab, #showcase, #toasts > div, #netStatus'));
   for (const e of parts) {
+    // The numbers of a countdown jump: what counts is where they come to rest
+    e.style.animation = 'none';
     const r = e.getBoundingClientRect();
+    e.style.animation = '';
     if (r.height && (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1)) found.push(`${name(e)} is cut off: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
   }
   // The buttons of the shop stay inside of their column
@@ -171,7 +174,7 @@ test('title, code, connecting, settings, graphics, sound and keys', async ({ pag
 test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
   await open(page);
   await entry(page, 'titleList', 'Arena').click();
-  await everySize(page, 'arena-title', seen(page));
+  await everySize(page, 'arena-title'); // nobody has joined, so no key moves the cursor yet
   await join(page, 2);
   await everySize(page, 'arena-title2', seen(page));
   await page.locator('#titleList [data-i="0"]').click();

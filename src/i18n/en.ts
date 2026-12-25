@@ -482,7 +482,7 @@ export const en = {
     sections: { music: 'Music', fight: 'Fight', weapon: 'Weapons', ability: 'Abilities', enemy: 'Enemies', player: 'Players', arena: 'Waves and arena', menu: 'Menus' },
     tracks: { menu: 'Menu, shop and lab', wave: 'Waves', boss: 'The Box, and the ring in the arena' },
     play: 'Play', pause: 'Pause',
-    seam: (seconds: number) => `${seconds} s before the seam`,
+    seam: (seconds: number) => `Hear the loop point (${seconds} s before)`,
     changes: 'How the game changes the music',
     intensity: 'Intensity', muffled: 'Muffled as in a pause', menuSame: 'The music of the menu always stays the same.',
     fights: { wave: 'A wave', boss: 'A wave with The Box' },
