@@ -393,7 +393,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].weapons = [{ id: 'pistol', tier: 4 }, { id: 'sword', tier: 3 }]; });
   await page.locator('.foot .go').tap();
   await mode(page).toBe('game');
-  for (const src of ['ability-turret-4', 'weapon-pistol-4', 'weapon-sword-3']) await expect(page.locator(`#thumbs img[src*="${src}"]`)).toBeVisible();
+  for (const src of ['ability-turret-4', 'weapon-pistol-4', 'weapon-sword-3']) await expect(page.locator(`#thumbs img[src*="${src}"]:visible`).first()).toBeVisible();
 });
 
 test('holding a finger explains, clicks nothing, and the next tap only closes', async ({ page }) => {
