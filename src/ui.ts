@@ -14,6 +14,13 @@ import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } fr
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
 const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
+/** The second use of the defibrillator recharges on its own: a heart that is lit while somebody can be revived, otherwise the seconds until then */
+function reviving(sim: Sim, p: Player, a: AbilityId, cell: HTMLElement): void {
+  const mark = cell.querySelector<HTMLElement>('.mend')!, team = sim.players.some((o) => o !== p && !o.gone && o.team === p.team);
+  mark.hidden = a !== 'defib' || !team;
+  mark.classList.toggle('ready', p.mendCd <= 0);
+  text(mark.querySelector('i')!, p.mendCd > 0 ? String(Math.ceil(p.mendCd)) : '');
+}
 /** Without a medic the fallen have to wait for the end of the wave */
 function downText(sim: Sim, p: Player): string {
   if (sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib')) return t.hud.downMedic;
@@ -208,7 +215,7 @@ export class Ui {
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
         return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
           p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
-          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
+          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, `<b class="mend" hidden>${icon('item', 'heart')}<i></i></b><b class="left"></b>`)).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -228,6 +235,7 @@ export class Ui {
       if (!h.money) continue;
       text(h.money, String(Math.floor(p.money)));
       p.abilities.forEach((a, n) => {
+        reviving(sim, p, a.id, h.cells[n + 2]!);
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
       });

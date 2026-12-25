@@ -114,7 +114,6 @@ export class Sound {
         case 'saved': [330, 494, 659, 988].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.5, 0.24, i * 0.07)); this.burst(0.6, 0.18, 'highpass', 900, 6000); break;
         case 'healed': this.tone('sine', 620, 640, 0.12, 0.2); this.tone('sine', 930, 940, 0.2, 0.18, 0.08); break;
         case 'revived': this.tone('sine', 90, 34, 0.25, 0.6); [392, 523, 784].forEach((f, i) => this.tone('triangle', f, f, 0.4, 0.22, 0.12 + i * 0.09)); break;
-        case 'interrupted': if (this.gate(`interrupted${e.player}`, 200)) this.tone('square', 240, 130, 0.22, 0.16); break;
         // The bow creaks tight: a short high tick
         case 'drawn': this.tone('triangle', 1250, 1900, 0.07, 0.16); this.tone('sine', 2500, 2500, 0.09, 0.07, 0.04); break;
         case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
