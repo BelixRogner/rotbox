@@ -385,7 +385,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await frames(page); // nobody is so fast that the menu is never seen
   await page.goBack({ waitUntil: 'commit' });
   await mode(page).toBe('shop');
-  await expect(moment).toHaveCount(0, { timeout: 1500 }); // it would stay for 2.6 seconds
+  await expect(moment).toHaveCount(0, { timeout: 300 });
   // The same with the button in the corner
   await stock(3);
   await expect(title(0)).toHaveText('Turret IV');
