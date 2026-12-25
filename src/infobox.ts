@@ -32,6 +32,8 @@ export function place(anchor: Box, { width, height }: Size, view: Size, panel?: 
 const inside = (b: Box, x: number, y: number) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
 const screen = () => document.body.dataset.screen;
 
+interface Shown { element: HTMLElement; ref: string; screen: string | undefined; at: Box }
+
 export class InfoBox {
   private x = -1;
   private y = -1;
@@ -44,7 +46,7 @@ export class InfoBox {
   /** Was clicked: no box for it until the mouse has been somewhere else */
   private muted: string | undefined;
   /** What the box is about right now, and where that was */
-  private shown: { element: HTMLElement; ref: string; screen: string | undefined; at: Box } | null = null;
+  private shown: Shown | null = null;
 
   private readonly root = document.createElement('div');
   /** A controller is in use: a mouse that lies somewhere explains nothing until it is moved */
@@ -136,16 +138,21 @@ export class InfoBox {
   private watch(): void {
     const { shown } = this;
     if (!shown) return;
+    this.follow(shown);
+    requestAnimationFrame(() => this.watch());
+  }
+  /** Something else is at this place now, or the same thing somewhere else */
+  private follow(shown: Shown): void {
     const at = shown.element.getBoundingClientRect();
     if (!shown.element.isConnected || shown.screen !== screen()) {
       const next = this.find(document.elementFromPoint(this.x, this.y));
       // Something else is below the resting mouse now. In a running game the mouse has to move first.
       if (next?.dataset.info !== shown.ref) { this.hide(); if (screen() !== 'game' && !this.asleep) this.point(next); } else this.show(next!);
-    } else if (at.left !== shown.at.left || at.top !== shown.at.top) {
-      shown.at = at;
-      if (inside(at, this.x, this.y)) this.put(shown.element, at); else this.hide();
+      return;
     }
-    requestAnimationFrame(() => this.watch());
+    if (at.left === shown.at.left && at.top === shown.at.top) return;
+    shown.at = at;
+    if (inside(at, this.x, this.y)) this.put(shown.element, at); else this.hide();
   }
 
   sleep(): void {

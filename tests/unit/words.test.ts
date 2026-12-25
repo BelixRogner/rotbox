@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
-import { ABILITIES, ARENA, AMBUSH_SECONDS, BASE_STATS, CHARACTERS, DUEL, ITEMS, PASSIVES, WEAPONS, arenaShare, heated, type ItemId, type Stats } from '../../src/sim/content';
+import { ABILITIES, ARENA, AMBUSH_SECONDS, BASE_STATS, CHARACTERS, DUEL, ITEMS, PASSIVES, WEAPONS, arenaShare, heated, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
 
 vi.stubGlobal('location', { search: '' });
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
@@ -34,6 +34,18 @@ describe('Words of the arena', () => {
     }
     expect(words(false)).toBe(t);
     expect(words(true).weapons.pistol).toEqual(t.weapons.pistol);
+  });
+
+  it('are true for the tools as well, in every value of them', async () => {
+    setLang('en');
+    const { weaponValues } = await import('../../src/values'), value = (label: string, through?: number) => weaponValues('trap', BASE_STATS, through).find((v) => v.label === label)!.at(4);
+    const { dps, slow } = en.catalogue.values;
+    expect(Number(value(dps, 0.5))).toBeCloseTo(Number(value(dps)) / 2, -1);
+    expect(parseFloat(value(slow, 0.5))).toBeCloseTo(parseFloat(value(slow)) * DUEL.slow, 0);
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((w) => WEAPONS[w].kind === 'tool')) {
+      expect(words(true).weapons[id].desc, id).not.toMatch(FOREIGN.en);
+      expect(weaponValues(id, BASE_STATS, 0.5).map((v) => `${v.label} ${v.at(1)}`).join(), id).not.toMatch(FOREIGN.en);
+    }
   });
 
   it('name the numbers that count there', () => {

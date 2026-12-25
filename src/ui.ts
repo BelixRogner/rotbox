@@ -13,6 +13,7 @@ import { Shop } from './shop';
 import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
 import { opposes } from './sim/lab';
+import { toolWait } from './sim/tools';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 import { words } from './words';
 
@@ -324,12 +325,14 @@ export class Ui {
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
-        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0;
+        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0, tool = d.kind === 'tool', wait = tool ? toolWait(w.id, w.tier, p.stats.cooldown) : d.reload ?? 0;
         text(h.ammo[n]!, !d.feed ? '' : endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d)));
-        text(h.names[n]!, busy ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
+        text(h.names[n]!, busy && !tool ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
-        // Single rounds fill the bar in steps, everything else in one long go
-        const done = !busy ? 0 : FEEDS[d.feed!].single ? left / d.capacity! : 1 - reload / d.reload!;
+        // Single rounds fill the bar in steps, everything else in one long go. One more for a tool takes so long that it has a bar of its own.
+        const done = !busy ? 0 : FEEDS[d.feed!].single && !tool ? left / d.capacity! : 1 - reload / wait;
+        // A tool without a supply recharges like an ability
+        h.cds[n]!.style.transform = `scaleY(${tool && !d.feed ? Math.min(1, Math.max(0, p.weaponCd[n]! / wait)) : 0})`;
         h.reloads[n]!.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
       });
     }

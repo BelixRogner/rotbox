@@ -159,6 +159,31 @@ def wraith():
     return k
 
 
+@icon('ability-hop')
+def hop():
+    k = Icon('ability-hop')
+    # The way over the wall
+    k.part(sweep(64, 92, 78, 186, 262, 3, 13, 6), 'glass', line=3)
+    # A piece of wall, seen from the side
+    k.part(poly([(34, 74, 3), (94, 74, 3), (94, 128, 3), (34, 128, 3)]), 'rust', lo=7, hi=4)
+    k.line('M34,92L94,92M34,110L94,110M64,76L64,92M48,92L48,110M80,92L80,110M64,110L64,127', 'bone-', 4, clip=True)
+    # Legs pulled up, boots ahead
+    k.part(tube([(66, 50, 26), (88, 58, 22), (104, 50, 18)]), 'blue', lo=5)
+    k.part(poly([(98, 36, 5), (112, 38, 4), (112, 50, 4), (126, 56, 6), (122, 68, 5), (96, 62, 4)]), 'rust', lo=5)
+    # Orange vest
+    k.part(tube([(56, 26, 30), (64, 50, 32)]), 'gold', lo=6, hi=4)
+    k.line('M42,36L76,28', 'bone+', 5, clip=True)
+    k.part(tube([(60, 32, 14), (78, 38, 12), (94, 26, 10)]), 'gold', lo=3)
+    k.part(ell(96, 24, 8), 'skin', lo=3)
+    # Hard hat on a head that looks ahead
+    with k.at(62, 12, 8, .72):
+        k.part(poly([(-22, -20, 10), (24, -20, 10), (25, 16, 9), (16, 24, 9), (-14, 24, 9), (-22, 14, 9)]), 'skin', lo=7)
+        k.on(ell(14, 4, 4, 5.6), 'ink', free=True)
+        k.line('M10,16L20,15', 'ink', 3)
+        k.part('M-29,-8C-30,-40 28,-42 28,-10L38,-8L38,-1L-29,-1Z', 'bone+', lo=6)
+    return k
+
+
 @icon('ability-leap')
 def leap():
     k = Icon('ability-leap')

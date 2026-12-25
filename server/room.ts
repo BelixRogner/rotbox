@@ -304,23 +304,30 @@ export class Room {
       this.counted = sim.wave;
       this.pause ??= { member: null, pid: 0, left: ARENA.countdown * HZ, open: 0 };
     }
-    if (this.pause) {
-      if (this.pause.left === null) this.pause.open++; else this.pause.left--;
-      for (const m of this.members) this.discard(m);
-    } else if (sim.phase === 'wave' || sim.phase === 'cleared') {
-      this.shopTicks = 0;
-      const inputs: PlayerInput[] = sim.players.map(() => NEUTRAL);
-      for (const m of this.members) this.collect(m, sim, inputs);
-      sim.step(this.bots.drive(sim, inputs));
-    } else {
-      for (const m of this.members) m.queue = [];
-      if (sim.phase === 'shop') this.shop(sim);
-    }
+    this.advance(sim);
 
     const events = sim.events;
     sim.events = [];
     if (events.length) for (const m of this.members) if (m.link) m.events.push(...events);
     if (this.frame % SNAPSHOT_TICKS === 0) for (const m of this.members) this.snapshot(m, sim);
+  }
+
+  /** One tick of whatever is going on: a pause, a fight or the shop */
+  private advance(sim: Sim): void {
+    if (this.pause) {
+      if (this.pause.left === null) this.pause.open++; else this.pause.left--;
+      for (const m of this.members) this.discard(m);
+      return;
+    }
+    if (sim.phase === 'wave' || sim.phase === 'cleared') {
+      this.shopTicks = 0;
+      const inputs: PlayerInput[] = sim.players.map(() => NEUTRAL);
+      for (const m of this.members) this.collect(m, sim, inputs);
+      sim.step(this.bots.drive(sim, inputs));
+      return;
+    }
+    for (const m of this.members) m.queue = [];
+    if (sim.phase === 'shop') this.shop(sim);
   }
 
   /** Inputs that arrive in a pause are used up, so that nobody walks or shoots with them later. Not sending any is no silence. */

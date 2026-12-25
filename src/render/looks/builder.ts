@@ -1,7 +1,7 @@
 import { vary } from '../../synth';
 import { effect } from '../../voices';
 import { TILE, wallSpot } from '../../sim/map';
-import { UNITS, unit, ZONES, type ZoneDef } from '../../sim/content';
+import { WALL, builtShare, unit, ZONES, type ZoneDef } from '../../sim/content';
 import { plan } from '../../sim/kits/builder';
 import { PLAYER_RADIUS, heldSlot } from '../../sim/sim';
 import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
@@ -11,24 +11,36 @@ import type { Look } from './types';
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const OUTLINE = '#1c130e';
 
+const BRICK_COLORS = ['#b8623f', '#a9543a', '#c06d46', '#9e4e37'], BRICK_TINTS = [0xc86c46, 0xb95d40, 0xd0784e, 0xae563c];
+/** The bricks of a block, row after row from the far edge: x, y and width */
+const BRICKS = [0, 1, 2, 3].flatMap((row) => {
+  const cuts = row % 2 ? [-23.5, -12, 11, 23.5] : [-23.5, 0, 23.5];
+  return cuts.slice(1).map((to, i) => ({ row, i, x: cuts[i]! + 0.8, y: -23 + row * 11.6, w: to - cuts[i]! - 1.6 }));
+});
+
+/** An empty building site: a bed of mortar in a frame of boards, with posts at the corners */
+function site(g: Ctx): void {
+  rr(g, -25, -25, 50, 50, 2, '#3b332c', '#c98f4a', 3);
+  rr(g, -22, -22, 44, 44, 1, '#8b8175', '', 0);
+  g.strokeStyle = 'rgba(50,40,32,.55)'; g.lineWidth = 1.4;
+  for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(-21, i * 9); g.lineTo(21, i * 9); g.stroke(); }
+  for (const cx of [-22.5, 22.5]) for (const cy of [-22.5, 22.5]) { rr(g, cx - 3.5, cy - 3.5, 7, 7, 1.5, '#ffb020', OUTLINE, 1.2); rr(g, cx - 3, cy - 1, 6, 2, 0, OUTLINE, '', 0); }
+}
+/** Length of the brick in the texture. It is stretched and coloured for every place. */
+const LAID = 22;
+
 /**
  * One block of wall from above, filling its tile so that neighbours join into a line. stage 0 = whole,
  * 1 = cracked, 2 = bricks missing, 3 = about to fall.
  */
 function block(g: Ctx, stage: number): void {
   rr(g, -25, -25, 50, 50, 3, '#5a5048', OUTLINE, 1.6);
-  const colors = ['#b8623f', '#a9543a', '#c06d46', '#9e4e37'];
   // Which bricks are gone in the later stages
   const gone = stage < 2 ? [] : stage === 2 ? ['0:1', '3:0'] : ['0:1', '3:0', '1:1', '2:2', '3:1', '0:0'];
-  for (let row = 0; row < 4; row++) {
-    const y = -23 + row * 11.6;
-    const cuts = row % 2 ? [-23.5, -12, 11, 23.5] : [-23.5, 0, 23.5];
-    for (let i = 0; i < cuts.length - 1; i++) {
-      const x = cuts[i]! + 0.8, w = cuts[i + 1]! - cuts[i]! - 1.6;
-      if (gone.includes(`${row}:${i}`)) { rr(g, x, y, w, 10, 2, '#2b221d', '', 0); rr(g, x + 2, y + 5, w * 0.4, 3.5, 1, '#6f4434', '', 0); continue; }
-      rr(g, x, y, w, 10, 1.6, colors[(row * 3 + i) % 4]!, OUTLINE, 0.8);
-      rr(g, x + 1, y + 1, w - 2, 2.4, 1, 'rgba(255,214,170,.28)', '', 0);
-    }
+  for (const { row, i, x, y, w } of BRICKS) {
+    if (gone.includes(`${row}:${i}`)) { rr(g, x, y, w, 10, 2, '#2b221d', '', 0); rr(g, x + 2, y + 5, w * 0.4, 3.5, 1, '#6f4434', '', 0); continue; }
+    rr(g, x, y, w, 10, 1.6, BRICK_COLORS[(row * 3 + i) % 4]!, OUTLINE, 0.8);
+    rr(g, x + 1, y + 1, w - 2, 2.4, 1, 'rgba(255,214,170,.28)', '', 0);
   }
   if (!stage) return;
   g.strokeStyle = '#120b08'; g.lineCap = 'round';
@@ -69,6 +81,20 @@ function spikes(r: Renderer, z: { x: number; y: number; r: number; life: number 
   if (Math.random() < 0.06) r.glow.put(A.glow, z.x + rnd(-z.r, z.r) * 0.6, z.y + rnd(-z.r, z.r) * 0.6, 0, 0.18, 0.18, 0xffffff, 0.9 * fade);
 }
 
+/** Building sites seen in the last frames by their number, for the moment one of them is finished */
+const sites = new Set<number>();
+
+/** Dust in a circle and a thump of the camera: somebody heavy comes down */
+function landing(r: Renderer, x: number, y: number): void {
+  const A = r.atlas;
+  r.emit({ tex: A.ring, x, y: y + 6, life: 0.24, size: 0.35, grow: 4, tint: 0xd8c4a4, alpha: 0.8 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rnd(-0.15, 0.15), v = rnd(90, 190);
+    r.emit({ tex: A.smoke, x: x + Math.cos(a) * 24, y: y + 6 + Math.sin(a) * 20, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.8, vr: rnd(-2, 2), life: rnd(0.3, 0.55), size: rnd(0.16, 0.3), grow: 0.9, drag: 4, tint: i % 3 ? 0xb8a58a : 0xe0d4c0, alpha: 0.55 });
+  }
+  r.shake = Math.min(12, r.shake + 2.5);
+}
+
 export const builder: Look = {
   // Orange vest with reflecting stripes and a white hard hat
   character: { build: [16, 16, 0], head: (g) => {
@@ -92,12 +118,22 @@ export const builder: Look = {
       g.fillStyle = '#8d98a8'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = OUTLINE; g.stroke();
       rr(g, 33, -6, 8, 11, 1.4, '#8d98a8'); rr(g, 32, -11.5, 10, 6, 1.2, '#c3ccd8');
     },
+    // Never in the hand, only in pictures: a plate with a row of spikes
+    trap: (g) => {
+      rr(g, -4, 5, 62, 8, 3, '#6b4a34', OUTLINE, 1.4);
+      for (const [x, h] of [[4, 14], [16, 17], [28, 21], [40, 17], [52, 14]] as const) {
+        g.beginPath(); g.moveTo(x - 6, 6); g.lineTo(x, 6 - h); g.lineTo(x + 6, 6); g.closePath(); g.fillStyle = '#dfe6f0'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = OUTLINE; g.stroke();
+        g.beginPath(); g.moveTo(x, 6 - h); g.lineTo(x + 6, 6); g.lineTo(x + 1, 6); g.closePath(); g.fillStyle = '#8d98a8'; g.fill();
+      }
+    },
   },
   textures: {
     wall0: [52, 52, (g) => block(g, 0)],
     wall1: [52, 52, (g) => block(g, 1)],
     wall2: [52, 52, (g) => block(g, 2)],
     wall3: [52, 52, (g) => block(g, 3)],
+    site: [54, 54, site],
+    laid: [26, 16, (g) => { rr(g, -LAID / 2 + 1, -4, LAID, 10, 1.6, 'rgba(0,0,0,.35)', '', 0); rr(g, -LAID / 2, -5.5, LAID, 10, 1.6, '#ffffff', OUTLINE, 0.9); rr(g, -LAID / 2 + 1, 1.5, LAID - 2, 2.2, 1, 'rgba(60,20,10,.25)', '', 0); }],
     wallShadow: [52, 52, (g) => rr(g, -25, -25, 50, 50, 5, 'rgba(0,0,0,.4)', '', 0)],
     brick: [14, 10, (g) => rr(g, -5.5, -3, 11, 6, 1, '#b05a3c', OUTLINE, 1)],
     spike: [16, 16, (g) => {
@@ -123,16 +159,36 @@ export const builder: Look = {
     },
   },
   units: {
-    // Brick by brick, from the near edge to the far one
+    // Brick by brick, from the near edge to the far one, with a bar that shows how far it is
     site(r, u, x, y) {
-      const A = r.atlas, k = Math.min(1, Math.max(0.06, 1 - u.life / UNITS.site.life)), half = TILE / 2;
-      r.shadows.put(A.extra.wallShadow!, x, y, 0, 1, 1, 0xffffff, 0.45);
-      r.things.put(A.extra.wall1!, x, y + half * (1 - k), 0, 1, k, 0xffffff, 0.55 + 0.45 * k);
-      r.hud.rect(x - half + 2, y - half + 2, TILE - 4, TILE - 4).stroke({ width: 1.5, color: 0xffb050, alpha: 0.6 });
-      if (Math.random() < 0.25) r.emit({ tex: A.extra.brick!, x: x + rnd(-half, half), y: y + half - TILE * k, vx: rnd(-25, 25), vy: rnd(-50, -10), vr: rnd(-6, 6), life: 0.35, size: 0.45 });
+      const A = r.atlas, k = builtShare(u), half = TILE / 2, laid = Math.min(BRICKS.length, Math.floor(k * (BRICKS.length + 0.5)));
+      // Less health than its progress would give it: somebody has been at it
+      const hurt = u.hp / u.max < (WALL.begun + (1 - WALL.begun) * k) * 0.75;
+      sites.add(u.id);
+      r.shadows.put(A.extra.wallShadow!, x + 5 * k, y + 7 * k, 0, 1, 1, 0xffffff, 0.35 + 0.5 * k);
+      r.things.put(A.extra.site!, x, y, 0, 1, 1, hurt ? 0xffa090 : 0xffffff);
+      const put = (n: number, up: number, alpha: number) => {
+        const { row, i, x: bx, y: by, w } = BRICKS[BRICKS.length - 1 - n]!;
+        r.things.put(A.extra.laid!, x + bx + w / 2, y + by + 5 - up, 0, (w / LAID) * (1 + up / 40), 1 + up / 40, hurt ? 0xff7a5a : BRICK_TINTS[(row * 3 + i) % 4]!, alpha);
+      };
+      for (let n = 0; n < laid; n++) put(n, 0, 1);
+      const next = BRICKS[BRICKS.length - 1 - laid];
+      // The brick that is just being laid comes down from above
+      if (k > 0.01 && next) {
+        const at = (k * (BRICKS.length + 0.5)) % 1;
+        put(laid, (1 - at) ** 2 * 16, Math.min(1, at * 4));
+        if (Math.random() < 0.18) r.emit({ tex: A.smoke, x: x + next.x + rnd(0, next.w), y: y + next.y + 8, vx: rnd(-22, 22), vy: rnd(-22, 4), life: 0.45, size: 0.16, grow: 0.6, tint: 0xd8c8b0, alpha: 0.6 });
+      }
+      r.hud.rect(x - 21, y - half - 11, 42, 8).fill({ color: 0x120c08, alpha: 0.85 });
+      if (k > 0) r.hud.rect(x - 19, y - half - 9, 38 * k, 4).fill(hurt ? 0xff5a3a : 0xffc040);
     },
     wall(r, u, x, y) {
       const A = r.atlas, stage = stageOf(u.hp / u.max), half = unit(u.kind).block!;
+      if (sites.delete(u.id)) {
+        debris(r, x, y, 8, 120);
+        r.emit({ tex: A.ring, x, y, life: 0.3, size: 0.5, grow: 5, tint: 0xffd890, glow: true });
+        r.shake = Math.min(12, r.shake + 1.5);
+      }
       r.shadows.put(A.extra.wallShadow!, x + 6, y + 8, 0, 1, 1, 0xffffff, 0.9);
       // Cracks look different on every tile
       const flip = (Math.floor(x / TILE) + Math.floor(y / TILE) * 3) % 2 ? -1 : 1;
@@ -164,13 +220,23 @@ export const builder: Look = {
       debris(r, s.x, s.y, 5, 130);
       r.shake = Math.min(12, r.shake + 2);
     },
-    trap(r, e) {
-      const A = r.atlas;
-      r.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.4, grow: 6, tint: 0xdfe6f0, glow: true });
-      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; r.emit({ x: e.x + Math.cos(a) * 25, y: e.y + Math.sin(a) * 25, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.22, size: 0.45, tint: 0xdfe6f0, glow: true }); }
+    hop(r, e, p) {
+      for (let i = 0; i < 8; i++) r.emit({ tex: r.atlas.smoke, x: e.x + rnd(-8, 8), y: e.y + rnd(0, 10), vx: -Math.cos(p.dashA) * rnd(30, 120) + rnd(-30, 30), vy: -Math.sin(p.dashA) * rnd(30, 120) + rnd(-30, 30), life: rnd(0.25, 0.45), size: rnd(0.25, 0.45), grow: 0.9, tint: 0xc8b698, alpha: 0.7 });
     },
   },
+  events(r, sim, e) {
+    if (e.t === 'touchdown') { const p = sim.players[e.player]; if (p) landing(r, p.x, p.y); }
+    if (e.t !== 'tool' || e.weapon !== 'trap') return;
+    const A = r.atlas;
+    r.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.4, grow: 6, tint: 0xdfe6f0, glow: true });
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; r.emit({ x: e.x + Math.cos(a) * 25, y: e.y + Math.sin(a) * 25, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.22, size: 0.45, tint: 0xdfe6f0, glow: true }); }
+  },
   weaponSounds: {
+    // A spring is pulled tight, teeth of metal lock
+    trap: { shot: effect('skill', 0.55, (s) => {
+      s.tone('triangle', 180, 620, 0.1, 0.3, 0, { attack: 0.01, fm: [2.1, 0.8] }); s.click(1700, 0.8, 0.1); s.crack(0.25, 2400, 0.1);
+      s.ring(980, 0.42, 0.24, 0.1); s.ring(1310, 0.3, 0.12, 0.115); s.thump(170, 90, 0.1, 0.5, 0.1);
+    }) },
     // A carpenter's hammer: a short bright tock on something soft
     hammer: {
       swing: effect('swing', 0.2, (s) => s.burst(0.19, 0.5, 'bandpass', 380, 1250, 1.6, 0, 0.07)),
@@ -184,11 +250,11 @@ export const builder: Look = {
   sounds: {
     // A heavy stone set down
     wall: effect('skill', 0.34, (s) => { s.thump(160, 68, 0.16, 0.9); s.knock([240, 580, 1200], 0.09, 0.6); s.burst(0.2, 0.2, 'bandpass', 900, 500, 0.8, 0.02, 0.02); s.knock([310, 720], 0.05, 0.3, 0.09); }, { trim: -2 }),
-    // A spring is pulled tight, teeth of metal lock
-    trap: effect('skill', 0.55, (s) => {
-      s.tone('triangle', 180, 620, 0.1, 0.3, 0, { attack: 0.01, fm: [2.1, 0.8] }); s.click(1700, 0.8, 0.1); s.crack(0.25, 2400, 0.1);
-      s.ring(980, 0.42, 0.24, 0.1); s.ring(1310, 0.3, 0.12, 0.115); s.thump(170, 90, 0.1, 0.5, 0.1);
-    }),
+    // Rope and leather, a push off the ground and cloth in the wind. The landing is an event of its own.
+    hop: effect('skill', 0.42, (s) => {
+      s.thump(150, 80, 0.1, 0.6); s.burst(0.07, 0.4, 'lowpass', 900, 200, 0.8);
+      s.burst(0.34, 0.42, 'bandpass', 320, 1500, 1, 0.03, 0.14); s.tone('triangle', 170, 330, 0.16, 0.16, 0.01, { attack: 0.03 });
+    }, { trim: -1 }),
   },
   // Where the wall goes when the key is let go. Red: something is in the way there.
   every(r, sim, p) {

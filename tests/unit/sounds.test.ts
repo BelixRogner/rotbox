@@ -89,7 +89,8 @@ const EVERY: GameEvent[] = [
   ]),
   { t: 'spit', x: 0, y: 0 }, { t: 'splash', x: 0, y: 0 }, { t: 'chip', x: 0, y: 0 }, { t: 'hurt', player: 0, dmg: 5 }, { t: 'coin', id: 1, x: 0, y: 0, value: 1 }, { t: 'leech', player: 0, x: 0, y: 0 },
   { t: 'stab', ...at, dmg: 9 }, { t: 'healed', player: 0, hp: 9 }, { t: 'windup', x: 0, y: 0, r: 20 }, { t: 'fury' }, { t: 'cleared', n: 1 }, { t: 'over' },
-  ...(['down', 'dash', 'dodge', 'saved', 'appear', 'revived', 'drawn'] as const).map((t): GameEvent => ({ t, player: 0 })),
+  { t: 'tool', player: 0, weapon: 'trap', x: 0, y: 0 },
+  ...(['down', 'touchdown', 'dash', 'dodge', 'saved', 'appear', 'revived', 'drawn'] as const).map((t): GameEvent => ({ t, player: 0 })),
 ];
 
 describe('Everything that happens has a sound', () => {

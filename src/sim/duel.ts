@@ -73,7 +73,7 @@ export function scald(p: Player, by: Player, source: number, seconds: number, dp
 
 /** Ticks between two bites. A function, because this file may be loaded before sim.ts */
 const every = () => Math.round(DUEL.bite / TICK);
-/** Whoever dashes, rolls, leaps or rams puts out their flames */
+/** Whoever dashes, rolls, leaps, rams or hops puts out their flames */
 export function stepScalds(sim: Sim): void {
   for (const p of sim.players) {
     if (p.burn <= 0) continue;

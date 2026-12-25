@@ -3,7 +3,7 @@
  * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
  */
 import {
-  BASE_STATS, boltTargets, byTier, raiseMost, raiseReach, raiseWindow, reviveCooldown, reviveHealth, reviveSeconds, stockOf, DEFIB, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
+  BASE_STATS, boltTargets, byTier, raiseMost, raiseReach, raiseWindow, reviveCooldown, reviveHealth, reviveSeconds, stockOf, DEFIB, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, buildSeconds, hopping, unit, weaponAt,
   type AbilityId, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
@@ -50,6 +50,8 @@ export interface Effect {
   again: number; targets: number;
   /** Uses that can be saved up, if more than one */
   stock: number;
+  /** Seconds until one piece of a wall stands */
+  builds: number;
   /** Raising: seconds that the dead may have been dead */
   window: number;
 }
@@ -73,13 +75,13 @@ function tryMotion(id: AbilityId, tier: number) {
   sim.bn = 0;
   step(button);
   if (id === 'wall') step(); // built when the key is released
-  const states = () => Math.max(p.rage, p.vanish, p.form, p.storm);
+  const states = () => Math.max(p.rage, p.vanish, hopping(p) ? 0 : p.form, p.storm);
   const lasts = states() && states() + TICK, thrown = p.storm ? 0 : sim.bn, units = sim.units.map((u) => ({ ...u }));
   let time = 0, invulnerable = Math.max(0, p.invuln), range = 0;
   // Everything on the ground as fresh as it was laid
   const zones = new Map<Zone, Zone>(), look = () => { for (const z of sim.zones) if (!zones.has(z)) zones.set(z, { ...z, life: z.life + TICK }); };
   look();
-  for (; moving(p) && time < 5; time += TICK) { step(); look(); }
+  for (; moving(p) && time < 5; time += TICK) { step(); look(); if (hopping(p)) invulnerable = time + TICK + p.invuln; }
   const distance = lasts ? 0 : Math.abs(p.x - from);
   for (; thrown && sim.bn; step()) range = Math.max(range, Math.hypot(sim.bx[0]! - from, sim.by[0]! - p.y));
   const speed = lasts && !p.storm ? walk() / pace - 1 : 0, attackSpeed = p.rage > 0 ? pause / attack() - 1 : 0;
@@ -132,7 +134,7 @@ function tryAbility(id: AbilityId, tier: number): Effect {
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
     count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
-    revive: 0, revived: 0, mends: 0, again: 0, targets: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, window: 0,
+    revive: 0, revived: 0, mends: 0, again: 0, targets: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, builds: fighter?.becomes ? buildSeconds(tier) : 0, window: 0,
   };
   return { ...effect, ...SPECIAL[id]?.(tier, power) };
 }

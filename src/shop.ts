@@ -16,7 +16,7 @@ import { helps } from './sim/benefit';
 import { shieldStrength } from './sim/kits/shield';
 import { explain, percent, shareOf, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
-import { growing, rangeOf } from './values';
+import { growing, rangeOf, weaponValues } from './values';
 import { words } from './words';
 
 /** Where shop actions go: straight into the local simulation or to the server */
@@ -320,6 +320,7 @@ function weaponCard(sim: Sim, id: WeaponId, rarity: number, p: Player): Card {
   const d = weapon(id), { desc } = words(!!sim.arena).weapons[id], hit = d.damage * (shareOf(sim, p) ?? 1), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
   const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name, info = about('weapon', id, p.id, tier);
   if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${desc} <span class="dim">${shieldText(sim, id, tier, p.stats)}</span>` };
+  if (d.kind === 'tool') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${desc} <span class="dim">${toolText(sim, p, id, tier)}</span>` };
   const damage = `${num(hit * weaponTierFactor(tier), hit < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
   const ammo = d.feed ? `${DOT}${feedText(d)}` : '';
   return {
@@ -337,6 +338,9 @@ function shieldText(sim: Sim, id: WeaponId, tier: number, stats: Stats): string 
   const d = weaponAt(id, tier), text = t.shop.shieldStats(num(shieldStrength(id, tier), 0), num((d.arc! * 180) / Math.PI, 0), percent(t, d.move * 100));
   return d.spikes && !sim.arena ? `${text} · ${t.shop.spikes(num(weaponPower(id, tier, stats).hit * zombieHpScale(1), 0))}` : text;
 }
+
+/** Every tool has values of its own, the same as in the info box */
+const toolText = (sim: Sim, p: Player, id: WeaponId, tier: number): string => weaponValues(id, p.stats, shareOf(sim, p)).filter((v) => !v.minor).map((v) => `${v.label}: ${v.at(tier)}`).join(DOT);
 
 function abilityCard(sim: Sim, id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
@@ -374,6 +378,11 @@ function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
     const before = shieldStrength(old.id, old.tier), after = shieldStrength(id, nextTier(own, MAX_WEAPON_TIER));
     return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
   }
+  // Nothing else fits into its place, so it is always compared with itself
+  if (weapon(id).kind === 'tool') {
+    const from = own?.tier ?? 1, to = nextTier(own, MAX_WEAPON_TIER);
+    return weaponValues(id, p.stats, through).filter((v) => v.at(from) !== v.at(to)).map((v) => changeLine(v.label, v.at(from), v.at(to), true)).join('');
+  }
   const now = weaponPower(old.id, old.tier, p.stats, through).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats, through).dps;
   const from = rangeOf(old.id, old.tier), to = rangeOf(id, nextTier(own, MAX_WEAPON_TIER));
   return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now)
@@ -399,6 +408,7 @@ function statLines(sim: Sim, p: Player): string[] {
   const weapons = p.weapons.map((w) => {
     const info = about('weapon', w.id, p.id, w.tier);
     if (weapon(w.id).kind === 'shield') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(sim, w.id, w.tier, p.stats)}.`);
+    if (weapon(w.id).kind === 'tool') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${toolText(sim, p, w.id, w.tier)}.`);
     const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats, shareOf(sim, p));
     return line(info, named(icon('weapon', w.id), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
   });
@@ -428,6 +438,7 @@ const isShield = (s: Source) => isWeapon(s) && weapon(s).kind === 'shield';
 function usesOf(s: Source, n: string): string {
   if (!isWeapon(s)) return t.tally.used(n);
   if (isShield(s)) return t.tally.blocks(n);
+  if (weapon(s).kind === 'tool') return t.tally.used(n);
   return weapon(s).kind === 'melee' ? t.tally.swings(n) : t.tally.shots(n);
 }
 

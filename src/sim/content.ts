@@ -94,16 +94,18 @@ export const FEEDS = {
   bottles: { single: true },
   // Comes back bit by bit
   mana: { single: true },
+  // Put together by hand, one after the other and whatever else is in the hand
+  traps: { single: true },
 } as const satisfies Record<string, { single: boolean }>;
 export type Feed = keyof typeof FEEDS;
 
 /** What characters may carry depends on this, see `slots` in CHARACTERS */
-export const CATEGORIES = ['gun', 'fire', 'bow', 'magic', 'thrown', 'blade', 'heavy', 'shield'] as const;
+export const CATEGORIES = ['gun', 'fire', 'bow', 'magic', 'thrown', 'blade', 'heavy', 'shield', 'tool'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export interface WeaponDef {
   cat: Category;
-  /** shield: does not attack, holding its button blocks */
-  kind: 'ranged' | 'melee' | 'shield';
+  /** shield: does not attack, holding its button blocks. tool: belongs to one character and does something of its own, see tools.ts */
+  kind: 'ranged' | 'melee' | 'shield' | 'tool';
   rarity: Rarity;
   price: number;
   damage: number;
@@ -158,7 +160,7 @@ export interface WeaponDef {
   trail?: ZoneKind;
   burst?: ZoneKind;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
-  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range'>>[];
+  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range' | 'reload'>>[];
 }
 
 export const WEAPONS = {
@@ -207,6 +209,9 @@ export const WEAPONS = {
   // Vampire
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 0.9, range: 52, arc: 1.7 },
   scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.7, range: 90, arc: 3.6, pull: 330 },
+  // Tools. With a feed they have a supply and cooldown is the pause between two uses, without one cooldown is the wait.
+  // Builder: what a trap does is in ZONES.spikes and trapPower, reload is the time until one more is ready
+  trap: { cat: 'tool', kind: 'tool', rarity: 0, price: 26, damage: 0, cooldown: 0.45, knock: 0, move: 1, feed: 'traps', capacity: 3, reload: 9, tiers: [{ reload: 7.5 }, { reload: 6 }, { reload: 5 }] },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 /** What is left of a bow's values after a mere tap, a full draw gives all of them */
@@ -255,8 +260,7 @@ export const ABILITIES = {
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6 },
   vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9 },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
-  // cooldown: until one more piece is ready, see stockOf
-  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 2.5 },
+  hop: { kind: 'utility', rarity: 1, price: 32, cooldown: 3.2 },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9 },
   leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
   firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4 },
@@ -270,7 +274,8 @@ export const ABILITIES = {
   turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20 },
   taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12 },
   clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12 },
-  trap: { kind: 'special', rarity: 1, price: 34, cooldown: 8 },
+  // cooldown: until one more piece is ready, see stockOf
+  wall: { kind: 'special', rarity: 1, price: 34, cooldown: 2.5 },
   raise: { kind: 'special', rarity: 2, price: 54, cooldown: 10 },
   sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7 },
   inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12 },
@@ -291,10 +296,14 @@ export const abilityPower = (tier: number) => nth(POWER, tier);
 export const byTier = (at: number, per: number, tier: number) =>
   // In hundredths, like times travel to the clients: otherwise their prediction ends on another tick
   Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
-const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+/** What the stat cooldown does to every wait */
+export const cooldownFactor = (cdr: number) => 100 / (100 + Math.max(-50, cdr));
+const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * cooldownFactor(cdr);
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) => recharge(ABILITIES[id].cooldown, tier, cdr);
 /** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
 export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
+/** What the next tier of an own weapon costs, compared with the price in WEAPONS */
+export const upgradePrice = (tier: number) => 0.8 + 0.35 * tier;
 /** What the next level costs, compared with the price in ABILITIES */
 export const levelPrice = (tier: number) => 0.65 + 0.3 * tier;
 
@@ -348,9 +357,25 @@ export const WALL = {
   /** Pieces that can be saved up, and what every level adds */
   stock: 5,
   stockPerTier: 1,
+  /** Seconds until one piece stands, by level. They are built one after the other. */
+  seconds: [4.5, 3.5, 2.7, 2.1, 1.6],
+  /** Share of its health a building site begins with, the rest comes as it grows */
+  begun: 0.15,
 };
+export const buildSeconds = (tier: number) => nth(WALL.seconds, tier);
+/** How far a building site is, 0..1. state: the level it is built with, 0 in saves from before that counted */
+export const builtShare = (u: { life: number; state?: number }) => Math.min(1, Math.max(0, 1 - u.life / buildSeconds(u.state || 3)));
 /** Spike traps of one player. Laying one onto another renews that one instead. */
 export const TRAPS = 8;
+/** What a spike trap does and lasts, compared with ZONES.spikes, by the tier of the weapon */
+export const TRAP_POWER = [0.9, 1.25, 1.7, 2.3];
+export const trapPower = (tier: number) => nth(TRAP_POWER, tier);
+/**
+ * The hop of the builder: a leap over their own walls and over zombies, not over trucks. extra: it goes this much further
+ * where it would otherwise come down on something. least: a shorter one is not worth it and does not begin.
+ */
+export const HOP = { speed: 360, distance: 200, perTier: 30, extra: 65, least: 24, invuln: 0.15 };
+export const hopDistance = (tier: number) => byTier(HOP.distance, HOP.perTier, tier);
 /**
  * The mason: structures within this range repair this share of their health per second.
  */
@@ -412,6 +437,9 @@ export const raiseSeconds = (tier: number) => nth(RAISE.seconds, tier);
 export const wraithSeconds = (tier: number) => byTier(WRAITH.seconds, WRAITH.perTier, tier);
 /** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
 export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
+
+/** In the air of a hop: nothing reaches them, and they cannot attack */
+export const hopping = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'hop';
 
 export interface ItemDef {
   rarity: Rarity;
@@ -490,8 +518,8 @@ export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
   wall: { hp: 400, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
-  // Zombies and players still walk through, and only its life tells how far it is. One at a time, see finish
-  site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
+  // Zombies and players still walk through and shots fly over it, whoever fires them. One at a time, see finish. life: see WALL.seconds
+  site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 4.5, becomes: 'wall', limit: 48, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
@@ -549,7 +577,7 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
-  source: AbilityId | 'flaregun' | 'molotov' | 'dragon';
+  source: AbilityId | 'flaregun' | 'molotov' | 'dragon' | 'trap';
   /** It moves with its owner, and every zombie in it goes for them */
   lure?: boolean;
   /** Extra armor of the owner while it lasts */
@@ -670,7 +698,7 @@ export interface CharacterDef {
   stats: Partial<Stats>;
   /** What the primary and secondary button start with */
   weapons: readonly [WeaponId, WeaponId];
-  /** What the shop offers for the primary and for the secondary weapon */
+  /** What the shop offers for the primary and for the secondary weapon. ['tool']: the tool from weapons stays there, see tools.ts */
   slots: readonly [readonly Category[], readonly Category[]];
   /** Utility and special */
   abilities: readonly [AbilityId, AbilityId];
@@ -686,7 +714,7 @@ export const CHARACTERS = {
   engineer: { stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
   ninja: { stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
   knight: { stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
-  builder: { stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
+  builder: { stats: { maxHp: 20, melee: 25, ranged: -15 }, weapons: ['hammer', 'trap'], slots: [['heavy', 'gun'], ['tool']], abilities: ['hop', 'wall'], passive: 'mason' },
   necromancer: { stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
   hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
@@ -730,8 +758,9 @@ export const DEFAULT_CHARACTER: CharacterId = 'survivor';
 /** Anything from outside, a browser or a message, becomes a character */
 export const toCharacter = (v: unknown): CharacterId =>
   (typeof v === 'string' && Object.hasOwn(CHARACTERS, v) ? (v as CharacterId) : DEFAULT_CHARACTER);
-/** The shop only has weapons that fit into one of the two places of the character */
-export const fits = (char: CharacterId, slot: 0 | 1, id: WeaponId): boolean => (CHARACTERS[char].slots[slot] as readonly Category[]).includes(weapon(id).cat);
+/** The shop only has weapons that fit into one of the two places of the character. A tool only fits whoever starts with it. */
+export const fits = (char: CharacterId, slot: 0 | 1, id: WeaponId): boolean =>
+  (CHARACTERS[char].slots[slot] as readonly Category[]).includes(weapon(id).cat) && (weapon(id).kind !== 'tool' || CHARACTERS[char].weapons[slot] === id);
 export function characterStats(id: CharacterId): Stats {
   const stats = { ...BASE_STATS };
   for (const mods of [CHARACTERS[id].stats, PASSIVES[CHARACTERS[id].passive].mods])
@@ -878,9 +907,9 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.59, knight: 0.9, gunner: 0.74, tank: 1.15, medic: 1.03, survivor: 0.99, engineer: 1.51, ninja: 1.77, vampire: 1.63, necromancer: 1.35, builder: 1.38, pyro: 1.05, acrobat: 1.06 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.59, knight: 0.9, gunner: 0.74, tank: 1.15, medic: 1.03, survivor: 0.99, engineer: 1.51, ninja: 1.77, vampire: 1.63, necromancer: 1.35, builder: 1.24, pyro: 1.05, acrobat: 1.06 } as Partial<Record<CharacterId, number>>,
   /** On top of that with four players, half of it with three: most of the time somebody else gets shot at, and there is always a third one around */
-  crowd: { hunter: 1.1, knight: 1.6, gunner: 0.93, tank: 0.97, medic: 1.15, survivor: 0.93, ninja: 0.78, necromancer: 0.92, builder: 1.05, pyro: 1.45, acrobat: 0.95 } as Partial<Record<CharacterId, number>>,
+  crowd: { hunter: 1.1, knight: 1.6, gunner: 0.93, tank: 0.97, medic: 1.15, survivor: 0.93, ninja: 0.78, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.95 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
   /** Metal gets hot: every point of armour adds this share to the damage of fire instead of taking some away, up to most in all */
