@@ -2,11 +2,11 @@ import { DEFAULTS, LAYOUT_IDS, actionsOf, isMouse, type Action, type LayoutId, t
 import { t } from './i18n';
 import type { Device, Labels } from './input';
 import { icon } from './icons';
-import { byId, clock, fill, key, keys, name, num, playerName, roman, supply, fullSupply, text } from './markup';
+import { byId, clock, fill, key, keys, name, named, num, playerName, roman, supply, fullSupply, text } from './markup';
 import { CODE_LENGTH, NAME_LENGTH, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, weapon, type AbilityId, type CharacterId } from './sim/content';
+import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
@@ -18,20 +18,30 @@ const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale
 function character(id: CharacterId, seat: number, own: boolean): string {
   const c = CHARACTERS[id], text = t.characters[id];
   const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}">${label}</button>` : '');
-  const gear = c.weapons.map((w) => `${icon('weapon', w)} ${t.weapons[w].name}`);
-  const kit = c.abilities.map((a, n) => `<span><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${icon('ability', a)} ${t.abilities[a].name}</span>`);
+  const tile = (picture: string, name: string, label = '') => `<span>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
+  const gear = c.weapons.map((w) => tile(icon('weapon', w), t.weapons[w].name));
+  const kit = c.abilities.map((a, n) => tile(icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
   const passive = t.passives[c.passive];
-  return `<div class="who">${arrow(-1, '◀')}<em>${icon('character', id)}</em>${arrow(1, '▶')}</div><strong>${text.name}</strong><p>${text.desc}</p>
-    <div class="gear">${gear.map((g) => `<span>${g}</span>`).join('')}</div>
+  return `<div class="who">${arrow(-1, icon('ui', 'left'))}<em>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div><strong>${text.name}</strong><p>${text.desc}</p>
+    <div class="gear">${gear.join('')}</div>
     <div class="kit">${kit.join('')}</div>
-    <div class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</div>
+    <div class="passive">${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
     <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
+}
+
+/** What stays the same about the ammunition of a weapon in the HUD. The number goes into the empty element. */
+function ammo(id: WeaponId): string {
+  const { feed } = weapon(id);
+  return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
 export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
+
+/** A device with its picture */
+const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind === 'pad' ? 'controller' : 'keyboard'), name);
 
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
@@ -51,6 +61,7 @@ export class Ui {
   show(s: Screen): void {
     document.body.dataset.screen = s;
     this.menuIndex = 0;
+    this.shownRow = '';
   }
 
   /** Forget cached HTML after a change of language */
@@ -71,6 +82,8 @@ export class Ui {
       // Changing the own character while typing: the name so far is kept
       if (old?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
       if (old) old.outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+      // Whoever joins or changes their character sees it, also in a small window
+      if (html.includes('data-step')) box.children[i]!.scrollIntoView({ block: 'nearest' });
     });
   }
   /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
@@ -86,12 +99,25 @@ export class Ui {
 
   /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
   private joinHint(joined: readonly Device[]): string {
-    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${t.devices.keyboard}<br>`}${key('A')} ${t.devices.pad}`;
+    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`}${key('A')} ${deviceTag('pad', t.devices.pad)}`;
   }
 
   /** Vertical menu. The entry at menuIndex is highlighted. */
   list(id: string, entries: readonly string[]): void {
     this.set(id, entries.map((e, i) => `<button class="${i === this.menuIndex ? 'cur' : ''}" data-i="${i}">${e}</button>`).join(''));
+    // In a small window the list may be longer than the room it has
+    const row = `${id} ${this.menuIndex} ${entries.length}`;
+    if (this.shownRow === row) return;
+    this.shownRow = row;
+    $(id).children[this.menuIndex]?.scrollIntoView({ block: 'nearest' });
+  }
+  /** The row that was last scrolled to */
+  private shownRow = '';
+
+  /** The window has another size: what is selected may be out of sight now */
+  resized(): void {
+    this.shownRow = '';
+    this.shop.resized();
   }
 
   toast(message: string, bad = false): void {
@@ -114,7 +140,7 @@ export class Ui {
     this.slots('slots', [0, 1, 2, 3].map((i) => {
       const d = joined[i];
       return d
-        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b>${this.nameInput(d)}<span>${d.name}</span>${character(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
+        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
         : `<div class="slot"><b>${t.title.free}</b><span>${this.joinHint(joined)}</span></div>`;
     }));
     this.fillNames('slots', joined);
@@ -130,10 +156,10 @@ export class Ui {
     const cells = (tag: string, all: string[]) => `<tr>${all.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
     this.set('keysTable', cells('th', ['', t.keys.move, t.keys.aim, ...buttons.map((a) => t.actions[a]), t.keys.menu]) + LAYOUT_IDS.map((id) => {
       const l = layouts[id], four = (all: Action[], stick: string) => (l[all[0]!] ? keys(all.map((a) => l[a]![0]!)) : stick);
-      const aim = `${id === 'keyboard' ? `${t.keys.mouse} / ` : ''}${four(['aimUp', 'aimLeft', 'aimDown', 'aimRight'], t.keys.rightStick)}`;
+      const aim = `${id === 'keyboard' ? `${named(icon('ui', 'mouse'), t.keys.mouse)} / ` : ''}${four(['aimUp', 'aimLeft', 'aimDown', 'aimRight'], t.keys.rightStick)}`;
       // The mouse button and the first key, further ones are in the settings
       const first = (a: Action) => keys([l[a]!.find(isMouse), l[a]!.find((k) => !isMouse(k))].filter((k) => k !== undefined));
-      return cells('td', [t.devices[id], four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(menuKey(id))]);
+      return cells('td', [deviceTag(id, t.devices[id]), four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(menuKey(id))]);
     }).join(''));
   }
 
@@ -152,7 +178,7 @@ export class Ui {
     this.slots('lobbySeats', seats.slice(0, 4).map((s, i) => {
       if (s === 'bot') return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${t.hud.bot}</span></div>`;
       if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint}<br>${this.joinHint(locals.map((l) => l.device))}</span></div>`;
-      const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device, device = d ? d.name : kind ? t.devices[kind] : '';
+      const d = locals.find((l) => l.pid === i)?.device, kind = d?.kind ?? profiles[i]?.device, device = kind ? deviceTag(kind, d ? d.name : t.devices[kind]) : '';
       return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${d ? t.hud.player(i + 1) : this.name(i)}</b>${d ? this.nameInput(d) : ''}<span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, !!d)}${device ? `<small>${device}</small>` : ''}</div>`;
     }));
     this.fillNames('lobbySeats', locals.map((l) => l.device));
@@ -170,19 +196,19 @@ export class Ui {
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
-        const l = labels.get(p.id), bar = '<div class="bar"><i></i><span></span></div>';
+        const l = labels.get(p.id), bar = `<div class="bar"><i></i><span></span>${l ? '' : icon('ui', 'dead')}</div>`;
         if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
-        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}<u></u></div><div class="cells">${
-          p.weapons.map((w, n) => cell(icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
+        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
+          p.weapons.map((w, n) => cell(icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
           p.abilities.map((a, n) => cell(icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
         return [p.id, {
-          root: r, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u'),
+          root: r, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u i'),
           cells: [...r.querySelectorAll<HTMLElement>('.cell')], cds: [...r.querySelectorAll<HTMLElement>('.cd')],
-          ammo: [...r.querySelectorAll<HTMLElement>('.ammo')], names: [...r.querySelectorAll<HTMLElement>('.cell span')], reloads: [...r.querySelectorAll<HTMLElement>('.rl')],
+          ammo: [...r.querySelectorAll<HTMLElement>('.ammo i')], names: [...r.querySelectorAll<HTMLElement>('.cell span')], reloads: [...r.querySelectorAll<HTMLElement>('.rl')],
         }];
       }));
     }
@@ -191,9 +217,9 @@ export class Ui {
       h.root.classList.toggle('dead', !p.alive);
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
       h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
-      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? (sim.lab ? t.lab.down : t.hud.down) : '✖');
+      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? (sim.lab ? t.lab.down : t.hud.down) : '');
       if (!h.money) continue;
-      text(h.money, `${Math.floor(p.money)} 🪙`);
+      text(h.money, String(Math.floor(p.money)));
       p.abilities.forEach((a, n) => {
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, timeLeft(LASTING[a.id]?.(p) ?? 0));
@@ -202,7 +228,7 @@ export class Ui {
       p.weapons.forEach((w, n) => {
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
         const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0;
-        text(h.ammo[n]!, !d.feed ? '' : `${FEEDS[d.feed].icon} ${endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d))}`);
+        text(h.ammo[n]!, !d.feed ? '' : endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d)));
         text(h.names[n]!, busy ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
         // Single rounds fill the bar in steps, everything else in one long go
@@ -243,7 +269,7 @@ export class Ui {
     if (!pause) return;
     e.classList.toggle('count', pause.countdown > 0);
     const who = this.name(pause.by);
-    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
+    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
   }
 
   settings(entries: readonly string[], pads: number): void {
@@ -260,11 +286,7 @@ export class Ui {
     const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : keys(layouts[id][a]!)}</span>`);
     this.list('controlsList', [before, ...rows, ...after]);
     this.set('menuKey', `${t.settings.openMenu}: ${key(menuKey(id))}`);
-    if (this.shownRow === this.menuIndex) return;
-    this.shownRow = this.menuIndex;
-    $('controlsList').children[this.menuIndex]?.scrollIntoView({ block: 'nearest' });
   }
-  private shownRow = -1;
 
   over(sim: Sim, record: boolean, entries: readonly string[]): void {
     const summary = t.over.summary(sim.wave, clock(sim.time));

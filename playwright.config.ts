@@ -14,7 +14,8 @@ export default defineConfig({
     locale: 'en-US',
     viewport: { width: 1920, height: 1080 },
     // GitHub's machines have no graphics card
-    launchOptions: { args: process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
+    // Scrollbars are shown like in a real window, tests/e2e/viewport.spec.ts looks for them
+    launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'], args: process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
   },
   webServer: url ? undefined : [
     { command: 'npm run build:server && node dist-server/server.mjs', url: 'http://127.0.0.1:18081/healthz', env: { ...env, PORT: '18081' }, reuseExistingServer: false },

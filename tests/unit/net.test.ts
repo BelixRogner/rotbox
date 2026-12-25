@@ -199,6 +199,31 @@ describe('Online game', () => {
     expect(trail.filter((x) => Math.abs(x - from) > 12 && Math.abs(x - to) > 12)).toEqual([]);
   });
 
+  it('a fire dash leaves its whole trail for everybody who has bought it, and the prediction agrees', () => {
+    const w = new World(80);
+    let input = idle;
+    const a = w.client(() => [input]);
+    a.net.create(1); w.run(0.3); a.net.send({ t: 'start' }); w.run(1);
+    const sim = w.room.sim!, p = sim.players[0]!;
+    sim.god = true;
+    sim.map.solid.fill(0);
+    a.net.sim!.map.solid.fill(0);
+    sim.barrels = [];
+    p.abilities[0] = { id: 'firedash', tier: 1 };
+    w.run(0.5);
+    let off = 0;
+    const from = a.me.x;
+    input = { mx: 1, my: 0, ax: 1, ay: 0, buttons: BTN_ABILITY1 }; w.run(1 / 30);
+    input = idle; w.run(0.6, () => { off = Math.max(off, a.net.correction); });
+    expect(p.char).not.toBe('pyro');
+    expect(a.me.x - from).toBeGreaterThan(130);
+    expect(a.me.x).toBeCloseTo(p.x, 0);
+    expect(off).toBeLessThan(3);
+    // The client gets it from the server
+    expect(sim.zones.filter((z) => z.kind === 'trail').length).toBeGreaterThan(4);
+    expect(a.net.sim!.zones.filter((z) => z.kind === 'trail').length).toBe(sim.zones.filter((z) => z.kind === 'trail').length);
+  });
+
   it('own movement reacts immediately and matches the server exactly', () => {
     const w = new World(160, 0);
     let dir = 0;

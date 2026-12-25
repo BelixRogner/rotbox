@@ -124,6 +124,26 @@ describe('abilities', () => {
     expect(reach(1)).toBeGreaterThan(130);
     expect(reach(3)).toBeGreaterThan(reach(1) + 30);
   });
+  it('the fire dash leaves the same trail for whoever has bought it, also with a bow in hand', () => {
+    const trail = (char: CharacterId) => {
+      const s = arena(char), p = s.players[0]!;
+      p.abilities[0] = { id: 'firedash', tier: 2 };
+      run(s, 5, { mx: 0, my: 0, buttons: BTN_PRIMARY });
+      run(s, 1, { mx: 1, my: 0, buttons: BTN_PRIMARY | BTN_ABILITY1 });
+      run(s, 30);
+      return s.zones.filter((z) => z.kind === 'trail').map((z) => Math.round(z.x - 900));
+    };
+    const own = trail('pyro');
+    expect(own.length).toBeGreaterThan(4);
+    for (const char of ['survivor', 'hunter', 'knight', 'gunner'] as const) expect(trail(char), char).toEqual(own);
+  });
+  it('drawing a bow or another dash leaves no fire', () => {
+    const s = arena('hunter');
+    run(s, 40, { ...IDLE, buttons: BTN_PRIMARY });
+    run(s, 1, { ...IDLE, buttons: BTN_ABILITY1 });
+    run(s, 30);
+    expect(s.zones.filter((z) => z.kind === 'trail')).toEqual([]);
+  });
   it('the inferno runs outwards and hits everything once, further with upgrades', () => {
     const cast = (tier: number) => {
       const s = arena(), p = s.players[0]!, near = zombie(s, 980, 700), far = zombie(s, 900, 910), out = zombie(s, 900, 405);

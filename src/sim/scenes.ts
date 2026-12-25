@@ -3,7 +3,7 @@
  * Like everything in lab.ts they change the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ABILITIES, Z_BLOATER, Z_BRUTE, Z_RUNNER, Z_SPITTER, Z_WALKER, abilitySlot, weapon, type AbilityId, type CharacterId, type WeaponId, CHARACTERS } from './content';
+import { Z_BLOATER, Z_BRUTE, Z_RUNNER, Z_SPITTER, Z_WALKER, abilitySlot, weapon, type AbilityId, type CharacterId, type WeaponId, CHARACTERS } from './content';
 import { addOpponent, clearEnemies, opponents, refill, removeOpponent, setFrozen, spawnGroup } from './lab';
 import type { Sim } from './sim';
 
@@ -53,9 +53,12 @@ export function weaponScene(id: WeaponId): SceneId {
   return 'mixed';
 }
 
+/** Utilities that are not for getting away but show best against something else */
+const UTILITY_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters' }; // the shield is up during the rush and stops their spit
+
 /** Utilities are for getting away, so something has to be after the player */
 export function abilityScene(id: AbilityId): SceneId {
-  if (abilitySlot(id) === 0) return ABILITIES[id].icon === '🛡️' ? 'spitters' : 'mixed';
+  if (abilitySlot(id) === 0) return UTILITY_SCENES[id] ?? 'mixed';
   return 'crowd';
 }
 

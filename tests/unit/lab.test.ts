@@ -7,9 +7,10 @@ import {
   type AbilityId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import {
-  addItem, clearEnemies, giveAbility, giveWeapon, labDps, openLab, refill, removeItem, resetLab, setEndless, setFrozen, setWave, spawnGroup,
+  addItem, clearEnemies, giveAbility, giveWeapon, labDps, openLab, refill, removeItem, resetLab, setCharacter, setEndless, setFrozen, setWave, spawnGroup,
 } from '../../src/sim/lab';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, type Player, type PlayerInput } from '../../src/sim/sim';
+import { addUnit, addZone } from '../../src/sim/units';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -191,6 +192,21 @@ describe('Lab', () => {
     expect(p.weapons[1]).toEqual({ id: 'bat', tier: 1 });
     expect(p.stats).toEqual(characterStats('survivor'));
     expect(s.players[0]).toBe(p);
+  });
+
+  it('allies and effects of the old character are gone after a change, those of others stay', () => {
+    const s = arena(2), [p, q] = s.players as [Player, Player];
+    setCharacter(s, 0, 'hunter');
+    run(s, 5);
+    expect(s.units.map((u) => u.kind)).toEqual(['dog']);
+    addUnit(s, p, 'turret', p.x + 60, p.y, 1);
+    addUnit(s, q, 'turret', q.x + 60, q.y, 1);
+    addZone(s, p, 'spikes', p.x, p.y, 1);
+    addZone(s, q, 'spikes', q.x, q.y, 1);
+    setCharacter(s, 0, 'survivor');
+    run(s, 60);
+    expect(s.units.map((u) => [u.kind, u.owner])).toEqual([['turret', 1]]);
+    expect(s.zones.map((z) => z.owner)).toEqual([1]);
   });
 
   it('every enemy has a name', () => {

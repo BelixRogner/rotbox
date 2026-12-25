@@ -83,18 +83,18 @@ export type Rarity = 0 | 1 | 2 | 3;
  * otherwise the whole supply is changed in one go. Wording and units are in src/i18n, sounds in src/audio.ts.
  */
 export const FEEDS = {
-  magazine: { single: false, icon: '▮' },
-  shells: { single: true, icon: '⦿' },
-  rounds: { single: true, icon: '❘' },
-  grenades: { single: true, icon: '●' },
-  tank: { single: false, icon: '🛢️' },
-  belt: { single: false, icon: '⛓️' },
-} as const satisfies Record<string, { single: boolean; icon: string }>;
+  magazine: { single: false },
+  shells: { single: true },
+  rounds: { single: true },
+  grenades: { single: true },
+  tank: { single: false },
+  belt: { single: false },
+} as const satisfies Record<string, { single: boolean }>;
 export type Feed = keyof typeof FEEDS;
 
 /** What characters may carry depends on this, see `slots` in CHARACTERS */
-export const CATEGORIES = { gun: '🔫', fire: '🔥', bow: '🏹', magic: '🔮', thrown: '✴️', blade: '🗡️', heavy: '🔨', shield: '🛡️' } as const;
-export type Category = keyof typeof CATEGORIES;
+export const CATEGORIES = ['gun', 'fire', 'bow', 'magic', 'thrown', 'blade', 'heavy', 'shield'] as const;
+export type Category = (typeof CATEGORIES)[number];
 export interface WeaponDef {
   cat: Category;
   /** shield: does not attack, holding its button blocks */
@@ -232,34 +232,33 @@ export interface AbilityDef {
   rarity: Rarity;
   price: number;
   cooldown: number;
-  icon: string;
 }
 export const ABILITIES = {
-  dash: { kind: 'utility', rarity: 0, price: 22, cooldown: 2.6, icon: '💨' },
-  roll: { kind: 'utility', rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
-  ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🐏' },
-  blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
-  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9, icon: '👤' },
-  bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
-  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 7, icon: '🧱' },
-  wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
-  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🦘' },
-  firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4, icon: '☄️' },
-  bats: { kind: 'utility', rarity: 2, price: 50, cooldown: 8, icon: '🦇' },
-  grenade: { kind: 'special', rarity: 0, price: 24, cooldown: 7, icon: '💣' },
-  knives: { kind: 'special', rarity: 1, price: 34, cooldown: 6, icon: '🔪' },
-  shockwave: { kind: 'special', rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
-  mine: { kind: 'special', rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
-  rage: { kind: 'special', rarity: 2, price: 52, cooldown: 16, icon: '🔥' },
-  storm: { kind: 'special', rarity: 2, price: 52, cooldown: 18, icon: '🌪️' },
-  turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20, icon: '🛠️' },
-  taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12, icon: '📯' },
-  clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12, icon: '👥' },
-  trap: { kind: 'special', rarity: 1, price: 34, cooldown: 8, icon: '🪤' },
-  raise: { kind: 'special', rarity: 2, price: 54, cooldown: 10, icon: '💀' },
-  sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7, icon: '🐕' },
-  inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12, icon: '🌋' },
-  bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10, icon: '🩸' },
+  dash: { kind: 'utility', rarity: 0, price: 22, cooldown: 2.6 },
+  roll: { kind: 'utility', rarity: 0, price: 22, cooldown: 2 },
+  ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5 },
+  blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6 },
+  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9 },
+  bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
+  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 7 },
+  wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9 },
+  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4 },
+  firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4 },
+  bats: { kind: 'utility', rarity: 2, price: 50, cooldown: 8 },
+  grenade: { kind: 'special', rarity: 0, price: 24, cooldown: 7 },
+  knives: { kind: 'special', rarity: 1, price: 34, cooldown: 6 },
+  shockwave: { kind: 'special', rarity: 1, price: 36, cooldown: 9 },
+  mine: { kind: 'special', rarity: 1, price: 32, cooldown: 8 },
+  rage: { kind: 'special', rarity: 2, price: 52, cooldown: 16 },
+  storm: { kind: 'special', rarity: 2, price: 52, cooldown: 18 },
+  turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20 },
+  taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12 },
+  clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12 },
+  trap: { kind: 'special', rarity: 1, price: 34, cooldown: 8 },
+  raise: { kind: 'special', rarity: 2, price: 54, cooldown: 10 },
+  sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7 },
+  inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12 },
+  bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10 },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -352,43 +351,42 @@ export const wraithSeconds = (tier: number) => WRAITH.seconds + WRAITH.perTier *
 export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
 
 export interface ItemDef {
-  icon: string;
   rarity: Rarity;
   price: number;
   mods: Partial<Stats>;
 }
 export const ITEMS = {
-  steak: { icon: '🥩', rarity: 0, price: 14, mods: { maxHp: 12 } },
-  boots: { icon: '👟', rarity: 0, price: 14, mods: { speed: 5 } },
-  scope: { icon: '🔭', rarity: 0, price: 16, mods: { ranged: 12 } },
-  gloves: { icon: '🥊', rarity: 0, price: 16, mods: { melee: 14 } },
-  coffee: { icon: '☕', rarity: 0, price: 17, mods: { attackSpeed: 9, regen: -0.1 } },
-  magnet: { icon: '🧲', rarity: 0, price: 10, mods: { pickup: 45 } },
-  plate: { icon: '🛡️', rarity: 0, price: 16, mods: { armor: 2, speed: -2 } },
-  plaster: { icon: '🩹', rarity: 0, price: 18, mods: { regen: 0.4 } },
-  clover: { icon: '🍀', rarity: 0, price: 14, mods: { luck: 14 } },
-  dice: { icon: '🎲', rarity: 1, price: 26, mods: { crit: 8 } },
-  watch: { icon: '⏱️', rarity: 1, price: 28, mods: { cooldown: 18 } },
-  leech: { icon: '🪱', rarity: 1, price: 32, mods: { lifesteal: 2 } },
-  piggy: { icon: '🐷', rarity: 1, price: 28, mods: { greed: 18 } },
-  gunpowder: { icon: '🧨', rarity: 1, price: 32, mods: { damage: 13 } },
-  spring: { icon: '🌀', rarity: 1, price: 20, mods: { knock: 40, melee: 8 } },
-  vest: { icon: '🦺', rarity: 1, price: 34, mods: { armor: 4, maxHp: 10 } },
-  apbullets: { icon: '🔩', rarity: 2, price: 52, mods: { pierce: 1, ranged: 10 } },
-  energy: { icon: '⚡', rarity: 2, price: 50, mods: { attackSpeed: 18, speed: 6, maxHp: -8 } },
-  heart: { icon: '❤️', rarity: 2, price: 54, mods: { maxHp: 35, regen: 0.4 } },
-  berserk: { icon: '👹', rarity: 2, price: 54, mods: { melee: 45, lifesteal: 2, ranged: -20 } },
-  sniper: { icon: '🎯', rarity: 2, price: 54, mods: { ranged: 40, crit: 6, melee: -20 } },
-  glass: { icon: '🔮', rarity: 3, price: 78, mods: { damage: 50, maxHp: -30 } },
-  exo: { icon: '🦾', rarity: 3, price: 92, mods: { armor: 8, speed: 10, damage: 15 } },
-  brain: { icon: '🧠', rarity: 3, price: 86, mods: { cooldown: 60, luck: 20, attackSpeed: 12 } },
-  cactus: { icon: '🌵', rarity: 1, price: 28, mods: { thorns: 60 } },
-  feather: { icon: '🪶', rarity: 1, price: 30, mods: { dodge: 6 } },
-  pouch: { icon: '👝', rarity: 1, price: 30, mods: { refund: 10 } },
-  mask: { icon: '🎭', rarity: 2, price: 48, mods: { ambush: 40 } },
-  battery: { icon: '🔋', rarity: 2, price: 52, mods: { recharge: 2 } },
-  phoenix: { icon: '🐦‍🔥', rarity: 3, price: 120, mods: { secondWind: 1 } },
-  supply: { icon: '♾️', rarity: 3, price: 150, mods: { endless: 1 } },
+  steak: { rarity: 0, price: 14, mods: { maxHp: 12 } },
+  boots: { rarity: 0, price: 14, mods: { speed: 5 } },
+  scope: { rarity: 0, price: 16, mods: { ranged: 12 } },
+  gloves: { rarity: 0, price: 16, mods: { melee: 14 } },
+  coffee: { rarity: 0, price: 17, mods: { attackSpeed: 9, regen: -0.1 } },
+  magnet: { rarity: 0, price: 10, mods: { pickup: 45 } },
+  plate: { rarity: 0, price: 16, mods: { armor: 2, speed: -2 } },
+  plaster: { rarity: 0, price: 18, mods: { regen: 0.4 } },
+  clover: { rarity: 0, price: 14, mods: { luck: 14 } },
+  dice: { rarity: 1, price: 26, mods: { crit: 8 } },
+  watch: { rarity: 1, price: 28, mods: { cooldown: 18 } },
+  leech: { rarity: 1, price: 32, mods: { lifesteal: 2 } },
+  piggy: { rarity: 1, price: 28, mods: { greed: 18 } },
+  gunpowder: { rarity: 1, price: 32, mods: { damage: 13 } },
+  spring: { rarity: 1, price: 20, mods: { knock: 40, melee: 8 } },
+  vest: { rarity: 1, price: 34, mods: { armor: 4, maxHp: 10 } },
+  apbullets: { rarity: 2, price: 52, mods: { pierce: 1, ranged: 10 } },
+  energy: { rarity: 2, price: 50, mods: { attackSpeed: 18, speed: 6, maxHp: -8 } },
+  heart: { rarity: 2, price: 54, mods: { maxHp: 35, regen: 0.4 } },
+  berserk: { rarity: 2, price: 54, mods: { melee: 45, lifesteal: 2, ranged: -20 } },
+  sniper: { rarity: 2, price: 54, mods: { ranged: 40, crit: 6, melee: -20 } },
+  glass: { rarity: 3, price: 78, mods: { damage: 50, maxHp: -30 } },
+  exo: { rarity: 3, price: 92, mods: { armor: 8, speed: 10, damage: 15 } },
+  brain: { rarity: 3, price: 86, mods: { cooldown: 60, luck: 20, attackSpeed: 12 } },
+  cactus: { rarity: 1, price: 28, mods: { thorns: 60 } },
+  feather: { rarity: 1, price: 30, mods: { dodge: 6 } },
+  pouch: { rarity: 1, price: 30, mods: { refund: 10 } },
+  mask: { rarity: 2, price: 48, mods: { ambush: 40 } },
+  battery: { rarity: 2, price: 52, mods: { recharge: 2 } },
+  phoenix: { rarity: 3, price: 120, mods: { secondWind: 1 } },
+  supply: { rarity: 3, price: 150, mods: { endless: 1 } },
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
 
@@ -564,25 +562,23 @@ export const FIRE = {
 // ── Characters ─────────────────────────────────────────────────────
 /** What a character can do all the time, without a button. The effects are stats, so items can add to them. */
 export const PASSIVES = {
-  haggler: { icon: '💰', mods: { greed: 12 } },
-  nimble: { icon: '🍃', mods: { dodge: 15 } },
-  spikes: { icon: '🌵', mods: { thorns: 100 } },
-  overcharge: { icon: '🔋', mods: { recharge: 4 } },
-  ambusher: { icon: '🗡️', mods: { ambush: 100 } },
+  haggler: { mods: { greed: 12 } },
+  nimble: { mods: { dodge: 15 } },
+  spikes: { mods: { thorns: 100 } },
+  overcharge: { mods: { recharge: 4 } },
+  ambusher: { mods: { ambush: 100 } },
   // Those without mods are played out in src/sim/kits/
-  bulwark: { icon: '🏰', mods: { armor: 2 } },
-  akimbo: { icon: '🤠', mods: { refund: 20 } },
-  mason: { icon: '👷', mods: {} },
-  souls: { icon: '👻', mods: {} },
-  companion: { icon: '🐾', mods: {} },
-  fireproof: { icon: '🧯', mods: {} },
-  thirst: { icon: '🧛', mods: { lifesteal: 2.2 } },
-} as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
+  bulwark: { mods: { armor: 2 } },
+  akimbo: { mods: { refund: 20 } },
+  mason: { mods: {} },
+  souls: { mods: {} },
+  companion: { mods: {} },
+  fireproof: { mods: {} },
+  thirst: { mods: { lifesteal: 2.2 } },
+} as const satisfies Record<string, { mods: Partial<Stats> }>;
 export type PassiveId = keyof typeof PASSIVES;
 
 export interface CharacterDef {
-  /** Shown in the menus. The sprite on the field is drawn in render/atlas.ts. */
-  icon: string;
   /** Differences to BASE_STATS */
   stats: Partial<Stats>;
   /** What the primary and secondary button start with */
@@ -596,18 +592,18 @@ export interface CharacterDef {
   medkit?: number;
 }
 export const CHARACTERS = {
-  survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
-  acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
-  tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
-  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
-  engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
-  ninja: { icon: '🥷', stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
-  knight: { icon: '🏰', stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
-  builder: { icon: '👷', stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
-  necromancer: { icon: '💀', stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
-  hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
-  pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
-  vampire: { icon: '🧛', stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
+  survivor: { stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
+  acrobat: { stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
+  tank: { stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
+  gunner: { stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
+  engineer: { stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
+  ninja: { stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
+  knight: { stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
+  builder: { stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
+  necromancer: { stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
+  hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
+  pyro: { stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
+  vampire: { stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 /** Share of the maximum health that the first aid kit of the shop restores for this character */
@@ -637,6 +633,9 @@ export function characterStats(id: CharacterId): Stats {
 
 // ── Zombies ────────────────────────────────────────────────────────
 export const Z_WALKER = 0, Z_RUNNER = 1, Z_SPITTER = 2, Z_BLOATER = 3, Z_BRUTE = 4, Z_BOSS = 5;
+/** The kinds by name, in the same order */
+export const ENEMIES = ['walker', 'runner', 'spitter', 'bloater', 'brute', 'boss'] as const;
+export type EnemyId = (typeof ENEMIES)[number];
 export interface ZombieDef {
   hp: number;
   speed: number;
