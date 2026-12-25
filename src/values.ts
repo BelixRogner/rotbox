@@ -1,13 +1,16 @@
 /** Weapons and abilities as lists of labelled values. Shop, showcase and catalogue pick from the same lists. */
 import { t } from './i18n';
 import { feedText, num } from './markup';
-import { abilityEffect, meleeRange, shotRange, weaponDps, type Effect } from './measure';
-import { BASE_STATS, BURN, MAX_ABILITY_TIER, ZONES, abilityCooldown, throwDistance, weapon, weaponAt, weaponTierFactor, type AbilityId, type WeaponDef, type WeaponId, type ZoneDef } from './sim/content';
+import { abilityEffect, meleeRange, shotRange, walkingSpeed, weaponDps, type Effect } from './measure';
+import {
+  BASE_STATS, BURN, MAX_ABILITY_TIER, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, throwDistance, weapon, weaponAt, weaponTierFactor,
+  type AbilityId, type Stats, type WeaponDef, type WeaponId, type ZoneDef,
+} from './sim/content';
 import { shieldStrength } from './sim/kits/shield';
 import { percent, weaponPower } from './statinfo';
 
-/** A value for every tier */
-export interface Value { label: string; at: (tier: number) => string }
+/** A value for every tier. minor: only for lists with a lot of room */
+export interface Value { label: string; at: (tier: number) => string; minor?: true }
 
 export const seconds = (v: number) => t.shop.seconds(num(v, v < 1 ? 2 : 1));
 const degrees = (rad: number) => `${num((rad * 180) / Math.PI, 0)}°`;
@@ -21,40 +24,43 @@ const list = (all: readonly (Value | false | undefined | 0 | '')[]): Value[] => 
 const TRAITS = ['seek', 'ricochet', 'returns', 'lob', 'pull', 'trail'] as const;
 const traits = (d: WeaponDef) => TRAITS.filter((k) => d[k]).map((k) => t.catalogue.traits[k]).join(', ');
 
-function shieldValues(id: WeaponId, d: WeaponDef): Value[] {
+function shieldValues(id: WeaponId, d: WeaponDef, stats: Stats): Value[] {
   const v = t.catalogue.values;
   return list([
     { label: v.block, at: (n) => num(shieldStrength(id, n), 0) },
-    d.spikes && { label: v.biters, at: (n) => num(weaponPower(id, n, BASE_STATS).hit, 0) },
-    { label: t.stats.knock, at: (n) => num(weaponAt(id, n).knock, 0) },
+    d.spikes && { label: v.biters, at: (n) => num(weaponPower(id, n, stats).hit, 0) },
+    { label: t.stats.knock, at: (n) => num(weaponAt(id, n).knock, 0), minor: true },
     { label: v.guard, at: () => degrees(d.arc!) },
     { label: v.raised, at: () => change(d.move - 1) },
   ]);
 }
 
-/** Without items and critical hits */
-export function weaponValues(id: WeaponId): Value[] {
+/** Measured from the middle of the character */
+export const rangeOf = (id: WeaponId, tier: number) => (weapon(id).kind === 'ranged' ? Math.round(shotRange(id, tier) / 10) * 10 : meleeRange(id));
+
+/** stats: those of whoever holds it. Without them the values are without items and critical hits. */
+export function weaponValues(id: WeaponId, stats?: Stats): Value[] {
   const d = weapon(id), v = t.catalogue.values, burn = BURN[id], ground = d.burst && (ZONES[d.burst] as ZoneDef), special = traits(d);
-  if (d.kind === 'shield') return shieldValues(id, d);
-  const power = (n: number) => weaponPower(id, n, BASE_STATS);
+  if (d.kind === 'shield') return shieldValues(id, d, stats ?? BASE_STATS);
+  const power = (n: number) => weaponPower(id, n, stats ?? BASE_STATS);
   return list([
     { label: t.stats.damage, at: (n) => `${amount(d.damage)(power(n).hit)}${times(power(n).pellets)}` },
-    { label: v.dps, at: (n) => num(weaponDps(id, n), 0) },
-    d.feed && { label: v.dpsReloading, at: (n) => num(weaponDps(id, n, true), 0) },
+    { label: v.dps, at: (n) => num(stats ? power(n).dps : weaponDps(id, n), 0) },
+    d.feed && { label: v.dpsReloading, at: (n) => num(weaponDps(id, n, true), 0), minor: true },
     burn && { label: v.burning, at: (n) => num(burn.dps * weaponTierFactor(n), 0) },
     ground && { label: v.ground, at: (n) => num(ground.damage * weaponTierFactor(n), 0) },
     { label: v.rate, at: (n) => num(power(n).rate) },
     d.draw && { label: v.draw, at: () => seconds(d.draw!) },
-    { label: t.stats.knock, at: (n) => num(weaponAt(id, n).knock, 0) },
+    { label: t.stats.knock, at: (n) => num(weaponAt(id, n).knock, 0), minor: true },
     d.feed && { label: v.supply, at: () => feedText(d) },
-    { label: v.range, at: (n) => num(d.kind === 'ranged' ? Math.round(shotRange(id, n) / 10) * 10 : meleeRange(id), 0) },
-    d.spread && { label: v.spread, at: () => `±${degrees(d.spread!)}` },
-    d.arc && { label: v.arc, at: () => degrees(d.arc!) },
+    { label: v.range, at: (n) => num(rangeOf(id, n), 0) },
+    d.spread && { label: v.spread, at: () => `±${degrees(d.spread!)}`, minor: true },
+    d.arc && { label: v.arc, at: () => degrees(d.arc!), minor: true },
     d.pierce && { label: t.stats.pierce, at: () => (d.pierce! >= 99 ? t.catalogue.all : num(d.pierce!)) },
     d.blast && { label: v.blast, at: () => num(d.blast!) },
-    burn && { label: v.burns, at: () => seconds(burn.seconds) },
-    ground && { label: v.groundTime, at: () => seconds(ground.life) },
-    ground && ground.slow > 0 && { label: v.slow, at: () => share(ground.slow) },
+    burn && { label: v.burns, at: () => seconds(burn.seconds), minor: true },
+    ground && { label: v.groundTime, at: () => seconds(ground.life), minor: true },
+    ground && ground.slow > 0 && { label: v.slow, at: () => share(ground.slow), minor: true },
     d.move !== 1 && { label: v.move, at: () => change(d.move - 1) },
     special && { label: v.special, at: () => special },
   ]);
@@ -95,3 +101,18 @@ export function abilityValues(id: AbilityId): Value[] {
 
 /** What a better tier improves besides the cooldown, just the most important */
 export const growing = (id: AbilityId, most = 2): Value[] => abilityValues(id).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);
+
+/** Of an enemy in the first wave, by its place in ZOMBIES */
+export function enemyValues(i: number): Value[] {
+  const v = t.catalogue.values, d = ZOMBIES[i]!;
+  // The boss has its own waves instead of a first one
+  const bossWaves = Array.from({ length: 30 }, (_, w) => w + 1).filter(isBossWave).slice(0, 3);
+  return [
+    { label: v.health, at: () => num(d.hp, 0) },
+    { label: t.stats.damage, at: () => num(d.damage) },
+    { label: t.stats.speed, at: () => t.catalogue.ofYours(share(d.speed / walkingSpeed())) },
+    { label: v.coins, at: () => `${d.coins} 🪙` },
+    { label: v.knocked, at: () => share(d.push) },
+    { label: i === Z_BOSS ? v.waves : v.from, at: () => (i === Z_BOSS ? `${bossWaves.join(', ')} …` : num(d.from)) },
+  ];
+}

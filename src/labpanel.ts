@@ -4,6 +4,7 @@
  */
 import { t } from './i18n';
 import { icon } from './icons';
+import { about, type NoteId } from './info';
 import { num as decimal, playerName, roman, text } from './markup';
 import type { BotSkill } from './sim/bot';
 import {
@@ -19,8 +20,10 @@ import type { LocalPlayer } from './ui';
 
 const num = (v: number, digits = 0) => decimal(v, digits);
 const AMOUNTS = [1, 5, 20, 100];
-const button = (action: string, label: string, value: string | number = '', slot: number | '' = '') =>
-  `<button tabindex="-1" data-a="${action}" data-v="${value}" data-s="${slot}">${label}</button>`;
+const button = (action: string, label: string, value: string | number = '', slot: number | '' = '', info = '') =>
+  `<button tabindex="-1" data-a="${action}" data-v="${value}" data-s="${slot}"${info}>${label}</button>`;
+/** A button that needs a word about what it does */
+const explained = (note: NoteId, action: string, label: string, value: string | number = '') => button(action, label, value, '', about('note', note));
 
 /** What a button refers to: its value as text and as a number, and the slot of the weapon or ability */
 interface Target { sim: Sim; lab: Lab; pid: number; p: Player; slot: 0 | 1; id: string; n: number }
@@ -84,7 +87,7 @@ export class LabPanel {
     if (!locals.some((l) => l.pid === this.pid) && !foes.includes(this.pid)) this.pid = locals[0]?.pid ?? 0;
     // Which weapons are offered depends on the character and on what is in the hands
     const p = sim.players[this.pid]!;
-    const key = `${t.locale} ${locals.map((l) => l.pid + playerName(l.pid, true))} ${foes} ${this.itemsOpen} ${this.allWeapons} ${p.char} ${p.weapons.map((w) => w.id)}`;
+    const key = `${t.locale} ${this.pid} ${locals.map((l) => l.pid + playerName(l.pid, true))} ${foes} ${this.itemsOpen} ${this.allWeapons} ${p.char} ${p.weapons.map((w) => w.id)}`;
     if (key !== this.built) {
       this.built = key;
       this.root.innerHTML = this.html(sim, locals);
@@ -104,25 +107,25 @@ export class LabPanel {
       <small>${t.lab.note}</small>
       ${players.length > 1 ? `<h3>${t.lab.player}</h3><div class="tiers">${players.join('')}</div>` : ''}
       <h3>${t.lab.character}</h3>
-      <div class="grid">${(Object.keys(CHARACTERS) as CharacterId[]).map((id) => button('character', `${icon('character', id)} ${t.characters[id].name}`, id)).join('')}</div>
+      <div class="grid">${(Object.keys(CHARACTERS) as CharacterId[]).map((id) => button('character', `${icon('character', id)} ${t.characters[id].name}`, id, '', about('character', id))).join('')}</div>
       <h3>${t.lab.opponents}</h3>
-      <div class="tiers">${Object.keys(BOT_SKILLS).map((id) => button('skill', t.setup.skills[id as BotSkill], id)).join('')}</div>
+      <div class="tiers">${Object.keys(BOT_SKILLS).map((id) => explained('skill', 'skill', t.setup.skills[id as BotSkill], id)).join('')}</div>
       <div class="grid">${foes.length < MAX_OPPONENTS ? button('addOpponent', t.lab.addOpponent) : ''}${foes.length ? button('removeOpponent', t.lab.removeOpponent) : ''}</div>
       <div class="numbers">${stat('score', t.lab.score)}${stat('foeDamage', t.lab.opponentDamage)}</div>
       <h3>${t.lab.enemies}</h3>
-      <div class="tiers">${AMOUNTS.map((n) => button('amount', `×${n}`, n)).join('')}</div>
-      <div class="grid">${ZOMBIES.map((_, i) => button('spawn', t.enemies[i] ?? `#${i}`, i)).join('')}</div>
+      <div class="tiers">${AMOUNTS.map((n) => explained('amount', 'amount', `×${n}`, n)).join('')}</div>
+      <div class="grid">${ZOMBIES.map((_, i) => button('spawn', t.enemies[i] ?? `#${i}`, i, '', about('enemy', i))).join('')}</div>
       <h3>${t.lab.wave}</h3>
-      <div class="tiers">${button('wave', '−5', -5)}${button('wave', '−1', -1)}<b data-n="wave"></b>${button('wave', '+1', 1)}${button('wave', '+5', 5)}</div>
-      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('unlimited', t.lab.unlimited)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
-      <div class="grid">${button('allWeapons', t.lab.allWeapons)}</div>
+      <div class="tiers">${explained('wave', 'wave', '−5', -5)}${explained('wave', 'wave', '−1', -1)}<b data-n="wave"${about('note', 'wave')}></b>${explained('wave', 'wave', '+1', 1)}${explained('wave', 'wave', '+5', 5)}</div>
+      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${explained('frozen', 'frozen', t.lab.frozen)}${explained('endless', 'endless', t.lab.endless)}${explained('unlimited', 'unlimited', t.lab.unlimited)}${explained('refill', 'refill', t.lab.refill)}${button('clear', t.lab.clear)}${explained('resetLab', 'reset', t.lab.reset)}</div>
+      <div class="grid">${explained('allWeapons', 'allWeapons', t.lab.allWeapons)}</div>
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
-        this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', `${icon('weapon', id)} ${t.weapons[id].name}`, id, s)).join('')}</div>`).join('')}
+        this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', `${icon('weapon', id)} ${t.weapons[id].name}`, id, s, about('weapon', id, this.pid))).join('')}</div>`).join('')}
       ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
-        (Object.keys(ABILITIES) as AbilityId[]).filter((id) => abilitySlot(id) === s).map((id) => button('ability', `${icon('ability', id)} ${t.abilities[id].name}`, id, s)).join('')}</div>`).join('')}
+        (Object.keys(ABILITIES) as AbilityId[]).filter((id) => abilitySlot(id) === s).map((id) => button('ability', `${icon('ability', id)} ${t.abilities[id].name}`, id, s, about('ability', id, this.pid))).join('')}</div>`).join('')}
       <h3>${button('items', `${this.itemsOpen ? '▾' : '▸'} ${t.lab.items}`)}</h3>
       ${this.itemsOpen ? (Object.keys(ITEMS) as ItemId[]).map((id) =>
-        `<div class="item"><span>${icon('item', id)} ${t.items[id]}</span>${button('less', '−', id)}<b data-item="${id}"></b>${button('more', '+', id)}</div>`).join('') : ''}`;
+        `<div class="item"><span${about('item', id, this.pid)}>${icon('item', id)} ${t.items[id]}</span>${button('less', '−', id)}<b data-item="${id}"></b>${button('more', '+', id)}</div>`).join('') : ''}`;
   }
 
   /** What fits into this hand, and what is in it now */

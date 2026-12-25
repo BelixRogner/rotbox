@@ -1,0 +1,121 @@
+/**
+ * What the info box says about a thing. Menus only name the thing with about(), the text is put together when somebody
+ * points at it, out of the same texts and values as everywhere else. No DOM in here.
+ */
+import { t } from './i18n';
+import { icon, type IconKind } from './icons';
+import type { Labels } from './input';
+import { key, modifiers, num, sign } from './markup';
+import {
+  BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, STAT_FLAG, abilitySlot, characterStats, stockOf, weapon,
+  type AbilityId, type Category, type CharacterId, type ItemId, type PassiveId, type Stats, type WeaponId,
+} from './sim/content';
+import { SCENES, type Scene, type SceneId } from './sim/scenes';
+import type { Player } from './sim/sim';
+import { explain, statValue } from './statinfo';
+import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
+
+/** note: a button whose name alone does not say enough, scene: a scene of the showcase */
+export type InfoKind = IconKind | 'stat' | 'note' | 'scene';
+export type NoteId = keyof typeof t.info.notes;
+
+/** Marks an element. pid: whose thing it is, so that the values and the key are theirs. tier: if it is not the one they have. */
+export const about = (kind: InfoKind, id: string | number, pid?: number, tier?: number): string => ` data-info="${kind}:${id}:${pid ?? ''}:${tier ?? ''}"`;
+
+type Gear = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items'>;
+/** labels: their keys, if they play at this screen */
+export interface Owner { gear: Gear; labels?: Labels; wave: number }
+
+/** What a character has before the first wave */
+export function starter(char: CharacterId): Gear {
+  const { weapons: [w1, w2], abilities: [a1, a2] } = CHARACTERS[char], first = <T>(id: T) => ({ id, tier: 1 });
+  return { char, weapons: [first(w1), first(w2)], abilities: [first(a1), first(a2)], stats: characterStats(char), items: {} };
+}
+
+/** All of it is HTML */
+interface Parts { picture?: string; name?: string; tags?: string[]; key?: string; desc?: string; more?: string; rows?: [string, string][] }
+type Describe = (id: string, owner: Owner | null, tier: number | undefined) => Parts;
+
+const MOST_VALUES = 6;
+const rows = (all: readonly Value[], tier: number) => all.map((v): [string, string] => [v.label, v.at(tier)]);
+const mods = (m: Partial<Stats>) => { const all = modifiers(m); return all.length ? `<p class="mods">${all.join('')}</p>` : ''; };
+const keyOf = (owner: Owner | null, button: number) => (button >= 0 && owner?.labels ? key(owner.labels[button]!) : '');
+
+const weaponInfo: Describe = (at, owner, wanted) => {
+  const id = at as WeaponId, d = weapon(id), hand = owner?.gear.weapons.findIndex((w) => w.id === id) ?? -1, tier = wanted ?? owner?.gear.weapons[hand]?.tier ?? 1;
+  return {
+    picture: icon('weapon', id), name: t.weapons[id].name, tags: [t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
+    desc: t.weapons[id].desc, rows: rows(weaponValues(id, owner?.gear.stats).filter((v) => !v.minor), tier),
+  };
+};
+
+const abilityInfo: Describe = (at, owner, wanted) => {
+  const id = at as AbilityId, slot = abilitySlot(id), own = owner?.gear.abilities[slot], has = own?.id === id, tier = wanted ?? (has ? own.tier : 1);
+  const wait = stockOf(id, tier) > 1 ? t.info.refill : t.shop.cooldownName;
+  return {
+    picture: icon('ability', id), name: t.abilities[id].name, tags: [slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
+    key: keyOf(owner, has ? slot + 2 : -1), desc: t.abilities[id].desc,
+    rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id).slice(0, MOST_VALUES), tier)],
+    more: owner && Object.keys(owner.gear.items).length ? `<p class="dim">${t.info.plain}</p>` : '',
+  };
+};
+
+const characterInfo: Describe = (at) => {
+  const id = at as CharacterId, c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
+  const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
+  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all) => all.map((k) => `${CATEGORIES[k]} ${t.categories[k]}`).join(', ')) as [string, string];
+  const carries: [string, string][] = first === second ? [[t.catalogue.carries, first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
+  return {
+    picture: icon('character', id), name: text.name, desc: text.desc, rows: carries,
+    more: `<ul>${points.join('')}</ul>${mods(c.stats)}<p><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</p>`,
+  };
+};
+
+/** Where the value of a stat comes from */
+function sources(k: keyof Stats, { char, items }: Gear): [string, string][] {
+  const c = CHARACTERS[char], from = (label: string, m: Partial<Stats>, n = 1): [string, number] => [label, (m[k] ?? 0) * n];
+  const all = [
+    from(t.characters[char].name, c.stats), from(t.passives[c.passive].name, PASSIVES[c.passive].mods),
+    ...(Object.entries(items) as [ItemId, number][]).map(([id, n]) => from(`${icon('item', id)} ${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, ITEMS[id].mods, n)),
+  ];
+  const changes = all.filter(([, n]) => n).map(([label, n]): [string, string] => [label, STAT_FLAG.has(k) ? '✓' : sign(k, n)]);
+  return BASE_STATS[k] ? [[t.info.everybody, statValue(t, k, BASE_STATS[k])], ...changes] : changes;
+}
+
+function sceneInfo(id: SceneId): Parts {
+  const scene: Scene = SCENES[id], extra = [scene.frozen && t.info.notes.frozen, scene.patient && t.info.patient].filter(Boolean).join(' ');
+  return {
+    name: t.lab.show.scenes[id], desc: `${t.info.scene} ${extra}`,
+    rows: [...scene.spawn.map(([type, n]): [string, string] => [`${icon('enemy', type)} ${t.enemies[type]}`, `× ${n}`]), ...(scene.opponent ? [[t.lab.opponents, '× 1'] as [string, string]] : [])],
+  };
+}
+
+const DESCRIBE: Record<InfoKind, Describe> = {
+  weapon: weaponInfo,
+  ability: abilityInfo,
+  character: characterInfo,
+  passive: (id) => {
+    const text = t.passives[id as PassiveId];
+    return { picture: icon('passive', id as PassiveId), name: text.name, tags: [t.lab.show.passive], desc: text.desc, more: mods(PASSIVES[id as PassiveId].mods) };
+  },
+  item: (at, owner) => {
+    const id = at as ItemId, n = owner?.gear.items[id] ?? 0;
+    return { picture: icon('item', id), name: t.items[id], tags: [t.rarity[ITEMS[id].rarity]!, ...(n ? [t.lab.show.have(n)] : [])], desc: t.itemDescs[id], more: mods(ITEMS[id].mods) };
+  },
+  enemy: (id) => ({ picture: icon('enemy', Number(id)), name: t.enemies[Number(id)], desc: t.enemyDescs[Number(id)], rows: rows(enemyValues(Number(id)), 1), more: `<p class="dim">${t.catalogue.notes.enemies}</p>` }),
+  stat: (id, owner) => {
+    const k = id as keyof Stats;
+    return { name: t.stats[k], desc: owner ? explain(t, k, owner.gear, owner.wave) : '', rows: owner ? sources(k, owner.gear) : [] };
+  },
+  note: (id) => ({ desc: t.info.notes[id as NoteId] }),
+  scene: (id) => sceneInfo(id as SceneId),
+};
+
+/** The content of the box as HTML. ref: what about() has written. Names of players never appear in it. */
+export function describe(ref: string, ownerOf: (pid: number) => Owner | null): string {
+  const [kind, id, pid, tier] = ref.split(':') as [InfoKind, string, string, string];
+  const { picture = '', name, tags = [], key: button = '', desc, more = '', rows: list = [] } = DESCRIBE[kind](id, pid ? ownerOf(Number(pid)) : null, tier ? Number(tier) : undefined);
+  const head = name ? `<header>${picture}<b>${name}</b>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}${button}</header>` : '';
+  const values = list.length ? `<dl>${list.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : '';
+  return `${head}${desc ? `<p>${desc}</p>` : ''}${values}${more}`;
+}
