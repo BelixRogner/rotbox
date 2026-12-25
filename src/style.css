@@ -38,6 +38,9 @@ h2 { font-size: clamp(26px, 3.4vw, 46px); }
 [data-screen=game] #hud, [data-screen=game] #banner, [data-screen=pause] #hud, [data-screen=over] #hud { visibility: visible; }
 
 #title { gap: 14px; background: linear-gradient(rgba(8, 9, 12, .3), rgba(8, 9, 12, .8)); }
+/* Which version this is. It never takes room away from anything, low windows have none left for it. */
+#version { position: absolute; bottom: max(4px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; color: #d5d9e0; font-size: 11px; opacity: .55; pointer-events: none; }
+@media (max-height: 1020px) { #version { display: none; } }
 h1 { font-size: clamp(64px, 13vw, 170px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
 .lead { font-size: 18px; color: #d5d9e0; }

@@ -35,7 +35,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exi
 await queue('this folder is already being tested', [lock]);
 await queue(`${SLOTS.length} other test runs are using this machine`, SLOTS);
 // Whoever wants pictures of the field needs it drawn
-const env = { ROTBOX_BUILD: 'e2e', ROTBOX_STILL: process.env.SHOTS ? '' : '1', ROTBOX_SERVER_PORT: String(game) };
+const env = { ROTBOX_BUILD: 'e2e', ROTBOX_VERSION: 'v0.0.0', ROTBOX_STILL: process.env.SHOTS ? '' : '1', ROTBOX_SERVER_PORT: String(game) };
 // A mode of its own: vite refuses to do the same thing twice in a folder, and `npm run build` shall work meanwhile
 const build = (out, ...args) => finished(run([vite, 'build', ...args, '--mode', 'e2e', '--outDir', join(OUT, out), '--emptyOutDir', '--logLevel', 'error'], env));
 await build('web');

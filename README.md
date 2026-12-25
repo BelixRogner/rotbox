@@ -109,7 +109,7 @@ npm run test:e2e     # real Chrome with simulated controllers and several online
 npm run build
 ```
 
-GitHub runs all tests for every pull request in a few minutes (`.github/workflows/test.yml`). The browser tests work in several checkouts at the same time; more than two runs on one machine wait for each other. They do not draw the field, except for `tests/e2e/draws.spec.ts` and `smoke.spec.ts`: that is most of the work, and impossible without a graphics card.
+For a pull request GitHub runs the browser tests that matter for what it changes (`tests/e2e/affected.mjs`), and all of them after every merge and before every release (`.github/workflows/test.yml`). The browser tests work in several checkouts at the same time; more than two runs on one machine wait for each other. They do not draw the field, except for `tests/e2e/draws.spec.ts` and `smoke.spec.ts`: that is most of the work, and impossible without a graphics card.
 
 Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lab=knight` (the lab with this character right away), `?lag=150` (artificial ping for online games), `?lang=de`.
 
@@ -148,16 +148,25 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 - Own players are predicted immediately with the same code and corrected when the server answers. Everything else is shown about 0.1 s in the past and interpolated.
 - Bullets, blood and coins are animated by each client itself, only the actions are sent.
 
-## Deploying
+## Versions
 
-Merging does not publish anything. Max and Felix can put the current `main` branch online:
+| Address | What is there |
+|---|---|
+| https://dev.rotbox.maxkroner.de | The current `main` branch. Every merge goes there by itself within two or three minutes. |
+| https://rotbox.maxkroner.de | The last release |
 
-- on GitHub: Actions > Deploy > "Run workflow", or
-- in a terminal: `npm run deploy` (needs the [GitHub CLI](https://cli.github.com))
+The title screen shows which version it is, `v0.1.0` or `dev` with the commit, and so does `/version.json`. Both keep their own saved games and settings in the browser.
 
-GitHub builds, runs the unit tests and a short browser check, then the home server picks up the result within about a minute. The run turns green once the new version is really online, and red if a test fails or the new version does not start; in that case the old one stays online. **Every deployment ends the online games that are running.**
+Max and Felix can turn the current `main` branch into a release:
 
-To go back to an older version, open its run and choose "Re-run all jobs" (possible for 30 days). `https://rotbox.maxkroner.de/version.json` shows what is online.
+- on GitHub: Actions > Release > "Run workflow", or
+- in a terminal: `npm run release` (needs the [GitHub CLI](https://cli.github.com))
+
+The middle part of the number goes up, `npm run release -- patch` or `major` choose another one. The number comes from the tags, the one in `package.json` means nothing.
+
+A release needs all tests green. They have usually run since the merge already (`.github/workflows/test.yml`), otherwise they run first. Then GitHub builds, the home server picks up the result within about a minute, and the commit gets its tag and a [release](https://github.com/R0gner/rotbox/releases) that lists the pull requests. The run turns red if a test fails or the new version does not start; in that case the old one stays online. **Every release ends the online games that are running** on the first address, every merge those on the other one.
+
+To go back to an older version, open its run and choose "Re-run all jobs" (possible for 30 days).
 
 ## Hosting
 

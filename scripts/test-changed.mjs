@@ -25,7 +25,7 @@ const { run, unknown } = affected(files, specs), left = specs.filter((s) => !run
 console.log(`${files.length} files are different from origin/main.`);
 console.log(everything.length ? `Unit tests: all, because of ${everything.join(', ')}` : 'Unit tests: those that import something that has changed, and those that read files. Left out: the others.');
 console.log(`Browser tests: ${run.length === specs.length ? 'all' : run.join(', ') || 'none'}${unknown.length ? `, because of ${unknown.join(', ')}` : ''}`);
-if (left.length) console.log(`Left out: ${left.join(', ')}\nThe complete run is on GitHub for every pull request, or here with npm run test:e2e.`);
+if (left.length) console.log(`Left out: ${left.join(', ')}\nGitHub runs all of them after every merge and before every release. Here: npm run test:e2e.`);
 if (process.argv.includes('--list')) process.exit(0);
 
 const bin = (name) => join(ROOT, 'node_modules/.bin', name);

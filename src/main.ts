@@ -14,7 +14,7 @@ import { InfoBox } from './infobox';
 import { Inputs, Pad, type Device, type MenuButton, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { icon, loadIcons } from './icons';
-import { choice as chooser, either, glass, named, names, roundName, roundWinner } from './markup';
+import { byId, choice as chooser, either, glass, named, names, roundName, roundWinner } from './markup';
 import { notice } from './omentext';
 import { PadMenu } from './padmenu';
 import { PadPrefs } from './pads';
@@ -42,6 +42,8 @@ import { Ui, type LocalPlayer, type Screen, type Team } from './ui';
 import { shareOf } from './statinfo';
 
 declare const __BUILD__: string;
+/** v0.1.0 for a release, dev and the commit for everything else, see vite.config.ts */
+declare const __VERSION__: string;
 
 const query = new URLSearchParams(location.search);
 const stress = Math.min(2500, Number(query.get('stress')) || 0);
@@ -73,6 +75,7 @@ const store = {
 async function boot(): Promise<void> {
   applyStatic();
   const layouts = readLayouts(store.get('keys'));
+  byId('version').textContent = __VERSION__;
   const ui = new Ui(), sound = new Sound(), padPrefs = new PadPrefs(store.get('pads'), (all) => store.set('pads', all)), touch = new Touch(), inputs = new Inputs(layouts, padPrefs, touch);
   const pictures = loadIcons(); // while the graphics are being drawn
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
