@@ -82,6 +82,11 @@ export class Shop {
     this.shown.clear();
   }
 
+  /** Another screen is shown */
+  leave(): void {
+    this.levelUps.stop();
+  }
+
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
     this.levelUps.reset();
     this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: first(sim.players[l.pid]), lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false, denied: null, tapped: '' }]));

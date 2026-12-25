@@ -30,6 +30,10 @@ export class LevelUps {
   /** The shop opens: whatever is there now is nothing new */
   reset(): void {
     this.had.clear();
+    this.stop();
+  }
+  /** Another screen opens over the shop: it must not begin again when that closes */
+  stop(): void {
     document.querySelectorAll('.levelup').forEach((e) => e.remove());
   }
   /** Every time the column of a player is drawn. True if a moment has just begun. */
@@ -60,8 +64,6 @@ export class LevelUps {
     e.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px`;
     e.innerHTML = `<div class="burst"></div><div class="lift"><div class="turn"><em>${formIcon(id, tier - 1)}</em><em>${formIcon(id, tier)}</em></div>
       <b>${levelName(id, tier)}</b>${form ? `<small>${form}</small>` : ''}${what ? `<p>${what}</p>` : ''}</div>`;
-    // The menu opens over the shop: it must not begin again when that closes
-    e.addEventListener('animationcancel', (a) => { if (a.target === e && !e.classList.contains('leaves')) e.remove(); });
     byId('shop').append(e);
     setTimeout(() => e.remove(), last ? STAY_LAST : STAY);
   }
