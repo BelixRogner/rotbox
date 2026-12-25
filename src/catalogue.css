@@ -90,5 +90,8 @@
   #catalogue .row b { overflow-wrap: anywhere; }
   #catalogue .row small { display: block; margin: 0; }
   #catalogue dt { white-space: normal; }
+  /* Five tiers next to each other */
+  #catalogue table { font-size: 12.5px; }
+  #catalogue th, #catalogue td { padding-left: 4px; }
   #catalogue .row > div > dl:first-child { grid-template-columns: 1fr 1fr; }
 }
