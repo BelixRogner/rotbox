@@ -29,4 +29,6 @@
 .news { color: #a9e2ff; } .news b { color: #fff; }
 .forms { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .forms li { display: flex; align-items: center; gap: 8px; } .forms em { flex: none; --icon: 34px; line-height: 0; } .forms p { margin: 0; font-size: 13px; line-height: 1.3; } .forms b { display: inline; font-size: inherit; color: #a9e2ff; }
+/* Not like the other lists in there */
+#catalogue .forms li { padding: 0; text-indent: 0; } #catalogue .row .forms p { font-size: 15px; } #catalogue .row .forms b { font-size: inherit; }
 #lab .form { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; line-height: 1.3; --icon: 30px; } #lab .form[hidden] { display: none; } #lab .form b { color: #a9e2ff; }
