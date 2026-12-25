@@ -13,6 +13,7 @@ class Stick extends Device {
   readonly name = 'test';
   readonly labels: Labels = ['', '', '', ''];
   readonly pageLabel = '';
+  sign(): string { return ''; }
   y = 0;
   protected read(): void { this.my = this.y; }
 }

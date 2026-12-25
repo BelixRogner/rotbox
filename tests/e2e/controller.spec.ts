@@ -1,0 +1,602 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fakePads, frames, press, shot, state } from './helpers';
+import { DOWN, KINDS, LEFT, RIGHT, UP, buttonOf, choose, hintsOf, installTour, lookAround, lookOf, quick, tour, write, type Kind, type Tour } from './tour';
+
+/**
+ * Whatever reacts to the mouse or the keyboard has to work with nothing but a controller. No mouse and no key is used in
+ * here. Every screen has to be in here: a new button that no direction leads to fails the test. If something has a button
+ * of its own instead, it says so with data-pad, and a test has to press that button.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+test.describe.configure({ mode: 'parallel' });
+let errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, BACK = 8, START = 9, R3 = 11;
+const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
+async function open(page: Page, path = '/?seed=5', pads = 1, kinds: Kind[] = []): Promise<void> {
+  await fakePads(page, pads);
+  await page.addInitScript((ids) => ids.forEach((id, i) => { (window as any).pads[i].id = id; }), kinds.map((k) => KINDS[k].id));
+  await installTour(page);
+  await page.goto(path);
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await frames(page);
+}
+const entry = (list: string, i: number) => `#${list} [data-i="${i}"]`;
+/** Lists grow, so entries of long ones are found by their text */
+async function find(page: Page, list: string, what: number | string): Promise<number> {
+  if (typeof what === 'number') return what;
+  const all = await page.locator(`#${list} button`).allTextContents(), i = all.findIndex((s) => s.includes(what));
+  expect(i, `${what} in ${all.join(', ')}`).toBeGreaterThanOrEqual(0);
+  return i;
+}
+/** Down to an entry and confirm */
+async function pick(page: Page, list: string, what: number | string): Promise<void> {
+  const i = await find(page, list, what);
+  for (let n = 0; n < 20 && !(await page.locator(`${entry(list, i)}.cur`).count()); n++) await quick(page, 0, DOWN);
+  await quick(page, 0, A);
+}
+const join = async (page: Page, n = 1) => { for (let i = 0; i < n; i++) await quick(page, i, A); await expect(page.locator('#slots .slot.on')).toHaveCount(n); };
+const join0 = async (page: Page, confirm: number) => { await quick(page, 0, confirm); await expect(page.locator('#slots .slot.on')).toHaveCount(1); };
+async function play(page: Page): Promise<void> {
+  await quick(page, 0, START); await mode(page).toBe('game');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
+}
+async function openShop(page: Page, money = 500): Promise<void> {
+  await page.evaluate((coins) => {
+    const s = (window as any).__ROTBOX__.sim;
+    for (const p of s.players) { p.items = { plaster: 1, clover: 2 }; p.round.by = { pistol: { damage: 600, kills: 21, uses: 142, tries: 142, hits: 87 } }; }
+    s.openShop();
+    for (const p of s.players) {
+      p.money = coins;
+      p.offers = [
+        { kind: 'item', id: 'vest', rarity: 1, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }, { kind: 'item', id: 'energy', rarity: 2, price: 50, sold: false },
+      ];
+    }
+  }, money);
+  await mode(page).toBe('shop');
+  await frames(page);
+}
+/** Nothing is left over, and whatever was selected could be seen */
+function complete(t: Tour, screen: string, least: number, shortcuts: string[] = []): void {
+  expect.soft(t.missing, `${screen}: no way leads here with a controller. Make it part of the menu (src/focus.ts), or give it a button of its own with data-pad`).toEqual([]);
+  expect.soft(t.ugly, `${screen}: selected, but nobody can see it`).toEqual([]);
+  expect.soft(t.seen, `${screen}: elements reached`).toBeGreaterThanOrEqual(least);
+  expect.soft(t.shortcuts, `${screen}: these have a button of their own, a test in this file has to press it`).toEqual(shortcuts);
+}
+/** The first button for a bot is part of the menu, those after it do the same */
+const CARD = ['.add: confirm', '.name: alt', '.slot: confirm', 'button: left', 'button: right'];
+
+test('title, bots, settings, graphics, sound, keys and code: every element can be reached', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.routeWebSocket('**/ws', () => {}); // never answers
+  await open(page);
+  await join(page);
+  const list = [DOWN];
+  complete(await tour(page, list), 'title', 9, CARD);
+  await quick(page, 0, A); // the last one reached was the button for a bot
+  await expect(page.locator('#slots .slot.bot.cur')).toHaveCount(1);
+  complete(await tour(page, list), 'title with a bot', 9, [...CARD, '.on: confirm', '.remove: extra', 'button: confirm'].sort());
+  for (let i = 0; i < 12 && !(await page.locator('#slots .slot.bot.cur').count()); i++) await quick(page, 0, UP);
+  await quick(page, 0, Y);
+  await expect(page.locator('#slots .slot.bot')).toHaveCount(0);
+  await quick(page, 0, B);
+  await pick(page, 'titleList', 'Settings');
+  await mode(page).toBe('settings');
+  complete(await tour(page, list), 'settings', 6);
+  for (const [i, name, least] of [['Graphics', 'graphics', 7], ['Sound', 'sound', 4], ['Change keys', 'controls', 8]] as const) {
+    await pick(page, 'settingsList', i);
+    await mode(page).toBe(name);
+    complete(await tour(page, list), name, least);
+    await quick(page, 0, B); await mode(page).toBe('settings');
+  }
+  await quick(page, 0, B); await mode(page).toBe('title');
+  await pick(page, 'titleList', 2);
+  await mode(page).toBe('code');
+  complete(await tour(page), 'code', 25, ['#codeInput: confirm']);
+  await quick(page, 0, B); await mode(page).toBe('title');
+  await pick(page, 'titleList', 1);
+  await mode(page).toBe('connecting');
+  await quick(page, 0, B); // nobody has to wait forever
+  await mode(page).toBe('title');
+});
+
+test('test controllers: a held button does what stands on it, for every button of the screen', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (s: string) => { (window as any).copied = s; } } }));
+  await open(page);
+  await join(page);
+  await pick(page, 'titleList', 'Settings');
+  await pick(page, 'settingsList', 'Test controllers');
+  await mode(page).toBe('pads');
+  const hold = async (label: string, done: () => Promise<void>) => {
+    const b = buttonOf('xbox', label), set = (on: boolean) => page.evaluate(([n, v]) => { (window as any).pads[0].buttons[n as number].pressed = v; }, [b, on] as const);
+    await set(true); await done(); await set(false); await frames(page, 3);
+  };
+  // Every button that a mouse can press says which one to hold
+  const buttons = page.locator('#pads button');
+  for (const b of await buttons.all()) await expect(b.locator('kbd')).not.toHaveCount(0);
+  const cap = (what: string) => page.locator(`#pads [data-do=${what}] kbd`).textContent();
+  const labels = await page.locator('[data-do=labels]').textContent();
+  await hold((await cap('copy'))!, async () => { await expect.poll(() => page.evaluate(() => (window as any).copied)).toContain('mapping: standard'); });
+  await hold((await cap('teach'))!, async () => { await expect(page.locator('.lesson')).toBeVisible(); });
+  await quick(page, 0, A); // the first lesson
+  await hold('A', async () => { await expect(page.locator('.lesson')).toHaveCount(0); });
+  await hold((await cap('labels'))!, async () => { await expect(page.locator('[data-do=labels]')).not.toHaveText(labels!); });
+  await hold('B', async () => { await mode(page).toBe('settings'); });
+});
+
+test('game over, pause and shop: every element can be reached', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await play(page);
+  await quick(page, 0, START);
+  await mode(page).toBe('pause');
+  complete(await tour(page, [DOWN]), 'pause', 4);
+  await quick(page, 0, B); await mode(page).toBe('game');
+  await openShop(page);
+  // Three offers, a slot choice, three pages with their lines, the switch of the statistics, reroll and ready
+  complete(await tour(page, [DOWN, RIGHT, LEFT, RB, UP]), 'shop', 10);
+  await quick(page, 0, START); await mode(page).toBe('pause'); await quick(page, 0, START);
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.startWave(); s.god = false; });
+  await expect(async () => {
+    await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 9999, 0, 0); });
+    expect((await state(page)).mode).toBe('over');
+  }).toPass();
+  complete(await tour(page, [DOWN]), 'over', 2);
+  await page.waitForTimeout(1000);
+  await pick(page, 'overList', 1);
+  await mode(page).toBe('title');
+});
+
+test('catalogue: sections, scrolling with the right stick, explanations and back', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await pick(page, 'titleList', 'Catalog');
+  await mode(page).toBe('catalogue');
+  complete(await tour(page, [RB]), 'catalogue', 5, ['.back: back']);
+  const cur = page.locator('#catalogue nav .cur');
+  await expect(cur).toHaveText('Enemies');
+  await quick(page, 0, LB); await expect(cur).toHaveText('Items');
+  for (let i = 0; i < 3; i++) await quick(page, 0, LB);
+  await expect(cur).toHaveText('Characters');
+  const top = () => page.locator('#catalogue .entries').evaluate((e) => e.scrollTop);
+  await page.waitForTimeout(500);
+  const before = await top();
+  await page.evaluate(() => { (window as any).pads[0].axes[3] = 1; }); await frames(page, 12);
+  await page.evaluate(() => { (window as any).pads[0].axes[3] = 0; }); await frames(page);
+  expect(await top()).toBeGreaterThan(before + 60);
+  await quick(page, 0, R3);
+  await expect(page.locator('.info:not(#info)')).toBeVisible();
+  await quick(page, 0, B);
+  await expect(page.locator('.info:not(#info)')).toHaveCount(0);
+  await mode(page).toBe('catalogue');
+  await quick(page, 0, B);
+  await mode(page).toBe('title');
+});
+
+test('lab: every button of both panels can be reached, tabs change, a note is written', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page);
+  await join(page);
+  await pick(page, 'titleList', 'Lab');
+  await mode(page).toBe('game');
+  await quick(page, 0, BACK);
+  await expect(page.locator('#showcase .cur')).toBeVisible();
+  await shot(page, 'lab-focus');
+  const x = (await state(page)).players[0].x;
+  const tab = page.locator('#showcase header .on');
+  await expect(tab).toHaveText('Characters');
+  await quick(page, 0, RB); await expect(tab).toHaveText('Weapons');
+  await quick(page, 0, LB); await expect(tab).toHaveText('Characters');
+  const note = '#showcase .card.sel input';
+  await choose(page, 0, note);
+  await expect(page.locator('#showcase .osk')).toBeVisible();
+  await write(page, 0, '#showcase .osk', 'Gut');
+  await quick(page, 0, Y);
+  await quick(page, 0, START);
+  await expect(page.locator(note)).toHaveValue('Gut ');
+  expect(await page.evaluate(() => localStorage.getItem('rotbox.lab.judgements'))).toContain('Gut');
+  complete(await tour(page, [DOWN, RIGHT, UP, LEFT], 0, 3500), 'lab', 90);
+  expect((await state(page)).players[0].x).toBe(x); // the character has not moved
+  // A click does what it does with the mouse, and B gives the character back
+  await choose(page, 0, '#lab [data-a="character"][data-v="ninja"]');
+  await expect.poll(async () => (await state(page)).players[0].char).toBe('ninja');
+  await quick(page, 0, B);
+  await expect(page.locator('#lab .cur, #showcase .cur')).toHaveCount(0);
+  expect((await state(page)).players[0].abilityCd).toEqual([0, 0]);
+  await quick(page, 0, RIGHT); await page.evaluate(() => { (window as any).pads[0].axes[0] = 1; });
+  await expect.poll(async () => (await state(page)).players[0].x).not.toBe(x);
+});
+
+test('everything the info box explains can be asked about: title, shop, pause and lab', async ({ page }) => {
+  test.setTimeout(240_000);
+  const box = page.locator('.info:not(#info)');
+  const look = async (where: string, least: number) => {
+    await quick(page, 0, R3);
+    await expect(box).toBeVisible();
+    complete(await lookAround(page, where), `explanations in ${where}`, least);
+    // Next to what it explains, not on top of it
+    const [b, a] = [(await box.boundingBox())!, (await page.locator('.look').boundingBox())!];
+    expect(b.x >= a.x + a.width - 1 || b.x + b.width <= a.x + 1 || b.y >= a.y + a.height - 1 || b.y + b.height <= a.y + 1).toBe(true);
+    await quick(page, 0, R3);
+    await expect(box).toHaveCount(0);
+  };
+  await open(page);
+  await join(page);
+  await look('#slots', 6);
+  await play(page);
+  await openShop(page);
+  await look('.col', 5);
+  await quick(page, 0, RB); await look('.col', 5);
+  await quick(page, 0, START); await mode(page).toBe('pause');
+  await look('#players', 5);
+  await quick(page, 0, UP); await quick(page, 0, B); await mode(page).toBe('shop');
+  await open(page, '/?seed=5');
+  await join(page);
+  await pick(page, 'titleList', 'Lab');
+  await mode(page).toBe('game');
+  await quick(page, 0, BACK);
+  await look('#lab, #showcase', 40);
+});
+
+const nameOf = (page: Page, pad: number) => page.evaluate((i) => localStorage.getItem(`rotbox.name.pad${i}`), pad);
+const osk = (pad: number) => `.slot:has([data-device="pad${pad}"]) .osk`;
+
+test('a name is written, corrected, kept and taken back, the card shows its keys', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await expect(page.locator('#slots .naming kbd')).toHaveText('X');
+  await quick(page, 0, X);
+  await expect(page.locator(osk(0))).toBeVisible();
+  await expect(page.locator('#slots .name')).toBeFocused(); // a real keyboard could help
+  await shot(page, 'osk-one');
+  await write(page, 0, osk(0), 'Jö');
+  await quick(page, 0, X); // delete
+  await write(page, 0, osk(0), 'ürß');
+  await quick(page, 0, Y);
+  await quick(page, 0, RB);
+  await write(page, 0, osk(0), '7');
+  await expect(page.locator('#slots .name')).toHaveValue('Jürß 7');
+  await quick(page, 0, START);
+  await expect(page.locator(osk(0))).toHaveCount(0);
+  expect(await nameOf(page, 0)).toBe('Jürß 7');
+  await expect(page.locator('#slots .name')).toHaveValue('Jürß 7');
+  await expect(page.locator('#slots .name')).not.toBeFocused();
+  // Never longer than what can be typed, and B brings the old one back
+  await quick(page, 0, X);
+  await choose(page, 0, `${osk(0)} [data-c="a"]`);
+  for (let i = 0; i < 12; i++) await quick(page, 0, A);
+  await expect(page.locator('#slots .name')).toHaveValue('Jürß 7aaaaaa');
+  await quick(page, 0, B);
+  await expect(page.locator('#slots .name')).toHaveValue('Jürß 7');
+  expect(await nameOf(page, 0)).toBe('Jürß 7');
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1); // B has not left the game
+  // The arrows of the card are left and right, and every key of the keyboard can be reached
+  const who = page.locator('#slots strong'), first = await who.textContent();
+  await quick(page, 0, RIGHT); await expect(who).not.toHaveText(first!);
+  await quick(page, 0, LEFT); await expect(who).toHaveText(first!);
+  await quick(page, 0, X);
+  const all = await tour(page, [DOWN, RIGHT, UP, LEFT]);
+  expect(all.missing.filter((n) => !/"i"|"add"/.test(n))).toEqual([]);
+  expect(all.ugly).toEqual([]);
+});
+
+test('real keys work in the field at the same time', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await quick(page, 0, X);
+  await write(page, 0, osk(0), 'A');
+  await page.locator('#slots .name').pressSequentially('nna');
+  await write(page, 0, osk(0), 'b');
+  await page.keyboard.press('Enter');
+  await expect(page.locator(osk(0))).toHaveCount(0);
+  expect(await nameOf(page, 0)).toBe('Annab');
+});
+
+test('four type at once, on Xbox and PlayStation controllers, and nobody disturbs the others', async ({ page }) => {
+  await open(page, '/?seed=5', 4, ['xbox', 'playstation', 'xbox', 'playstation']);
+  await join(page, 4);
+  await expect(page.locator('#slots .naming kbd').nth(0)).toHaveText('X');
+  await expect(page.locator('#slots .naming kbd').nth(1)).toHaveAttribute('aria-label', 'Square');
+  for (const pad of [0, 1, 2, 3]) await quick(page, pad, X);
+  await expect(page.locator('.osk:not(#codeKeys)')).toHaveCount(4);
+  await expect(page.locator(`${osk(1)} [data-act="cancel"] kbd`)).toHaveAttribute('aria-label', 'Circle');
+  await shot(page, 'osk-four');
+  const names = ['Anna', 'Ben', 'Cleo', 'Dag'];
+  await Promise.all(names.map((n, pad) => write(page, pad, osk(pad), n)));
+  // Somebody in between leaves while the others go on
+  await quick(page, 0, START); await quick(page, 0, B);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(3);
+  await write(page, 1, osk(1), 'x');
+  for (const pad of [1, 2, 3]) await quick(page, pad, START);
+  for (const [pad, name] of ['Anna', 'Benx', 'Cleo', 'Dag'].entries()) expect(await nameOf(page, pad)).toBe(name);
+  await expect(page.locator('#slots .name').nth(0)).toHaveValue('Benx');
+});
+
+test('the keyboard on the screen fits into every window', async ({ page }) => {
+  await open(page, '/?seed=5', 4);
+  await join(page, 4);
+  for (const pad of [0, 1, 2, 3]) await quick(page, pad, X);
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 640], [800, 600], [640, 360], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await frames(page, 6);
+    const bad = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.osk:not(#codeKeys) button')].flatMap((b) => {
+      const r = b.getBoundingClientRect(), box = b.closest('.slots')!.getBoundingClientRect(), card = b.closest('.slot')!.getBoundingClientRect();
+      const inside = r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= card.left && r.right <= card.right + 0.5 && r.bottom <= innerHeight;
+      return inside && r.width > 12 ? [] : [`${b.textContent} ${Math.round(r.left)} ${Math.round(r.top)} ${Math.round(r.width)}`];
+    }));
+    expect.soft(bad, `${width} x ${height}`).toEqual([]);
+  }
+});
+
+test('online with controllers only: the code from the keys on the screen, the lobby, a name for the others', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const [host, guest] = await Promise.all([0, 1].map(async () => (await browser.newContext()).newPage())) as [Page, Page];
+  await open(host);
+  await join(host);
+  await pick(host, 'titleList', 1);
+  await mode(host).toBe('lobby');
+  await frames(host);
+  complete(await tour(host, [DOWN]), 'lobby', 5, CARD);
+  const { code } = await state(host);
+
+  await open(guest);
+  await join(guest);
+  await pick(guest, 'titleList', 2);
+  await mode(guest).toBe('code');
+  await write(guest, 0, '#codeKeys', `${code[0]}${code[0]}`);
+  await quick(guest, 0, X);
+  await write(guest, 0, '#codeKeys', code.slice(1));
+  await quick(guest, 0, A); // joining is selected after the last letter
+  await mode(guest).toBe('lobby');
+  await quick(guest, 0, X);
+  await write(guest, 0, osk(0), 'Zoe');
+  await quick(guest, 0, START);
+  await expect(host.locator('#lobbySeats .slot').nth(1).locator('b').first()).toHaveText('Zoe');
+  // Alone at the screen B only points to leaving
+  await quick(guest, 0, B);
+  await expect(guest.locator('#lobbyList .cur')).toHaveText('Leave game');
+
+  // In a pause the others see a button that a controller can press as well
+  await pick(host, 'lobbyList', 0);
+  await mode(guest).toBe('game');
+  await quick(host, 0, START);
+  await mode(host).toBe('pause');
+  await expect(guest.locator('#hold button')).toHaveAttribute('data-pad', 'confirm', { timeout: 20_000 });
+  await quick(guest, 0, A);
+  await expect(guest.locator('#hold b')).toBeVisible();
+  await Promise.all([host, guest].map((p) => p.context().close()));
+});
+
+/** Presses every button that a hint shows, from every selected entry, and looks whether something happens */
+const SCREENS: Record<string, { path: (number | string)[]; list: string }> = {
+  title: { path: [], list: 'titleList' },
+  settings: { path: ['Settings'], list: 'settingsList' },
+  graphics: { path: ['Settings', 'Graphics'], list: 'graphicsList' },
+  sound: { path: ['Settings', 'Sound'], list: 'soundList' },
+  controls: { path: ['Settings', 'Change keys'], list: 'controlsList' },
+};
+for (const kind of Object.keys(KINDS) as Kind[])
+  test(`every hint does what it says, whatever is selected (${kind})`, async ({ page }) => {
+    test.setTimeout(900_000); // hundreds of presses, and each takes some frames
+    await page.routeWebSocket('**/ws', () => {});
+    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A;
+    await open(page, '/?seed=5', 1, [kind]);
+    for (const [screen, { path, list }] of Object.entries(SCREENS)) {
+      const there = async (i: number) => {
+        await page.goto('/?seed=5&lang=en');
+        await expect(page.locator('body')).toHaveClass(/loaded/);
+        await quick(page, 0, confirm);
+        const lists = ['titleList', 'settingsList'];
+        for (const [n, to] of path.entries()) await choose(page, 0, entry(lists[n]!, await find(page, lists[n]!, to)), confirm);
+        await mode(page).toBe(screen);
+        for (let n = 0; n < i; n++) await quick(page, 0, DOWN);
+        await expect(page.locator(entry(list, i))).toHaveClass(/cur/);
+      };
+      await there(0);
+      const count = await page.locator(`#${list} button`).count();
+      // The rows of keys are all the same kind
+      const rows = screen === 'controls' ? [0, 1, count - 2, count - 1] : [...Array(count).keys()];
+      for (const i of rows) {
+        await there(i);
+        for (const [n, h] of (await hintsOf(page)).entries()) for (const label of h.labels) {
+          if (n || label !== h.labels[0]) await there(i);
+          // Resetting keys that nobody has changed shows nothing
+          if (screen === 'controls' && i === count - 2 && h.what === 'Select') continue;
+          const before = await lookOf(page);
+          await quick(page, 0, number(label));
+          await frames(page, 3);
+          expect.soft(await lookOf(page), `${screen}, entry ${i}: ${label} "${h.what}" does nothing`).not.toBe(before);
+        }
+      }
+    }
+  });
+
+for (const kind of Object.keys(KINDS) as Kind[])
+  test(`arena: mode, rounds, a refused start and a bot, as the hints say (${kind})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A, list = page.locator('#titleList');
+    const press = async (what: string) => {
+      const hint = (await hintsOf(page)).find((h) => h.what === what);
+      expect(hint, `a hint for "${what}"`).toBeDefined();
+      await quick(page, 0, number(hint!.labels.at(-1)!));
+      await frames(page, 2);
+    };
+    const to = async (text: string) => { for (let n = 0; n < 20 && !(await list.locator('.cur', { hasText: text }).count()); n++) await quick(page, 0, DOWN); await expect(list.locator('.cur')).toContainText(text); };
+    await open(page, '/?seed=5', 1, [kind]);
+    await join0(page, confirm);
+    await to('Arena');
+    await press('Change');
+    await expect(list.locator('.modes .on')).toHaveText('Arena');
+    await to('Rounds');
+    const rounds = await list.locator('.cur').textContent();
+    // Left and right stay with the own character
+    const own = page.locator('#slots .slot').first().locator('strong'), who = await own.textContent();
+    await press('Character');
+    await expect(own).not.toHaveText(who!);
+    await expect(list.locator('.cur')).toHaveText(rounds!);
+    await press('Change');
+    await expect(list.locator('.cur')).not.toHaveText(rounds!);
+    complete(await tour(page, [DOWN]), 'title for the arena', 9, CARD);
+    // Alone it does not start, neither from the menu nor with the start button
+    await to('Play on this screen');
+    await press('Select');
+    await mode(page).toBe('title');
+    await expect(page.locator('#titleNote')).toHaveClass(/urgent/);
+    await expect(page.locator('#titleNote')).toContainText('at least two');
+    // The cursor is at the button that helps, start leads back from there and is refused as well
+    await expect(page.locator('#slots .add.cur')).toHaveCount(1);
+    await quick(page, 0, START); await expect(list.locator('.cur')).toHaveText('Play on this screen');
+    await quick(page, 0, START); await expect(page.locator('#slots .add.cur')).toHaveCount(1);
+    await mode(page).toBe('title');
+    await press('Add a bot');
+    await expect(page.locator('#titleNote')).not.toHaveClass(/urgent/);
+    await press('Back to you');
+    await press('Select');
+    await mode(page).toBe('game');
+    await expect(page.locator('#hold')).toContainText('Round 1 of');
+    // The menu holds the countdown
+    await quick(page, 0, START);
+    await mode(page).toBe('pause');
+    await page.waitForTimeout(3500);
+    expect(await page.evaluate(() => (window as any).__ROTBOX__.sim.arena.t)).toBe(0);
+    await press('Resume');
+    await expect.poll(() => page.evaluate(() => (window as any).__ROTBOX__.sim.arena.t), { timeout: 20_000 }).toBeGreaterThan(0);
+  });
+
+for (const kind of Object.keys(KINDS) as Kind[])
+  test(`at the bots every hint does what it says, and back never removes anybody (${kind})`, async ({ page }) => {
+    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A, back = kind === 'nintendo' ? A : B;
+    const bots = page.locator('#slots .slot.bot'), people = page.locator('#slots .slot.on:not(.bot)'), card = page.locator('#slots .slot.bot.cur');
+    const press = async (what: string) => {
+      const hint = (await hintsOf(page)).find((h) => h.what === what);
+      expect(hint, `a hint for "${what}"`).toBeDefined();
+      await quick(page, 0, number(hint!.labels.at(-1)!));
+      await frames(page, 2);
+    };
+    await open(page, '/?seed=5', 2, [kind, kind]);
+    await join0(page, confirm);
+    await press('Bots');
+    await press('Add a bot');
+    await expect(card).toHaveCount(1);
+    // The card and the line below name the same buttons
+    const caps = await card.locator('small kbd').evaluateAll((all) => all.map((k) => k.getAttribute('aria-label') ?? k.textContent!));
+    const below = (await hintsOf(page)).filter((h) => ['Character', 'Skill', 'Remove bot'].includes(h.what)).flatMap((h) => h.labels);
+    expect(caps).toEqual(below);
+    const who = card.locator('strong'), before = await who.textContent();
+    await press('Character'); await expect(who).not.toHaveText(before!);
+    await press('Skill'); await expect(card.locator('.skills .on')).toHaveText('hard');
+    // The own name, without leaving the bot
+    await press('Your name');
+    await expect(page.locator(osk(0))).toBeVisible();
+    await quick(page, 0, back);
+    await expect(page.locator(osk(0))).toHaveCount(0);
+    await expect(card).toHaveCount(1);
+    // Explains what the bot has
+    await press('Info');
+    await expect(card.locator('.look')).toHaveCount(1);
+    await quick(page, 0, back);
+    await expect(card).toHaveCount(1);
+    // Back, also twice in a row: to the menu, everybody stays
+    await quick(page, 0, back); await quick(page, 0, back);
+    await expect(page.locator('#titleList .cur')).toHaveText('Play on this screen');
+    await expect(bots).toHaveCount(1); await expect(people).toHaveCount(1);
+
+    // Somebody else takes the cursor away in the moment in which back is pressed
+    await quick(page, 1, confirm);
+    await expect(people).toHaveCount(2);
+    await quick(page, 0, UP); await quick(page, 0, UP);
+    await expect(card).toHaveCount(1);
+    await quick(page, 1, DOWN); await quick(page, 0, back);
+    await expect(people).toHaveCount(2); await expect(bots).toHaveCount(1);
+    // Whoever is not at the bots sees that up and down lead away from there, and has their own card
+    const own = page.locator('#slots .slot').first().locator('strong'), mine = await own.textContent();
+    await expect.poll(async () => (await hintsOf(page)).map((h) => h.what)).toContain('Menu');
+    await press('Character'); await expect(own).not.toHaveText(mine!);
+
+    await quick(page, 0, UP);
+    await expect(card).toHaveCount(1);
+    await press('Remove bot');
+    await expect(bots).toHaveCount(0); await expect(people).toHaveCount(2);
+    await press('Back to you');
+    await expect.poll(async () => (await hintsOf(page)).map((h) => h.what), { timeout: 15_000 }).toContain('leave');
+    await press('leave');
+    await expect(people).toHaveCount(1);
+  });
+
+for (const kind of Object.keys(KINDS) as Kind[])
+  test(`shop: the button for reroll works on every page and from every line, or says why not (${kind})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A, back = kind === 'nintendo' ? A : B;
+    await open(page, '/?seed=5', 1, [kind]);
+    await quick(page, 0, confirm);
+    await play(page);
+    await openShop(page);
+    const reroll = page.locator('.foot .btn').first(), me = () => page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; return { rerolls: p.rerolls as number, money: p.money as number }; });
+    const label = (at: string) => page.locator(at).evaluate((e) => e.getAttribute('aria-label') ?? e.textContent!);
+    const button = number(await label('.foot .btn:first-child kbd'));
+    const next = number(await label('.col nav kbd:last-child'));
+    for (const turn of [0, 1, 2]) {
+      // Every offer, on the other pages the first line and one below, and everywhere reroll and ready. Up from the first line leads to ready.
+      const ways = [...(turn ? [[], [DOWN]] : [[UP], [], [DOWN]]), turn ? [UP] : [UP, UP], turn ? [UP, LEFT] : [UP, UP, LEFT]];
+      for (const [row, way] of ways.entries()) {
+        await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.phase = 'wave'; });
+        await mode(page).toBe('game');
+        await page.evaluate(() => { (window as any).__ROTBOX__.sim.wave++; });
+        await openShop(page);
+        for (let i = 0; i < turn; i++) await quick(page, 0, next);
+        for (const b of way) await quick(page, 0, b);
+        // Also with the second place of a weapon selected
+        if (await page.locator('.cur .places').count()) await quick(page, 0, RIGHT);
+        const before = (await me()).rerolls;
+        await quick(page, 0, button);
+        expect.soft((await me()).rerolls, `page ${turn}, line ${row}`).toBe(before + 1);
+        if (turn) await expect(page.locator('.col nav .on')).toHaveText('Offers');
+      }
+    }
+    // Too poor: nothing is bought, and it says why. The hint for buying is gone.
+    await openShop(page, 2);
+    await expect(page.locator('.change')).toContainText('Not enough coins');
+    await expect(page.locator('.change kbd')).toHaveCount(0);
+    await quick(page, 0, button);
+    await expect(reroll).toContainText('Not enough coins');
+    await expect(reroll).toContainText('Reroll');
+    await quick(page, 0, confirm);
+    await expect(page.locator('.row.cur strong')).toHaveText('Not enough coins');
+    expect((await me()).money).toBe(2);
+    // The hint for buying buys
+    await openShop(page);
+    await quick(page, 0, number(await label('.change kbd')));
+    expect((await me()).money).toBeLessThan(500);
+    // Whoever is ready cannot reroll, so there is no hint either. Here two play, otherwise the wave would start.
+    await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.startIfReady = () => {}; });
+    await quick(page, 0, back); await quick(page, 0, confirm);
+    await expect(page.locator('.col.ready')).toHaveCount(1);
+    await expect(page.locator('.foot kbd')).toHaveCount(0);
+    for (const h of await hintsOf(page)) for (const l of h.labels.filter((x) => number(x) >= 0 && h.what !== 'Menu')) {
+      const before = await lookOf(page);
+      await quick(page, 0, number(l));
+      expect.soft(await lookOf(page), `ready: ${l} "${h.what}"`).not.toBe(before);
+      if (h.what === 'Info') await quick(page, 0, number(l));
+    }
+  });
+
+test('two at one screen: the shop belongs to each, explanations stay inside of the own column', async ({ page }) => {
+  await open(page, '/?seed=5', 2);
+  await join(page, 2);
+  await play(page);
+  await openShop(page);
+  for (const pad of [0, 1]) await press(page, pad, R3);
+  const box = page.locator('.info:not(#info)');
+  await expect(box).toHaveCount(2);
+  for (const i of [0, 1]) {
+    const c = (await page.locator('.col').nth(i).boundingBox())!, b = (await box.nth(i).boundingBox())!;
+    expect(b.x >= c.x - 1 && b.x + b.width <= c.x + c.width + 1).toBe(true);
+  }
+  await press(page, 0, B);
+  await expect(box).toHaveCount(1);
+});

@@ -72,7 +72,7 @@ test('only the keyboard: up to the bots, change one, back to the own card, remov
   await tap(page, 'Space');
   // The cursor is on the new bot, left and right are for it now
   await expect(bots(page).first()).toHaveClass(/cur/);
-  await expect(bots(page).first().locator('small')).toHaveText(/^\s*characterSpace skillQ remove$/);
+  await expect(bots(page).first().locator('small')).toHaveText(/^\s*characterSpace skillE remove$/);
   await expect(cards(page).first().locator('small')).toHaveText(/back to you$/);
   await tap(page, 'ArrowRight', 'Enter');
   await shown(page).toEqual(['Bulldozer hard']);
@@ -87,7 +87,10 @@ test('only the keyboard: up to the bots, change one, back to the own card, remov
   await expect(cards(page).first().locator('strong')).toHaveText('Acrobat');
   await shown(page).toEqual(['Bulldozer hard', 'Acrobat easy']);
 
-  await tap(page, 'ArrowUp', 'ArrowUp', 'KeyQ'); // removes the bot, does not leave
+  await tap(page, 'ArrowUp', 'KeyQ', 'KeyQ'); // back to the own card, also when pressed twice
+  await expect(page.locator('#titleList .cur')).toHaveText('Play on this screen');
+  await expect(cards(page).first()).toHaveClass(/on/);
+  await tap(page, 'ArrowUp', 'ArrowUp', 'KeyE');
   await shown(page).toEqual(['Bulldozer hard']);
   await expect(cards(page).first()).toHaveClass(/on/);
   await tap(page, 'ArrowDown', 'Enter');
@@ -118,10 +121,11 @@ test('only controllers: change a bot while the other one changes their own chara
   await press(page, 0, LEFT);
   await shown(page).toEqual(['Bulldozer hard', 'All-Rounder hard']);
   await shot(page, 'bots-pads');
+  await page.waitForTimeout(2500);
   await press(page, 1, 1); // leaves, the bots stay
   await expect(cards(page).last()).toContainText('Free');
   await expect(bots(page)).toHaveCount(2);
-  await press(page, 0, 1); // the same button takes a bot away here
+  await press(page, 0, 3);
   await expect(bots(page)).toHaveCount(1);
 
   for (let i = 0; i < 10 && !(await page.locator('#titleList [data-i="0"].cur').count()); i++) await press(page, 0, DOWN);

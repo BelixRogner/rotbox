@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORFEIT_SECONDS, Room, type Link } from '../../server/room';
+import { COUNTDOWN_SECONDS, FORFEIT_SECONDS, PAUSE_SECONDS, Room, type Link } from '../../server/room';
 import { DEFAULT_SETTINGS, decodeSnapshot, encodeInput, readSettings, type Snapshot } from '../../src/net/protocol';
 import { arenaStep, forfeit, isDecided, isExtra, leaders, ringRadius, sideOf, standing } from '../../src/sim/arena';
 import { Bots } from '../../src/sim/bot';
@@ -464,6 +464,38 @@ describe('Arena online', () => {
     room.message(m, { t: 'ready', pid: 0, on: true }); room.message(n, { t: 'ready', pid: 1, on: true });
     tick(room, 1, ...present);
     expect([room.sim!.wave, b.last!.pause?.countdown]).toEqual([2, 3]);
+  });
+
+  it('a pause holds the countdown, the clock and the ring, and after a minute somebody else can end it', () => {
+    const { room, m } = host(), b = new Fake(), n = room.join(b, 'b', 1, ['ninja']) as typeof m, present = [{ m, seq: { n: 0 } }, { m: n, seq: { n: 0 } }];
+    room.message(m, { t: 'start' });
+    const s = room.sim!, still = () => [s.arena!.t, s.time, s.players.map((p) => p.hp)];
+    // In the countdown of the round
+    tick(room, 1, ...present);
+    room.message(m, { t: 'pause', pid: 0, on: true });
+    tick(room, 10, ...present);
+    expect([s.arena!.t, b.last!.pause]).toEqual([0, { by: 0, countdown: 0, wait: PAUSE_SECONDS - 10 }]);
+    room.message(m, { t: 'pause', pid: 0, on: false });
+    tick(room, 3.2, ...present);
+    expect(b.last!.pause).toBeNull();
+    // While the ring closes, with somebody outside of it
+    s.arena!.t = ARENA.ring.calm + 35;
+    Object.assign(s.players[0]!, { x: 100, y: 100, invuln: 0 }); Object.assign(s.arena!, { x: 1500, y: 900 });
+    tick(room, 1, ...present);
+    expect(s.players[0]!.hp).toBeLessThan(s.players[0]!.stats.maxHp);
+    room.message(m, { t: 'pause', pid: 0, on: true });
+    const before = still();
+    tick(room, PAUSE_SECONDS - 1, ...present);
+    room.message(n, { t: 'continue', pid: 1 });
+    tick(room, 0.5, ...present);
+    expect(b.last!.pause).toMatchObject({ by: 0, countdown: 0 });
+    tick(room, 1, ...present);
+    room.message(n, { t: 'continue', pid: 1 });
+    tick(room, COUNTDOWN_SECONDS - 0.2, ...present);
+    expect([b.last!.pause?.countdown, still()]).toEqual([1, before]);
+    tick(room, 1, ...present);
+    expect(b.last!.pause).toBeNull();
+    expect([s.arena!.t > (before[0] as number), s.players.every((p) => p.alive)]).toEqual([true, true]);
   });
 
   it('whoever loses the connection is out after a moment without a bot, and plays the next round after coming back', () => {

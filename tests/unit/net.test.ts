@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COUNTDOWN_SECONDS, Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
+import { COUNTDOWN_SECONDS, PAUSE_SECONDS, REPAUSE_SECONDS, Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
 import { NetGame, type SocketHandlers } from '../../src/net/client';
 import {
   DEFAULT_SETTINGS, Writer, cleanName, cleanProfile, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage, type Pause, type Profile,
@@ -106,7 +106,7 @@ describe('Protocol', () => {
     const d = decodeSnapshot(encodeSnapshot(new Writer(), s, { ...info, events: s.events }));
     expect([d.frame, d.ack, d.zn, d.wave, d.remaining]).toEqual([900, 12, s.zn, 1, s.remaining]);
     expect([d.pause, d.asked]).toEqual([null, 7]);
-    const pause = { by: 0, countdown: 3 };
+    const pause = { by: 1, countdown: 3, wait: 42 };
     expect(decodeSnapshot(encodeSnapshot(new Writer(), s, { ...info, pause, events: [] })).pause).toEqual(pause);
     for (let i = 0; i < s.zn; i++) { expect(d.zx[i]).toBeCloseTo(s.zx[i]!, 1); expect(d.zflags[i]! & 7).toBe(s.ztype[i]); }
     expect(d.players[0]!.x).toBeCloseTo(s.players[0]!.x, 3);
@@ -493,7 +493,7 @@ describe('Online pause', () => {
       ...[s.zx, s.zy, s.zpx, s.zpy, s.zrot, s.zrise, s.zflash].map((a) => z(a, s.zn)), ...[s.bx, s.by, s.bpx, s.bpy].map((a) => z(a, s.bn)),
       s.players.map((p) => [p.x, p.y, p.px, p.py, p.face, p.hp, p.roll, p.swing, p.windup, p.reload, p.ammo])]);
   };
-  const by = (pid: number, countdown = 0): Pause => ({ by: pid, countdown });
+  const by = (pid: number, countdown = 0, more = {}) => expect.objectContaining({ by: pid, countdown, ...more });
 
   it.each([[120, 60], [50, 30], [160, 0]])('stops the world for everybody, and only whoever paused continues after 3, 2, 1 (ping %i, jitter %i)', (ping, jitter) => {
     const w = new World(ping, jitter), walk = (c: Client) => [{ mx: Math.sin(c.w.ms / 300), my: Math.cos(c.w.ms / 470), buttons: 1 }];
@@ -769,5 +769,119 @@ describe('Online pause', () => {
     a.net.setMenu(0); w.run(0.5);
     a.net.leave(); w.run(0.3); // leaving works from inside the menu
     expect(w.room.dead).toBe(true);
+  });
+
+  /** Somebody opens their menu and walks away until the others may continue */
+  const forgotten = (w: World, c: Client) => { c.net.setMenu(c.net.own[0]!); w.run(PAUSE_SECONDS + 0.5); };
+  const goOn = (c: Client, pid = c.net.own[0]!) => c.net.send({ t: 'continue', pid });
+
+  it('after a minute anybody else can continue, not before, and the owner hears who it was', () => {
+    const w = new World(60), [a, b, c] = start(w, still, still, still) as [Client, Client, Client], s = w.room.sim!;
+    a.net.setMenu(0); w.run(0.5);
+    const time = s.time;
+    expect(b.net.pause).toEqual(by(0, 0, { wait: PAUSE_SECONDS }));
+    w.run(PAUSE_SECONDS - 5);
+    expect([a, b, c].map((x) => x.net.pause)).toEqual([by(0, 0, { wait: 5 }), by(0, 0, { wait: 5 }), by(0, 0, { wait: 5 })]);
+    goOn(b); w.run(2);
+    expect([b.net.pause, a.log.includes('continued 1')]).toEqual([by(0), false]);
+    w.run(4);
+    expect([b.net.pause, s.time]).toEqual([by(0, 0, { wait: 0 }), time]);
+    goOn(a); goOn(b, 0); goOn(b, 2); goOn(b, 7); w.run(0.5); // the owner has a menu to close, and nobody speaks for others
+    expect(b.net.pause).toEqual(by(0));
+    goOn(b); goOn(c); w.run(0.5); // two at once are one
+    for (const x of [a, b, c]) expect(x.net.pause).toEqual(by(0, 3, { wait: 0 }));
+    expect([a, b, c].map((x) => x.log.filter((l) => l.startsWith('continued')))).toEqual([['continued 1'], [], []]);
+    a.net.setMenu(null); w.run(COUNTDOWN_SECONDS + 0.5);
+    expect([a.net.pause, b.net.pause, a.net.menuOver]).toEqual([null, null, false]);
+    expect(s.time).toBeGreaterThan(time);
+  });
+
+  it('whoever was overruled cannot pause again by accident, later it is a new pause with a full minute', () => {
+    const w = new World(60), [a, b] = start(w, still, still) as [Client, Client], s = w.room.sim!;
+    forgotten(w, a);
+    goOn(b); w.run(0.5);
+    const time = s.time;
+    a.net.setMenu(null); w.run(0.2); a.net.setMenu(0); // closed and opened again during the countdown
+    w.run(COUNTDOWN_SECONDS + 0.5);
+    expect([b.net.pause, a.net.menuOver]).toEqual([null, true]);
+    expect(s.time).toBeGreaterThan(time);
+    a.net.setMenu(null); w.run(1); a.net.setMenu(0); w.run(0.5); // and right after it
+    expect([b.net.pause, a.net.menuOver]).toEqual([null, true]);
+    b.net.setMenu(1); w.run(0.5); // everybody else may
+    expect(a.net.pause).toEqual(by(1, 0, { wait: PAUSE_SECONDS }));
+    b.net.setMenu(null); a.net.setMenu(null); w.run(COUNTDOWN_SECONDS + REPAUSE_SECONDS);
+    a.net.setMenu(0); w.run(0.5);
+    expect([b.net.pause, a.net.menuOver]).toEqual([by(0, 0, { wait: PAUSE_SECONDS }), false]);
+    goOn(b); w.run(1);
+    expect(b.net.pause).toEqual(by(0));
+  });
+
+  it('closing and opening again starts a new minute, a short interruption or another player of the same screen does not', () => {
+    const w = new World(60), a = w.client((c) => c.net.own.map(() => idle)), b = w.client();
+    a.net.create(2); w.run(0.4); b.net.join('TEST', 1); w.run(0.4);
+    a.net.send({ t: 'start' }); w.run(1); w.room.sim!.god = true;
+    const wait = () => b.net.pause!.wait;
+    a.net.setMenu(0); w.run(30);
+    expect(wait()).toBeLessThan(32);
+    a.net.setMenu(1); w.run(0.5);
+    expect(b.net.pause).toEqual(by(1));
+    expect(wait()).toBeLessThan(32);
+    a.cut(); w.run(3);
+    expect(b.net.pause).toEqual(by(1));
+    expect(wait()).toBeLessThan(32);
+    a.net.setMenu(null); w.run(1); a.net.setMenu(1); w.run(0.5);
+    expect(wait()).toBe(PAUSE_SECONDS);
+  });
+
+  it('somebody at the same screen can continue as well', () => {
+    const w = new World(60), a = w.client();
+    a.net.create(2); w.run(0.4); a.net.send({ t: 'start' }); w.run(1); w.room.sim!.god = true;
+    forgotten(w, a);
+    goOn(a, 0); w.run(0.3);
+    expect(a.net.pause).toEqual(by(0));
+    goOn(a, 1); w.run(0.3);
+    expect([a.net.pause, a.log.at(-1)]).toEqual([by(0, 3), 'continued 1']);
+  });
+
+  it('a lost connection does not undo it, whoever comes back is told', () => {
+    const w = new World(60), [a, b] = start(w, still, still) as [Client, Client], s = w.room.sim!;
+    forgotten(w, a);
+    a.online = false; a.cut(false, false); // the server has not noticed yet
+    goOn(b); w.run(0.5);
+    expect([b.net.pause, a.log.includes('continued 1')]).toEqual([by(0, 3), false]);
+    const time = s.time;
+    a.online = true; w.run(COUNTDOWN_SECONDS + 1); // the menu is still open there
+    expect([a.log.filter((l) => l.startsWith('continued')), a.net.pause, b.net.pause, a.net.menuOver]).toEqual([['continued 1'], null, null, true]);
+    expect(s.time).toBeGreaterThan(time);
+  });
+
+  it('bots never continue, a latecomer can', () => {
+    const w = new World(60), a = w.client();
+    a.net.create(1); w.run(0.4);
+    a.net.send({ t: 'settings', settings: { ...a.net.settings, bots: 2 } }); w.run(0.3);
+    a.net.send({ t: 'start' }); w.run(1); w.room.sim!.god = true;
+    const time = () => w.room.sim!.time;
+    a.net.setMenu(0); w.run(0.5);
+    const before = time();
+    w.run(PAUSE_SECONDS * 2);
+    goOn(a, 1); w.run(0.5); // nobody can speak for them either
+    expect([a.net.pause, time()]).toEqual([by(0, 0, { wait: 0 }), before]);
+    const c = w.client(); c.net.join('TEST', 1); w.run(0.5);
+    expect(c.net.pause).toEqual(by(0, 0, { wait: 0 }));
+    goOn(c); w.run(COUNTDOWN_SECONDS + 0.5);
+    expect([a.net.pause, c.net.pause]).toEqual([null, null]);
+    expect(time()).toBeGreaterThan(before);
+  });
+
+  it('the shop goes on as well, with the time it had left', () => {
+    const w = new World(40), [a, b] = start(w, still, still) as [Client, Client], s = w.room.sim!;
+    (s as unknown as { openShop(): void }).openShop(); w.run(2);
+    a.net.setMenu(0); w.run(0.5);
+    const left = b.net.shopLeft;
+    w.run(PAUSE_SECONDS);
+    expect([s.phase, b.net.shopLeft]).toEqual(['shop', left]);
+    goOn(b); w.run(COUNTDOWN_SECONDS + 1.5);
+    expect([s.phase, b.net.pause]).toEqual(['shop', null]);
+    expect(b.net.shopLeft).toBeLessThan(left);
   });
 });

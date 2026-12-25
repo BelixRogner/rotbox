@@ -1,3 +1,4 @@
+import { effect } from '../../voices';
 import { FEEDS, STORM, weapon } from '../../sim/content';
 import { reloadOf } from '../../sim/sim';
 import { stormAngle } from '../../sim/kits/gunner';
@@ -97,10 +98,12 @@ export const gunner: Look = {
   },
   sounds: {
     // The cylinders spin up, then it lets loose
-    storm(s) {
-      for (let i = 0; i < 9; i++) s.burst(0.03, 0.3, 'bandpass', 1400 + i * 260, 900 + i * 200, 4, i * (0.05 - i * 0.003));
-      s.tone('sawtooth', 110, 520, 0.4, 0.2); s.tone('square', 220, 660, 0.3, 0.08, 0.1);
-      s.burst(0.5, 0.45, 'lowpass', 3000, 200, 1, 0.32); s.tone('sine', 140, 40, 0.4, 0.5, 0.32);
-    },
+    storm: effect('special', 1.1, (s) => {
+      for (let i = 0; i < 10; i++) s.click(1100 + i * 130, 0.25 + i * 0.03, i * (0.052 - i * 0.0026));
+      s.tone('sawtooth', 90, 290, 0.38, 0.1, 0, { attack: 0.2 });
+      s.crack(0.5, 1800, 0.32);
+      s.driven(3.5, 0.9, (d) => { d.burst(0.2, 1, 'lowpass', 3200, 200, 0.8, 0.32); d.thump(165, 62, 0.24, 1.1, 0.32); });
+      s.burst(0.6, 0.12, 'lowpass', 900, 200, 0.7, 0.36, 0.04);
+    }, { room: 'far', trim: 1 }),
   },
 };

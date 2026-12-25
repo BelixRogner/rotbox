@@ -128,7 +128,8 @@ async function walk(page: Page, key = 'ArrowDown', steps = 3): Promise<void> {
 }
 const seen = (page: Page) => () => walk(page);
 
-test('title, code, connecting, settings, graphics and keys', async ({ page }) => {
+test('title, code, connecting, settings, graphics, sound and keys', async ({ page }) => {
+  test.setTimeout(120_000);
   await page.routeWebSocket('**/ws', () => {}); // never answers
   await open(page);
   await everySize(page, 'title', seen(page));
@@ -149,6 +150,9 @@ test('title, code, connecting, settings, graphics and keys', async ({ page }) =>
   await entry(page, 'settingsList', 'Graphics').click();
   await everySize(page, 'graphics', seen(page));
   await entry(page, 'graphicsList', 'Back').click();
+  await entry(page, 'settingsList', 'Sound').click();
+  await everySize(page, 'sound', seen(page));
+  await entry(page, 'soundList', 'Back').click();
   await entry(page, 'settingsList', 'Change keys').click();
   await everySize(page, 'controls', () => walk(page, 'ArrowDown', 14));
   await page.locator('#controlsList button').nth(2).click();
@@ -182,6 +186,22 @@ test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.arena.rounds = 1; s.finish(); });
   await mode(page).toBe('over');
   await everySize(page, 'arena-over', seen(page));
+});
+
+test('the controller test, with none, one and four of them, and while teaching', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { (window as any).pads[1].id = 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)'; (window as any).pads[2].id = 'Joy-Con (R) (STANDARD GAMEPAD Vendor: 057e Product: 2007)'; });
+  await entry(page, 'titleList', 'Settings').click();
+  await entry(page, 'settingsList', 'Test controllers').click();
+  await mode(page).toBe('pads');
+  await everySize(page, 'pads-none');
+  for (const n of [1, 4]) {
+    await page.evaluate((k) => { (window as any).padCount = k; }, n);
+    await expect(page.locator('.pad-card')).toHaveCount(n);
+    await everySize(page, `pads-${n}`);
+  }
+  await page.locator('.pad-card [data-do=teach]').nth(1).click();
+  await everySize(page, 'pads-teaching');
 });
 
 test('all sections of the catalogue', async ({ page }) => {
@@ -259,6 +279,8 @@ test('online lobby, an online pause and messages', async ({ page, browser }) => 
   await tap(page, 'Escape');
   await expect(guest.locator('#hold')).toBeVisible();
   await everySize(guest, 'hold');
+  await expect(guest.locator('#hold button')).toBeVisible({ timeout: 75_000 });
+  await everySize(guest, 'hold-over');
   await tap(guest, 'Escape');
   await everySize(guest, 'pause-online', seen(guest));
   await guest.context().close();

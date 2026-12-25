@@ -1,3 +1,5 @@
+import { vary } from '../../synth';
+import { effect } from '../../voices';
 import { TILE, wallSpot } from '../../sim/map';
 import { UNITS, unit, ZONES, type ZoneDef } from '../../sim/content';
 import { plan } from '../../sim/kits/builder';
@@ -149,10 +151,11 @@ export const builder: Look = {
   },
   brokenSounds: {
     // A heap of bricks coming down
-    wall(s) {
-      s.burst(0.55, 0.55, 'lowpass', 1500, 70); s.tone('triangle', 130, 34, 0.35, 0.4);
-      for (let i = 0; i < 5; i++) s.burst(0.05, 0.22, 'bandpass', 900 - i * 90, 400, 3, 0.07 + i * 0.065);
-    },
+    wall: effect('special', 1.1, (s) => {
+      s.driven(2.5, 0.85, (d) => { d.burst(0.4, 0.9, 'lowpass', 1500, 110, 0.8); d.thump(135, 52, 0.3, 0.9); });
+      for (let i = 0; i < 7; i++) s.knock([260 - i * 12, 610, 1250], 0.08, 0.5 - i * 0.05, 0.05 + i * 0.085 * vary(0.2));
+      s.grains(12, 0.8, 0.14, 500, 2200, 0.1);
+    }, { room: 'near', gate: 60, trim: -2 }),
   },
   zones: { spikes },
   abilities: {
@@ -167,11 +170,25 @@ export const builder: Look = {
       for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; r.emit({ x: e.x + Math.cos(a) * 25, y: e.y + Math.sin(a) * 25, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.22, size: 0.45, tint: 0xdfe6f0, glow: true }); }
     },
   },
+  weaponSounds: {
+    // A carpenter's hammer: a short bright tock on something soft
+    hammer: {
+      swing: effect('swing', 0.2, (s) => s.burst(0.19, 0.5, 'bandpass', 380, 1250, 1.6, 0, 0.07)),
+      strike: effect('strike', 0.28, (s) => {
+        s.knock([690, 1480, 2350], 0.06, 0.5); s.ring(1320, 0.14, 0.09);
+        s.driven(2.2, 0.75, (d) => { d.thump(200, 74, 0.13, 1); d.burst(0.05, 0.5, 'lowpass', 1600, 260, 0.8); });
+        s.squelch(0.14, 0.35, 720, 0.025);
+      }, { room: 'near' }),
+    },
+  },
   sounds: {
     // A heavy stone set down
-    wall(s) { s.tone('sine', 150, 46, 0.12, 0.42); s.burst(0.09, 0.34, 'lowpass', 1300, 180); },
-    // A spring snapping and teeth of metal
-    trap(s) { s.tone('square', 190, 950, 0.07, 0.14); s.burst(0.07, 0.34, 'highpass', 2600, 5200, 2, 0.06); s.tone('triangle', 2100, 1700, 0.2, 0.12, 0.08); s.tone('triangle', 3150, 2900, 0.14, 0.07, 0.1); },
+    wall: effect('skill', 0.34, (s) => { s.thump(160, 68, 0.16, 0.9); s.knock([240, 580, 1200], 0.09, 0.6); s.burst(0.2, 0.2, 'bandpass', 900, 500, 0.8, 0.02, 0.02); s.knock([310, 720], 0.05, 0.3, 0.09); }, { trim: -2 }),
+    // A spring is pulled tight, teeth of metal lock
+    trap: effect('skill', 0.55, (s) => {
+      s.tone('triangle', 180, 620, 0.1, 0.3, 0, { attack: 0.01, fm: [2.1, 0.8] }); s.click(1700, 0.8, 0.1); s.crack(0.25, 2400, 0.1);
+      s.ring(980, 0.42, 0.24, 0.1); s.ring(1310, 0.3, 0.12, 0.115); s.thump(170, 90, 0.1, 0.5, 0.1);
+    }),
   },
   // Where the wall goes when the key is let go. Red: something is in the way there.
   every(r, sim, p) {

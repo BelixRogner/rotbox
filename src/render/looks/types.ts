@@ -1,9 +1,12 @@
 import type { AbilityId, UnitKind, WeaponId, ZoneKind } from '../../sim/content';
 import type { GameEvent, Player, Sim } from '../../sim/sim';
 import type { Unit, Zone } from '../../sim/units';
-import type { Sound } from '../../audio';
+import type { Effect } from '../../voices';
 import type { CharacterArt, Ctx } from '../draw';
 import type { PlayerView, Renderer } from '../renderer';
+
+/** shot: ranged weapons. swing: through the air. strike: on top of it when somebody is hit. */
+export interface WeaponSound { shot?: Effect; swing?: Effect; strike?: Effect }
 
 /** How a character and everything that came with it looks and sounds. Each has its own file next to this one. */
 export interface Look {
@@ -15,7 +18,7 @@ export interface Look {
   units?: Partial<Record<UnitKind, (r: Renderer, u: Unit, x: number, y: number, sim: Sim) => void>>;
   /** Instead of the usual dust when a unit of this kind is gone */
   broken?: Partial<Record<UnitKind, (r: Renderer, e: { x: number; y: number }) => void>>;
-  brokenSounds?: Partial<Record<UnitKind, (s: Sound) => void>>;
+  brokenSounds?: Partial<Record<UnitKind, Effect>>;
   /** Instead of the usual drawing of something on the ground, every frame */
   zones?: Partial<Record<ZoneKind, (r: Renderer, z: Zone, sim: Sim) => void>>;
   /** A shield of this character took a hit, how: see the block event */
@@ -23,10 +26,10 @@ export interface Look {
   /** Effects at the moment an ability is used */
   /** strength: that of the event, above 0 also marks a second press that did something of its own (see Kit.recasts) */
   abilities?: Partial<Record<AbilityId, (r: Renderer, e: { x: number; y: number; strength?: number }, p: Player) => void>>;
-  sounds?: Partial<Record<AbilityId, (s: Sound, strength: number) => void>>;
+  sounds?: Partial<Record<AbilityId, Effect>>;
   /** Instead of muzzle flash, smoke and shell. a: direction */
   shots?: Partial<Record<WeaponId, (r: Renderer, e: { x: number; y: number; a: number }) => void>>;
-  shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;
+  weaponSounds?: Partial<Record<WeaponId, WeaponSound>>;
   /** How what a weapon or ability shoots looks in the air, instead of a glowing line */
   bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number, k: number) => void>>;
   /** A melee strike arrives: the mark it leaves. marks: up to four places it has hit, hits: how many it were in all, x and y: the player */

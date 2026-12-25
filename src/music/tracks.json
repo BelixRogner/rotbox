@@ -1,0 +1,29 @@
+{
+  "menu": {
+    "title": "Deadly Roulette",
+    "author": "Kevin MacLeod",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600033",
+    "start": 0.5,
+    "length": 92.30768707482993
+  },
+  "wave": {
+    "title": "Cephalopod",
+    "author": "Kevin MacLeod",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200081",
+    "start": 0.5,
+    "length": 147.09678004535147
+  },
+  "boss": {
+    "title": "Obliteration",
+    "author": "Kevin MacLeod",
+    "licence": "CC-BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700042",
+    "start": 0.5,
+    "length": 144
+  }
+}

@@ -150,7 +150,7 @@ test('controllers and the keyboard turn pages for themselves, also while waiting
   await mode(page).toBe('game');
   await openShop(page);
   const on = (i: number) => page.locator('.col').nth(i).locator('nav .on');
-  await expect(page.locator('.col').nth(0).locator('nav kbd')).toHaveText('Back');
+  await expect(page.locator('.col').nth(0).locator('nav kbd')).toHaveText(['LB', 'RB']);
   await expect(page.locator('.col').nth(1).locator('nav kbd')).toHaveText('Tab');
   await press(page, 0, 8);
   await expect(on(0)).toHaveText('My stats');

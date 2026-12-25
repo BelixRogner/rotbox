@@ -1,3 +1,4 @@
+import { effect } from '../../voices';
 import { RAISE, RISEN, SOULS, UNITS, ghost, raiseReach, raiseWindow, wraithSeconds } from '../../sim/content';
 import { rising } from '../../sim/corpses';
 import { TICK, abilityWait, type Player, type Sim } from '../../sim/sim';
@@ -207,18 +208,29 @@ export const necromancer: Look = {
   },
   sounds: {
     // A deep groan from the ground, bones rattling, a cold chord above
-    raise: (s) => {
-      s.tone('sawtooth', 48, 92, 0.7, 0.3); s.burst(0.6, 0.35, 'lowpass', 180, 700, 1.4);
-      for (let i = 0; i < 9; i++) { s.burst(0.035, 0.26, 'bandpass', 1500 + (i % 4) * 420, 900, 6, 0.12 + i * 0.055); s.tone('square', 420 + (i % 3) * 130, 300, 0.025, 0.05, 0.12 + i * 0.055); }
-      for (const f of [220, 262, 330]) s.tone('triangle', f, f * 1.03, 0.8, 0.09, 0.1);
-    },
-    wraith: (s) => { s.burst(0.7, 0.3, 'bandpass', 300, 1800, 4); s.tone('sine', 660, 196, 0.6, 0.18); s.tone('sine', 668, 204, 0.6, 0.14, 0.04); },
+    raise: effect('special', 1.35, (s) => {
+      s.driven(2.5, 0.7, (d) => d.growl(58, 92, 1, 0.8, [290, 640, 1200], 0, 0.3));
+      s.grains(14, 0.75, 0.4, 750, 2300, 0.14, 8, 0.035); s.burst(0.7, 0.35, 'lowpass', 220, 600, 1, 0, 0.3);
+      for (const f of [220, 261.6, 329.6]) s.tone('sine', f, f * 1.02, 1.1, 0.09, 0.12, { attack: 0.25, fm: [2.01, 0.6] });
+    }, { room: 'far', trim: -1, variants: 2 }),
+    wraith: effect('skill', 1, (s) => {
+      s.burst(0.85, 0.5, 'bandpass', 350, 1300, 3.5, 0, 0.3); s.burst(0.6, 0.25, 'bandpass', 1500, 600, 4, 0.15, 0.15);
+      for (const f of [587, 594]) s.tone('sine', f, f / 3, 0.85, 0.16, 0, { attack: 0.08, fm: [1.41, 0.35] });
+    }, { room: 'far' }),
   },
   shots: { wand: (r, e) => flash(r, e, 0.8), skullstaff: (r, e) => flash(r, e, 1.3), soulstorm: (r, e) => flash(r, e, 1.6) },
-  shotSounds: {
-    wand: (s) => { s.tone('sine', 780, 320, 0.12, 0.16); s.burst(0.08, 0.1, 'bandpass', 2800, 900, 2); },
-    skullstaff: (s) => { s.tone('sine', 340, 90, 0.26, 0.34); s.tone('triangle', 510, 170, 0.18, 0.14); s.burst(0.18, 0.2, 'bandpass', 900, 250, 1.5); },
-    soulstorm: (s) => { s.tone('sine', 520, 900, 0.2, 0.12); s.tone('sine', 527, 610, 0.24, 0.1); s.burst(0.22, 0.16, 'bandpass', 700, 2600, 2.5); },
+  weaponSounds: {
+    // Glassy and hollow, a small push behind it
+    wand: { shot: effect('gun', 0.34, (s) => { s.tone('sine', 640, 330, 0.24, 0.5, 0, { drop: 0.1, fm: [2.76, 1.3] }); s.thump(220, 100, 0.08, 0.4); s.burst(0.16, 0.2, 'bandpass', 2300, 800, 1.8, 0, 0.012); }, { trim: -4 }) },
+    skullstaff: { shot: effect('gun', 0.6, (s) => {
+      s.driven(2.2, 0.8, (d) => { d.tone('sine', 300, 98, 0.42, 0.8, 0, { drop: 0.16, fm: [1.41, 1.6] }); d.thump(190, 72, 0.2, 0.7); });
+      s.grains(4, 0.12, 0.25, 800, 2000, 0.01, 7, 0.035); s.burst(0.4, 0.2, 'bandpass', 850, 300, 2, 0.02, 0.04);
+    }, { room: 'near' }) },
+    // Four souls at once, none quite in tune with the others
+    soulstorm: { shot: effect('gun', 0.65, (s) => {
+      for (let i = 0; i < 4; i++) s.tone('sine', 370 + i * 97, 520 + i * 61, 0.45, 0.18, i * 0.022, { attack: 0.03, fm: [1.41, 0.9] });
+      s.burst(0.5, 0.35, 'bandpass', 600, 1900, 2.2, 0, 0.09); s.thump(170, 82, 0.13, 0.5);
+    }, { room: 'near', trim: -1, gate: 28 }) },
   },
   bullets: {
     wand: (r, x, y, a) => bolt(r, x, y, a, 0.8),

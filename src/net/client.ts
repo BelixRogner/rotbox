@@ -7,7 +7,7 @@ import type { CharacterId } from '../sim/content';
 import { Sim, TICK, angleDiff, type GameEvent, type PlayerInput } from '../sim/sim';
 import {
   DEFAULT_SETTINGS, decodeSnapshot, encodeInput, quantizeInput,
-  type ClientMessage, type ErrorCode, type FastState, type MatchSettings, type Pause, type Profile, type Seat, type ServerMessage, type Snapshot,
+  type ClientMessage, type ErrorCode, type FastState, type MatchSettings, type NoticeKind, type Pause, type Profile, type Seat, type ServerMessage, type Snapshot,
 } from './protocol';
 
 export interface Socket {
@@ -26,7 +26,7 @@ export interface NetCallbacks {
   seats(): void;
   /** A new run starts or we entered a running one */
   run(sim: Sim, seed: number): void;
-  notice(kind: 'joined' | 'left' | 'dropped' | 'returned', pid: number): void;
+  notice(kind: NoticeKind, pid: number): void;
   status(s: 'connected' | 'reconnecting'): void;
   /** The session is over for us */
   end(code: ErrorCode): void;
@@ -50,7 +50,7 @@ export class NetGame {
   running = false;
   sim: Sim | null = null;
   shopLeft = 0;
-  /** The pause as it is on screen, null while the game runs. by: player id of whoever paused. countdown: 0 while their menu is open, then 3, 2, 1 */
+  /** The pause as it is on screen, null while the game runs. by: player id of whoever paused. countdown: 0 while their menu is open, then 3, 2, 1. wait: seconds until others may continue */
   pause: Pause | null = null;
   /** Round trip time in seconds, smoothed */
   rtt = 0.05;
@@ -205,7 +205,8 @@ export class NetGame {
     this.grow(s.players.length);
     if (this.back) {
       this.back = false;
-      // Our pause is about to end because the connection was gone, but the menu is still open
+      // Our pause is about to end because the connection was gone, but the menu is still open.
+      // If somebody else has continued instead, the server refuses.
       if (this.menu !== null && s.pause?.countdown && this.own.includes(s.pause.by)) this.ask(this.menu, true);
     }
     if (!prev) this.play = s.frame * TICK - this.delay;

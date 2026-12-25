@@ -105,3 +105,30 @@ test('a match online between two people: the host chooses, both see the same, an
   await mode(a, 200_000).toMatch(/shop|over/);
   expect((await wins(a))[1]).toBe(0);
 });
+
+test('four cards, the entries of the arena and the button hints fit, in both languages', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const bots = ['necromancer', 'engineer', 'survivor'].map((char) => ({ char, skill: 'normal' }));
+  for (const [locale, width, height] of [['de-DE', 1280, 720], ['en-US', 1280, 720], ['de-DE', 1920, 1080], ['en-US', 1920, 1080]] as const) {
+    const page = await (await browser.newContext({ locale, viewport: { width, height } })).newPage();
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await fakePads(page, 1);
+    await page.addInitScript((s) => { if (!localStorage.getItem('rotbox.setup')) localStorage.setItem('rotbox.setup', JSON.stringify(s)); }, { mode: 'arena', rounds: 10, bots });
+    await page.goto('/?seed=5');
+    await expect(page.locator('body')).toHaveClass(/loaded/);
+    await press(page, 0, 0);
+    /** Pixels that something would have to be scrolled */
+    const hidden = (cards: string, list: string) => page.evaluate((ids) => ids.map((id) => { const e = document.getElementById(id)!; return e.scrollHeight - e.clientHeight; }), [cards, list]);
+    await expect(page.locator('#slots .slot.on')).toHaveCount(4);
+    await expect(page.locator('.guide')).toBeVisible();
+    expect(await hidden('slots', 'titleList'), `title ${locale} ${height}`).toEqual([0, 0]);
+    await shot(page, `arena-overview-${locale}-${height}`);
+    await press(page, 0, 13); await press(page, 0, 0);
+    await mode(page).toBe('lobby');
+    await expect(page.locator('#lobbySeats .slot.on')).toHaveCount(4);
+    await frames(page);
+    expect(await hidden('lobbySeats', 'lobbyList'), `lobby ${locale} ${height}`).toEqual([0, 0]);
+    await shot(page, `arena-lobby-${locale}-${height}`);
+    await page.context().close();
+  }
+});

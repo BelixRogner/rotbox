@@ -90,7 +90,12 @@ export type ClientMessage =
   | { t: 'ready'; pid: number; on: boolean }
   /** This player has opened or closed their menu */
   | { t: 'pause'; pid: number; on: boolean }
+  /** This player ends the pause of somebody else, which has to be open for a while */
+  | { t: 'continue'; pid: number }
   | { t: 'leave' };
+
+/** continued: only for whoever had paused the game, pid is who ended that */
+export type NoticeKind = 'joined' | 'left' | 'dropped' | 'returned' | 'continued';
 
 export type ServerMessage =
   | { t: 'room'; code: string; token: string }
@@ -98,7 +103,7 @@ export type ServerMessage =
   | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; profiles: Profile[]; own: number[]; running: boolean; settings: MatchSettings; host: boolean }
   | { t: 'run'; seed: number; count: number; mode: Mode; rounds: number; friendlyFire: boolean; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
   | { t: 'player'; pid: number; s: SlowState }
-  | { t: 'notice'; kind: 'joined' | 'left' | 'dropped' | 'returned'; pid: number }
+  | { t: 'notice'; kind: NoticeKind; pid: number }
   | { t: 'error'; code: ErrorCode };
 
 // ── Binary helpers ─────────────────────────────────────────────────
@@ -285,8 +290,8 @@ export interface FastState extends Record<(typeof FAST)[number], number> {
 /** What clients know about the arena */
 export type Standings = Omit<Arena, 'hits'>;
 
-/** by: player id of whoever has paused the game. countdown: 0 while their menu is open, then 3, 2, 1 */
-export interface Pause { by: number; countdown: number }
+/** by: player id of whoever has paused the game. countdown: 0 while their menu is open, then 3, 2, 1. wait: seconds until anybody else may continue, 0 in the countdown */
+export interface Pause { by: number; countdown: number; wait: number }
 /** Instead of a player id: the game runs */
 const RUNNING = 255;
 
@@ -346,7 +351,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   w.pos = 0;
   w.u32(info.frame); w.u32(info.ack);
   w.u8(PHASES.indexOf(sim.phase)); w.u16(sim.wave); w.u16(Math.min(65535, sim.remaining)); w.f32(sim.time); w.u8(info.shopLeft);
-  w.u8(info.pause ? info.pause.by : RUNNING); w.u8(info.pause ? info.pause.countdown : 0); w.u8(info.asked);
+  w.u8(info.pause ? info.pause.by : RUNNING); w.u8(info.pause ? info.pause.countdown : 0); w.u8(info.pause ? info.pause.wait : 0); w.u8(info.asked);
 
   w.u8(sim.players.length);
   for (const p of sim.players) {
@@ -412,7 +417,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
 export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   const r = new Reader(data);
   const frame = r.u32(), ack = r.u32(), phase = PHASES[r.u8()]!, wave = r.u16(), remaining = r.u16(), time = r.f32(), shopLeft = r.u8();
-  const by = r.u8(), countdown = r.u8(), asked = r.u8();
+  const by = r.u8(), countdown = r.u8(), wait = r.u8(), asked = r.u8();
   const players: FastState[] = [];
   for (let n = r.u8(); n > 0; n--) {
     const f = {} as FastState;
@@ -429,7 +434,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   const arena = rounds ? { rounds, winner: r.i8(), t: r.f32(), x: r.coord(), y: r.coord(), wins: players.map(() => r.u8()) } : null;
   const zn = r.u16();
   const s: Snapshot = {
-    frame, ack, phase, wave, remaining, time, shopLeft, pause: by === RUNNING ? null : { by, countdown }, asked, players, arena, zn,
+    frame, ack, phase, wave, remaining, time, shopLeft, pause: by === RUNNING ? null : { by, countdown, wait }, asked, players, arena, zn,
     zid: new Uint16Array(zn), zx: new Float32Array(zn), zy: new Float32Array(zn), zrot: new Float32Array(zn), zflags: new Uint8Array(zn), zanim: new Uint8Array(zn),
     index: new Map(), boss: new Map(), shots: [], barrels: [], units: [], zones: [], corpses: [], events: [],
   };

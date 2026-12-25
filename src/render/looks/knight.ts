@@ -1,7 +1,8 @@
 import { byTier, BASH, SHIELD, ZOMBIES, type WeaponId } from '../../sim/content';
 import { bashing, raised, shieldOf } from '../../sim/kits/shield';
 import type { Player } from '../../sim/sim';
-import type { Sound } from '../../audio';
+import { PLATE } from '../../synth';
+import { effect, type Effect } from '../../voices';
 import { t } from '../../i18n';
 import { S, circle, rr, shade, type Ctx } from '../draw';
 import { LAYER } from '../figure';
@@ -194,21 +195,45 @@ export const knight: Look = {
     },
   },
 
+  weaponSounds: {
+    // Broad and heavy: it needs longer than a machete, and a clang stays
+    sword: {
+      swing: effect('swing', 0.34, (s) => { s.burst(0.27, 0.6, 'bandpass', 520, 1900, 1.5, 0, 0.1); s.ring(1500, 0.28, 0.035, 0.05); }, { trim: 1 }),
+      strike: effect('strike', 0.4, (s) => {
+        s.burst(0.04, 0.6, 'bandpass', 2900, 1100, 0.8);
+        s.driven(2, 0.7, (d) => d.thump(175, 72, 0.14, 1, 0.004));
+        s.squelch(0.17, 0.5, 800, 0.012); s.ring(1180, 0.36, 0.09);
+      }, { room: 'near' }),
+    },
+  },
   sounds: {
     // Boots, then the dull boom and clang of the impact
-    bash(s) { s.burst(0.16, 0.3, 'bandpass', 600, 1500, 1); s.burst(0.2, 0.55, 'lowpass', 900, 80, 1, 0.07); s.tone('sine', 140, 40, 0.2, 0.55, 0.07); s.tone('square', 520, 430, 0.18, 0.09, 0.08); s.tone('triangle', 1240, 1180, 0.28, 0.1, 0.08); },
+    bash: effect('special', 0.6, (s) => {
+      s.burst(0.12, 0.25, 'bandpass', 400, 1100, 1, 0, 0.05);
+      s.driven(2.8, 0.85, (d) => { d.thump(165, 66, 0.2, 1.1, 0.07); d.burst(0.08, 0.8, 'lowpass', 1700, 220, 0.8, 0.07); });
+      s.ring(440, 0.45, 0.16, 0.07, PLATE); s.knock([310, 690], 0.09, 0.4, 0.07);
+    }, { trim: -2, room: 'near' }),
     // A war horn: two long notes, the second higher
-    taunt(s) {
-      for (const [f, at, len] of [[147, 0, 0.28], [220, 0.26, 0.7]] as const) { s.tone('sawtooth', f * 0.97, f, len, 0.24, at); s.tone('sawtooth', f * 1.5, f * 1.505, len, 0.11, at); s.tone('square', f / 2, f / 2, len, 0.1, at); }
-      s.burst(0.5, 0.12, 'bandpass', 700, 900, 1.5, 0.26);
-    },
+    taunt: effect('special', 1.35, (s) => {
+      for (const [f, at, len] of [[147, 0, 0.32], [220, 0.28, 0.95]] as const) {
+        for (const d of [0.995, 1.006]) s.tone('sine', f * d * 0.97, f * d, len, 0.4, at, { drop: 0.06, attack: 0.05, fm: [1, 2.6] });
+        s.tone('triangle', f / 2, f / 2, len, 0.2, at, { attack: 0.05 });
+      }
+      s.burst(0.7, 0.05, 'bandpass', 700, 900, 1.5, 0.28, 0.08);
+    }, { room: 'far', trim: -1, variants: 2 }),
   },
 };
 
-/** how: as in the block event */
-export function blockSound(s: Sound, how: 0 | 1 | 2): void {
-  if (how === 0) { s.burst(0.07, 0.34, 'bandpass', 1500, 500, 1.4); s.tone('square', 300, 210, 0.07, 0.1); s.tone('triangle', 1900, 1700, 0.09, 0.07); return; }
-  if (how === 1) { s.tone('triangle', 1568, 1568, 0.4, 0.22); s.tone('triangle', 2349, 2349, 0.3, 0.14, 0.02); s.burst(0.08, 0.3, 'highpass', 3000, 6000); return; }
-  s.burst(0.45, 0.6, 'lowpass', 3200, 90); s.tone('sawtooth', 420, 50, 0.4, 0.24);
-  for (let i = 0; i < 4; i++) s.burst(0.05, 0.2, 'bandpass', 2600 - i * 300, 900, 3, 0.08 + i * 0.06);
-}
+/** By how the block event went */
+export const BLOCK_SOUNDS: Record<0 | 1 | 2, Effect> = {
+  // Teeth and fists on wood with iron fittings
+  0: effect('strike', 0.26, (s) => { s.knock([290, 610, 1250], 0.12, 1.1); s.thump(170, 90, 0.09, 0.4); s.ring(620, 0.2, 0.09, 0, PLATE); }, { gate: 90, trim: -3 }),
+  // Exactly in time: it rings out clean
+  1: effect('special', 0.95, (s) => { s.crack(0.35, 2600); s.thump(190, 80, 0.12, 0.7); s.ring(1175, 0.85, 0.3, 0, [1, 1.5, 2.76, 4.1]); s.ring(784, 0.6, 0.14, 0.004, [1, 2]); }, { gate: 90, room: 'far', trim: -3 }),
+  // It splits, and the pieces fall
+  2: effect('special', 0.95, (s) => {
+    s.driven(3.5, 0.85, (d) => { d.burst(0.16, 1, 'lowpass', 3600, 200, 0.8); d.thump(180, 58, 0.26, 1); });
+    s.knock([205, 460, 990], 0.2, 0.7); s.ring(350, 0.55, 0.14, 0.01, PLATE);
+    s.grains(10, 0.55, 0.32, 500, 2600, 0.07, 6, 0.04);
+  }, { gate: 90, room: 'near' }),
+};

@@ -1,7 +1,7 @@
 import { flight, AMBUSH_SECONDS, CLONE, WEAPONS } from '../../sim/content';
 import { opposes } from '../../sim/lab';
 import type { Sim } from '../../sim/sim';
-import type { Sound } from '../../audio';
+import { effect } from '../../voices';
 import type { Unit } from '../../sim/units';
 import { S, circle, eyes, rr, shade, type Ctx } from '../draw';
 import { figure, partAngle, type Part } from '../figure';
@@ -95,6 +95,14 @@ function flying(r: Renderer, name: string, x: number, y: number, a: number, rot:
 /** Every bullet needs its own angle, or all stars turn in step */
 const spin = (r: Renderer, x: number, y: number, speed: number) => r.time * speed + (x + y) * 0.01;
 
+/** A bang of smoke, and stars flying out of it */
+const BURST_SOUND = effect('blast', 0.85, (s) => {
+  s.crack(0.6, 1800);
+  s.driven(3.5, 0.9, (d) => { d.burst(0.22, 0.9, 'lowpass', 3000, 160, 0.8); d.thump(170, 58, 0.24, 1); });
+  s.burst(0.6, 0.18, 'lowpass', 1100, 200, 0.7, 0.05, 0.04);
+  for (let i = 0; i < 5; i++) { s.burst(0.09, 0.16, 'bandpass', 2300 + i * 350, 4400, 2.4, 0.03 + i * 0.035, 0.02); s.ring(2100 + i * 260, 0.16, 0.035, 0.03 + i * 0.035, [1, 2.76]); }
+}, { room: 'far', trim: -4, gate: 60 });
+
 export const ninja: Look = {
   // Slim and dark: a sword across the back, a hood with a slit for the eyes and a red band
   character: {
@@ -127,13 +135,14 @@ export const ninja: Look = {
   },
   units: { decoy: clone, double: clone },
   shots: { shuriken: glint, kunai: glint, axe: glint, fuma: glint },
-  shotSounds: {
+  weaponSounds: {
     // A thin swish with a ring of steel
-    shuriken: (s) => { s.burst(0.09, 0.2, 'bandpass', 2600, 6500, 3); s.tone('triangle', 3100 + Math.random() * 300, 2600, 0.06, 0.05); },
-    kunai: (s) => { for (let i = 0; i < 3; i++) s.burst(0.07, 0.18, 'bandpass', 1800 + i * 500, 4800, 2.5, i * 0.02); s.tone('triangle', 1900, 1500, 0.07, 0.07); },
-    // Heavy: two slow turns through the air
-    axe: (s) => { for (let i = 0; i < 2; i++) s.burst(0.14, 0.34, 'bandpass', 350, 1100, 2, i * 0.13); s.tone('sine', 140, 60, 0.18, 0.28); },
-    fuma: (s) => { for (let i = 0; i < 7; i++) s.burst(0.1, 0.3 - i * 0.025, 'bandpass', 700, 2400, 4, i * 0.095); s.tone('sawtooth', 220, 330, 0.5, 0.05); },
+    shuriken: { shot: effect('gun', 0.22, (s) => { s.burst(0.13, 0.5, 'bandpass', 1900, 4600, 2, 0, 0.035); s.ring(2650, 0.2, 0.07, 0.01, [1, 1.51, 2.76]); }, { trim: -7 }) },
+    kunai: { shot: effect('gun', 0.24, (s) => { for (let i = 0; i < 3; i++) s.burst(0.11, 0.42, 'bandpass', 1300 + i * 350, 3600, 2, i * 0.024, 0.03); s.ring(1900, 0.18, 0.06, 0.02, [1, 2.76]); s.thump(170, 90, 0.06, 0.2); }, { trim: -5 }) },
+    // Heavy: three slow turns through the air
+    axe: { shot: effect('gun', 0.52, (s) => { for (let i = 0; i < 3; i++) s.burst(0.17, 0.6 - i * 0.15, 'bandpass', 320, 950, 1.8, i * 0.14, 0.06); s.thump(150, 75, 0.12, 0.35); }, { trim: -4 }) },
+    // As big as a cartwheel, it hums while it turns
+    fuma: { shot: effect('gun', 0.85, (s) => { for (let i = 0; i < 8; i++) s.burst(0.13, 0.5 - i * 0.045, 'bandpass', 600, 2100, 2.2, i * 0.09, 0.05); s.tone('triangle', 196, 247, 0.75, 0.1, 0, { attack: 0.1, fm: [0.056, 0.05] }); s.ring(1450, 0.5, 0.05); }, { trim: -3, room: 'near' }) },
   },
   bullets: {
     shuriken: (r, x, y, a, age) => flying(r, 'ninjaStar', x, y, a, spin(r, x, y, 30), 0.8, 0xbcd4ff, age),
@@ -173,19 +182,28 @@ export const ninja: Look = {
     },
   },
   sounds: {
-    vanish: (s) => { s.burst(0.5, 0.34, 'lowpass', 3200, 160); s.burst(0.25, 0.14, 'highpass', 4000, 1500, 1, 0.04); s.tone('sine', 620, 90, 0.38, 0.18); },
-    clone: (s, swap) => {
-      if (swap) { s.tone('sine', 300, 1600, 0.1, 0.24); s.tone('sine', 1500, 320, 0.13, 0.2, 0.08); s.burst(0.16, 0.24, 'bandpass', 900, 3600, 1.5); return; }
-      s.burst(0.3, 0.3, 'lowpass', 1800, 200);
-      for (let i = 0; i < 3; i++) s.tone('triangle', 500 + i * 190, 520 + i * 190, 0.11, 0.14, i * 0.055);
-    },
+    vanish: effect('skill', 0.7, (s) => {
+      s.thump(210, 85, 0.12, 0.6); s.burst(0.6, 0.6, 'lowpass', 2300, 220, 0.8, 0, 0.012); s.burst(0.4, 0.12, 'bandpass', 3600, 1500, 0.8, 0.03, 0.05);
+      s.tone('sine', 520, 150, 0.45, 0.12, 0.02, { fm: [1.41, 0.8] });
+    }, { room: 'near' }),
+    clone: effect('skill', 0.5, (s) => {
+      s.thump(190, 90, 0.1, 0.5); s.burst(0.35, 0.5, 'lowpass', 1700, 250, 0.8, 0, 0.012);
+      for (let i = 0; i < 3; i++) s.tone('sine', 440 * 1.2 ** i, 440 * 1.2 ** i, 0.24, 0.18, 0.04 + i * 0.06, { attack: 0.006, fm: [3.93, 0.5] });
+    }, {
+      trim: -2,
+      // The swap: there and here at the same moment
+      again: effect('skill', 0.36, (s) => {
+        s.burst(0.13, 0.5, 'bandpass', 700, 3300, 2, 0, 0.1); s.burst(0.16, 0.4, 'bandpass', 2900, 600, 1.6, 0.13);
+        s.thump(380, 110, 0.13, 0.6, 0.12); s.tone('sine', 300, 900, 0.13, 0.2, 0, { attack: 0.05, fm: [1.41, 0.8] });
+      }),
+    }),
   },
   // As wide as it hurts
   broken: {
     decoy: burst,
     double: burst,
   },
-  brokenSounds: { decoy: burstSound, double: burstSound },
+  brokenSounds: { decoy: BURST_SOUND, double: BURST_SOUND },
   frame(r, sim, p, v, x, y) {
     const hidden = p.vanish > 0;
     tails(r, x, y, p.face, p.moving, v.root.alpha);
@@ -214,9 +232,4 @@ function burst(r: Renderer, e: { x: number; y: number }): void {
     const a = (i / 12) * 6.28;
     r.emit({ tex: r.atlas.extra.ninjaStar!, x: e.x, y: e.y, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, vr: 26, life: 0.34, size: 0.9, drag: 4 });
   }
-}
-function burstSound(s: Sound): void {
-  s.burst(0.4, 0.55, 'lowpass', 2600, 90);
-  s.tone('sine', 170, 35, 0.35, 0.6);
-  for (let i = 0; i < 4; i++) s.burst(0.07, 0.2, 'bandpass', 3000 + i * 700, 6000, 3, 0.03 + i * 0.03);
 }
