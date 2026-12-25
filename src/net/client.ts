@@ -212,7 +212,7 @@ export class NetGame {
     if (!prev) this.play = s.frame * TICK - this.delay;
     // How irregular do snapshots arrive? The shakier the line, the further we stay in the past.
     // Not measured in a pause, because the shots on screen would move with it.
-    else if (!s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
+    if (prev && !s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
     this.arrived = now;
     this.buffer.push(s);
     // The tab was in the background: skip old states, but keep the coins right
