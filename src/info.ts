@@ -4,6 +4,7 @@
  */
 import { t } from './i18n';
 import { categoryIcon, icon, type IconKind } from './icons';
+import { comparable, rowHtml, weaponRows } from './compare';
 import type { Labels } from './input';
 import { formIcon, formName, rootName, whatIsNew } from './levelwords';
 import { key, modifiers, named, num, sign } from './markup';
@@ -21,8 +22,8 @@ import { words } from './words';
 export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'ui'> | 'stat' | 'note' | 'scene';
 export type NoteId = keyof typeof t.info.notes;
 
-/** Marks an element. pid: whose thing it is, so that the values and the key are theirs. tier: if it is not the one they have. */
-export const about = (kind: InfoKind, id: string | number, pid?: number, tier?: number): string => ` data-info="${kind}:${id}:${pid ?? ''}:${tier ?? ''}"`;
+/** Marks an element. pid: whose thing it is, so that the values and the key are theirs. tier: if it is not the one they have. instead: the hand whose weapon it would replace */
+export const about = (kind: InfoKind, id: string | number, pid?: number, tier?: number, instead?: number): string => ` data-info="${kind}:${id}:${pid ?? ''}:${tier ?? ''}${instead === undefined ? '' : `:${instead}`}"`;
 
 type Gear = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items'>;
 /** labels: their keys, if they play at this screen. through: only in the arena, see shareOf */
@@ -38,7 +39,7 @@ export function starter(char: CharacterId): Gear {
 
 /** All of it is HTML */
 interface Parts { picture?: string; name?: string; tags?: string[]; key?: string; desc?: string; news?: string; more?: string; rows?: [string, string][] }
-type Describe = (id: string, owner: Owner | null, tier: number | undefined) => Parts;
+type Describe = (id: string, owner: Owner | null, tier: number | undefined, instead?: number) => Parts;
 
 const MOST_VALUES = 6;
 const rows = (all: readonly Value[], tier: number) => all.map((v): [string, string] => [v.label, v.at(tier)]);
@@ -48,11 +49,14 @@ const keyOf = (owner: Owner | null, button: number) => (button >= 0 && owner?.la
 /** Its first name, if it is called differently by now */
 const known = (id: WeaponId | AbilityId, tier: number) => (rootName(id, tier) ? [rootName(id, tier)] : []);
 
-const weaponInfo: Describe = (at, owner, wanted) => {
+const weaponInfo: Describe = (at, owner, wanted, instead) => {
   const id = at as WeaponId, d = weapon(id), hand = owner?.gear.weapons.findIndex((w) => w.id === id) ?? -1, tier = wanted ?? owner?.gear.weapons[hand]?.tier ?? 1;
+  const values = weaponValues(id, owner?.gear.stats, owner?.through).filter((v) => !v.minor), old = instead === undefined ? undefined : owner?.gear.weapons[instead], next = { id, tier };
+  // What is compared does not stand there a second time
+  const versus = owner && old && comparable(old, next) ? weaponRows(old, next, owner.gear.stats, owner.through) : [], compared = [t.catalogue.values.dps, t.catalogue.values.range, t.catalogue.values.move];
   return {
     picture: formIcon(id, tier), name: formName(id, tier), tags: [...known(id, tier), t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
-    desc: say(owner).weapons[id].desc, news: whatIsNew(id, tier, owner?.through !== undefined), rows: rows(weaponValues(id, owner?.gear.stats, owner?.through).filter((v) => !v.minor), tier),
+    desc: say(owner).weapons[id].desc, news: whatIsNew(id, tier, owner?.through !== undefined), rows: [...versus.map((r): [string, string] => [r.label, rowHtml(r)]), ...rows(versus.length ? values.filter((v) => !compared.includes(v.label)) : values, tier)],
   };
 };
 
@@ -130,8 +134,8 @@ const DESCRIBE: Record<InfoKind, Describe> = {
 
 /** The content of the box as HTML. ref: what about() has written. Names of players never appear in it. */
 export function describe(ref: string, ownerOf: (pid: number) => Owner | null): string {
-  const [kind, id, pid, tier] = ref.split(':') as [InfoKind, string, string, string];
-  const { picture = '', name, tags = [], key: button = '', desc, news = '', more = '', rows: list = [] } = DESCRIBE[kind](id, pid ? ownerOf(Number(pid)) : null, tier ? Number(tier) : undefined);
+  const [kind, id, pid, tier, instead] = ref.split(':') as [InfoKind, string, string, string, string?];
+  const { picture = '', name, tags = [], key: button = '', desc, news = '', more = '', rows: list = [] } = DESCRIBE[kind](id, pid ? ownerOf(Number(pid)) : null, tier ? Number(tier) : undefined, instead ? Number(instead) : undefined);
   const head = name ? `<header>${picture}<b>${name}</b>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}${button}</header>` : '';
   const values = list.length ? `<dl>${list.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : '';
   return `${head}${desc ? `<p>${desc}</p>` : ''}${news ? `<p class="news">${news}</p>` : ''}${values}${more}`;

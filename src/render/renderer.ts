@@ -1,6 +1,6 @@
 import type { GraphicsSettings } from '../graphics';
 import {
-  Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
+  Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, TextStyle, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
 import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, hopping, rollTumble, throwDistance, unit, weapon, weaponOf, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
@@ -84,7 +84,12 @@ interface Fx {
   stain: boolean;
 }
 interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
-interface Label { text: BitmapText; life: number }
+/** pop: how much bigger it is when it appears, 0 = not at all */
+interface Label { text: BitmapText; life: number; scale: number; pop: number }
+const POP_SECONDS = 0.18;
+const LABEL_STYLE = new TextStyle({ fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } });
+/** Color, size, pop and what follows the numbers above zombies: an ordinary hit, a critical one, one from behind, fire */
+const BLOWS = [[0xffffff, 16, 0, ''], [0xffc81e, 34, 0.9, '!'], [0xff5a78, 32, 0.7, '!'], [0xff9a4a, 14, 0, '']] as const;
 /** Upper arm, forearm and hand */
 type Arm = [Sprite, Sprite, Sprite];
 export interface PlayerView {
@@ -145,6 +150,7 @@ export class Renderer {
   private fx: Fx[] = [];
   private flashes: Light[] = [];
   private labels: Label[] = [];
+  private readonly spareLabels: BitmapText[] = [];
   shake = 0;
   /** Where the ground was broken since the last fading */
   private cracks: { x: number; y: number }[] = [];
@@ -311,12 +317,14 @@ export class Renderer {
     s.texture = tex; s.position.set(x, y); s.rotation = rot; s.scale.set(scale * K); s.tint = tint; s.alpha = alpha;
     this.stamps.addChild(s);
   }
-  label(text: string, x: number, y: number, color: number, size: number): void {
-    if (this.labels.length > 36) return;
-    const t = new BitmapText({ text, style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
-    t.anchor.set(0.5); t.scale.set(size / 40); t.tint = color; t.position.set(x + rand(-8, 8), y - 14);
-    this.above.addChild(t);
-    this.labels.push({ text: t, life: 0.7 });
+  label(text: string, x: number, y: number, color: number, size: number, pop = 0): void {
+    if (this.labels.length > (pop ? 120 : 90)) return;
+    // Many come at once, and new ones are expensive: those that are over are used again
+    const t = this.spareLabels.pop() ?? new BitmapText({ text, style: LABEL_STYLE, anchor: 0.5 });
+    t.text = text; t.alpha = 1; t.scale.set(size / 40); t.tint = color; t.position.set(x + rand(-8, 8), y - 14);
+    // What pops up stays on top of the ordinary ones
+    if (pop) this.above.addChild(t); else this.above.addChildAt(t, 0);
+    this.labels.push({ text: t, life: pop ? 1 : 0.7, scale: size / 40, pop });
   }
   private blood(x: number, y: number, a: number, n: number, speed: number, tint: number): void {
     for (let i = 0; i < n; i++) {
@@ -360,8 +368,12 @@ export class Renderer {
         case 'hit':
           if (e.flame) { if (Math.random() < 0.3) this.emit({ tex: A.glow, x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), vy: -40, life: 0.3, size: 0.2, tint: 0xff7a20, glow: true }); }
           else this.blood(e.x, e.y, e.a, Math.ceil((e.crit ? 7 : 3) * busy), 260, BLOOD);
-          if (e.crit) this.label(String(Math.round(e.dmg)), e.x, e.y, 0xffd84a, 21);
           break;
+        case 'dealt': {
+          const by = sim.players[e.player], [color, size, pop, mark] = BLOWS[e.how];
+          if (by && !by.cpu && this.isOwn(by)) this.label(`${e.dmg}${mark}`, e.x, e.y, color, size, pop);
+          break;
+        }
         case 'kill': {
           for (const p of sim.players) if (p.alive) LOOKS[p.char]?.kill?.(this, e, p);
           const d = ZOMBIES[e.type]!, k = d.radius / 14, tint = e.type === 3 ? ACID : BLOOD;
@@ -477,7 +489,6 @@ export class Renderer {
           break;
         case 'stab':
           stabEffect(this, e);
-          this.label(String(Math.round(e.dmg)), e.x, e.y - 8, 0xff5a78, 28);
           break;
         case 'broken':
           if (BROKEN_LOOKS[e.kind]) { BROKEN_LOOKS[e.kind]!(this, e); break; }
@@ -872,8 +883,9 @@ export class Renderer {
     n = 0;
     for (const l of this.labels) {
       l.life -= dt;
-      if (l.life <= 0) { l.text.destroy(); continue; }
+      if (l.life <= 0) { this.above.removeChild(l.text); this.spareLabels.push(l.text); continue; }
       l.text.y -= 46 * dt;
+      if (l.pop) l.text.scale.set(l.scale * (1 + l.pop * Math.max(0, 1 - (1 - l.life) / POP_SECONDS)));
       l.text.alpha = Math.min(1, l.life * 3);
       this.labels[n++] = l;
     }

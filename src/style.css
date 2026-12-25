@@ -327,6 +327,8 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 .change i:not(.icon) { display: block; font-style: normal; color: #cbd0d8; margin-bottom: 3px; }
 .change p { margin-top: 2px; font-weight: 700; }
 .change b, .line .top b { display: inline-block; }
+.change .verdict { margin: 0 0 3px; font-size: 1.1em; } .change small { font-size: 1em; } .verdict small { font-weight: 500; color: var(--dim); } .verdict.mixed { color: #ffd763; }
+.versus { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; } .versus dt { color: #cbd0d8; } .versus dd { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .change b::first-letter, .line .top b::first-letter { text-transform: uppercase; }
 .line { padding: 4px 8px; border-radius: 8px; border: 2px solid transparent; background: rgba(255, 255, 255, .04); font-size: 14px; }
 .line.cur { border-color: var(--c); }

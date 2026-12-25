@@ -529,6 +529,7 @@ export const EVENT_SOUNDS: Heard = {
   bolt: null,
   // The heartbeat of the medic is heard for everybody it reaches
   surge: null,
+  dealt: null, // only a number, the sound is that of 'hit'
   landed: null, spark: null, drop: null, spawn: null, shop: null,
   // Only for whoever sits at this screen, see main.ts
   buy: null, frag: null,
