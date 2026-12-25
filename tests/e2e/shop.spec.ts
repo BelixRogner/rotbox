@@ -221,8 +221,8 @@ test('names, tiers and one decimal: the card shows what an upgrade changes', asy
     p.offers[4] = { kind: 'item', id: 'watch', rarity: 1, price: 28, sold: false };
   });
   await expect(page.locator('#shopCols header b')).toHaveText('<b>Max');
-  await expect(page.locator('[data-row="1"]')).toContainText('13.6 s cooldown · Lasts: 6.5 s');
-  await expect(page.locator('.change')).toContainText('Cooldown 16 s → 13.6 s');
-  await expect(page.locator('.change')).toContainText('Lasts 5 s → 6.5 s');
+  await expect(page.locator('[data-row="1"]')).toContainText('20 s cooldown · Lasts: 4 s');
+  await expect(page.locator('.change')).toContainText('Cooldown 24 s → 20 s');
+  await expect(page.locator('.change')).toContainText('Lasts 2.8 s → 4 s');
   await expect(page.locator('[data-row="4"]')).toContainText('+18% Recharge speed');
 });
