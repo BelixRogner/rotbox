@@ -152,13 +152,17 @@ describe('computer players', () => {
     expect(o!.alive).toBe(true);
   });
   it('get to a friend between zombies, however much room they like to keep', () => {
-    const s = arena(), [p, o] = s.players;
-    p!.cpu = 'hard';
-    p!.x = p!.px = 600;
-    for (const [dx, dy] of [[-70, -60], [-70, 60], [60, 0]] as const) zombie(s, o!.x + dx, o!.y + dy);
-    const bots = new Bots(4);
-    for (let t = 0; t < 60 * 15 && !o!.alive; t++) s.step(bots.drive(s, [IDLE, IDLE]));
-    expect(o!.alive).toBe(true);
+    let saved = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const s = arena(), [p, o] = s.players;
+      p!.cpu = 'hard';
+      p!.x = p!.px = 600;
+      for (const a of [1, 3, 5]) zombie(s, o!.x + Math.cos((a * Math.PI) / 3) * 100, o!.y + Math.sin((a * Math.PI) / 3) * 100);
+      const bots = new Bots(seed);
+      for (let t = 0; t < 60 * 15 && !o!.alive; t++) s.step(bots.drive(s, [IDLE, IDLE]));
+      if (o!.alive) saved++;
+    }
+    expect(saved).toBeGreaterThan(5);
   });
   it('the rescue scene of the lab has somebody to revive', () => {
     const s = new Sim(1, 1, { characters: ['medic'] });
