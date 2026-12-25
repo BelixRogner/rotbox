@@ -131,8 +131,10 @@ export function abilityValues(id: AbilityId): Value[] {
 /** What an ability does. The arena has its own words where it is different. */
 export const abilityText = (id: AbilityId, arena = false): string => (arena && t.arena.abilities[id]) || t.abilities[id].desc;
 
-/** What a better tier improves besides the cooldown, just the most important. Of the defibrillator both of its uses. */
-export const growing = (id: AbilityId, most = id === 'defib' ? 5 : 2): Value[] => abilityValues(id).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);
+/** Of the defibrillator both of its uses, of the wall also how long it takes */
+const MOST: Partial<Record<AbilityId, number>> = { defib: 5, wall: 3 };
+/** What a better tier improves besides the cooldown, just the most important */
+export const growing = (id: AbilityId, most = MOST[id] ?? 2): Value[] => abilityValues(id).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);
 
 /** Of an enemy in the first wave, by its place in ZOMBIES */
 export function enemyValues(i: number): Value[] {
