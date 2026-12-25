@@ -57,6 +57,11 @@ async function finger(page: Page, on: Locator, { ms = 0, dy = 0 } = {}): Promise
   if (ms) await page.waitForTimeout(ms);
   await send('touchEnd', y + dy);
   await frames(page);
+  // While a list still glides on, the next tap only stops it
+  if (dy) await page.evaluate(async () => {
+    const at = () => [...document.querySelectorAll('.list, .entries, .page')].map((e) => e.scrollTop).join();
+    for (let was = at(), calm = 0; calm < 6; ) { await new Promise(requestAnimationFrame); const now = at(); calm = now === was ? calm + 1 : 0; was = now; }
+  });
   await cdp.detach();
 }
 
@@ -466,6 +471,7 @@ test('lists follow the finger, the page does not', async ({ page }) => {
   await finger(page, page.locator('#title h1'), { dy: -90 });
   expect(await page.evaluate(() => [scrollX, scrollY, document.getElementById('title')!.scrollTop])).toEqual([0, 0, 0]);
   await entry(page, 'titleList', 'Catalog').tap();
+  await mode(page).toBe('catalogue');
   const entries = page.locator('#catalogue .entries');
   await finger(page, entries, { dy: -120 });
   await expect.poll(() => entries.evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
