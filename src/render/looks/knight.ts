@@ -93,7 +93,7 @@ export const knight: Look = {
     const half = (span * share) / 2, a0 = p.face - half;
     if (share > 0) g.moveTo(x + Math.cos(a0) * radius, y + Math.sin(a0) * radius).arc(x, y, radius, a0, p.face + half).stroke({ width: up ? 4 : 2.5, color, alpha: (up ? 1 : 0.6) * see });
     // Bright while a hit would be blocked perfectly
-    if (p.charge > 0 && p.charge <= SHIELD.perfect) r.glow.put(r.atlas.glow, x + Math.cos(p.face) * 20, y + Math.sin(p.face) * 20, 0, 0.8, 0.8, 0xffffff, 0.8 * see);    if (p.dash > 0 && p.abilities[0].id === 'bash')
+    if (p.raise > 0 && p.raise <= SHIELD.perfect) r.glow.put(r.atlas.glow, x + Math.cos(p.face) * 20, y + Math.sin(p.face) * 20, 0, 0.8, 0.8, 0xffffff, 0.8 * see);    if (p.dash > 0 && p.abilities[0].id === 'bash')
       for (const d of [28, 44]) r.glow.put(r.atlas.ring, x + Math.cos(p.face) * d, y + Math.sin(p.face) * d, p.face, 0.3, 0.75, 0xe8f4ff, d < 40 ? 0.8 : 0.4);
   },
 

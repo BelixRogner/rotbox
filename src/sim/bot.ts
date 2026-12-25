@@ -6,7 +6,7 @@ import { helps } from './benefit';
 import { KITS } from './kits';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, angleDiff, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -32,7 +32,9 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   // Up close the melee weapon, also a little earlier when the gun is empty
   const slot = melee >= 0 && near < (empty ? 90 : 75) ? melee : ranged >= 0 ? ranged : melee;
   const trigger = slot === 1 ? BTN_SECONDARY : BTN_PRIMARY;
-  if (near < 480) buttons |= trigger;
+  if (near < 480) buttons |= akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : trigger;
+  // Two guns: one button reloads whatever is not full
+  else if (akimbo(p) && ([0, 1] as const).some((n) => p.ammo[n] < supplyOf(p, n)) && sim.tick % 6 === 0) buttons |= BTN_RELOAD;
   // Nobody around: reload. An empty gun only has to be taken into the hand for that.
   else if (empty && p.active !== ranged) buttons |= trigger;
   else if (p.active === ranged && left < size && sim.tick % 6 === 0) buttons |= BTN_RELOAD;
@@ -72,7 +74,7 @@ export function botShop(sim: Sim, pid: number): void {
     }
     const o = p.offers[i]!;
     // A new weapon replaces the one of its kind, which is not the same slot for every character
-    const slot = o.kind === 'weapon' ? (p.weapons.findIndex((w) => weapon(w.id).kind === weapon(o.id).kind) === 1 ? 1 : 0) : 0;
+    const slot = o.kind === 'weapon' ? replaced(p, o.id) : 0;
     if (!sim.buy(pid, i, slot)) break;
   }
   sim.setReady(pid, true);
@@ -179,13 +181,15 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   shockwave: (s) => s.crowd >= 4 || (s.crowd >= 2 && s.p.hp < s.p.stats.maxHp * 0.4),
   mine: (s) => s.crowd >= 3,
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
+  // Stands still and fires all around: when they come from everywhere
+  storm: (s) => s.around >= 8 || s.crowd >= 4 || (s.boss && s.near < 300),
   turret: (s) => s.around >= 5 || s.boss,
   // It goes where the bot looks: into whoever stands in front
   bash: (s) => !!s.target && s.target.d < 150 && (s.crowd >= 2 || s.danger || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player),
   wall: escape,
   wraith: escape,
   leap: escape,
-  firedash: escape,
+  firedash: (s) => escape(s) || s.crowd >= 4,
   bats: escape,
   // Also to get zombies off a friend, or to get the shield back
   taunt: (s) => s.around >= 5 || (s.around >= 3 && s.p.guard < 10) || mates(s.sim, s.p).some((o) => {
@@ -194,14 +198,25 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
     s.sim.forNear(o.x, o.y, 90, () => n++);
     return n >= 3;
   }),
-  clone: (s) => s.crowd >= 3,
+  clone: (s) => s.crowd >= 3 || (s.danger && s.crowd >= 1),
   trap: (s) => s.around >= 4,
-  raise: (s) => s.around >= 3,
+  raise: (s) => s.around >= 3 && (s.p.souls >= 3 || s.crowd >= 2 || s.boss || s.health < 0.5),
   sic: (s) => !!s.target,
-  inferno: (s) => s.crowd >= 4,
+  inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   bloodnova: (s) => s.crowd >= 3,
 };
 
+/** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
+const RECAST: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
+  // Swap places with the clone to get out of a bite, if there is less going on over there
+  clone: (s) => {
+    const u = s.sim.units.find((o) => o.owner === s.p.id && o.kind === 'decoy');
+    if (!u || (!s.danger && s.near >= 40)) return false;
+    let there = 0;
+    s.sim.forNear(u.x, u.y, 90, () => { there++; });
+    return there === 0;
+  },
+};
 /** How crowded a place is: 0 = nobody within reach */
 const pressure = (seen: readonly Enemy[], x: number, y: number) => seen.reduce((sum, e) => sum + Math.max(0, 1 - Math.max(0, Math.hypot(e.x - x, e.y - y) - e.r) / 220) ** 2, 0);
 /** The same for the end of a leap: a place at the border is a trap */
@@ -247,6 +262,8 @@ const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy
 /** Shots a weapon slot holds when full, 0 if it cannot run empty */
 const supplyOf = (p: Player, slot: 0 | 1) => (p.stats.endless > 0 ? 0 : capacity(p.weapons[slot].id));
 const isEmpty = (p: Player, slot: 0 | 1) => supplyOf(p, slot) > 0 && p.ammo[slot] <= 0;
+/** Nothing to fire with right now. With two guns at once only if that is true of both. */
+const unready = (p: Player, slot: 0 | 1) => (akimbo(p) ? ([0, 1] as const) : [slot]).every((n) => isEmpty(p, n) || reloadOf(p, n) > 0);
 /** Enemies this close are shot at with what is in, even in the middle of a reload */
 const INTERRUPT = 150;
 
@@ -312,11 +329,18 @@ class SkillBot implements Bot {
     let buttons = press;
     const reach = def.kind === 'melee' ? def.range! + 20 : def.speed! * def.life! * 0.95;
     const lined = Math.abs(angleDiff(want, face)) < (def.kind === 'melee' ? 0.8 : 0.25 + (def.spread ?? 0));
-    const unsafe = def.kind === 'melee' ? blocked(sim, p, face, reach, (def.arc ?? 0) / 2) : blocked(sim, p, face, reach, def.spread ?? 0)
-      || (!!def.blast && !!t && (dist < def.blast || friendNear(sim, p, t.x, t.y, def.blast + 30)));
-    // Pulling the trigger would cancel the reload: only worth it when somebody is close
-    const busy = plan.slot === p.active && p.reload > 0 && (p.ammo[p.active] <= 0 || dist > INTERRUPT);
-    if (t && p.vanish <= 0 && dist < reach && lined && !unsafe && !busy && !isEmpty(p, plan.slot)) buttons |= plan.slot ? BTN_SECONDARY : BTN_PRIMARY;
+    // With two guns at once both fire, each as far as it reaches
+    for (const slot of akimbo(p) ? ([0, 1] as const) : [plan.slot]) {
+      const gun = p.weapons[slot], d = weaponAt(gun.id, gun.tier), far = slot === plan.slot ? reach : d.speed! * d.life! * 0.95;
+      const unsafe = d.kind === 'melee' ? blocked(sim, p, face, far, (d.arc ?? 0) / 2) : blocked(sim, p, face, far, d.spread ?? 0)
+        || (!!d.blast && !!t && (dist < d.blast || friendNear(sim, p, t.x, t.y, d.blast + 30)));
+      // Pulling the trigger would cancel the reload: only worth it when somebody is close
+      const busy = reloadOf(p, slot) > 0 && (p.ammo[slot] <= 0 || dist > INTERRUPT);
+      const button = slot ? BTN_SECONDARY : BTN_PRIMARY;
+      // Single rounds: the other button stays down, so this one has to be let go once to fire what is already in
+      const again = akimbo(p) && reloadOf(p, slot) > 0 && !!d.feed && FEEDS[d.feed].single && !!(p.buttons & button);
+      if (t && p.vanish <= 0 && dist < far && lined && !unsafe && !busy && !again && !isEmpty(p, slot)) buttons |= button;
+    }
     buttons |= KITS[p.char]?.bot?.(sim, p, face) ?? 0;
     return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
   }
@@ -357,37 +381,40 @@ class SkillBot implements Bot {
       crowd: threats.filter((e) => e.d < 170).length, around: threats.length,
       cluster: target ? seen.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 110).length : 0,
       boss: threats.some((e) => e.type === Z_BOSS),
-      health: p.hp / p.stats.maxHp, dry: p.reload > 0 || isEmpty(p, slot),
+      health: p.hp / p.stats.maxHp, dry: unready(p, slot),
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
-      if (p.abilityCd[i]! > l.reaction || !USE[a.id](scene) || this.rng.next() >= l.abilities) return;
+      const wanted = p.abilityCd[i]! > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
+      if (!wanted || this.rng.next() >= l.abilities) return;
       const search = WAYS[a.id], way = search?.(sim, p, seen, this.rng, l.clumsy);
       if (search && !way) return;
       if (way) move = { ...move, ...way };
       press |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
-    if (this.wantsReload(p, slot, near)) press |= BTN_RELOAD;
+    // The button of two guns reloads both and stops both, so only when there is time
+    const reload = akimbo(p) ? near > 400 && ([0, 1] as const).some((n) => this.wantsReload(p, n, near)) : this.wantsReload(p, slot, near);
+    if (reload) press |= BTN_RELOAD;
     return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal, error: this.rng.range(-l.error, l.error), slot, press, hidden: false };
   }
 
   /** Invisible: get away and reload. With enough health, walk up to somebody instead and strike with the bonus. */
   private hide(sim: Sim, p: Player, target: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, near: number): Plan {
     const l = this.limits, gun = ([0, 1] as const).find((i) => supplyOf(p, i) > 0);
-    const loaded = gun === undefined || (p.reload <= 0 && p.ammo[gun] >= supplyOf(p, gun) * 0.6);
+    const loaded = gun === undefined || (reloadOf(p, gun) <= 0 && p.ammo[gun] >= supplyOf(p, gun) * 0.6);
     const strike = loaded && !!target && p.stats.ambush > 0 && p.hp > p.stats.maxHp * 0.5 && threats.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 150).length <= 5;
     const move = this.walk(sim, p, strike ? target : null, threats, slot, !strike);
     // In reach, or far enough away to simply go on shooting
     const appear = loaded && !!target && (strike ? target.d - target.r < 110 : near > 260);
     let press = appear ? BTN_ABILITY1 : 0;
-    if (gun !== undefined && p.reload <= 0 && p.ammo[gun] < supplyOf(p, gun)) press |= BTN_RELOAD;
+    if (gun !== undefined && reloadOf(p, gun) <= 0 && p.ammo[gun] < supplyOf(p, gun)) press |= BTN_RELOAD;
     return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target, error: this.rng.range(-l.error, l.error), slot, press, hidden: true };
   }
 
   /** An empty gun always, a used one as soon as there is time for it. The button also takes the gun into the hand. */
   private wantsReload(p: Player, slot: 0 | 1, near: number): boolean {
     const size = supplyOf(p, slot), left = p.ammo[slot];
-    if (!size || left >= size || (slot === p.active && p.reload > 0)) return false;
+    if (!size || left >= size || reloadOf(p, slot) > 0) return false;
     return left <= 0 || near > 450 || (left < size * 0.35 && near > 260);
   }
 
@@ -409,7 +436,7 @@ class SkillBot implements Bot {
     const w = p.weapons[slot], def = weapon(w.id);
     const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.speed! * def.life! * 0.7, l.keep + 130);
     // Without a loaded gun, more room
-    const keep = l.keep + (def.kind === 'ranged' && (isEmpty(p, slot) || p.reload > 0) ? 50 : 0) + (away ? 100 : 0);
+    const keep = l.keep + (def.kind === 'ranged' && unready(p, slot) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
     let best = -1e9, bx = 0, by = 0, danger = false;
@@ -494,14 +521,21 @@ function worth(p: Player, o: Offer): number {
   const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : 20;
   const own = p.weapons.find((w) => w.id === o.id);
   if (own) return own.tier < MAX_WEAPON_TIER ? share * 0.45 : 0;
-  const cur = p.weapons.find((w) => weapon(w.id).kind === kind);
+  const cur = akimbo(p) ? p.weapons[replaced(p, o.id)] : p.weapons.find((w) => weapon(w.id).kind === kind);
   return cur ? Math.min(1.5, power(o.id, 1) / power(cur.id, cur.tier) - 1.1) * share : 0;
 }
 
 /** Puts a weapon where the weapon of the same kind is, a new ability into the second slot */
 function slotFor(p: Player, o: Offer): 0 | 1 {
-  if (o.kind !== 'weapon') return o.kind === 'ability' ? 1 : 0;
-  const i = p.weapons.findIndex((w) => weapon(w.id).kind === weapon(o.id).kind);
+  return o.kind === 'weapon' ? replaced(p, o.id) : o.kind === 'ability' ? 1 : 0;
+}
+
+/** The slot a new weapon goes to: that of its kind. Of two guns at once the cheaper one. */
+function replaced(p: Player, id: WeaponId): 0 | 1 {
+  const own = p.weapons.findIndex((w) => w.id === id);
+  if (own >= 0) return own as 0 | 1;
+  if (akimbo(p)) return weapon(p.weapons[1].id).price < weapon(p.weapons[0].id).price ? 1 : 0;
+  const i = p.weapons.findIndex((w) => weapon(w.id).kind === weapon(id).kind);
   return i < 0 ? 1 : (i as 0 | 1);
 }
 

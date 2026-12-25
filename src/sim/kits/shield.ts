@@ -16,5 +16,5 @@ export function shieldOf(p: Player): Shield | null {
 
 /** Rushing behind a shield, which then also blocks */
 export const bashing = (p: Player): boolean => p.dash > 0 && p.abilities[0].id === 'bash' && p.guard > 0 && !!shieldOf(p);
-export const raised = (p: Player): boolean => p.charge > 0 || bashing(p);
+export const raised = (p: Player): boolean => p.raise > 0 || bashing(p);
 

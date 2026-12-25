@@ -9,7 +9,7 @@ import type { Kit } from './types';
 /*
  * The shield lives in two fields of the player, both saved and sent:
  *   guard   >= 0: strength left. < 0: broken, gone for that many seconds more
- *   charge  > 0: raised for that many seconds. <= 0: lowered, refills once it has counted up to 0
+ *   raise   > 0: raised for that many seconds. <= 0: lowered, refills once it has counted up to 0
  */
 
 const inFront = (p: Player, x: number, y: number, arc: number) => Math.abs(angleDiff(Math.atan2(y - p.y, x - p.x), p.face)) <= arc / 2;
@@ -38,51 +38,51 @@ export const knight: Kit = {
 
   wave(_sim, p) {
     p.guard = shieldOf(p)?.max ?? 0;
-    p.charge = 0;
+    p.raise = 0;
   },
 
   step(_sim, p, input) {
     const shield = shieldOf(p);
-    if (!shield) { p.charge = 0; return; }
+    if (!shield) { p.raise = 0; return; }
     if (p.guard < 0) {
-      p.charge = 0;
+      p.raise = 0;
       p.guard += TICK;
       if (p.guard >= -TICK / 2) p.guard = shield.max * SHIELD.back;
       return;
     }
     const held = !!(input.buttons & (shield.slot ? BTN_SECONDARY : BTN_PRIMARY));
     if (held && p.guard > 0 && p.vanish <= 0 && p.roll <= 0 && p.ram <= 0) {
-      if (p.charge > 0) p.charge = Math.min(9, p.charge + TICK);
-      else p.charge = p.charge < SHIELD.retap - SHIELD.pause ? SHIELD.perfect + 2 * TICK : TICK;
+      if (p.raise > 0) p.raise = Math.min(9, p.raise + TICK);
+      else p.raise = p.raise < SHIELD.retap - SHIELD.pause ? SHIELD.perfect + 2 * TICK : TICK;
       const other = shield.slot ? 0 : 1;
       if (p.weaponCd[other] > 0) p.weaponCd[other] += TICK * (1 - SHIELD.cadence);
       return;
     }
-    p.charge = p.charge > 0 ? -SHIELD.pause : Math.min(0, p.charge + TICK);
-    const refill = p.charge >= -TICK / 2 ? (shield.max * TICK) / SHIELD.refill : 0;
+    p.raise = p.raise > 0 ? -SHIELD.pause : Math.min(0, p.raise + TICK);
+    const refill = p.raise >= -TICK / 2 ? (shield.max * TICK) / SHIELD.refill : 0;
     p.guard = Math.min(shield.max, p.guard + refill);
   },
 
   speed(_sim, p) {
-    const shield = p.charge > 0 ? shieldOf(p) : null;
+    const shield = p.raise > 0 ? shieldOf(p) : null;
     return shield ? shield.def.move : 1;
   },
 
   hurt(sim, p, damage, fromX, fromY, by) {
-    const rush = bashing(p), shield = rush || p.charge > 0 ? shieldOf(p) : null;
+    const rush = bashing(p), shield = rush || p.raise > 0 ? shieldOf(p) : null;
     if (!shield || !inFront(p, fromX, fromY, rush ? BASH.arc : shield.def.arc!)) return damage;
     // Zombies bite in every tick: a blocked bite has to wait as long as one that hurts
     if (by < 0) p.invuln = Math.max(p.invuln, 0.38);
     const a = Math.atan2(fromY - p.y, fromX - p.x), biter = by < 0 ? zombieAt(sim, fromX, fromY) : -1;
     if (rush) { block(sim, p, shield, 0, 0); return 0; }
-    if (p.charge <= SHIELD.perfect + TICK / 2) {
+    if (p.raise <= SHIELD.perfect + TICK / 2) {
       perfect(sim, p, shield, a, biter, by < 0 && sim.shots.some((s) => Math.abs(s.x - s.vx * 0.1 - fromX) < 0.01 && Math.abs(s.y - s.vy * 0.1 - fromY) < 0.01));
       return 0;
     }
     const absorbed = Math.min(damage, p.guard);
     p.guard -= damage;
     const broke = p.guard <= 0;
-    if (broke) { p.guard = -SHIELD.broken; p.charge = 0; }
+    if (broke) { p.guard = -SHIELD.broken; p.raise = 0; }
     block(sim, p, shield, broke ? 2 : 0, absorbed);
     if (biter >= 0) pushBack(sim, p, shield, biter, a);
     return 0;
@@ -90,7 +90,7 @@ export const knight: Kit = {
 
   bot(sim, p, face) {
     const shield = shieldOf(p);
-    if (!shield || p.guard <= 0 || (p.charge <= 0 && p.guard < shield.max * 0.25)) return 0;
+    if (!shield || p.guard <= 0 || (p.raise <= 0 && p.guard < shield.max * 0.25)) return 0;
     const button = shield.slot ? BTN_SECONDARY : BTN_PRIMARY;
     const covered = (x: number, y: number) => Math.abs(angleDiff(Math.atan2(y - p.y, x - p.x), face)) <= shield.def.arc! / 2;
     if (sim.shots.some((s) => Math.hypot(s.x - p.x, s.y - p.y) < 130 && (p.x - s.x) * s.vx + (p.y - s.y) * s.vy > 0 && covered(s.x, s.y))) return button;

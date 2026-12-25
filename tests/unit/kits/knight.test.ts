@@ -129,7 +129,7 @@ describe('shield', () => {
     const s = arena(), p = s.players[0]!;
     run(s, 5, BTN_SECONDARY);
     p.guard = 12.5;
-    expect(loadSim(JSON.parse(JSON.stringify(saveSim(s))))?.players[0]).toMatchObject({ guard: 12.5, charge: p.charge });
+    expect(loadSim(JSON.parse(JSON.stringify(saveSim(s))))?.players[0]).toMatchObject({ guard: 12.5, raise: p.raise });
     s.events = [{ t: 'block', player: 0, how: 2 }];
     const snap = decodeSnapshot(encodeSnapshot(new Writer(), s, { frame: 1, ack: 0, shopLeft: 0, area: { l: 0, r: 3000, t: 0, b: 3000 }, bots: new Set(), events: s.events, own: new Set() }));
     expect(snap?.players[0]?.guard).toBe(12.5);
