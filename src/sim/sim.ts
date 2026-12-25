@@ -8,10 +8,12 @@ import {
   ABILITIES, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, BLINK, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, abilitySlot, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
+  MEDKIT_HEAL, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
 import { labDuel, labHit, labStep, type Lab } from './lab';
+import { SOURCE, addTally, from, newTally, type Tally } from './tally';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -98,6 +100,10 @@ export interface Player {
   ready: boolean;
   kills: number;
   damage: number;
+  /** Statistics of the wave in progress, of the last finished one and of all finished ones */
+  round: Tally;
+  last: Tally;
+  total: Tally;
   /** Left the online game. The slot stays so that player ids never change during a run. */
   gone: boolean;
   /** 0 = the players, 1 = computer opponents in the lab */
@@ -112,9 +118,11 @@ export interface Player {
 export interface EnemyShot { id: number; x: number; y: number; px: number; py: number; vx: number; vy: number; life: number; damage: number }
 export interface Grenade { x: number; y: number; px: number; py: number; vx: number; vy: number; t: number; power: number; owner: number }
 export interface Turret { x: number; y: number; face: number; life: number; cd: number; power: number; owner: number }
-export interface Barrel { x: number; y: number; hp: number }
+/** Only for the statistics. by: who set up the powder keg, or hit the barrel last. keg: made by an ability */
+interface Credit { by?: number; keg?: boolean }
+export interface Barrel extends Credit { x: number; y: number; hp: number }
 export interface Coin { id: number; x: number; y: number; px: number; py: number; vx: number; vy: number; value: number; age: number; pull: boolean }
-export interface Fuse { x: number; y: number; t: number; r: number; damage: number; owner: number; hurts: boolean; acid: boolean }
+export interface Fuse extends Credit { x: number; y: number; t: number; r: number; damage: number; owner: number; hurts: boolean; acid: boolean }
 
 export interface SimInternals {
   nextId: number; nextShot: number; nextCoin: number;
@@ -222,6 +230,8 @@ export class Sim {
   readonly bowner = new Int8Array(MAX_BULLETS);
   readonly bcrit = new Uint8Array(MAX_BULLETS);
   readonly bflame = new Uint8Array(MAX_BULLETS);
+  /** What fired it, only for the statistics, see SOURCES in tally.ts */
+  readonly bsource = new Uint8Array(MAX_BULLETS);
   private readonly blast = new Int32Array(MAX_BULLETS * 4); // zombies hit last, per bullet
 
   shots: EnemyShot[] = [];
@@ -279,7 +289,7 @@ export class Sim {
       ammo: [capacity(w1), capacity(w2)], reload: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
       dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
-      ready: false, kills: 0, damage: 0, gone: false, team: 0, cpu: null, ex: 0, ey: 0,
+      ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
 
@@ -374,6 +384,7 @@ export class Sim {
     if (this.lab) { labStep(this); return; }
 
     if (this.phase === 'wave') {
+      this.clock();
       this.spawnStep();
       if (this.remaining === 0 && this.fuses.length === 0) {
         this.phase = 'cleared';
@@ -387,7 +398,15 @@ export class Sim {
     }
     if (!this.players.some((p) => p.alive)) {
       this.phase = 'over';
+      for (const p of this.players) closeRound(p);
       this.events.push({ t: 'over' });
+    }
+  }
+
+  private clock(): void {
+    for (const p of this.players) {
+      p.round.time += TICK;
+      if (p.alive) p.round.alive += TICK;
     }
   }
 
@@ -414,7 +433,9 @@ export class Sim {
     p.weaponCd[0] -= TICK; p.weaponCd[1] -= TICK;
     p.abilityCd[0] = Math.max(0, p.abilityCd[0] - TICK);
     p.abilityCd[1] = Math.max(0, p.abilityCd[1] - TICK);
+    const hp = p.hp;
     p.hp = Math.min(s.maxHp, p.hp + s.regen * TICK);
+    if (!this.replica && p.hp > hp) p.round.regen += p.hp - hp;
     if (p.hp <= 0) p.hp = 1; // negative regeneration does not kill
 
     // Doing anything cancels a reload, walking and aiming do not count
@@ -446,7 +467,7 @@ export class Sim {
       } else if (p.swap <= 0 && (!size || p.reload <= 0)) {
         // Carry over the remainder so fast weapons reach their real rate
         const w = p.weapons[p.active];
-        const cd = Math.max(0.03, weaponAt(w.id, w.tier).cooldown / (Math.max(0.2, 1 + s.attackSpeed / 100) * (1 + 0.4 * rage)));
+        const cd = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(s.attackSpeed) * (1 + 0.4 * rage)));
         if (p.weaponCd[p.active] <= 0) {
           p.weaponCd[p.active] = Math.max(p.weaponCd[p.active], -TICK) + cd;
           this.attack(p);
@@ -521,7 +542,7 @@ export class Sim {
   private damageOf(p: Player, base: number, kind: 'ranged' | 'melee' | 'other'): number {
     const s = p.stats;
     const k = kind === 'ranged' ? s.ranged : kind === 'melee' ? s.melee : 0;
-    return base * (p.ambush > 0 ? 1 + s.ambush / 100 : 1) * Math.max(0.1, 1 + s.damage / 100) * Math.max(0.1, 1 + k / 100);
+    return base * (p.ambush > 0 ? 1 + s.ambush / 100 : 1) * damageBoost(s.damage) * damageBoost(k);
   }
 
   private attack(p: Player): void {
@@ -531,17 +552,28 @@ export class Sim {
     if (def.kind === 'melee') {
       p.swing = Math.min(0.18, def.cooldown);
       p.swingDir = -p.swingDir;
-      const hits = this.sweep(p, def, dmg, knock);
+      const hits = this.sweep(p, def, dmg, knock, SOURCE[w.id]);
+      this.countUse(p, SOURCE[w.id], 1, hits ? 1 : 0);
       this.events.push({ t: 'swing', player: p.id, weapon: w.id, hits });
       return;
     }
     const aim = this.assist(p, def.speed! * def.life!);
-    this.volley(p, def, aim, dmg, knock, p.x + Math.cos(p.face) * 22, p.y + Math.sin(p.face) * 22);
+    this.countUse(p, SOURCE[w.id]);
+    this.volley(p, def, aim, dmg, knock, p.x + Math.cos(p.face) * 22, p.y + Math.sin(p.face) * 22, SOURCE[w.id]);
     this.events.push({ t: 'shot', x: p.x + Math.cos(p.face) * 30, y: p.y + Math.sin(p.face) * 30, a: aim, weapon: w.id, player: p.id });
   }
 
+  /** Statistics only. The prediction on a client repeats steps, so only the server counts. */
+  private countUse(p: Player, source: number, tries = 0, hits = 0): void {
+    if (this.replica) return;
+    const row = from(p.round, source);
+    row.uses++;
+    row.tries += tries;
+    row.hits += hits;
+  }
+
   /** Melee hit in an arc in front of the player. Returns the number of zombies hit. */
-  private sweep(p: Player, def: WeaponDef, dmg: number, knock: number): number {
+  private sweep(p: Player, def: WeaponDef, dmg: number, knock: number, source: number): number {
     // At least 1, so that blood flies the right way even without knockback
     const range = def.range! + PLAYER_RADIUS, half = def.arc! / 2, push = Math.max(1, knock);
     let hits = 0;
@@ -550,7 +582,7 @@ export class Sim {
       // A swing always hits right next to the body
       if (d > 34 && Math.abs(angleDiff(a, p.face)) > half) return;
       const crit = this.rng.next() * 100 < p.stats.crit;
-      this.hurtZombie(i, dmg * (crit ? 2 : 1), Math.cos(a) * push, Math.sin(a) * push, p.id, crit, false);
+      this.hurtZombie(i, dmg * (crit ? 2 : 1), Math.cos(a) * push, Math.sin(a) * push, p.id, crit, false, source);
       hits++;
     });
     if (this.replica) return hits;
@@ -563,7 +595,7 @@ export class Sim {
     }
     for (const b of this.barrels) {
       const d = Math.hypot(b.x - p.x, b.y - p.y);
-      if (d < range + 12 && Math.abs(angleDiff(Math.atan2(b.y - p.y, b.x - p.x), p.face)) < half) b.hp -= dmg;
+      if (d < range + 12 && Math.abs(angleDiff(Math.atan2(b.y - p.y, b.x - p.x), p.face)) < half) hitBarrel(b, dmg, p.id);
     }
     // Good timing pays off: melee swats acid balls away
     this.shots = this.shots.filter((e) => {
@@ -574,11 +606,11 @@ export class Sim {
     return hits;
   }
 
-  private volley(p: Player, def: WeaponDef, aim: number, dmg: number, knock: number, x: number, y: number): void {
+  private volley(p: Player, def: WeaponDef, aim: number, dmg: number, knock: number, x: number, y: number, source: number): void {
     for (let n = 0; n < def.pellets!; n++) {
       const crit = this.rng.next() * 100 < p.stats.crit;
       this.spawnBullet(x, y, aim + this.rng.range(-1, 1) * def.spread!, def.speed! * this.rng.range(0.95, 1.05), def.life!, dmg * (crit ? 2 : 1), knock,
-        def.pierce! + (def.flame || def.blast ? 0 : p.stats.pierce), def.blast ?? 0, p.id, crit, !!def.flame);
+        def.pierce! + (def.flame || def.blast ? 0 : p.stats.pierce), def.blast ?? 0, p.id, crit, !!def.flame, source);
     }
   }
 
@@ -598,13 +630,15 @@ export class Sim {
     return aim;
   }
 
-  private spawnBullet(x: number, y: number, a: number, speed: number, life: number, dmg: number, knock: number, pierce: number, blast: number, owner: number, crit: boolean, flame: boolean): void {
+  private spawnBullet(x: number, y: number, a: number, speed: number, life: number, dmg: number, knock: number, pierce: number, blast: number, owner: number, crit: boolean, flame: boolean, source: number): void {
     if (this.bn >= MAX_BULLETS) return;
     const i = this.bn++;
     this.bx[i] = this.bpx[i] = x; this.by[i] = this.bpy[i] = y;
     this.bvx[i] = Math.cos(a) * speed; this.bvy[i] = Math.sin(a) * speed;
     this.blife[i] = this.bmax[i] = life; this.bdmg[i] = dmg; this.bknock[i] = knock; this.bpierce[i] = pierce;
     this.bblast[i] = blast; this.bowner[i] = owner; this.bcrit[i] = crit ? 1 : 0; this.bflame[i] = flame ? 1 : 0;
+    this.bsource[i] = source;
+    if (!this.replica) from(this.players[owner]!.round, source).tries++;
     this.blast.fill(0, i * 4, i * 4 + 4);
   }
 
@@ -630,6 +664,7 @@ export class Sim {
     // Nothing else during a dive roll or a ram or while invisible, and no other utility out of a dash
     if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || (id !== 'dash' && !slot && p.dash > 0)) return false;
     p.abilityCd[slot] = abilityCooldown(id, tier, p.stats.cooldown);
+    this.countUse(p, SOURCE[id]);
     const cx = Math.cos(p.face), cy = Math.sin(p.face), { x, y } = p;
     if (!slot && p.stats.ambush > 0) p.ambush = AMBUSH_SECONDS;
     switch (id) {
@@ -666,7 +701,7 @@ export class Sim {
           if (this.replica) return;
           this.zstun[i] = Math.max(this.zstun[i]!, 0.9 * pow);
           this.zstate[i] = 0;
-          this.hurtZombie(i, this.damageOf(p, 14 * pow, 'other'), Math.cos(a) * 760, Math.sin(a) * 760, p.id, false, false);
+          this.hurtZombie(i, this.damageOf(p, 14 * pow, 'other'), Math.cos(a) * 760, Math.sin(a) * 760, p.id, false, false, SOURCE.shockwave);
         });
         if (!this.replica) this.shots = this.shots.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) > 200);
         for (const o of this.players)
@@ -675,7 +710,7 @@ export class Sim {
       case 'mine': {
         if (this.replica) break;
         this.map.collide(p.x + cx * 38, p.y + cy * 38, 14);
-        this.barrels.push({ x: this.map.ox, y: this.map.oy, hp: 12 });
+        this.barrels.push({ x: this.map.ox, y: this.map.oy, hp: 12, by: p.id, keg: true });
         break;
       }
       case 'rage':
@@ -719,14 +754,14 @@ export class Sim {
       this.zstate[i] = 0;
       // Out of the way, to the side they are on
       const side = Math.sign(angleDiff(Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x), a)) || 1;
-      this.hurtZombie(i, this.damageOf(p, RAM.damage * pow, 'melee'), Math.cos(a + side * 0.6) * RAM.knock, Math.sin(a + side * 0.6) * RAM.knock, p.id, false, false);
+      this.hurtZombie(i, this.damageOf(p, RAM.damage * pow, 'melee'), Math.cos(a + side * 0.6) * RAM.knock, Math.sin(a + side * 0.6) * RAM.knock, p.id, false, false, SOURCE.ram);
     });
   }
 
   private throwKnives(p: Player, x: number, y: number, power: number): void {
     const dmg = this.damageOf(p, KNIVES.damage * power, 'melee');
     for (let n = 0; n < KNIVES.count; n++)
-      this.spawnBullet(x + Math.cos(p.face) * 18, y + Math.sin(p.face) * 18, p.face + (n - (KNIVES.count - 1) / 2) * KNIVES.spread, KNIVES.speed, KNIVES.life, dmg, KNIVES.knock, KNIVES.pierce, 0, p.id, false, false);
+      this.spawnBullet(x + Math.cos(p.face) * 18, y + Math.sin(p.face) * 18, p.face + (n - (KNIVES.count - 1) / 2) * KNIVES.spread, KNIVES.speed, KNIVES.life, dmg, KNIVES.knock, KNIVES.pierce, 0, p.id, false, false, SOURCE.knives);
   }
 
   private throwGrenade(p: Player, x: number, y: number, strength: number, power: number): void {
@@ -757,12 +792,14 @@ export class Sim {
     if (!p.alive || p.invuln > 0 || (this.god && !p.team) || this.phase !== 'wave') return;
     if (p.stats.dodge > 0 && this.rng.next() * 100 < Math.min(DODGE_MAX, p.stats.dodge)) {
       if (by < 0) p.invuln = 0.38;
+      p.round.dodged++;
       this.events.push({ t: 'dodge', player: p.id });
       return;
     }
-    const a = p.stats.armor;
-    const real = Math.max(1, a >= 0 ? dmg * (15 / (15 + a)) : dmg * (1 - a / 15));
+    const real = Math.max(1, dmg * armorFactor(p.stats.armor));
     if (this.lab && by >= 0) labDuel(this, p, by, Math.min(real, p.hp));
+    p.round.taken += Math.min(real, p.hp);
+    p.round.hurt++;
     p.hp -= real;
     if (by < 0) p.invuln = 0.38;
     const d = Math.hypot(p.x - fx, p.y - fy) || 1, push = by < 0 ? 230 : FRIENDLY_KNOCK;
@@ -775,7 +812,7 @@ export class Sim {
     if (by < 0 && p.stats.thorns > 0)
       this.forNear(p.x, p.y, THORNS.radius, (i) => {
         const away = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
-        this.hurtZombie(i, (THORNS.damage * zombieHpScale(this.wave) * p.stats.thorns) / 100, Math.cos(away) * 60, Math.sin(away) * 60, p.id, false, false);
+        this.hurtZombie(i, (THORNS.damage * zombieHpScale(this.wave) * p.stats.thorns) / 100, Math.cos(away) * 60, Math.sin(away) * 60, p.id, false, false, SOURCE.thorns);
       });
     if (p.hp <= 0 && p.winds < p.stats.secondWind) {
       p.winds++;
@@ -787,6 +824,7 @@ export class Sim {
     if (p.hp <= 0) {
       p.hp = 0;
       p.alive = false;
+      p.round.downs++;
       p.ram = p.vanish = p.ambush = 0;
       p.roll = 0;
       p.windup = 0;
@@ -1003,7 +1041,8 @@ export class Sim {
     this.events.push({ t: 'spit', x, y });
   }
 
-  private hurtZombie(i: number, dmg: number, kx: number, ky: number, owner: number, crit: boolean, flame: boolean): void {
+  /** source and credit only matter for the statistics. credit: who gets the numbers, also where the attack has no owner */
+  private hurtZombie(i: number, dmg: number, kx: number, ky: number, owner: number, crit: boolean, flame: boolean, source: number, credit = owner): void {
     if (this.zhp[i]! <= 0) return;
     if (this.replica) {
       // Blood right away; whether it really hurt is up to the server
@@ -1015,8 +1054,12 @@ export class Sim {
     const dealt = Math.min(dmg, this.zhp[i]!);
     if (p) {
       p.damage += dealt;
+      const hp = p.hp;
       if (p.alive && p.stats.lifesteal > 0) p.hp = Math.min(p.stats.maxHp, p.hp + (dealt * p.stats.lifesteal) / 100);
+      p.round.lifesteal += p.hp - hp;
     }
+    const round = this.players[credit]?.round;
+    if (round) countHit(round, source, dealt, crit, dealt >= this.zhp[i]!);
     this.zhp[i]! -= dmg;
     // The numbers of the lab are about the players, not about their opponents
     if (this.lab && !p?.team) labHit(this, i, dealt);
@@ -1028,7 +1071,7 @@ export class Sim {
     if (this.zhp[i]! > 0) return;
     if (p) { p.kills++; this.reward(p); }
     this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
-    if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true });
+    if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true, by: credit });
     const n = def.coins > 10 ? 15 : 1;
     for (let c = 0; c < n; c++) this.dropCoin(x, y, def.coins / n);
   }
@@ -1076,25 +1119,37 @@ export class Sim {
           break;
         }
         for (const b of this.barrels)
-          if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR) { if (!this.replica) b.hp -= this.bdmg[i]!; if (!flame) gone = true; }
+          if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR) { if (!this.replica) hitBarrel(b, this.bdmg[i]!, this.bowner[i]!); if (!flame) gone = true; }
         if (gone) break;
         if (this.bulletStrike(i, x, y, hitR, blast > 0)) { gone = true; break; }
         this.forNear(x, y, hitR, (z) => {
-          if (gone || this.zhp[z]! <= 0 || !this.firstContact(i, this.zid[z]!)) return;
+          if (gone || this.zhp[z]! <= 0) return;
+          const first = !this.hasHit(i);
+          if (!this.firstContact(i, this.zid[z]!)) return;
           if (blast) { gone = true; return; }
-          this.hurtZombie(z, this.bdmg[i]!, Math.cos(a) * this.bknock[i]!, Math.sin(a) * this.bknock[i]!, this.bowner[i]!, this.bcrit[i] === 1, flame);
+          if (first) this.countBulletHit(i);
+          this.hurtZombie(z, this.bdmg[i]!, Math.cos(a) * this.bknock[i]!, Math.sin(a) * this.bknock[i]!, this.bowner[i]!, this.bcrit[i] === 1, flame, this.bsource[i]!);
           if (--this.bpierce[i]! < 0) gone = true;
         });
       }
       if (!gone) continue;
-      if (blast) this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false);
+      if (blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!)) this.countBulletHit(i);
       const l = --this.bn;
       if (l !== i) {
         for (const arr of [this.bx, this.by, this.bpx, this.bpy, this.bvx, this.bvy, this.blife, this.bmax, this.bdmg, this.bknock,
-          this.bpierce, this.bblast, this.bowner, this.bcrit, this.bflame]) arr[i] = arr[l]!;
+          this.bpierce, this.bblast, this.bowner, this.bcrit, this.bflame, this.bsource]) arr[i] = arr[l]!;
         this.blast.copyWithin(i * 4, l * 4, l * 4 + 4);
       }
     }
+  }
+
+  /** Bullet i has already met a zombie */
+  private hasHit(i: number): boolean {
+    for (let k = i * 4; k < i * 4 + 4; k++) if (this.blast[k]! > 0) return true;
+    return false;
+  }
+  private countBulletHit(i: number): void {
+    if (!this.replica) from(this.players[this.bowner[i]!]!.round, this.bsource[i]!).hits++;
   }
 
   /** Remembers who bullet i has hit, so that it hits everybody only once. Players count as -(id + 1). */
@@ -1118,14 +1173,17 @@ export class Sim {
     return false;
   }
 
-  private explode(x: number, y: number, r: number, dmg: number, owner: number, hurts: boolean, acid = false): void {
-    if (this.replica) return;
+  /** True if it hurt a zombie */
+  private explode(x: number, y: number, r: number, dmg: number, owner: number, hurts: boolean, source: number, acid = false, credit = owner): boolean {
+    if (this.replica) return false;
     this.events.push({ t: 'explosion', x, y, r, acid });
+    let hit = false;
     this.forNear(x, y, r, (i, d) => {
+      hit = true;
       const a = Math.atan2(this.zy[i]! - y, this.zx[i]! - x), f = 1 - 0.5 * Math.min(1, d / r);
-      this.hurtZombie(i, dmg * f, Math.cos(a) * 520 * f, Math.sin(a) * 520 * f, owner, false, false);
+      this.hurtZombie(i, dmg * f, Math.cos(a) * 520 * f, Math.sin(a) * 520 * f, owner, false, false, source, credit);
     });
-    for (const b of this.barrels) if (Math.hypot(b.x - x, b.y - y) < r + 10) b.hp = 0;
+    for (const b of this.barrels) if (Math.hypot(b.x - x, b.y - y) < r + 10) hitBarrel(b, b.hp, credit);
     for (const p of this.players) {
       const d = Math.hypot(p.x - x, p.y - y);
       if (d >= r + 4) continue;
@@ -1133,12 +1191,13 @@ export class Sim {
       if (hurts) this.hurtPlayer(p, 16 * zombieDamageScale(this.wave), x, y);
       else this.strike(p, owner, dmg * (1 - 0.5 * Math.min(1, d / r)), x, y);
     }
+    return hit;
   }
 
   private stepFuses(): void {
     this.barrels = this.barrels.filter((b) => {
       if (b.hp > 0) return true;
-      this.fuses.push({ x: b.x, y: b.y, t: 0.09, r: 135, damage: 60 * zombieHpScale(this.wave), owner: -1, hurts: true, acid: false });
+      this.fuses.push({ x: b.x, y: b.y, t: 0.09, r: 135, damage: 60 * zombieHpScale(this.wave), owner: -1, hurts: true, acid: false, by: b.by, keg: b.keg });
       return false;
     });
     const due: Fuse[] = [];
@@ -1148,7 +1207,7 @@ export class Sim {
       due.push(f);
       return false;
     });
-    for (const f of due) this.explode(f.x, f.y, f.r, f.damage, f.owner, f.hurts, f.acid);
+    for (const f of due) this.explode(f.x, f.y, f.r, f.damage, f.owner, f.hurts, f.acid ? SOURCE.bloater : f.keg ? SOURCE.mine : SOURCE.barrel, f.acid, f.by);
   }
 
   private stepShots(): void {
@@ -1178,7 +1237,7 @@ export class Sim {
       if (this.map.isSolid(g.x, ny)) g.vy *= -0.5; else g.y = ny;
       g.vx *= THROW.drag; g.vy *= THROW.drag;
       if (g.t > 0) return true;
-      this.explode(g.x, g.y, grenadeRadius(g.power), this.damageOf(this.players[g.owner]!, 70 * g.power, 'other'), g.owner, false);
+      this.explode(g.x, g.y, grenadeRadius(g.power), this.damageOf(this.players[g.owner]!, 70 * g.power, 'other'), g.owner, false, SOURCE.grenade);
       return false;
     });
   }
@@ -1202,7 +1261,7 @@ export class Sim {
           t.cd = 0.14;
           const x = t.x + Math.cos(t.face) * 20, y = t.y + Math.sin(t.face) * 20;
           this.spawnBullet(x, y, t.face + this.rng.range(-0.05, 0.05), 900, 0.5,
-            this.damageOf(this.players[t.owner]!, 8 * t.power, 'ranged'), 50, 0, 0, t.owner, false, false);
+            this.damageOf(this.players[t.owner]!, 8 * t.power, 'ranged'), 50, 0, 0, t.owner, false, false, SOURCE.turret);
           this.events.push({ t: 'shot', x, y, a: t.face, weapon: 'smg', player: -1 });
         }
       }
@@ -1228,7 +1287,11 @@ export class Sim {
         c.vy = ((tp.y - c.y) / td) * s;
         if (td < 20) {
           // Co-op: every coin counts for everyone, nobody steals loot
-          if (!this.replica) for (const p of this.players) p.money += c.value * (1 + p.stats.greed / 100);
+          if (!this.replica) for (const p of this.players) {
+            const value = c.value * (1 + p.stats.greed / 100);
+            p.money += value;
+            p.round.coins += value;
+          }
           this.events.push({ t: 'coin', id: c.id, x: c.x, y: c.y, value: c.value });
           return false;
         }
@@ -1250,7 +1313,10 @@ export class Sim {
     this.phase = 'shop';
     for (const p of this.players) {
       if (p.gone) continue;
+      const before = p.money;
       p.money = Math.floor(p.money + (left + waveBonus(this.wave)) * (1 + p.stats.greed / 100));
+      p.round.coins += p.money - before;
+      closeRound(p);
       // The fallen return with half their health
       if (!p.alive) { p.alive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 1; }
       p.rerolls = 0;
@@ -1270,8 +1336,7 @@ export class Sim {
 
   private rollOffers(p: Player): void {
     p.offers = [{ kind: 'medkit', price: this.medkitPrice(p), sold: false }];
-    const scale = priceScale(this.wave), luck = Math.max(0.2, 1 + p.stats.luck / 100);
-    const weights = [10, (1.5 + this.wave * 0.7) * luck, (this.wave - 1) * 0.42 * luck, Math.max(0, this.wave - 4) * 0.16 * luck];
+    const scale = priceScale(this.wave), weights = rarityWeights(this.wave, p.stats.luck);
     const used = new Set<string>();
     for (let n = 0; n < 4; n++) {
       for (let tries = 0; tries < 40; tries++) {
@@ -1310,7 +1375,11 @@ export class Sim {
   private apply(p: Player, o: Offer, slot: 0 | 1): boolean {
     if (o.kind === 'medkit') {
       if (p.hp >= p.stats.maxHp) return false;
-      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * 0.35);
+      const hp = p.hp;
+      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * MEDKIT_HEAL);
+      // The wave is over, but this is where the player looks at its numbers
+      p.last.medkit += p.hp - hp;
+      p.total.medkit += p.hp - hp;
     } else if (o.kind === 'item') {
       this.giveItem(p, o.id);
     } else if (o.kind === 'weapon') {
@@ -1388,12 +1457,12 @@ export class Sim {
   replayEvent(e: GameEvent): void {
     if (e.t === 'shot') {
       const p = this.players[e.player] ?? this.players[0]!, def = weapon(e.weapon), lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1;
-      this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y);
+      this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
     } else if (e.t === 'swing') {
       const p = this.players[e.player]!, def = weapon(e.weapon);
       p.swing = Math.min(0.18, def.cooldown);
       p.swingDir = -p.swingDir;
-      if (e.hits) this.sweep(p, def, def.damage, def.knock);
+      if (e.hits) this.sweep(p, def, def.damage, def.knock, SOURCE[e.weapon]);
     } else if (e.t === 'ability') {
       const p = this.players[e.player]!;
       if (e.id === 'grenade') this.throwGrenade(p, e.x, e.y, e.strength, 1);
@@ -1404,6 +1473,26 @@ export class Sim {
       if (i >= 0) this.coins.splice(i, 1);
     }
   }
+}
+
+/** The numbers of the wave are complete: they become the last round and part of the run. */
+function closeRound(p: Player): void {
+  addTally(p.total, p.round);
+  p.last = p.round;
+  p.round = newTally();
+}
+
+function countHit(t: Tally, source: number, dealt: number, crit: boolean, killed: boolean): void {
+  const row = from(t, source);
+  row.damage += dealt;
+  if (killed) row.kills++;
+  if (crit) t.crits++;
+  if (dealt > t.biggest) t.biggest = dealt;
+}
+
+function hitBarrel(b: Barrel, dmg: number, by: number): void {
+  b.hp -= dmg;
+  if (!b.keg) b.by = by;
 }
 
 /** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */

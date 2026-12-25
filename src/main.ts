@@ -14,7 +14,8 @@ import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/con
 import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
-import { Ui, layoutName, type LocalPlayer, type Screen, type ShopActions } from './ui';
+import type { ShopActions } from './shop';
+import { Ui, layoutName, type LocalPlayer, type Screen } from './ui';
 
 declare const __BUILD__: string;
 
@@ -452,10 +453,13 @@ async function boot(): Promise<void> {
     if (document.fullscreenElement) void document.exitFullscreen();
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
+  /** Whatever somebody holds down right now must not press anything in the menu that opens */
+  function releaseKeys(): void {
+    for (const d of inputs.devices) d.menu(performance.now());
+  }
   function pause(): void {
     if (mode !== 'game' && mode !== 'shop') return;
-    // Whatever somebody holds down right now must not press an entry of the menu
-    for (const d of inputs.devices) d.menu(performance.now());
+    releaseKeys();
     setMode('pause');
   }
 
@@ -502,11 +506,11 @@ async function boot(): Promise<void> {
       for (const { pid, device } of locals()) {
         const m = read.get(device)!;
         if (m.start && !m.enter) { pause(); return; }
-        if (sim.phase === 'shop' && sim.players[pid]) ui.shopInput(sim, pid, m, act);
+        if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, m, act);
       }
       if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
       if (!net && now - shopSince > BOT_SHOP_MS) bots.shop(sim);
-      ui.shop(sim, locals(), net?.shopLeft ?? 0);
+      ui.shop.draw(sim, locals(), net?.shopLeft ?? 0);
       return;
     }
 
@@ -551,8 +555,8 @@ async function boot(): Promise<void> {
   function followPhase(): void {
     if (demo || (mode !== 'game' && mode !== 'shop')) return;
     if (sim.phase === 'shop') {
-      if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.openShop(locals()); }
-      if (mode !== 'shop') setMode('shop');
+      if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.shop.open(sim, locals()); }
+      if (mode !== 'shop') { releaseKeys(); setMode('shop'); }
     } else if (sim.phase === 'over') {
       // With computer players helping it would not be the same record
       record = sim.wave > best && !stress && !isLabRun() && !sim.players.some((p) => p.cpu);
@@ -618,7 +622,12 @@ async function boot(): Promise<void> {
       const seat = Number(b.dataset.seat), i = mode === 'lobby' ? net?.own.indexOf(seat) ?? -1 : seat;
       if (i >= 0) changeCharacter(i, Number(b.dataset.step));
     });
-  document.getElementById('shopCols')!.addEventListener('click', (e) => ui.shopClick(sim, e.target as HTMLElement, act));
+  document.getElementById('shopCols')!.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    target.closest('button')?.blur();
+    ui.shop.click(sim, target, act);
+  });
+  document.getElementById('shopCols')!.addEventListener('mousemove', (e) => ui.shop.hover(sim, e));
   codeInput.addEventListener('input', () => { letters = codeInput.value = normalizeCode(codeInput.value); cursor = Math.min(letters.length, CODE_LENGTH - 1); });
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCode(); else if (e.key === 'Escape') { codeInput.blur(); setMode('title'); } });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);

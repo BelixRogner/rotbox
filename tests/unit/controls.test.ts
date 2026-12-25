@@ -44,6 +44,9 @@ describe('Keys in menus', () => {
     const l = rebind(DEFAULTS.kb1, 'primary', 'KeyW');
     expect(menuKeys('kb1', l, 'primary')).toEqual(['Space', 'KeyJ']);
     expect(menuKeys('kb1', rebind(DEFAULTS.kb1, 'primary', 'ArrowUp'), 'primary')).not.toContain('ArrowUp');
+    // The key that turns the pages of the shop
+    expect(menuKeys('kb1', rebind(DEFAULTS.kb1, 'primary', 'Tab'), 'primary')).toEqual(['Space', 'KeyJ']);
+    expect(menuKeys('kb2', rebind(DEFAULTS.kb2, 'ability1', 'NumpadAdd'), 'ability1')).toEqual(['Numpad3']);
   });
 });
 

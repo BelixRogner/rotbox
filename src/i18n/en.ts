@@ -86,10 +86,38 @@ const stats: Record<keyof Stats, string> = {
   dodge: 'dodge chance', thorns: 'thorns', ambush: 'damage after the utility', recharge: 'recharge per kill', refund: 'ammunition from kills', secondWind: 'deadly hits survived per wave',
 };
 
+const some = (n: string, one: string, many: string) => `${n} ${n === '1' ? one : many}`;
+/** What the value of a stat does. n: how much, up: more instead of less */
+const effects = {
+  maxHp: (bites: string) => `In the next wave, a walker has to bite you ${bites} times to bring you down.`,
+  regen: (n: string, up: boolean) => (up ? `You heal ${n} health per minute.` : `You lose ${n} health per minute. It cannot kill you.`),
+  armor: (n: string, up: boolean) => `Hits do ${n} ${up ? 'less' : 'more'} damage to you.`,
+  speed: (n: string, up: boolean) => `You walk ${n} ${up ? 'faster' : 'slower'}.`,
+  damage: (n: string, up: boolean) => `Your weapons and abilities do ${n} ${up ? 'more' : 'less'} damage.`,
+  ranged: (n: string, up: boolean) => `Guns and your turret do ${n} ${up ? 'more' : 'less'} damage.`,
+  melee: (n: string, up: boolean) => `Melee weapons, throwing knives and the ram do ${n} ${up ? 'more' : 'less'} damage.`,
+  attackSpeed: (n: string, up: boolean) => `Your weapons attack ${n} ${up ? 'faster' : 'slower'}.`,
+  crit: (n: string) => `${n} of the hits with your weapons do double damage.`,
+  cooldown: (utility: string, special: string) => `Ready again: ${utility}, ${special}.`,
+  lifesteal: (n: string) => `You heal ${n} health for every 100 damage you do.`,
+  pickup: (n: string, up: boolean) => `Coins come to you from ${n} ${up ? 'further away' : 'closer'}.`,
+  greed: (n: string, up: boolean) => `You get ${n} ${up ? 'more' : 'fewer'} coins.`,
+  luck: (rare: string, epic: string, legendary: string) => `Offers right now: ${rare} rare, ${epic} epic, ${legendary} legendary.`,
+  knock: (n: string, up: boolean) => `Your weapons push zombies back ${n} ${up ? 'harder' : 'less'}.`,
+  pierce: (n: string) => `Bullets fly on through ${some(n, 'more zombie', 'more zombies')}. Flames and launched grenades do not.`,
+  endless: () => 'Your guns never run empty.',
+  dodge: (n: string) => `You avoid ${n} of all hits.`,
+  thorns: (n: string) => `In the next wave, everybody close by takes ${n} damage whenever a zombie hurts you.`,
+  ambush: (n: string, seconds: string) => `For ${seconds} s after your utility, you do ${n} more damage.`,
+  recharge: (n: string) => `Every kill takes ${n} off the full cooldown of both abilities.`,
+  refund: (n: string, share: string) => `${n} of your kills put ${share} of a full load back into the gun in your hands.`,
+  secondWind: (n: string, health: string) => `Per wave, you survive ${some(n, 'deadly hit', 'deadly hits')} and go on with ${health} health.`,
+};
+
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, characters, passives, items, stats, feeds,
+  weapons, abilities, characters, passives, items, stats, effects, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 
@@ -197,6 +225,33 @@ export const en = {
     reloadTime: (s: string) => `${s} s reload`,
     perRound: (s: string) => `${s} s each`,
     team: 'Team',
+    pages: { offers: 'Offers', stats: 'My stats', round: 'Last round' },
+    dps: 'Damage per second',
+    cooldownName: 'Cooldown',
+    seconds: (s: string) => `${s} s`,
+    attack: (damage: string, rate: string, dps: string) => `${damage} damage, ${rate}/s, that is ${dps} per second.`,
+    items: 'Your items',
+    none: 'Nothing yet:',
+  },
+
+  /** Statistics of a wave or of the whole run */
+  tally: {
+    wave: (n: number) => `Wave ${n}`,
+    run: 'Whole run',
+    damage: 'Damage', kills: 'Kills', dps: 'per second',
+    sources: { thorns: 'Thorns', barrel: 'Red barrels', bloater: 'Burst bloaters' },
+    killed: (n: string) => some(n, 'kill', 'kills'),
+    shots: (n: string) => some(n, 'shot', 'shots'),
+    swings: (n: string) => some(n, 'swing', 'swings'),
+    used: (n: string) => `used ${n}×`,
+    hitRate: (n: string) => `${n} hit`,
+    nothing: 'No damage done.',
+    taken: 'Damage taken', takenValue: (damage: string, hits: string) => `${damage} (${some(hits, 'hit', 'hits')})`,
+    dodged: 'Hits avoided',
+    lifesteal: 'Healed by lifesteal', regen: 'Healed by regeneration', medkit: 'Healed by first aid',
+    crits: 'Critical hits', biggest: 'Biggest hit', coins: 'Coins earned',
+    alive: 'Time alive', aliveValue: (alive: string, all: string) => `${alive} of ${all}`,
+    downs: 'Times down',
   },
 
   settings: {

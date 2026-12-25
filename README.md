@@ -14,6 +14,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - You carry two weapons (melee or ranged, any mix), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on keyboard 2 it is Num +, on a controller Back. Enter buys whatever is selected, left and right choose the slot of a new weapon.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
@@ -82,7 +83,9 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
 | `src/input.ts` | Controllers, keyboard and mouse |
 | `src/audio.ts` | Sounds and music, synthesized live |
-| `src/ui.ts` | Lobby, HUD, shop, menus |
+| `src/ui.ts`, `src/shop.ts` | Lobby, HUD, menus, and the shop |
+| `src/statinfo.ts` | Explains stats in concrete numbers, with the formulas of the game |
+| `src/sim/tally.ts` | Statistics per wave and run, written by the simulation and never read by it |
 
 ### How online games work
 
