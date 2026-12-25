@@ -912,7 +912,7 @@ export const DUEL = {
   hold: 1.4,
   pounce: 0.5,
   /** Share of a hit that thorns give back per 100 of the stat, to whoever stands this close */
-  thorns: 0.25,
+  thorns: 0.15,
   thornsReach: 120,
 };
 
@@ -929,9 +929,9 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.59, knight: 0.9, gunner: 0.74, tank: 1.15, medic: 0.8, survivor: 0.99, engineer: 1.51, ninja: 1.77, vampire: 1.63, necromancer: 1.35, builder: 1.24, pyro: 1.05, acrobat: 1.06 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.72, knight: 0.99, gunner: 0.72, tank: 0.7, medic: 0.82, survivor: 1, engineer: 1.55, ninja: 1.78, vampire: 1.56, necromancer: 1.36, builder: 1.17, pyro: 1.42, acrobat: 1.08 } as Partial<Record<CharacterId, number>>,
   /** On top of that with four players, half of it with three: most of the time somebody else gets shot at, and there is always a third one around */
-  crowd: { hunter: 1.1, knight: 1.6, gunner: 0.93, tank: 0.97, medic: 1.03, survivor: 0.93, ninja: 0.78, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.95 } as Partial<Record<CharacterId, number>>,
+  crowd: { hunter: 1.12, knight: 1.52, gunner: 0.95, tank: 0.84, medic: 1.01, survivor: 0.89, ninja: 0.77, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.93 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
   /** Metal gets hot: every point of armour adds this share to the damage of fire instead of taking some away, up to most in all */
