@@ -9,17 +9,19 @@ export interface GraphicsSettings {
   effects: (typeof EFFECTS)[number];
 }
 export const DEFAULT_GRAPHICS: GraphicsSettings = { fps: 0, resolution: 100, effects: 'high' };
+/** Phones and tablets have so many small pixels that nobody misses a quarter of them, the battery least of all */
+export const HANDHELD_GRAPHICS: GraphicsSettings = { ...DEFAULT_GRAPHICS, resolution: 75 };
 
 const pick = <T>(options: readonly T[], value: unknown, fallback: T): T => (options.includes(value as T) ? (value as T) : fallback);
 
-/** From storage. Anything unknown becomes the default. */
-export function readGraphics(json: string | null): GraphicsSettings {
+/** From storage. Anything unknown becomes the default, see HANDHELD_GRAPHICS. */
+export function readGraphics(json: string | null, usual = DEFAULT_GRAPHICS): GraphicsSettings {
   let g: Partial<GraphicsSettings> | null = null;
   try { g = JSON.parse(json ?? 'null') as Partial<GraphicsSettings> | null; } catch { /* broken storage */ }
   return {
-    fps: pick(FPS_LIMITS, g?.fps, DEFAULT_GRAPHICS.fps),
-    resolution: pick(RESOLUTIONS, g?.resolution, DEFAULT_GRAPHICS.resolution),
-    effects: pick(EFFECTS, g?.effects, DEFAULT_GRAPHICS.effects),
+    fps: pick(FPS_LIMITS, g?.fps, usual.fps),
+    resolution: pick(RESOLUTIONS, g?.resolution, usual.resolution),
+    effects: pick(EFFECTS, g?.effects, usual.effects),
   };
 }
 

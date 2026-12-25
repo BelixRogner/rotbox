@@ -41,6 +41,8 @@ interface View {
   run: boolean;
   /** Line that was too expensive a moment ago. It says so instead of its price until then. */
   denied: { row: number; until: number } | null;
+  /** What a finger has touched last. Only touching the same thing again buys it. */
+  tapped: string;
 }
 /** Milliseconds that it says so */
 const DENIED = 1600;
@@ -74,7 +76,7 @@ export class Shop {
   }
 
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
-    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: first(sim.players[l.pid]), lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false, denied: null }]));
+    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: first(sim.players[l.pid]), lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false, denied: null, tapped: '' }]));
     this.html.clear();
     this.shown.clear();
     byId('shopCols').innerHTML = locals.map((l) => `<section class="col" data-p="${l.pid}" style="--c:${PLAYER_CSS[l.pid]}"></section>`).join('');
@@ -109,7 +111,7 @@ export class Shop {
 
   private turn(v: View, page: Page): void {
     if (v.page === page) return;
-    Object.assign(v, { page, row: page === 'offers' ? 1 : 0, slot: 0 });
+    Object.assign(v, { page, row: page === 'offers' ? 1 : 0, slot: 0, tapped: '' });
     this.sound('move');
   }
 
@@ -124,6 +126,7 @@ export class Shop {
 
   /** Buys or triggers what is selected */
   private use(sim: Sim, p: Player, v: View, slot: 0 | 1, act: ShopActions): void {
+    v.tapped = '';
     if (v.row === v.lines) { this.reroll(sim, p, v, act); return; }
     if (v.row > v.lines) { this.sound('ok'); act.ready(p.id, !p.ready); return; }
     if (v.page === 'offers') {
@@ -134,12 +137,14 @@ export class Shop {
     if (v.page === 'round' && v.row === SCOPE) { v.run = !v.run; this.sound('move'); }
   }
 
-  click(sim: Sim, target: HTMLElement, act: ShopActions): void {
+  /** finger: nothing rests on an offer before it is touched, so the first tap only shows what it would change */
+  click(sim: Sim, target: HTMLElement, act: ShopActions, finger = false): void {
     const at = (name: string) => target.closest<HTMLElement>(`[data-${name}]`)?.dataset[name];
     const pid = Number(at('p') ?? -1), p = sim.players[pid], v = this.views.get(pid);
     if (!p || !v) return;
     const page = at('page'), scope = at('scope'), row = at('row'), slot = at('slot');
     if (page) { this.turn(v, page as Page); return; }
+    if (at('buy') !== undefined) { this.use(sim, p, v, v.slot, act); return; }
     if (scope) { v.run = scope === 'run'; v.row = SCOPE; this.sound('move'); return; }
     if (row === undefined) return;
     const r = Number(row), o = v.page === 'offers' ? p.offers[r] : undefined;
@@ -147,6 +152,11 @@ export class Shop {
     if (v.row !== r) v.slot = 0;
     v.row = r;
     if (slot !== undefined) v.slot = slot === '1' ? 1 : 0;
+    if (finger && o) {
+      const now = `${r} ${slot ?? ''}`, again = v.tapped === now;
+      v.tapped = now;
+      if (!again) { this.sound('move'); return; }
+    }
     // A new weapon needs a slot, so the first click only selects. The lines of the other pages have nothing to trigger.
     if (r < v.lines && (!o || (needsSlot(o, p) && slot === undefined))) return;
     this.use(sim, p, v, v.slot, act);
@@ -169,6 +179,8 @@ export class Shop {
   // ── Drawing ──────────────────────────────────────────────────────
 
   draw(sim: Sim, locals: readonly LocalPlayer[], secondsLeft: number): void {
+    fill(byId('shopMenu'), icon('ui', 'pause'));
+    byId('shopMenu').ariaLabel = t.menu.pause;
     fill(byId('shopTitle'), sim.arena ? roundWinner(sim) : t.shop.title(sim.wave));
     text(byId('shopSub'), `${upNext(sim)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
     // In the arena everybody is on the list, because it is the standing as well
@@ -295,8 +307,10 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
   const o = p.offers[v.row];
   if (!o || o.sold || p.ready) return '<div class="change"></div>';
   if (!helps(p, o)) return `<div class="change"><p>${reason(o)}</p></div>`;
+  const place = needsSlot(o, p) ? `<small>${t.shop.replaces(t.weapons[p.weapons[v.slot].id].name)}</small>` : '';
+  const buy = `<button tabindex="-1" class="buy tap-only" data-pad="confirm" data-buy><span>${t.shop.buyNow} ${coins(o.price)}</span>${place}</button>`;
   const enter = device.enterLabel ? ` ${key(device.enterLabel)}` : '';
-  return `<div class="change">${change(sim, o, p, target(o, p, v.slot))}<p>${o.price > p.money ? `<span class="neg">${t.shop.poor}</span>` : `${key(device.menuLabels[0])}${enter} ${t.shop.buy}`}</p></div>`;
+  return `<div class="change"><div class="what">${change(sim, o, p, target(o, p, v.slot))}</div>${o.price > p.money ? `<p class="neg">${t.shop.poor}</p>` : `<p class="keys-only">${key(device.menuLabels[0])}${enter} ${t.shop.buy}</p>${buy}`}</div>`;
 }
 
 function card(sim: Sim, o: Offer, p: Player): Card {

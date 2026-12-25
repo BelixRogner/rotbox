@@ -13,9 +13,14 @@ export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n] ?? Stri
 export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** A key with what is printed on it. l: a label of a device or what keyLabel() returns */
 export function key(l: string): string {
+  if (!l) return ''; // nothing is printed there, as on glass
   const sign = KEY_SIGNS[l];
   return sign ? `<kbd aria-label="${(t.signNames as Record<string, string>)[l] ?? l}">${icon('ui', sign)}</kbd>` : `<kbd>${escape(l)}</kbd>`;
 }
+/** The first for keys, mouse and controllers, the second for fingers. style.css shows one of them, so nothing is built again between touching and letting go. */
+export const either = (keys: string, finger: string) => (!glass.here ? keys : `<span class="keys-only">${keys}</span><span class="tap-only">${finger}</span>`);
+/** Whether this screen can be touched at all. Set by main.ts */
+export const glass = { here: false };
 /** An amount of money */
 export const coins = (n: number) => `<span class="coins">${Math.floor(n)}${icon('thing', 'coin')}</span>`;
 /** A picture and its name, never torn apart by a line break. info: what about() says, if it is explained at the mouse */

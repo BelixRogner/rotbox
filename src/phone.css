@@ -1,0 +1,111 @@
+/*
+ * Menus for fingers. Everything in here needs .touch on the body (src/touch.ts), so windows with a mouse never change.
+ * Whatever can be tapped is at least 44 px large, with 8 px to its neighbours. tests/e2e/phone.spec.ts measures it.
+ * :is(#id, ...) is there for its weight: the rules for small windows in style.css name their screens by id.
+ */
+.touch { --edge-t: max(8px, env(safe-area-inset-top)); --edge-r: max(8px, env(safe-area-inset-right)); --edge-b: max(8px, env(safe-area-inset-bottom)); --edge-l: max(8px, env(safe-area-inset-left)); -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+.touch :is(#title, .screen) { padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); }
+.touch .screen, .touch #hold { touch-action: none; }
+.touch :is(.list, .slots, .page, .entries, .cards, .what, #lab, #showcase, #overText) { touch-action: pan-y; }
+.touch :is(#catalogue .entries, .pad-card .raw > span) { user-select: none; }
+
+.touch :is(#lab, #showcase, #hold, .screen) button:not(.osk *) { min-width: 44px; min-height: 44px; }
+.touch button:enabled:active, .touch .row:active { filter: brightness(1.35); }
+.touch :is(#title, .screen) > .list { gap: 8px; }
+.touch :is(#title, .screen) > .list button { padding: 4px 12px; font-size: 16px; }
+
+/* Cards of the players */
+.touch .slot.on > b:first-child { display: flex; align-items: center; gap: 4px; min-height: 46px; padding-right: 48px; }
+.touch .slot :is(.remove, .leave) { top: 2px; right: 4px; width: 44px; height: 44px; }
+.touch .slot .skills { gap: 8px; margin: 8px 0; }
+.touch .slot .who { margin-top: 4px; }
+.touch .slot .who button { width: 48px; height: 48px; }
+.touch .naming { min-height: 44px; }
+.touch .name { height: 44px; font-size: 16px; }
+.touch .slot:not(:has([data-device^=pad])) .hints, .touch .add:not(.cur) kbd { display: none; }
+/* The keyboard of a phone covers half of the window: what is typed goes to the top, where it is always seen */
+.touch .name:focus, .touch #showcase input:focus { position: fixed; z-index: 9; top: var(--edge-t); left: 50%; transform: translateX(-50%); width: min(420px, 100vw - 32px); height: 48px; padding: 2px 12px; background: #14161c; font-size: 16px; box-shadow: 0 0 0 100vmax rgba(8, 9, 12, .6); }
+
+/* The code: letters instead of the keyboard of the phone */
+.touch #codeInput { pointer-events: none; }
+.touch #codeKeys { width: min(520px, 100%); gap: 6px; }
+.touch #codeKeys > div { gap: 6px; }
+.touch #codeKeys button { height: 48px; }
+#codeErase { padding: 4px 24px; border-radius: 10px; border: 2px solid transparent; background: var(--panel); font-weight: 700; }
+
+/* Shop */
+#shopMenu { position: absolute; top: var(--edge-t); right: var(--edge-r); width: 48px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
+#shopMenu .icon { width: 20px; height: 20px; margin: 0; }
+.touch #shop h2 { display: flex; align-items: center; min-height: 44px; padding: 0 56px; text-align: center; }
+.touch :is(.col nav, .scope, .places, .foot) { gap: 8px; }
+.touch :is(.foot .row, #shop .page .row) { min-height: 44px; }
+.touch #shop .page { gap: 8px; }
+.touch .change { display: flex; flex-direction: column; gap: 6px; }
+.touch :is(#shop, .col) .change:not(:empty) { height: 160px; }
+.touch .what { flex: 1; min-height: 0; overflow: hidden auto; }
+.buy { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: #2f8f43; color: #fff; font-size: 15px; font-weight: 800; line-height: 1.2; }
+.buy small { font-size: 11.5px; font-weight: 600; }
+
+/* Catalog */
+.touch #catalogue nav { gap: 8px; }
+.touch #catalogue button { padding: 4px 11px; font-size: 14.5px; }
+.touch .pad-card .tools { gap: 8px; }
+
+.touch .info { max-width: min(520px, calc(100vw - 12px)); font-size: 13.5px; line-height: 1.35; }
+
+/* The panels of the lab share the window, body.panels opens them. Above them is room for the buttons of the game. */
+.touch:not(.panels) :is(#lab, #showcase, #showcaseOpen) { display: none; }
+.touch.panels #showcase { top: calc(var(--edge-t) + 52px); left: var(--edge-l); right: calc(50% + 4px); bottom: var(--edge-b); width: auto; height: auto; overflow: hidden auto; overscroll-behavior: contain; }
+.touch.panels #showcase:not([hidden]) { display: block; }
+.touch.panels #showcase > * + * { margin-top: 8px; }
+.touch.panels #showcase > .cards { overflow: visible; }
+.touch.panels #lab { top: calc(var(--edge-t) + 52px); left: calc(50% + 4px); right: var(--edge-r); bottom: var(--edge-b); width: auto; height: auto; }
+.touch.panels #showcaseOpen { top: var(--edge-t); left: var(--edge-l); }
+.touch :is(#showcase, #lab) :is(nav, header, .chips, .cards, .tiers, .grid, .row2, .verdict) { gap: 8px; }
+.touch #showcase .card { gap: 8px; }
+.touch #lab :is(.tiers, .grid, .item) { margin-bottom: 8px; }
+.touch #lab .grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.touch #lab .grid button { min-width: 0; font-size: 11.5px; }
+.touch #lab .grid .named { display: flex; align-items: center; white-space: normal; }
+.touch #soundlab :is(nav, .tiles, article, .changes, aside section, .row2, .row4, .verdict) { gap: 8px; }
+.touch #lab .item { grid-template-columns: 1fr 44px 28px 44px; }
+.touch #showcase header { flex-wrap: wrap; }
+.touch #showcase input { min-height: 44px; font-size: 16px; }
+.touch #showcase .row2 { flex-wrap: wrap; }
+
+/* Lying on the side: seats at the left, the menu at the right, both scroll */
+@media (min-width: 560px) and (min-aspect-ratio: 1/1) {
+  .touch[data-screen=title] #title, .touch[data-screen=lobby] #lobby { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) clamp(230px, 36vw, 380px); gap: 6px 14px; justify-items: center; }
+  .touch :is(#title, #lobby) .slots { grid-area: 1 / 1 / 4 / 2; align-self: center; width: 100%; min-height: 0; max-height: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .touch :is(#title h1, #lobby h2) { grid-area: 1 / 2; font-size: clamp(24px, 5vw, 64px); }
+  .touch :is(#title #best, #lobby #lobbyCode) { grid-area: 2 / 2; }
+  .touch :is(#title, #lobby) .list { grid-area: 3 / 2; align-self: start; width: 100%; max-height: 100%; }
+  .touch :is(#title, #lobby) .note { grid-row: 4; grid-column: 1; }
+  .touch :is(#title #padinfo, #lobby #lobbySettings) { grid-column: 2; }
+  .touch #title .lead { display: none; }
+}
+@media (min-width: 560px) and (max-height: 520px) {
+  .touch[data-screen=code] #code { display: grid; grid-template: auto auto auto auto minmax(0, 1fr) / minmax(0, 230px) minmax(0, 480px); justify-content: center; align-content: center; justify-items: center; gap: 8px 20px; }
+  .touch #code > * { grid-column: 1; }
+  .touch #code #codeKeys { grid-area: 1 / 2 / 6 / 3; align-self: center; }
+  .touch #code #codeBoxes { gap: 6px; }
+  .touch #code #codeBoxes i { width: 48px; height: 58px; font-size: 36px; line-height: 52px; }
+  .touch #code .list { width: 100%; }
+  .touch #shop { gap: 0; }
+  .touch #shopCols { margin-top: 4px; }
+  .touch .col:only-child { flex: 1 1 100%; }
+  .touch :is(#shop, .col:only-child) .change:not(:empty) { height: auto; min-height: 0; }
+  .touch #catalogue > header { grid-template-columns: minmax(0, 1fr) auto; }
+  .touch #catalogue h2 { display: none; }
+  .touch #catalogue nav { grid-area: 1 / 1; }
+}
+/* Upright: seats above, the menu below, each gets its share */
+@media (max-width: 559px) {
+  .touch :is(#title, #lobby) > .slots { flex: 0 1 auto; min-height: 30dvh; }
+  .touch :is(#title, #lobby) > .list { min-height: 30dvh; }
+  .touch .slot { padding: 8px; }
+  .touch #code { padding-left: 4px; padding-right: 4px; }
+  .touch #codeKeys, .touch #codeKeys > div { gap: 4px; }
+  .touch.panels #showcase { right: var(--edge-r); bottom: calc(50% - 22px); }
+  .touch.panels #lab { left: var(--edge-l); top: calc(50% + 30px); }
+}

@@ -196,6 +196,8 @@ export const de: Messages = {
     pads: (n) => `${n} Controller erkannt`,
     noPads: 'Controller? Einmal eine Taste drücken, dann erkennt ihn der Browser.',
     joinFirst: 'Erst treten alle an diesem Bildschirm bei, dann wählt ihr einen Modus.',
+    tap: 'Tippen zum Mitspielen',
+    tapFirst: 'Tippe auf einen freien Platz, dann wähl einen Modus. Halte den Finger auf ein Bild, um mehr darüber zu lesen.',
     best: (wave) => `Bestleistung: Welle ${wave}`,
     playLocal: 'An diesem Bildschirm spielen',
     createOnline: 'Online-Spiel erstellen',
@@ -223,7 +225,7 @@ export const de: Messages = {
     Insert: 'Einfg', Delete: 'Entf', Home: 'Pos1', End: 'Ende', PageUp: 'Bild auf', PageDown: 'Bild ab',
   },
   signNames: { ArrowUp: 'Pfeil hoch', ArrowLeft: 'Pfeil links', ArrowDown: 'Pfeil runter', ArrowRight: 'Pfeil rechts', PsCross: 'Kreuz', PsSquare: 'Quadrat', PsCircle: 'Kreis', PsTriangle: 'Dreieck' },
-  devices: { pad: 'Controller', keyboard: 'Tastatur', padNumber: (n) => `Controller ${n}` },
+  devices: { pad: 'Controller', keyboard: 'Tastatur', touch: 'Touch', padNumber: (n) => `Controller ${n}` },
 
   online: {
     enterCode: 'Spielcode eingeben',
@@ -234,6 +236,8 @@ export const de: Messages = {
     share: 'Teile diesen Code oder den Link. Freunde können auch in ein laufendes Spiel einsteigen.',
     copy: 'Link kopieren',
     copied: 'Link kopiert',
+    shareLink: 'Link teilen',
+    codeTap: 'Tippe die vier Buchstaben an.',
     start: 'Spiel starten',
     leave: 'Spiel verlassen',
     remote: 'online',
@@ -317,7 +321,7 @@ export const de: Messages = {
     ready: 'Bereit',
     waiting: 'Warte auf die anderen …',
     sold: 'Gekauft',
-    buy: 'kaufen', poor: 'Zu wenig Münzen',
+    buy: 'kaufen', buyNow: 'Kaufen', poor: 'Zu wenig Münzen',
     useless: 'Bringt dir nichts',
     fullHealth: 'Leben ist voll',
     shield: 'Schild',
@@ -383,6 +387,16 @@ export const de: Messages = {
     openMenu: 'Menü öffnen',
   },
 
+  touch: {
+    title: 'Touch-Steuerung',
+    help: 'Zielhilfe', size: 'Größe', opacity: 'Sichtbarkeit', second: 'Zweiter Feuerknopf', mirrored: 'Linkshändig', arrange: 'Knöpfe anordnen', back: 'Zurück',
+    hint: 'Halt den Feuerknopf und zieh, um zu zielen. Wenn du ihn nur hältst, dreht dich die Zielhilfe langsam zum nächsten Zombie, nie zu anderen Spielern.',
+    arrangeHint: 'Zieh jeden Knopf dorthin, wo du ihn haben willst. Tipp ihn an, um seine Größe zu ändern.',
+    smaller: 'Kleiner', larger: 'Größer', reset: 'Zurücksetzen', done: 'Fertig',
+    stick: 'Laufstick', secondShort: 'Zweiter Feuerknopf',
+    turn: 'Quer gehalten siehst du mehr.',
+  },
+
   pads: {
     title: 'Controller testen',
     hint: 'Drück jeden Knopf und beweg die Sticks: Was ankommt, leuchtet auf. Wer einen Knopf eine Sekunde hält, löst aus, was daneben steht.',
@@ -431,8 +445,43 @@ export const de: Messages = {
     credits: 'Musik:',
   },
 
+  soundlab: {
+    title: 'Tonlabor',
+    sections: { music: 'Musik', fight: 'Kampf', weapon: 'Waffen', ability: 'Fähigkeiten', enemy: 'Gegner', player: 'Spieler', arena: 'Wellen und Arena', menu: 'Menüs' },
+    tracks: { menu: 'Menü, Shop und Labor', wave: 'Wellen', boss: 'Der Kasten, und der Ring in der Arena' },
+    play: 'Abspielen', pause: 'Pause',
+    seam: (seconds) => `Übergang anhören (${seconds} s davor)`,
+    changes: 'Wie das Spiel die Musik verändert',
+    intensity: 'Intensität', muffled: 'Gedämpft wie in der Pause', menuSame: 'Die Musik im Menü bleibt immer gleich.',
+    fights: { wave: 'Eine Welle', boss: 'Eine Welle mit dem Kasten' },
+    fightHint: (seconds) => `Der Computer spielt einen echten Kampf mit drei Spielern, immer wieder dieselben ${seconds} Sekunden. Die Musik folgt ihm, bis du die Intensität änderst.`,
+    heads: { blasts: 'Explosionen und Feuer', broken: 'Repariert und zerstört' },
+    parts: { shot: 'Schuss', swing: 'Schwung', strike: 'Schwung und Treffer', reload: 'Beginn', insert: 'Ein Stück', reloaded: 'Fertig', again: 'Nochmal gedrückt', broken: 'Zerstört', unfinished: 'Beim Bauen zerstört', kill: 'Stirbt' },
+    effects: {
+      hit: 'Treffer', crit: 'Kritischer Treffer', stab: 'Stich in den Rücken', spit: 'Spuckt', splash: 'Säure landet', windup: 'Holt zum Ansturm aus', acid: 'Platzer platzt',
+      smallBlast: 'Kleine Explosion', blast: 'Explosion', bigBlast: 'Große Explosion', fire: 'Fängt Feuer', bigFire: 'Großes Feuer', dry: 'Leere Waffe', drawn: 'Bogen ganz gespannt', chip: 'Repariert',
+      hurt: 'Verletzt', down: 'Geht zu Boden', revived: 'Wiederbelebt', healed: 'Geheilt', saved: 'Überlebt einen tödlichen Treffer', dodge: 'Weicht aus', appear: 'Wieder sichtbar', leech: 'Trinkt Blut',
+      block: 'Schild blockt', perfect: 'Perfekt geblockt', shieldBroken: 'Schild zerbricht', coin: 'Münze',
+      wave: 'Eine Welle beginnt', bossWave: 'Der Kasten kommt', fury: 'Zombies werden schneller', cleared: 'Welle geschafft', over: 'Überrannt',
+    },
+    ui: {
+      move: 'Auswahl bewegt sich', ok: 'Bestätigt', no: 'Abgelehnt', buy: 'Gekauft', start: 'Spiel beginnt', count: 'Countdown', fight: 'Runde beginnt', ring: 'Der Ring schließt sich', frag: 'Gegner besiegt',
+      won: 'Runde gewonnen', lost: 'Runde verloren', champion: 'Match gewonnen', beaten: 'Match verloren',
+    },
+    nothing: 'Spiel etwas ab, dann kannst du es hier beurteilen.',
+    up: 'Gut', down: 'Schlecht',
+    where: 'Wo es passiert', places: { near: 'Nah', far: 'Fern', left: 'Links', right: 'Rechts' },
+    placeless: 'Das klingt überall gleich.',
+    again: 'Nochmal abspielen', series: 'Serie', perSecond: (n) => `${n} pro Sekunde`,
+    volume: 'Lautstärke',
+    off: 'Der Ton ist aus, deshalb ist nichts zu hören.', noMusic: 'Die Musik steht auf 0 %, deshalb ist sie nicht zu hören.', noEffects: 'Die Effekte stehen auf 0 %, deshalb sind sie nicht zu hören.',
+    missing: 'Dieses Stück konnte nicht geladen werden.',
+    loudness: 'Lautheit', now: 'jetzt', loudest: 'lauteste Stelle', decibel: (n) => `${n} dB`, silent: 'still',
+    heading: (music, effects) => `Rotbox: Urteile über den Ton (Musik ${music} %, Effekte ${effects} %)`,
+  },
+
   menu: {
-    pause: 'Pause', whose: (who) => `Menü von ${who}`, device: 'Spielen mit', resume: 'Weiter', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', noFullscreen: 'Das erlaubt der Browser nur mit einem Klick oder einer Taste. F11 geht auch.', toTitle: 'Hauptmenü',
+    pause: 'Pause', whose: (who) => `Menü von ${who}`, device: 'Spielen mit', resume: 'Weiter', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', noFullscreen: 'Das erlaubt der Browser nur mit einem Klick oder einer Taste. F11 geht auch.', homeScreen: 'Für das ganze Display: diese Seite in Safari öffnen, auf Teilen tippen, dann auf „Zum Home-Bildschirm“, und das Spiel von dort starten.', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',
   },
 

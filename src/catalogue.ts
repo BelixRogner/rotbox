@@ -145,7 +145,7 @@ export class Catalogue {
     const all = sections(), text = t.catalogue;
     this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${all.map((s, i) => `<button tabindex="-1" data-tab="${i}">${text.sections[s.id]}</button>`).join('')}</nav><button tabindex="-1" class="back" data-pad="back">${text.back}</button></header>
       <div class="entries" tabindex="-1">${all.map((s) => `<section><h3>${text.sections[s.id]}</h3><p class="note">${s.note}</p>${grouped(s.entries)}</section>`).join('')}</div>
-      <p class="note">${text.hint}</p>`;
+      <p class="note keys-only">${text.hint}</p>`;
     const find = (what: string) => [...this.root.querySelectorAll<HTMLElement>(what)];
     this.list = this.root.querySelector<HTMLElement>('.entries')!;
     this.rows = find('.row');

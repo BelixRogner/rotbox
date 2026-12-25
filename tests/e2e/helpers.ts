@@ -49,13 +49,17 @@ export const stick = (page: Page, pad: number, x: number, y: number) =>
   page.evaluate(([p, a, b]) => { (window as any).pads[p!].axes[0] = a; (window as any).pads[p!].axes[1] = b; }, [pad, x, y]);
 /** Lets these controllers fight for the players at this screen in the arena: walk up to the closest enemy, aim and shoot */
 export const fight = (page: Page, pads: number) => page.evaluate((n) => {
+  let fought = false;
   setInterval(() => {
     const r = (window as any).__ROTBOX__, s = r.sim, flow = ((window as any).flow ??= new Int16Array(s.map.solid.length));
-    for (let k = 0; k < n; k++) {
+    // In menus the buttons belong to the test, letting go here would swallow a press
+    const fights = r.mode === 'game', ends = fought && !fights;
+    fought = fights;
+    for (let k = 0; k < n && (fights || ends); k++) {
       const pad = (window as any).pads[k], me = s.players[r.net?.own[k] ?? k];
       pad.axes = [0, 0, 0, 0];
       pad.buttons[0].pressed = false;
-      if (r.mode !== 'game' || !me?.alive) continue;
+      if (!fights || !me?.alive) continue;
       const far = (o: any) => Math.hypot(o.x - me.x, o.y - me.y);
       const foe = s.players.filter((o: any) => o.alive && o !== me).sort((a: any, b: any) => far(a) - far(b))[0];
       if (!foe) continue;

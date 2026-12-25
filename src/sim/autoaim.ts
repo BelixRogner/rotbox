@@ -1,8 +1,12 @@
 import { AUTO_AIM } from './content';
 import { TICK, angleDiff, type PlayerInput, type Sim } from './sim';
 
+/** onlyZombies: never helps against other players. sees: what is out of sight does not count, e.g. outside of the window */
+export interface AimHelp { onlyZombies?: boolean; sees?: (x: number, y: number) => boolean }
+
 /**
- * Only for scripted test players (tools/strategies), people aim themselves.
+ * For scripted test players (tools/strategies) and as a help for those who play with their fingers, see touch.ts.
+ * Everybody else aims on their own.
  * Turns a player towards the nearest visible enemy, with a delay and at a limited speed.
  * It fills in the aim of the input instead of being part of the simulation step: online, the server and the
  * prediction then see a normal aim and need to know nothing about zombies. One instance per player.
@@ -10,6 +14,8 @@ import { TICK, angleDiff, type PlayerInput, type Sim } from './sim';
 export class AutoAim {
   private target = -1;
   private wait = 0;
+
+  constructor(private readonly how: AimHelp = {}) {}
 
   /** Call once per simulation step. Aiming by hand always wins, without a target the input stays as it is. */
   apply(sim: Sim, pid: number, input: PlayerInput, byHand: boolean): PlayerInput {
@@ -20,12 +26,12 @@ export class AutoAim {
     // Zombies go by their id, opponents by a negative number
     const consider = (id: number, x: number, y: number) => {
       const d = Math.hypot(x - p.x, y - p.y), mine = id === this.target;
-      if (d >= (mine ? AUTO_AIM.range : best) || !sim.map.lineOfSight(p.x, p.y, x, y)) return;
+      if (d >= (mine ? AUTO_AIM.range : best) || this.how.sees?.(x, y) === false || !sim.map.lineOfSight(p.x, p.y, x, y)) return;
       if (mine) { cur = id; curDist = d; curX = x; curY = y; }
       if (d < best) { best = d; near = id; nearX = x; nearY = y; }
     };
     for (let i = 0; i < sim.zn; i++) if (sim.zhp[i]! > 0 && sim.zrise[i]! <= 0) consider(sim.zid[i]!, sim.zx[i]!, sim.zy[i]!);
-    for (const o of sim.players) if (o.alive && o.team !== p.team) consider(-2 - o.id, o.x, o.y);
+    if (!this.how.onlyZombies) for (const o of sim.players) if (o.alive && o.team !== p.team) consider(-2 - o.id, o.x, o.y);
     if (near === -1) { this.target = -1; return input; }
     // Stick with a target until another one is clearly closer, otherwise the aim jitters back and forth
     if (cur === -1 || best < curDist * 0.75 - 8) { cur = near; curX = nearX; curY = nearY; this.target = near; this.wait = AUTO_AIM.delay; }

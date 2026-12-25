@@ -7,7 +7,7 @@ import type { Layouts } from './controls';
 import { t } from './i18n';
 import { icon } from './icons';
 import { DEAD, type MenuButton, type Pad } from './input';
-import { choice, fill, key, named, text } from './markup';
+import { choice, either, fill, key, named, text } from './markup';
 import { REACH, TRAVEL, drawPad } from './padart';
 import { FAMILIES, type PadButton, type PadPrefs } from './pads';
 import { LESSONS, Teacher, type Lesson, type Outcome } from './padteach';
@@ -90,7 +90,7 @@ export class PadTest {
       this.show(d, c);
     }
     const signs = [...new Set(here.map((d) => d.sign('back')))].map(key).join(' ');
-    fill(this.back, `<i></i><span>${signs ? t.pads.leaveHeld(signs) : t.settings.back}</span>`);
+    fill(this.back, `<i></i><span>${signs ? either(t.pads.leaveHeld(signs), t.settings.back) : t.settings.back}</span>`);
     this.back.querySelector<HTMLElement>('i')!.style.transform = `scaleX(${leaving})`;
   }
 

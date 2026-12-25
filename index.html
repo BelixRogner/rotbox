@@ -7,6 +7,13 @@
 <meta name="description" content="Zombie roguelike for 1 to 4 players, on one screen or online. Runs right in the browser.">
 <meta name="theme-color" content="#08090c">
 <link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rotbox">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 </head>
 <body data-screen="title">
 <div id="stage"></div>
@@ -18,6 +25,7 @@
   <div id="players"></div>
 </div>
 <div id="banner"></div>
+<div id="thumbs" hidden></div>
 <aside id="lab" hidden></aside>
 
 <main id="title" class="screen">
@@ -35,11 +43,13 @@
   <h2 data-t="online.enterCode"></h2>
   <label id="codeField"><span id="codeBoxes"></span><input id="codeInput" data-pad="confirm" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
   <div id="codeKeys" class="osk" hidden></div>
-  <p class="note" data-t="online.codeHint"></p>
+  <button id="codeErase" class="tap-only" tabindex="-1" data-pad="alt" data-t="hints.erase"></button>
+  <p class="note keys-only" data-t="online.codeHint"></p>
+  <p class="note tap-only" data-t="online.codeTap"></p>
   <div class="list"><button id="codeJoin" data-t="online.join"></button><button id="codeBack" data-t="online.back"></button></div>
 </main>
 
-<main id="connecting" class="screen"><h2 data-t="online.connecting"></h2></main>
+<main id="connecting" class="screen"><h2 data-t="online.connecting"></h2><div class="list tap-only"><button id="connectingBack" tabindex="-1" data-pad="back" data-t="online.back"></button></div></main>
 
 <main id="lobby" class="screen">
   <h2 data-t="online.lobby"></h2>
@@ -51,6 +61,7 @@
 </main>
 
 <main id="shop" class="screen">
+  <button id="shopMenu" class="tap-only" tabindex="-1" data-pad="start"></button>
   <h2 id="shopTitle"></h2><p id="shopSub"></p><div id="shopTeam"></div>
   <div id="shopCols"></div>
 </main>
@@ -60,7 +71,10 @@
 <main id="graphics" class="screen"><h2 data-t="graphics.title"></h2><div class="whose"></div><div id="graphicsList" class="list"></div><p class="note" data-t="graphics.hint"></p></main>
 <main id="sound" class="screen"><h2 data-t="sound.title"></h2><div class="whose"></div><div id="soundList" class="list"></div><p id="soundNote" class="note"></p></main>
 <main id="controls" class="screen"><h2 data-t="settings.keysTitle"></h2><div class="whose"></div><p class="note" data-t="settings.hint"></p><div id="controlsList" class="list"></div><p id="menuKey" class="note"></p></main>
+<main id="touch" class="screen"><h2 data-t="touch.title"></h2><div class="whose"></div><div id="touchList" class="list"></div><p class="note" data-t="touch.hint"></p></main>
+<main id="arrange" class="screen"></main>
 <main id="pads" class="screen"><h2 data-t="pads.title"></h2><p class="note" data-t="pads.hint"></p><div class="cards"></div><button tabindex="-1" class="back"></button></main>
+<main id="soundlab" class="screen"></main>
 <main id="catalogue" class="screen"></main>
 <main id="over" class="screen"><div id="overText"></div><div id="overList" class="list"></div></main>
 

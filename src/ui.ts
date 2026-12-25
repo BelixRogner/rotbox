@@ -4,7 +4,7 @@ import { t } from './i18n';
 import { keyLabel, type Device, type Labels, type MenuButton, type Pad } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
+import { byId, clock, either, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
 import { CREDITS, TRACKS } from './music';
 import type { Osk } from './osk';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
@@ -19,12 +19,20 @@ const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
 const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
 /** The second use of the defibrillator recharges on its own: a heart that is lit while somebody can be revived, otherwise the seconds until then */
-function reviving(sim: Sim, p: Player, a: AbilityId, cell: HTMLElement): void {
+export function reviving(sim: Sim, p: Player, a: AbilityId, cell: HTMLElement): void {
   const mark = cell.querySelector<HTMLElement>('.mend')!, team = sim.players.some((o) => o !== p && !o.gone && o.team === p.team);
   mark.hidden = a !== 'defib' || !team;
   mark.classList.toggle('ready', p.mendCd <= 0);
   text(mark.querySelector('i')!, p.mendCd > 0 ? String(Math.ceil(p.mendCd)) : '');
 }
+/** The corner of an ability: how many it would raise, what is in stock, or the seconds it lasts */
+export function abilityNote(sim: Sim, p: Player, n: 0 | 1): string {
+  const a = p.abilities[n];
+  if (a.id === 'raise' && abilityWait(p, n) <= 0) return String(rising(sim, p).length);
+  return stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0);
+}
+/** How much of the cooldown is left before it can be used, 1 to 0 */
+export const abilityShare = (p: Player, n: 0 | 1): number => Math.min(1, abilityWait(p, n) / abilityCooldown(p.abilities[n].id, p.abilities[n].tier, p.stats.cooldown));
 /** Without a medic the fallen have to wait for the end of the wave */
 function downText(sim: Sim, p: Player): string {
   if (sim.arena) return t.arena.down;
@@ -62,13 +70,14 @@ function ammo(id: WeaponId): string {
   return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
-export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'pads' | 'catalogue' | 'over';
+export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'touch' | 'arrange' | 'pads' | 'soundlab' | 'catalogue' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
 
 /** A device with its picture */
-const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind === 'pad' ? 'controller' : 'keyboard'), name);
+const DEVICE_ICONS = { keyboard: icon('ui', 'keyboard'), pad: icon('ui', 'controller'), touch: icon('ui', 'touch') };
+const deviceTag = (kind: Device['kind'], name: string) => named(DEVICE_ICONS[kind], name);
 
 /**
  * The bots on the overview of the players. change: whether this screen decides about them. at: the bot the cursor is
@@ -77,7 +86,7 @@ const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind 
 export interface Team { bots: readonly BotChoice[]; change: boolean; at: number; by: Device | null }
 
 const leftRight = () => `${key('ArrowLeft')} ${key('ArrowRight')}`, upDown = () => `${key('ArrowUp')} ${key('ArrowDown')}`;
-const hints = (...all: string[]) => `<small>${all.map((s) => `<span>${s}</span>`).join('')}</small>`;
+const hints = (...all: string[]) => `<small class="hints">${all.map((s) => `<span>${s}</span>`).join('')}</small>`;
 
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
@@ -143,12 +152,14 @@ export class Ui {
     }
   }
   private nameInput(d: Device): string {
-    return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" spellcheck="false">${key(d.sign('alt'))}</div>`;
+    return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" autocapitalize="words" enterkeyhint="done" spellcheck="false">${key(d.sign('alt'))}</div>`;
   }
 
   /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
   private joinHint(joined: readonly Device[]): string {
-    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`}${key(this.sign('confirm'))} ${deviceTag('pad', t.devices.pad)}`;
+    const pad = `${key(this.sign('confirm'))} ${deviceTag('pad', t.devices.pad)}`, keyboard = joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`;
+    // One person per touch screen, whoever comes next needs a controller
+    return either(`${keyboard}${pad}`, joined.some((d) => d.kind === 'touch') ? pad : deviceTag('touch', t.title.tap));
   }
 
   /** Keys and buttons, those of a controller as they are printed on it */
@@ -187,12 +198,12 @@ export class Ui {
     this.shop.resized();
   }
 
-  toast(message: string, bad = false): void {
+  toast(message: string, bad = false, ms = bad ? 6000 : 3500): void {
     const e = document.createElement('div');
     e.textContent = message;
     if (bad) e.className = 'bad';
     $('toasts').append(e);
-    setTimeout(() => e.remove(), bad ? 6000 : 3500);
+    setTimeout(() => e.remove(), ms);
   }
 
   status(message: string | null): void {
@@ -224,7 +235,8 @@ export class Ui {
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
     const keys = team.by === d && team.at >= 0 ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
-    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
+    const leave = leaves ? `<button tabindex="-1" class="leave tap-only" data-pad="back" data-do="leave" data-seat="${seat}" aria-label="${t.title.leave}">${icon('ui', 'cross')}</button>` : '';
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${leave}${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
   }
 
   /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
@@ -283,16 +295,18 @@ export class Ui {
   hud(sim: Sim, locals: readonly LocalPlayer[], bots: ReadonlySet<number>): void {
     const title = (name: string, tier: number) => `${name}${tier > 1 ? ` ${roman(tier)}` : ''}`;
     const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
+    // Whoever plays by touch has all of it on the buttons, see touchview.ts
+    const touched = new Set(locals.filter((l) => l.device.kind === 'touch').map((l) => l.pid));
     // Own players first. Opponents of the lab have no panel.
     const list = sim.players.filter((p) => !p.gone && !opposes(p)).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
-    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${p.char}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${p.char}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
+    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${p.char}${labels.get(p.id)}${touched.has(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${p.char}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
         const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = `<div class="bar"><i></i><span></span>${l ? '' : icon('ui', 'dead')}</div>`;
         if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
-        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
+        return `<div class="pl${touched.has(p.id) ? ' touched' : ''}" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
           p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
           p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, `<b class="mend" hidden>${icon('item', 'heart')}<i></i></b><b class="left"></b>`)).join('')}</div></div>`;
       }).join('');
@@ -315,8 +329,8 @@ export class Ui {
       text(h.money, String(Math.floor(p.money)));
       p.abilities.forEach((a, n) => {
         reviving(sim, p, a.id, h.cells[n + 2]!);
-        h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
-        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
+        h.cds[n + 2]!.style.transform = `scaleY(${abilityShare(p, n as 0 | 1)})`;
+        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, abilityNote(sim, p, n as 0 | 1));
       });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
@@ -406,6 +420,10 @@ export class Ui {
   soundMenu(entries: readonly string[]): void {
     this.list('soundList', entries);
     fill($('soundNote'), `${t.sound.credits} ${TRACKS.map((k) => `<span>${CREDITS[k].title}, ${CREDITS[k].author} (${CREDITS[k].licence})</span>`).join(' ')}`);
+  }
+
+  touch(entries: readonly string[]): void {
+    this.list('touchList', entries);
   }
 
   graphics(entries: readonly string[]): void {

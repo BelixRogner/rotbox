@@ -147,6 +147,10 @@ export class Renderer {
   lowEffects = false;
   /** Player ids the camera follows. null follows everybody (one shared screen). */
   focus: ReadonlySet<number> | null = null;
+  /** Somebody plays with their fingers: so many pixels at both sides are covered by their thumbs, and the displays are at the top. 0: nobody does */
+  thumbs = 0;
+  /** The part of the world in the window */
+  private view = { l: 0, r: WORLD_W, t: 0, b: WORLD_H };
 
   constructor(readonly app: Application) {}
 
@@ -680,7 +684,7 @@ export class Renderer {
     this.addViews(sim);
     const pos = sim.players.map((p) => ({ x: lerp(p.px, p.x) + p.ex, y: lerp(p.py, p.y) + p.ey }));
     this.drawn = pos;
-    const view = this.camera(sim, pos, dt);
+    const view = this.view = this.camera(sim, pos, dt);
 
     this.shadows.begin(); this.zombies.begin(); this.things.begin(); this.fxBatch.begin(); this.glow.begin(); this.lights.begin();
     this.hud.clear(); // before units and ground effects, whose looks draw on it as well
@@ -779,6 +783,9 @@ export class Renderer {
     return q ? { x: width / 2 + (q.x - c.x) * c.zoom, y: height / 2 + (q.y - c.y) * c.zoom } : null;
   }
 
+  /** Is this place in the window? */
+  inView = (x: number, y: number): boolean => { const v = this.view; return x > v.l && x < v.r && y > v.t && y < v.b; };
+
   private camera(sim: Sim, pos: { x: number; y: number }[], dt: number): { l: number; r: number; t: number; b: number } {
     const { width: W, height: H } = this.app.screen;
     // Own players first; once they are all down, watch the others
@@ -791,12 +798,16 @@ export class Renderer {
       const q = pos[i]!;
       l = Math.min(l, q.x); r = Math.max(r, q.x); t = Math.min(t, q.y); b = Math.max(b, q.y);
     });
-    const cam = this.cam, base = H / 740;
-    const zoom = Math.max(Math.min(W / (WORLD_W + 60), H / (WORLD_H + 220)), Math.min(base, W / (r - l + 520), H / (b - t + 460)));
+    const cam = this.cam, base = H / 740, { thumbs } = this, upright = thumbs > 0 && H > W;
+    // Several people at one screen: nobody is left below the thumbs of somebody else
+    const aside = thumbs && r > l ? (thumbs * 2) / base : 0;
+    const zoom = Math.max(Math.min(W / (WORLD_W + 60), H / (WORLD_H + 220)), Math.min(base, W / (r - l + 520 + aside), H / (b - t + 460)));
     const hw = W / 2 / zoom, hh = H / 2 / zoom, m = 40;
-    // Leave room at the bottom so the HUD never covers a player
-    const clamp = (v: number, half: number, size: number, end: number) => (half * 2 > size + m + end ? (size + end - m) / 2 : Math.min(size + end - half, Math.max(half - m, v)));
-    const tx = clamp((l + r) / 2, hw, WORLD_W, m), ty = clamp((t + b) / 2 + 45 / zoom, hh, WORLD_H, 135 / zoom);
+    // Leave room at the bottom so the HUD never covers a player, or at the sides for the thumbs: held upright they are at the bottom as well
+    const side = thumbs && !upright ? Math.max(m, thumbs / zoom) : m, below = upright ? thumbs + 30 : 135, end = thumbs && !upright ? m : below / zoom;
+    const up = thumbs && !upright ? 0 : 45;
+    const clamp = (v: number, half: number, size: number, start: number, end: number) => (half * 2 > size + start + end ? (size + end - start) / 2 : Math.min(size + end - half, Math.max(half - start, v)));
+    const tx = clamp((l + r) / 2, hw, WORLD_W, side, side), ty = clamp((t + b) / 2 + up / zoom, hh, WORLD_H, m, end);
     const k = cam.init ? 1 - Math.exp(-9 * dt) : 1;
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.zoom += (zoom - cam.zoom) * (cam.init ? 1 - Math.exp(-4 * dt) : 1);
     cam.init = true;
@@ -1010,7 +1021,7 @@ export class Renderer {
   /** Arrows at the edge of the screen point to teammates out of sight, in the arena only to the middle of the closing ring. */
   private drawPointers(sim: Sim, pos: { x: number; y: number }[], v: { l: number; r: number; t: number; b: number }): void {
     if (!this.focus) return;
-    const m = 34 / this.cam.zoom, bottom = 150 / this.cam.zoom, cx = (v.l + v.r) / 2, cy = (v.t + v.b) / 2;
+    const m = 34 / this.cam.zoom, bottom = this.thumbs ? m : 150 / this.cam.zoom, cx = (v.l + v.r) / 2, cy = (v.t + v.b) / 2;
     const point = (q: { x: number; y: number }, color: number) => {
       if (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b) return;
       const x = Math.min(v.r - m, Math.max(v.l + m, q.x)), y = Math.min(v.b - bottom, Math.max(v.t + m, q.y)), a = Math.atan2(q.y - cy, q.x - cx);
