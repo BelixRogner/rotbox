@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 // Uses the installed Chrome. ROTBOX_URL tests a published version instead of the local build.
 const url = process.env.ROTBOX_URL;
+// Nobody waits a whole minute for the end of a pause here
 const env = { ROTBOX_SERVER_PORT: '18081', ROTBOX_BUILD: 'e2e' };
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -18,7 +19,7 @@ export default defineConfig({
     launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'], args: process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
   },
   webServer: url ? undefined : [
-    { command: 'npm run build:server && node dist-server/server.mjs', url: 'http://127.0.0.1:18081/healthz', env: { ...env, PORT: '18081' }, reuseExistingServer: false },
+    { command: 'npm run build:server && node dist-server/server.mjs', url: 'http://127.0.0.1:18081/healthz', env: { ...env, PORT: '18081', PAUSE_SECONDS: '12' }, reuseExistingServer: false },
     { command: 'npm run build:client && npx vite preview --port 4178 --strictPort', port: 4178, env, reuseExistingServer: false },
   ],
 });

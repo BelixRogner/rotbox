@@ -4,7 +4,7 @@
  */
 import { byTier, NOVA, ZOMBIES, batSeconds, bloodlust, weapon } from '../../sim/content';
 import type { Player, Sim } from '../../sim/sim';
-import type { Sound } from '../../audio';
+import { effect } from '../../voices';
 import { S, circle, rr, shade, type Ctx } from '../draw';
 import { LAYER } from '../figure';
 import type { Renderer } from '../renderer';
@@ -271,20 +271,36 @@ export const vampire: Look = {
     if (low > 0.45) r.glow.put(r.atlas.ring, x, y, 0, 0.6 + 0.08 * beat, 0.6 + 0.08 * beat, RED, (low - 0.45) * 1.4);
     if (low > 0.3 && p.moving && Math.random() < low * 0.6) r.emit({ tex: r.atlas.glow, x: x + rand(-8, 8), y: y + rand(-8, 8), life: 0.3, size: 0.3 * low + 0.1, tint: BLOOD, glow: true, alpha: 0.7 });
   },
+  weaponSounds: {
+    // Three fingers, one after the other, and cloth and skin tearing
+    claws: {
+      swing: effect('swing', 0.17, (s) => { for (let i = 0; i < 3; i++) s.burst(0.09, 0.45, 'bandpass', 1050 + i * 250, 2700, 1.8, i * 0.022, 0.03); }),
+      strike: effect('strike', 0.24, (s) => {
+        for (let i = 0; i < 3; i++) s.burst(0.05, 0.6, 'bandpass', 2500 - i * 350, 1000, 1.3, i * 0.024, 0.004);
+        s.thump(205, 95, 0.08, 0.6); s.squelch(0.15, 0.6, 1050, 0.03);
+      }, { trim: -2 }),
+    },
+    // A long arc that takes everything along
+    scythe: {
+      swing: effect('swing', 0.5, (s) => { s.burst(0.42, 0.6, 'bandpass', 430, 2300, 1.8, 0, 0.17); s.ring(1720, 0.4, 0.05, 0.09, [1, 1.51, 2.76]); }, { trim: 2 }),
+      strike: effect('strike', 0.46, (s) => {
+        s.burst(0.09, 0.6, 'bandpass', 3700, 1100, 0.9); s.ring(1420, 0.4, 0.08, 0, [1, 1.51, 2.76]);
+        s.driven(2, 0.75, (d) => d.thump(155, 68, 0.18, 1, 0.01)); s.squelch(0.24, 0.65, 780, 0.03);
+      }, { room: 'near' }),
+    },
+  },
   sounds: {
     // Leathery wings, quickly after one another, and two thin squeaks
-    bats(s: Sound) {
-      for (let i = 0; i < 9; i++) s.burst(0.05, 0.3 - i * 0.022, 'bandpass', 900 + (i % 3) * 300, 300, 1.6, i * 0.055);
-      s.tone('sine', 3400, 4600, 0.07, 0.07, 0.03);
-      s.tone('sine', 4200, 2900, 0.09, 0.06, 0.16);
-    },
+    bats: effect('skill', 0.75, (s) => {
+      for (let i = 0; i < 10; i++) s.burst(0.075, 0.6 - i * 0.045, 'bandpass', 480 + (i % 3) * 140, 260, 1.3, i * 0.06, 0.018);
+      s.tone('sine', 3000, 3900, 0.06, 0.05, 0.05, { attack: 0.01 }); s.tone('sine', 3500, 2600, 0.08, 0.045, 0.21, { attack: 0.01 });
+      s.thump(190, 85, 0.12, 0.4);
+    }),
     // Sucked in from all sides, then a heartbeat
-    bloodnova(s: Sound) {
-      s.burst(0.35, 0.34, 'bandpass', 220, 2600, 2.2);
-      s.tone('sawtooth', 70, 320, 0.3, 0.14);
-      s.tone('sine', 120, 34, 0.22, 0.75, 0.3);
-      s.tone('sine', 105, 30, 0.26, 0.6, 0.48);
-      s.burst(0.2, 0.3, 'lowpass', 900, 100, 1, 0.3);
-    },
+    bloodnova: effect('special', 1, (s) => {
+      s.burst(0.32, 0.45, 'bandpass', 220, 1900, 1.8, 0, 0.27); s.tone('sine', 70, 190, 0.3, 0.3, 0, { attack: 0.24, fm: [1.41, 1.5] });
+      s.driven(3, 0.9, (d) => { d.thump(150, 48, 0.32, 1.2, 0.31, 0.08); d.burst(0.25, 1.1, 'lowpass', 2000, 200, 0.8, 0.31); });
+      s.squelch(0.3, 1, 650, 0.33); s.thump(125, 50, 0.3, 0.9, 0.54, 0.07);
+    }, { room: 'far', trim: 1 }),
   },
 };

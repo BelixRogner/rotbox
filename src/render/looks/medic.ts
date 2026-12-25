@@ -1,3 +1,4 @@
+import { effect } from '../../voices';
 import { DEFIB, REVIVE, reviveSeconds } from '../../sim/content';
 import { fallen, patient } from '../../sim/kits/medic';
 import { t } from '../../i18n';
@@ -62,12 +63,17 @@ export const medic: Look = {
     },
   },
   sounds: {
-    medpack: (s) => { s.burst(0.09, 0.26, 'lowpass', 900, 200); s.tone('triangle', 520, 700, 0.09, 0.14, 0.04); },
-    // A clap, then the crackle of the bolt running on
-    defib: (s) => {
-      s.tone('sawtooth', 1500, 60, 0.18, 0.3); s.burst(0.22, 0.4, 'highpass', 5200, 900, 1.2); s.tone('sine', 90, 34, 0.28, 0.55);
-      for (let i = 1; i < 7; i++) { s.burst(0.035, 0.3 - i * 0.03, 'highpass', 6500, 2600, 1.6, i * 0.045); s.tone('square', 1900 - i * 170, 240, 0.03, 0.08, i * 0.045); }
-    },
+    // A bag drops, its buckle clicks
+    medpack: effect('skill', 0.4, (s) => {
+      s.burst(0.1, 0.6, 'lowpass', 900, 220, 0.8); s.thump(160, 90, 0.09, 0.5); s.click(2100, 0.25, 0.07);
+      for (const [i, f] of [523, 698].entries()) s.tone('sine', f, f, 0.24, 0.22, 0.08 + i * 0.07, { attack: 0.005, fm: [3.93, 0.25] });
+    }, { trim: -4 }),
+    // The charge whines up for a moment, then all of it at once, and the crackle of the bolt running on
+    defib: effect('special', 0.75, (s) => {
+      s.tone('sine', 900, 2300, 0.09, 0.12, 0, { attack: 0.05 });
+      s.driven(5, 0.6, (d) => { d.tone('sawtooth', 110, 58, 0.26, 0.6, 0.08, { fm: [7.3, 3] }); d.burst(0.12, 0.6, 'bandpass', 3600, 1300, 0.8, 0.08); });
+      s.thump(150, 62, 0.26, 1.1, 0.085); s.grains(9, 0.35, 0.3, 1700, 4200, 0.16, 3, 0.012);
+    }, { room: 'near' }),
   },
   zones: {
     medpack(r, z) {

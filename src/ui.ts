@@ -1,10 +1,12 @@
-import { DEFAULTS, LAYOUT_IDS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
+import { DEFAULTS, LAYOUT_IDS, PAD_KEYS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
-import type { Device, Labels } from './input';
+import { keyLabel, type Device, type Labels, type MenuButton, type Pad } from './input';
 import { icon } from './icons';
 import { about } from './info';
 import { byId, clock, fill, key, keys, name, named, num, playerName, roman, supply, fullSupply, text } from './markup';
-import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Profile, type Seat } from './net/protocol';
+import { CREDITS, TRACKS } from './music';
+import type { Osk } from './osk';
+import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
 import { BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
@@ -31,7 +33,7 @@ const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale
 /** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here */
 function character(id: CharacterId, seat: number, arrows: string | null): string {
   const c = CHARACTERS[id], text = t.characters[id];
-  const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}">${label}</button>` : '');
+  const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
   const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
   const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
   const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
@@ -49,7 +51,7 @@ function ammo(id: WeaponId): string {
   return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
-export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
+export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'pads' | 'catalogue' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
@@ -76,6 +78,11 @@ export class Ui {
   sound: (k: 'move' | 'ok' | 'no') => void = () => {};
   /** Chosen names as plain text, empty if there is none */
   deviceName: (d: Device) => string = () => '';
+  /** The keyboard on the screen that somebody types their name with */
+  typing: (d: Device) => Osk | null = () => null;
+  /** The controller used last: hints for everybody show its letters. null: there is none */
+  pad: Pad | null = null;
+  private readonly hints = document.createElement('p');
   readonly shop = new Shop((k) => this.sound(k));
 
   /** What a player is called, as HTML */
@@ -115,17 +122,39 @@ export class Ui {
   /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
   private fillNames(id: string, devices: readonly Device[]): void {
     for (const e of $(id).querySelectorAll('input')) {
-      const d = devices.find((x) => x.id === e.dataset.device), name = d ? this.deviceName(d) : '';
+      const d = devices.find((x) => x.id === e.dataset.device), osk = d ? this.typing(d) : null, name = osk?.text ?? (d ? this.deviceName(d) : '');
       if (e !== document.activeElement && e.value !== name) e.value = name;
+      // The keyboard lives in the card of its player and moves along when the card is built again
+      const card = e.closest('.slot')!, old = card.querySelector('.osk');
+      card.classList.toggle('typing', !!osk);
+      if (old && old !== osk?.root) old.remove();
+      if (osk && old !== osk.root) { card.append(osk.root); card.scrollIntoView({ block: 'nearest' }); }
     }
   }
   private nameInput(d: Device): string {
-    return `<input class="name" data-device="${d.id}" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" spellcheck="false">`;
+    return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" spellcheck="false">${key(d.sign('alt'))}</div>`;
   }
 
   /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
   private joinHint(joined: readonly Device[]): string {
-    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`}${key('A')} ${deviceTag('pad', t.devices.pad)}`;
+    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`}${key(this.sign('confirm'))} ${deviceTag('pad', t.devices.pad)}`;
+  }
+
+  /** Keys and buttons, those of a controller as they are printed on it */
+  private keys(all: readonly string[]): string {
+    return all.map((k) => key((PAD_KEYS as readonly string[]).includes(k) ? this.pad?.cap(k) ?? k : keyLabel(k))).join(' ');
+  }
+  private sign(b: MenuButton): string { return this.pad?.sign(b) ?? { confirm: 'A', start: 'Start' }[b as string] ?? ''; }
+  /** Opens the menu and cannot be changed */
+  private menuKey(id: LayoutId): string { return id === 'pad' ? this.sign('start') : 'Esc'; }
+
+  /** Which buttons of the controller do what right now: their labels and a word each. null: nobody holds one */
+  guide(all: readonly (readonly [labels: readonly string[], what: string])[] | null): void {
+    const { hints } = this, screen = document.body.dataset.screen, home = document.querySelector(`.screen#${screen}`) ?? document.body;
+    hints.hidden = !all?.length;
+    hints.className = 'guide';
+    if (hints.parentElement !== home) home.append(hints);
+    if (all) fill(hints, all.map(([labels, what]) => `<span>${labels.map(key).join(' ')} ${what}</span>`).join(''));
   }
 
   /** Vertical menu. The entry at menuIndex is highlighted. */
@@ -180,7 +209,7 @@ export class Ui {
   /** Somebody at this screen */
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
-    const keys = team.by === d && team.at >= 0 ? [`${upDown()} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.menuLabels[2])} ${t.title.leave}`] : [])];
+    const keys = team.by === d && team.at >= 0 ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
     return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
   }
 
@@ -188,19 +217,19 @@ export class Ui {
   private open(seat: number, n: number, all: number, team: Team, joined: readonly Device[], how = this.joinHint(joined)): string {
     const bot = team.bots[n], here = team.at === n && n >= 0, next = n === team.bots.length;
     if (bot) return this.bot(seat, n, bot, team, team.bots.length === all && n === all - 1 ? `${this.joinHint(joined)} ${t.setup.joinInstead}` : '');
-    const label = here ? ` ${key(team.by!.menuLabels[0])}` : next && joined.length ? ` ${key('ArrowUp')}` : '';
-    const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add">+ ${t.setup.addBot}${label}</button>` : '';
-    return `<div class="slot"><b>${t.title.free}</b><span>${how}</span>${add}</div>`;
+    const label = here ? ` ${key(team.by!.sign('confirm'))}` : next && joined.length ? ` ${key('ArrowUp')}` : '';
+    const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add"${next ? '' : ' data-pad="confirm"'}>+ ${t.setup.addBot}${label}</button>` : '';
+    return `<div class="slot" data-pad="confirm"><b>${t.title.free}</b><span>${how}</span>${add}</div>`;
   }
 
   /** join: how a person takes this seat, empty if there are free ones */
   private bot(seat: number, n: number, { char, skill }: BotChoice, { change, at, by }: Team, join: string): string {
     const here = at === n && by, off = change ? '' : ' disabled';
-    const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
+    const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-pad="confirm" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
     const keys = here
-      ? [`${leftRight()} ${t.setup.character}`, `${key(by.menuLabels[0])} ${t.setup.skill}`, `${key(by.menuLabels[2])} ${t.setup.remove}`]
+      ? [`${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
       : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
-    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
+    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
       <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null)}${hints(...keys)}</div>`;
   }
 
@@ -211,8 +240,8 @@ export class Ui {
       const l = layouts[id], four = (all: Action[], stick: string) => (l[all[0]!] ? keys(all.map((a) => l[a]![0]!)) : stick);
       const aim = `${id === 'keyboard' ? `${named(icon('ui', 'mouse'), t.keys.mouse)} / ` : ''}${four(['aimUp', 'aimLeft', 'aimDown', 'aimRight'], t.keys.rightStick)}`;
       // The mouse button and the first key, further ones are in the settings
-      const first = (a: Action) => keys([l[a]!.find(isMouse), l[a]!.find((k) => !isMouse(k))].filter((k) => k !== undefined));
-      return cells('td', [deviceTag(id, t.devices[id]), four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(menuKey(id))]);
+      const first = (a: Action) => this.keys([l[a]!.find(isMouse), l[a]!.find((k) => !isMouse(k))].filter((k) => k !== undefined));
+      return cells('td', [deviceTag(id, t.devices[id]), four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(this.menuKey(id))]);
     }).join(''));
   }
 
@@ -313,19 +342,43 @@ export class Ui {
     for (const e of document.querySelectorAll<HTMLElement>('.whose')) fill(e, html);
   }
 
-  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say */
-  hold(pause: { by: number; countdown: number } | null): void {
+  /** The confirm buttons of these players and what they do in a pause */
+  private continueHint(waiting: readonly LocalPlayer[]): string {
+    return [...new Set(waiting.map((l) => l.device.menuLabels[0]))].map(key).concat(t.online.continue).join(' ');
+  }
+
+  /** What an open menu says about the online pause, as HTML. pause: null until the server has answered. waiting: players at this screen who could continue */
+  pauseNote(pause: Pause | null, own: readonly number[], seats: readonly Seat[], waiting: readonly LocalPlayer[]): string {
+    const wait = clock(pause?.wait ?? 0), hint = pause && !pause.wait && waiting.length ? ` ${this.continueHint(waiting)}` : '';
+    if (pause && !own.includes(pause.by)) {
+      const who = `${t.online.pausedBy(this.name(pause.by))}.`;
+      if (pause.countdown) return `${who} ${t.online.closeAndWait}`;
+      return pause.wait ? `${who} ${t.online.closeAndWait} ${t.online.continueIn(wait)}` : `${who} ${t.online.closeToContinue}${hint}`;
+    }
+    if (pause?.countdown) return ''; // the numbers say it all
+    const alone = seats.filter((s) => s === 'here' || s === 'remote' || s === 'away').length < 2;
+    if (!pause || alone) return t.online.pausedForAll;
+    return `${t.online.pausedForAll} ${pause.wait ? t.online.othersIn(wait) : t.online.othersNow}${hint}`;
+  }
+
+  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say. waiting: players at this screen who could continue */
+  hold(pause: Pause | null, waiting: readonly LocalPlayer[] = []): void {
     const e = $('hold');
     e.hidden = !pause;
     if (!pause) return;
     e.classList.toggle('count', pause.countdown > 0);
     const who = this.name(pause.by);
-    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
+    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2>${pause.wait ? `<span>${t.online.hasToContinue(who)}</span><span>${t.online.continueIn(clock(pause.wait))}</span>` : `<button tabindex="-1" data-pad="confirm">${this.continueHint(waiting)}</button>`}`);
   }
 
   settings(entries: readonly string[], pads: number): void {
     text($('settingsNote'), pads ? '' : t.title.noPads);
     this.list('settingsList', entries);
+  }
+
+  soundMenu(entries: readonly string[]): void {
+    this.list('soundList', entries);
+    fill($('soundNote'), `${t.sound.credits} ${TRACKS.map((k) => `<span>${CREDITS[k].title}, ${CREDITS[k].author} (${CREDITS[k].licence})</span>`).join(' ')}`);
   }
 
   graphics(entries: readonly string[]): void {
@@ -334,9 +387,9 @@ export class Ui {
 
   /** The keys of one layout. asking: the action that waits for its new key */
   controls(id: LayoutId, layouts: Layouts, asking: Action | null, before: string, after: readonly string[]): void {
-    const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : keys(layouts[id][a]!)}</span>`);
+    const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : this.keys(layouts[id][a]!)}</span>`);
     this.list('controlsList', [before, ...rows, ...after]);
-    this.set('menuKey', `${t.settings.openMenu}: ${key(menuKey(id))}`);
+    this.set('menuKey', `${t.settings.openMenu}: ${key(this.menuKey(id))}`);
   }
 
   over(sim: Sim, record: boolean, entries: readonly string[]): void {
@@ -346,6 +399,3 @@ export class Ui {
     this.list('overList', entries);
   }
 }
-
-/** Opens the menu and cannot be changed */
-const menuKey = (id: LayoutId): string => (id === 'pad' ? 'Start' : 'Esc');

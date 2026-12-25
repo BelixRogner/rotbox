@@ -47,10 +47,13 @@ export class InfoBox {
   private shown: { element: HTMLElement; ref: string; screen: string | undefined; at: Box } | null = null;
 
   private readonly root = document.createElement('div');
+  /** A controller is in use: a mouse that lies somewhere explains nothing until it is moved */
+  private asleep = false;
 
   /** describe: turns the value of data-info into HTML */
   constructor(private readonly describe: (ref: string) => string) {
     this.root.id = 'info';
+    this.root.className = 'info';
     this.root.role = 'tooltip';
     this.root.hidden = true;
     document.body.append(this.root);
@@ -65,6 +68,7 @@ export class InfoBox {
     if (e.clientX === this.x && e.clientY === this.y) return;
     this.x = e.clientX;
     this.y = e.clientY;
+    this.asleep = false;
     if (e.buttons) { this.hide(); return; }
     this.point(this.find(e.target instanceof Element ? e.target : null));
   }
@@ -136,12 +140,18 @@ export class InfoBox {
     if (!shown.element.isConnected || shown.screen !== screen()) {
       const next = this.find(document.elementFromPoint(this.x, this.y));
       // Something else is below the resting mouse now. In a running game the mouse has to move first.
-      if (next?.dataset.info !== shown.ref) { this.hide(); if (screen() !== 'game') this.point(next); } else this.show(next!);
+      if (next?.dataset.info !== shown.ref) { this.hide(); if (screen() !== 'game' && !this.asleep) this.point(next); } else this.show(next!);
     } else if (at.left !== shown.at.left || at.top !== shown.at.top) {
       shown.at = at;
       if (inside(at, this.x, this.y)) this.put(shown.element, at); else this.hide();
     }
     requestAnimationFrame(() => this.watch());
+  }
+
+  sleep(): void {
+    if (this.asleep) return;
+    this.asleep = true;
+    this.hide();
   }
 
   private hide(): void {
@@ -154,4 +164,33 @@ export class InfoBox {
     this.root.hidden = true;
     this.root.textContent = '';
   }
+}
+
+/** The same box for somebody with a controller: about an element that is selected. Everybody has one of their own. */
+export class PadInfo {
+  private readonly root = document.createElement('div');
+  private ref = '';
+
+  constructor(private readonly describe: (ref: string) => string, colour: string) {
+    this.root.className = 'info';
+    this.root.role = 'tooltip';
+    this.root.style.setProperty('--c', colour);
+    document.body.append(this.root);
+  }
+
+  /** Call once per frame. narrow: stay inside of the own card or column, the others next to it want to see theirs */
+  update(element: HTMLElement | null, narrow: boolean): void {
+    this.root.hidden = !element;
+    if (!element) return;
+    const ref = element.dataset.info!, { style } = this.root;
+    if (ref !== this.ref) { this.ref = ref; this.root.innerHTML = this.describe(ref); }
+    const at = element.getBoundingClientRect(), panel = element.closest('.slot, .pl, .col, #lab, #showcase')?.getBoundingClientRect(), window = { width: innerWidth, height: innerHeight };
+    const inside = narrow && !!panel, left = inside ? panel.left : 0, view = inside ? { width: panel.right - panel.left, height: window.height } : window;
+    style.maxHeight = '';
+    style.maxWidth = inside ? `${view.width - 2 * EDGE}px` : '';
+    const put = place({ left: at.left - left, right: at.right - left, top: at.top, bottom: at.bottom }, this.root.getBoundingClientRect(), view, inside ? undefined : panel);
+    Object.assign(style, { left: `${put.left + left}px`, top: `${put.top}px`, maxHeight: put.height === undefined ? '' : `${put.height}px` });
+  }
+
+  remove(): void { this.root.remove(); }
 }

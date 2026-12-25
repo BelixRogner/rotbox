@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, type ClientMessage, type ErrorCode } from '../src/net/protocol';
-import { Room, type Link, type Member } from './room';
+import { PAUSE_SECONDS, Room, type Link, type Member } from './room';
 
 declare const __BUILD__: string;
 
@@ -15,6 +15,8 @@ const SOCKET = process.env.SOCKET ?? '';
 /** Comma separated list of allowed page origins. Empty allows all, meant for development. */
 const ORIGINS = (process.env.ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 20;
+/** Tests shorten it */
+const PAUSE = Math.min(255, Number(process.env.PAUSE_SECONDS) || PAUSE_SECONDS);
 const MAX_PER_ADDRESS = 12;
 const MAX_CONNECTIONS = 150;
 
@@ -92,7 +94,7 @@ wss.on('connection', (ws, req) => {
       if (msg.t === 'create') {
         if (rooms.size >= MAX_ROOMS) { fail('busy'); return; }
         const code = newCode();
-        rooms.set(code, (target = new Room(code, () => randomInt(2 ** 31))));
+        rooms.set(code, (target = new Room(code, () => randomInt(2 ** 31), PAUSE)));
       } else {
         target = rooms.get(normalizeCode(String(msg.code)));
         if (!target) { fail('notFound'); if (++misses > 15) ws.close(); return; } // makes guessing codes pointless

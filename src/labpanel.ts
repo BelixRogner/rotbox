@@ -60,6 +60,7 @@ export class LabPanel {
     refill: { run: (c) => refill(c.sim, c.pid) },
     clear: { run: (c) => clearEnemies(c.sim) },
     reset: { run: (c) => resetLab(c.sim) },
+    pads: { run: () => this.testPads() },
   };
   private sim: Sim | null = null;
   private pid = 0;
@@ -72,7 +73,7 @@ export class LabPanel {
   private built = '';
   private updated = 0;
 
-  constructor(private readonly root: HTMLElement, private readonly clicked: () => void) {
+  constructor(private readonly root: HTMLElement, private readonly clicked: () => void, private readonly testPads: () => void) {
     // Without this a click would move the focus to the button
     root.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button')) e.preventDefault(); });
     root.addEventListener('click', (e) => this.click(e.target as Element));
@@ -117,7 +118,7 @@ export class LabPanel {
       <div class="grid">${ENEMIES.map((id, i) => button('spawn', named(icon('enemy', id), t.enemies[i]!), i, '', about('enemy', i))).join('')}</div>
       <h3>${t.lab.wave}</h3>
       <div class="tiers">${explained('wave', 'wave', '−5', -5)}${explained('wave', 'wave', '−1', -1)}<b data-n="wave"${about('note', 'wave')}></b>${explained('wave', 'wave', '+1', 1)}${explained('wave', 'wave', '+5', 5)}</div>
-      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${explained('frozen', 'frozen', t.lab.frozen)}${explained('endless', 'endless', t.lab.endless)}${explained('unlimited', 'unlimited', t.lab.unlimited)}${explained('refill', 'refill', t.lab.refill)}${button('clear', t.lab.clear)}${explained('resetLab', 'reset', t.lab.reset)}</div>
+      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${explained('frozen', 'frozen', t.lab.frozen)}${explained('endless', 'endless', t.lab.endless)}${explained('unlimited', 'unlimited', t.lab.unlimited)}${explained('refill', 'refill', t.lab.refill)}${button('clear', t.lab.clear)}${explained('resetLab', 'reset', t.lab.reset)}${button('pads', t.pads.title)}</div>
       <div class="grid">${explained('allWeapons', 'allWeapons', t.lab.allWeapons)}</div>
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
         this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', named(icon('weapon', id), t.weapons[id].name), id, s, about('weapon', id, this.pid))).join('')}</div>`).join('')}

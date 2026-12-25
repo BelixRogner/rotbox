@@ -103,7 +103,7 @@ for (const lang of ['en', 'de'] as const) {
     await press(page, 0, 12); await press(page, 0, 12);
     await expect(page.locator('#slots .bot')).toHaveClass(/cur/);
     await check(page, 'title-bot', 12);
-    await press(page, 0, 1);
+    await press(page, 0, 3);
     await expect(page.locator('#slots .bot')).toHaveCount(0);
 
     await click(page, '#titleList', en ? 'Settings' : 'Einstellungen');
@@ -112,12 +112,21 @@ for (const lang of ['en', 'de'] as const) {
     await click(page, '#settingsList', en ? 'Graphics' : 'Grafik');
     await check(page, 'graphics', 6);
     await page.locator('#graphicsList button').last().click();
+    await click(page, '#settingsList', en ? 'Sound' : 'Ton');
+    await check(page, 'sound', 4);
+    await page.locator('#soundList button').last().click();
     await page.locator('#settingsList button').nth(2).click();
     await mode(page).toBe('controls');
     await check(page, 'keys-pad', 2);
     await page.locator('#controlsList button').first().click();
     await check(page, 'keys-keyboard', 6); // with the arrow keys
     await page.locator('#controlsList button').last().click();
+    await click(page, '#settingsList', en ? 'Test controllers' : 'Controller testen');
+    await mode(page).toBe('pads');
+    await check(page, 'pads', 8);
+    await page.locator('.pad-card [data-do=teach]').first().click();
+    await check(page, 'pads-teaching', 7);
+    await page.locator('#pads .back').click();
     await page.locator('#settingsList button').last().click();
 
     await page.locator('#titleList button').first().click();
@@ -188,6 +197,23 @@ for (const lang of ['en', 'de'] as const) {
     await mode(page).toBe('lobby');
     await expect(page.locator('#lobbySeats .slot')).toHaveCount(4);
     await check(page, 'lobby', 12);
+
+    // The second controller has buttons that are drawn
+    const guest = await (await page.context().browser()!.newContext()).newPage();
+    await fakePads(guest, 2);
+    await guest.addInitScript(() => { (window as any).pads[1].id = 'DualSense Wireless Controller (Vendor: 054c)'; });
+    await open(guest, `/?lang=${lang}#${(await state(page)).code}`);
+    await press(guest, 1, 0);
+    await guest.locator('#titleList button').nth(2).click();
+    await mode(guest).toBe('lobby');
+    await page.locator('#lobbyList button').first().click();
+    await mode(page).toBe('game');
+    await press(page, 0, 9);
+    await expect(guest.locator('#hold')).toBeVisible();
+    await check(guest, 'hold', 1);
+    await expect(guest.locator('#hold button kbd svg')).toBeVisible({ timeout: 75_000 });
+    await check(guest, 'hold-over', 2);
+    await guest.context().close();
   });
 }
 
