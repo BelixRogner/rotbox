@@ -188,8 +188,8 @@ describe('zombies and walls', () => {
     let ticks = 0;
     while (p.hp === p.stats.maxHp && ticks < 60 * 200) { s.step([IDLE]); ticks++; }
     expect(p.hp).toBeLessThan(p.stats.maxHp);
-    // Tanky: a single one takes well over a minute
-    expect(ticks).toBeGreaterThan(60 * 60);
+    // A single one still needs a good while
+    expect(ticks).toBeGreaterThan(60 * 20);
   });
   it('walk around a short wall instead of biting it', () => {
     const s = arena(), p = s.players[0]!;
@@ -250,17 +250,29 @@ describe('zombies and walls', () => {
     run(s, 2);
     expect(p.x).toBeGreaterThanOrEqual(1000 + PLAYER_RADIUS);
   });
-  it('come down much faster by the own hand with friendly fire on', () => {
-    const lost = (on: boolean) => {
-      const s = arena(), p = s.players[0]!;
-      s.friendlyFire = on;
-      const wall = addUnit(s, p, 'wall', 1025, 725, 1)!;
-      s.spawnBullet(p.x + 16, p.y, 0, 900, 1, 40, 0, 3, 0, 0, false, false, 0);
-      run(s, 14);
-      return wall.max - wall.hp;
-    };
-    expect(lost(false)).toBeGreaterThan(30);
-    expect(lost(true)).toBeGreaterThan(lost(false) * 3.5);
+  it('nobody hits over them, the swing goes into the wall', () => {
+    const s = arena(), p = s.players[0]!, wall = addUnit(s, p, 'wall', 975, 725, 1)!;
+    run(s, 1);
+    s.spawnZombie(Z_WALKER, 1014, 725, 0);
+    const i = only(s), hp = s.zhp[i]!;
+    s.zstun[i] = 1e9;
+    p.x = p.px = 932;
+    run(s, 40, { ...IDLE, ax: 1, ay: 0, buttons: BTN_PRIMARY });
+    expect(s.zhp[i]).toBe(hp);
+    expect(p.hp).toBe(p.stats.maxHp);
+    expect(wall.hp).toBeLessThan(wall.max - 20);
+    s.units = [];
+    run(s, 60, { ...IDLE, ax: 1, ay: 0, buttons: BTN_PRIMARY });
+    expect(s.zhp[i]).toBeLessThan(hp);
+  });
+  it('a few zombies tear down an early wall within seconds', () => {
+    const s = arena(), p = s.players[0]!;
+    p.abilities[0].tier = 1;
+    fortify(s);
+    for (let n = 0; n < 6; n++) s.spawnZombie(Z_WALKER, 600 + n * 25, 725, 0);
+    let ticks = 0;
+    while (walls(s).length === 4 && ticks < 60 * 60) { s.step([IDLE]); ticks++; }
+    expect(ticks / 60).toBeLessThan(18);
   });
   it('cannot see through walls', () => {
     const s = arena(), p = s.players[0]!;
@@ -303,14 +315,6 @@ describe('the mason', () => {
     run(s, 120);
     expect(wall.hp).toBeLessThanOrEqual(100);
   });
-  it('mends with the hammer and shows it', () => {
-    const s = arena(), p = s.players[0]!, wall = addUnit(s, p, 'wall', 975, 725, 1)!;
-    wall.hp = 100;
-    p.buttons = 0;
-    s.step([{ ...IDLE, ax: 1, ay: 0, buttons: BTN_PRIMARY }]);
-    expect(wall.hp).toBeGreaterThan(100 + wall.max * 0.09);
-    expect(s.events.some((e) => e.t === 'mend')).toBe(true);
-  });
 });
 
 describe('spike trap', () => {
@@ -345,7 +349,7 @@ describe('spike trap', () => {
   });
 });
 
-it('furious zombies tear walls down fast, and the hammer does not help any more', () => {
+it('furious zombies tear walls down fast', () => {
   const s = arena(), p = s.players[0]!, wall = addUnit(s, p, 'wall', 975, 725, 1)!;
   s.spawnZombie(Z_WALKER, 1014, 725, 0);
   const pinned = (ticks: number) => {

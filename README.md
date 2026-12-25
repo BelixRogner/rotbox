@@ -33,7 +33,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
 | Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: hold it next to a fallen friend to revive them in the middle of a wave, as long as no zombie comes close and nothing hits the medic; otherwise a shock all around | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
-| Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby repair themselves, a heavy weapon mends them fast |
+| Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby slowly repair themselves |
 | Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul, more of them with every level | Souls: deaths nearby give souls |
 | Hunter | Leap: backwards, leaving caltrops | Fetch!: the dog holds down whoever you aim at | Companion: a dog that fights along |
 | Pyromaniac | Fire Dash: leaves a trail of fire | Inferno: a spreading ring of fire | Fireproof: no harm from fire, more damage to burning zombies |

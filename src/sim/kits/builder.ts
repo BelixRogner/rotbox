@@ -80,13 +80,4 @@ export const builder: Kit = {
       if (u.owner === p.id && u.hp < u.max && unit(u.kind).solid && Math.hypot(u.x - p.x, u.y - p.y) < MASON.range && !besieged(sim, u))
         u.hp = Math.min(u.max, u.hp + u.max * MASON.perSecond * TICK * 15);
   },
-  // A hammer on an own structure mends it, though nothing helps once the zombies are furious
-  mend(sim, p, u, def) {
-    if (def.cat !== 'heavy' || !unit(u.kind).solid || u.hp >= u.max) return;
-    const calm = 1 - sim.fury;
-    if (!calm) return;
-    u.hp = Math.min(u.max, u.hp + u.max * MASON.hammer * def.cooldown * calm);
-    const d = Math.hypot(u.x - p.x, u.y - p.y) || 1, near = Math.min(d / 2, unit(u.kind).radius);
-    sim.events.push({ t: 'mend', x: u.x - ((u.x - p.x) / d) * near, y: u.y - ((u.y - p.y) / d) * near });
-  },
 };

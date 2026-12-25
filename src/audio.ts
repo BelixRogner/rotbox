@@ -136,8 +136,8 @@ export class Sound {
             default: this.tone('triangle', 300, 420, 0.1, 0.2);
           }
           break;
-        // Hammer on stone
-        case 'mend': if (this.gate('mend', 60)) { this.tone('square', 1250, 900, 0.05, 0.12); this.tone('triangle', 2300, 2100, 0.14, 0.09); this.burst(0.06, 0.28, 'bandpass', 2000, 700, 2); } break;
+        // A weapon on bricks
+        case 'chip': if (this.gate('chip', 60)) { this.tone('triangle', 240, 90, 0.08, 0.3); this.burst(0.06, 0.28, 'bandpass', 2000, 700, 2); } break;
         // Steel through cloth and a high ring
         case 'stab': if (this.gate('stab', 70)) { this.burst(0.09, 0.34, 'highpass', 2600, 7000, 1.5); this.tone('square', 2350, 2200, 0.12, 0.09, 0.02); this.tone('sine', 190, 45, 0.14, 0.5, 0.03); } break;
         case 'broken': if (BROKEN_SOUNDS[e.kind]) { if (this.gate(`broken${e.kind}`, 60)) BROKEN_SOUNDS[e.kind]!(this); break; } if (this.gate('broken', 60)) { this.burst(0.3, 0.4, 'lowpass', 1200, 120); this.tone('triangle', 160, 50, 0.2, 0.2); } break;

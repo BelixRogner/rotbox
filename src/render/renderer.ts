@@ -422,11 +422,10 @@ export class Renderer {
               break;
           }
           break;
-        case 'mend':
-          this.light(e.x, e.y, 90, 0xffd070, 0.18);
+        case 'chip':
           for (let i = 0; i < 9; i++) {
             const a = rand(0, 7), v = rand(80, 260);
-            this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.3), size: rand(0.3, 0.6), tint: i % 3 ? 0xffc040 : 0xfff3c0, drag: 6, glow: true });
+            this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.3), size: rand(0.3, 0.6), tint: i % 3 ? 0xb05a3c : 0xd8c8b8, drag: 6 });
           }
           break;
         case 'stab':

@@ -185,7 +185,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'mend', 'revived', 'interrupted', 'healed'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'interrupted', 'healed'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -196,7 +196,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'swing': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.u8(Math.min(255, e.hits)); break;
     case 'kill': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(e.type); w.u16(Math.min(65535, e.force)); break;
     case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
-    case 'spit': case 'splash': case 'mend': w.coord(e.x); w.coord(e.y); break;
+    case 'spit': case 'splash': case 'chip': w.coord(e.x); w.coord(e.y); break;
     case 'leech': w.u8(e.player); w.coord(e.x); w.coord(e.y); break;
     case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
     case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': case 'revived': case 'interrupted': w.u8(e.player); break;
@@ -227,7 +227,7 @@ function readEvent(r: Reader): GameEvent {
     case 'swing': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]!, hits: r.u8() };
     case 'kill': return { t, x: r.coord(), y: r.coord(), a: r.angle(), type: r.u8(), force: r.u16() };
     case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };
-    case 'spit': case 'splash': case 'mend': return { t, x: r.coord(), y: r.coord() };
+    case 'spit': case 'splash': case 'chip': return { t, x: r.coord(), y: r.coord() };
     case 'leech': return { t, player: r.u8(), x: r.coord(), y: r.coord() };
     case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
     case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': case 'revived': case 'interrupted': return { t, player: r.u8() };
