@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { MASON, TRAPS, UNITS, WALL, ZOMBIES, ZONES, Z_BRUTE, Z_WALKER, weapon } from '../../../src/sim/content';
-import { TILE, wallSpots } from '../../../src/sim/map';
+import { MASON, TRAPS, UNITS, ZOMBIES, ZONES, Z_BRUTE, Z_WALKER, abilityCooldown, stockOf, weapon } from '../../../src/sim/content';
+import { TILE, wallSpot } from '../../../src/sim/map';
 import { loadSim, saveSim } from '../../../src/sim/save';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, PLAYER_RADIUS, Sim } from '../../../src/sim/sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, PLAYER_RADIUS, Sim, abilityStock } from '../../../src/sim/sim';
 import { SOURCE } from '../../../src/sim/tally';
 import { addUnit, addZone, reaches } from '../../../src/sim/units';
 
@@ -22,6 +22,13 @@ function arena(): Sim {
   return s;
 }
 const run = (s: Sim, ticks: number, input = IDLE) => { for (let i = 0; i < ticks; i++) s.step([input]); };
+/** Taps the utility while looking this way, and nothing else */
+function tap(s: Sim, face: number): void {
+  const look = { ...IDLE, ax: Math.cos(face), ay: Math.sin(face) };
+  s.players[0]!.buttons = 0;
+  run(s, 1, { ...look, buttons: BTN_ABILITY1 });
+  run(s, 1, look);
+}
 /** Presses the utility while looking this way */
 function build(s: Sim, face: number): void {
   const p = s.players[0]!;
@@ -44,7 +51,7 @@ describe('building', () => {
     run(s, 30, { ...IDLE, ax: 1, ay: 0, buttons: BTN_ABILITY1 });
     expect([walls(s).length, p.abilityCd[0], p.windup > 0]).toEqual([0, 0, true]);
     run(s, 1, { ...IDLE, ax: 0, ay: 1 });
-    expect(sites(s).map((u) => [u.x, u.y])).toEqual([[925, 775], [875, 775], [975, 775]]);
+    expect(sites(s).map((u) => [u.x, u.y])).toEqual([[925, 775]]);
     expect([p.abilityCd[0] > 0, p.windup]).toEqual([true, 0]);
   });
   it('any other button calls it off, which costs nothing and does nothing else', () => {
@@ -57,7 +64,7 @@ describe('building', () => {
       run(s, 5);
       expect([sites(s).length, s.zones.length, p.windup, ...p.abilityCd]).toEqual([0, 0, 0, 0, 0]);
       build(s, 0);
-      expect(walls(s).length).toBe(3);
+      expect(walls(s).length).toBe(1);
     }
   });
   it('attacking that began before does not call it off', () => {
@@ -66,19 +73,19 @@ describe('building', () => {
     run(s, 5, { ...IDLE, buttons: BTN_PRIMARY });
     run(s, 10, { ...IDLE, buttons: BTN_PRIMARY | BTN_ABILITY1 });
     run(s, 1, { ...IDLE, buttons: BTN_PRIMARY });
-    expect(sites(s).length).toBe(3);
+    expect(sites(s).length).toBe(1);
   });
-  it('puts a row of blocks across the facing direction, on the tiles', () => {
+  it('puts one piece onto the tile in front, corners too', () => {
     const s = arena();
-    build(s, 0.2);
-    expect(walls(s).map((u) => [u.x, u.y])).toEqual([[975, 725], [975, 675], [975, 775]]);
-    build(s, Math.PI / 2);
-    expect(walls(s).slice(3).map((u) => [u.x, u.y])).toEqual([[925, 775], [875, 775]]); // the corner was taken
+    for (const face of [0.2, Math.PI / 4, Math.PI / 2, -Math.PI * 0.75]) build(s, face);
+    expect(walls(s).map((u) => [u.x, u.y])).toEqual([[975, 725], [975, 775], [925, 775], [875, 675]]);
+    build(s, 0); // taken
+    expect([walls(s).length, s.players[0]!.abilityCd[0]]).toEqual([4, 0]);
   });
-  it('four presses make a closed room of eight blocks around the builder', () => {
+  it('four pieces make a closed room around the builder', () => {
     const s = arena(), p = s.players[0]!;
     fortify(s);
-    expect(walls(s).length).toBe(8);
+    expect(walls(s).length).toBe(4);
     const room = { x: p.x, y: p.y };
     for (const [mx, my] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]] as const) {
       run(s, 60, { mx, my, buttons: 0 });
@@ -86,13 +93,26 @@ describe('building', () => {
       expect(Math.abs(p.y - room.y)).toBeLessThan(TILE / 2);
     }
   });
+  it('has a stock of pieces that comes back one at a time, larger with every level', () => {
+    const s = arena(), p = s.players[0]!, most = stockOf('wall', 3), each = abilityCooldown('wall', 3, p.stats.cooldown);
+    for (let n = 0; n < 8; n++) tap(s, (n * Math.PI) / 4);
+    expect([sites(s).length, abilityStock(p, 0)]).toEqual([most, 0]);
+    run(s, Math.ceil(each * 60));
+    expect(abilityStock(p, 0)).toBe(1);
+    run(s, Math.ceil(each * 60));
+    expect(abilityStock(p, 0)).toBe(2);
+    run(s, Math.ceil(each * 60 * most));
+    expect(abilityStock(p, 0)).toBe(most);
+    expect([1, 2, 3, 4, 5].map((n) => stockOf('wall', n))).toEqual([3, 4, 5, 6, 7]);
+  });
   it('never builds into solid things, barrels or players', () => {
     const s = arena(), p = s.players[0]!;
     s.map.solid[14 * 48 + 19] = 1; // the tile right of the builder
-    s.barrels = [{ x: 975, y: 675, hp: 12 }];
+    s.barrels = [{ x: 925, y: 775, hp: 12 }];
     build(s, 0);
-    expect(walls(s).map((u) => u.y)).toEqual([775]);
-    for (const x of [926, 949, 951, 974]) for (const spot of wallSpots(x, p.y, 0, PLAYER_RADIUS, WALL.width)) expect(spot.x - TILE / 2).toBeGreaterThanOrEqual(x + PLAYER_RADIUS);
+    build(s, Math.PI / 2);
+    expect(s.units.length).toBe(0);
+    for (const x of [926, 949, 951, 974]) expect(wallSpot(x, p.y, 0, PLAYER_RADIUS).x - TILE / 2).toBeGreaterThanOrEqual(x + PLAYER_RADIUS);
   });
   it('shoves a zombie out of the way instead of building it in', () => {
     const s = arena();
@@ -103,27 +123,24 @@ describe('building', () => {
     for (const u of walls(s)) expect(reaches(u, s.zx[i]!, s.zy[i]!, 12)).toBe(false);
     expect(s.zx[i]!).toBeGreaterThan(1000);
   });
-  it('goes up block by block, and is open until then', () => {
-    const s = arena(), p = s.players[0]!;
-    p.buttons = 0;
-    run(s, 2, { ...IDLE, ax: 1, ay: 0, buttons: BTN_ABILITY1 });
-    run(s, 1);
+  it('goes up piece by piece, and is open until then', () => {
+    const s = arena();
+    for (const face of [0, Math.PI / 2, Math.PI]) tap(s, face);
     const count = (seconds: number) => { run(s, Math.round(seconds * 60)); return walls(s).length; };
-    expect([count(0.8), count(0.2), count(0.5), count(0.5)]).toEqual([0, 1, 2, 3]);
+    expect([count(0.8), count(0.2), count(0.9), count(0.9)]).toEqual([0, 1, 2, 3]);
   });
-  it('waits for whoever stands in it, and goes on in the next wave', () => {
+  it('waits for whoever stands in it without holding up the next, and goes on in the next wave', () => {
     const s = arena(), p = s.players[0]!;
-    p.buttons = 0;
-    run(s, 2, { ...IDLE, ax: 1, ay: 0, buttons: BTN_ABILITY1 });
-    run(s, 1);
+    tap(s, 0);
+    tap(s, Math.PI / 2);
     p.x = p.px = 975;
     run(s, 240);
-    expect(sites(s).length).toBe(1);
+    expect([sites(s).length, walls(s).length]).toEqual([1, 1]);
     s.startWave();
     expect(sites(s).length).toBe(1);
     p.x = p.px = 875;
     run(s, 2);
-    expect(walls(s).length).toBe(3);
+    expect(walls(s).length).toBe(2);
   });
   it('at the limit no more can be built, and no block ever goes for a new one', () => {
     const s = arena(), p = s.players[0]!;
@@ -304,5 +321,5 @@ it('walls survive a save and the next wave', () => {
   const again = loadSim(JSON.parse(JSON.stringify(saveSim(s))))!;
   expect(again.units).toEqual(s.units);
   s.startWave();
-  expect(walls(s).length).toBe(8);
+  expect(walls(s).length).toBe(4);
 });

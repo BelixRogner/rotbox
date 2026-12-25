@@ -81,7 +81,7 @@ const abilities: Record<AbilityId, Described> = {
   storm: { name: 'Bullet Storm', desc: 'Stand firm and fire all around for a few seconds, without using ammunition. Half damage meanwhile, and both weapons come out full.' },
   turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush forward and stun whoever is in the way. Behind a shield nothing hurts you from the front.' },
-  wall: { name: 'Wall', desc: 'Hold to see where three tough blocks would go, let go and they go up one after the other. Any other button calls it off. They stop every shot and stay until something destroys them. Zombies walk around, or break through if the way around is long. Your shots bring them down too, fast with friendly fire on.' },
+  wall: { name: 'Wall', desc: 'Hold to see where a tough piece of wall would go, let go to build it. Any other button calls it off. You save up several pieces, and used ones come back one at a time. Walls stop every shot and stay until something destroys them. Zombies walk around, or break through if the way around is long. Your shots bring them down too, fast with friendly fire on.' },
   wraith: { name: 'Wraith Walk', desc: 'Become a ghost: faster and untouchable, heals your skeletons. Press again to end it.' },
   leap: { name: 'Leap', desc: 'Jump backwards, away from your aim, and leave caltrops behind.' },
   firedash: { name: 'Fire Dash', desc: 'A dash that leaves a trail of fire.' },
@@ -299,7 +299,7 @@ export const en = {
     level: (n: string, of: string) => `Level ${n} of ${of}`,
     gains: {
       distance: 'Distance', area: 'Area', damage: 'Damage', toughness: 'Toughness', duration: 'Lasts', safe: 'Invulnerable', stun: 'Stuns for',
-      trail: 'Fire burns', loaded: 'Loads both guns', heals: 'Heals up to', skeletons: 'Skeletons, at most', colossus: 'Bone colossus',
+      trail: 'Fire burns', loaded: 'Loads both guns', heals: 'Heals up to', skeletons: 'Skeletons, at most', pieces: 'Pieces saved up', colossus: 'Bone colossus',
       revive: 'Reviving takes', health: 'Health after reviving', healing: 'Heals',
     } satisfies Record<Gain, string>,
     seconds: (s: string) => `${s} s`,

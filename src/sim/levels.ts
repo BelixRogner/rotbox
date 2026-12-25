@@ -1,7 +1,7 @@
 /** What every level of an ability brings, for the shop and the lab. The numbers are those the simulation uses. */
 import {
   AKIMBO, BASH, BLINK, CLONE, DASH, DEFIB, DOG, FIRE, LEAP, NOVA, RAGE, RAISE, RAM, ROLL, SHOCKWAVE, STORM, TAUNT, VANISH, ZONES,
-  abilityPower, batSeconds, byTier, grenadeRadius, raiseMost, reviveHealth, reviveSeconds, rollTumble, wraithSeconds, type AbilityId, type CharacterId,
+  abilityPower, batSeconds, byTier, grenadeRadius, raiseMost, reviveHealth, reviveSeconds, rollTumble, stockOf, wraithSeconds, type AbilityId, type CharacterId,
 } from './content';
 
 /** percent: compared with level I. seconds and share (of a hundred) are absolute, count is a number of things. */
@@ -10,7 +10,7 @@ export const GAINS = {
   duration: 'seconds', safe: 'seconds', stun: 'seconds', trail: 'seconds',
   revive: 'seconds',
   loaded: 'share', heals: 'share', health: 'share',
-  skeletons: 'count', colossus: 'count', healing: 'count',
+  skeletons: 'count', pieces: 'count', colossus: 'count', healing: 'count',
 } as const;
 export type Gain = keyof typeof GAINS;
 type Level = Partial<Record<Gain, number>>;
@@ -26,7 +26,7 @@ const LEVELS: Record<AbilityId, (tier: number, power: number, char?: CharacterId
   blink: (n) => ({ distance: byTier(BLINK.distance, BLINK.perTier, n) }),
   vanish: (n) => ({ duration: byTier(VANISH.seconds, VANISH.perTier, n) }),
   bash: (n, damage) => ({ distance: byTier(BASH.seconds, BASH.perTier, n), damage, stun: byTier(BASH.stun, BASH.stunPerTier, n) }),
-  wall: (_, toughness) => ({ toughness }),
+  wall: (n, toughness) => ({ pieces: stockOf('wall', n), toughness }),
   wraith: (n) => ({ duration: wraithSeconds(n) }),
   leap: (n, damage) => ({ distance: byTier(LEAP.dash, LEAP.perTier, n), area: byTier(1, LEAP.spread, n), damage }),
   firedash: (n, damage) => ({ distance: byTier(FIRE.dash, FIRE.dashPerTier, n), trail: byTier(ZONES.trail.life, FIRE.trailPerTier, n), damage }),

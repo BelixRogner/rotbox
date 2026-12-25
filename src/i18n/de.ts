@@ -55,7 +55,7 @@ export const de: Messages = {
     storm: { name: 'Kugelhagel', desc: 'Du stehst fest und schießt ein paar Sekunden rundum, ohne Munition zu verbrauchen. Solange halber Schaden, und beide Waffen sind danach voll.' },
     turret: { name: 'Geschütz', desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Zombies greifen es an, und auch eigene Schüsse treffen es. Du kannst zwei haben.' },
     bash: { name: 'Schildstoß', desc: 'Stürmt nach vorn und betäubt, wer im Weg steht. Hinter einem Schild trifft dich von vorn nichts.' },
-    wall: { name: 'Mauer', desc: 'Halten zeigt, wo drei zähe Blöcke hinkämen, nach dem Loslassen wachsen sie nacheinander hoch. Jede andere Taste bricht ab. Sie halten jeden Schuss auf und bleiben stehen, bis etwas sie zerstört. Zombies laufen außen herum oder brechen durch, wenn der Umweg weit ist. Auch deine Schüsse reißen sie ein, mit Eigenbeschuss schnell.' },
+    wall: { name: 'Mauer', desc: 'Halten zeigt, wo ein zäher Block hinkäme, Loslassen baut ihn. Jede andere Taste bricht ab. Du hast mehrere Blöcke auf Vorrat, verbrauchte kommen einzeln zurück. Mauern halten jeden Schuss auf und bleiben stehen, bis etwas sie zerstört. Zombies laufen außen herum oder brechen durch, wenn der Umweg weit ist. Auch deine Schüsse reißen sie ein, mit Eigenbeschuss schnell.' },
     wraith: { name: 'Geistergang', desc: 'Als Geist bist du schneller, unverwundbar und heilst deine Skelette. Nochmal drücken beendet es.' },
     leap: { name: 'Absprung', desc: 'Springt rückwärts, weg von deiner Zielrichtung, und lässt Krähenfüße zurück.' },
     firedash: { name: 'Feuersprint', desc: 'Ein Sprint, der eine Feuerspur hinterlässt.' },
@@ -275,7 +275,7 @@ export const de: Messages = {
     level: (n, of) => `Stufe ${n} von ${of}`,
     gains: {
       distance: 'Strecke', area: 'Fläche', damage: 'Schaden', toughness: 'Haltbarkeit', duration: 'Dauer', safe: 'Unverwundbar', stun: 'Betäubt',
-      trail: 'Feuer brennt', loaded: 'Lädt beide Waffen', heals: 'Heilt bis zu', skeletons: 'Skelette, höchstens', colossus: 'Knochenkoloss',
+      trail: 'Feuer brennt', loaded: 'Lädt beide Waffen', heals: 'Heilt bis zu', skeletons: 'Skelette, höchstens', pieces: 'Blöcke auf Vorrat', colossus: 'Knochenkoloss',
       revive: 'Zurückholen dauert', health: 'Leben danach', healing: 'Heilt',
     },
     seconds: (s) => `${s} s`,

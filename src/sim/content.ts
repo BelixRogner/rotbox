@@ -248,7 +248,8 @@ export const ABILITIES = {
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
   vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9, icon: '👤' },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
-  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 7, icon: '🧱' },
+  // cooldown: until one more piece is ready, see stockOf
+  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 2.5, icon: '🧱' },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
   leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🦘' },
   firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4, icon: '☄️' },
@@ -285,6 +286,8 @@ export const byTier = (at: number, per: number, tier: number) =>
   Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) =>
   ABILITIES[id].cooldown * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+/** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
+export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
 /** What the next level costs, compared with the price in ABILITIES */
 export const levelPrice = (tier: number) => 0.65 + 0.3 * tier;
 
@@ -333,12 +336,11 @@ export const BLINK = { distance: 270, perTier: 45, invuln: 0.25 };
 export const VANISH = { seconds: 3, perTier: 0.6, speed: 1.2 };
 /** Zombies that see nobody. speed: share of their own. seconds until each picks another way. last: how many of them go where somebody was seen last. */
 export const SEARCH = { speed: 0.6, seconds: 1.1, last: 0.4 };
-/** The wall of the builder: blocks in a row across the facing direction, snapped to the tiles of the map */
+/** The wall of the builder: one piece per press, snapped to the tiles of the map */
 export const WALL = {
-  width: 3,
-  /** Seconds until the first block stands, and how much longer each of the others takes */
-  seconds: 0.9,
-  each: 0.5,
+  /** Pieces that can be saved up, and what every level adds */
+  stock: 5,
+  stockPerTier: 1,
   /** With friendly fire on, aimed attacks of the own team bring a wall down this much faster */
   wreck: 4,
 };
@@ -461,7 +463,7 @@ export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
   wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
-  // Zombies and players still walk through, and only its life tells how far it is. state: which block of the row it is
+  // Zombies and players still walk through, and only its life tells how far it is. One at a time, see finish
   site: { hp: 1500, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once

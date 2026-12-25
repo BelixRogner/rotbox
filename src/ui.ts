@@ -5,8 +5,8 @@ import { byId, clock, fill, key, keys, kindIcon, name, num, roman, supply, fullS
 import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, reviveSeconds, weapon, type AbilityId, type CharacterId } from './sim/content';
-import { akimbo, reloadOf, type Player, type Sim } from './sim/sim';
+import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId } from './sim/content';
+import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
@@ -164,8 +164,8 @@ export class Ui {
       if (!h.money) continue;
       text(h.money, `${Math.floor(p.money)} 🪙`);
       p.abilities.forEach((a, n) => {
-        h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
-        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, timeLeft(LASTING[a.id]?.(p) ?? 0));
+        h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
+        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
       });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {

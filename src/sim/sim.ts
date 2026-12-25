@@ -7,7 +7,7 @@ import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
@@ -790,7 +790,7 @@ export class Sim {
     // A second press that does something of its own, also while it recharges
     if (KIT_RECASTS[p.abilities[slot].id]?.(this, p)) return false;
     if (!HELD.has(p.abilities[slot].id)) return this.useAbility(p, slot);
-    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
+    if (abilityWait(p, slot) > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
     p.windup = TICK;
     return true;
   }
@@ -804,7 +804,7 @@ export class Sim {
     if (slot < 0) { p.windup = 0; return false; }
     if (!(buttons & key)) {
       // Nothing can be built here: that costs nothing either
-      if (p.abilities[slot]!.id === 'wall' && !plan(this, p).some((s) => s.ok)) { p.windup = 0; return false; }
+      if (p.abilities[slot]!.id === 'wall' && !plan(this, p).ok) { p.windup = 0; return false; }
       if (this.useAbility(p, slot as 0 | 1)) p.windup = 0;
       return false;
     }
@@ -817,8 +817,8 @@ export class Sim {
   private useAbility(p: Player, slot: 0 | 1): boolean {
     const { id, tier } = p.abilities[slot], pow = abilityPower(tier);
     // Nothing else during a dive roll or a ram or while invisible, and no other utility out of a dash
-    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || (id !== 'dash' && !slot && p.dash > 0)) return false;
-    p.abilityCd[slot] = abilityCooldown(id, tier, p.stats.cooldown);
+    if (abilityWait(p, slot) > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || (id !== 'dash' && !slot && p.dash > 0)) return false;
+    p.abilityCd[slot] += abilityCooldown(id, tier, p.stats.cooldown);
     this.countUse(p, SOURCE[id]);
     const cx = Math.cos(p.face), cy = Math.sin(p.face), { x, y } = p;
     if (!slot && p.stats.ambush > 0) p.ambush = AMBUSH_SECONDS;
@@ -1762,6 +1762,17 @@ function hitBarrel(b: Barrel, dmg: number, by: number): void {
 }
 
 /** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
+/** Seconds until an ability can be used. abilityCd counts until everything it can save up is back. */
+export function abilityWait(p: Player, slot: 0 | 1): number {
+  const { id, tier } = p.abilities[slot];
+  const wait = p.abilityCd[slot] - (stockOf(id, tier) - 1) * abilityCooldown(id, tier, p.stats.cooldown);
+  return wait > 1e-6 ? wait : 0;
+}
+/** How many uses are ready */
+export function abilityStock(p: Player, slot: 0 | 1): number {
+  const { id, tier } = p.abilities[slot];
+  return Math.max(0, stockOf(id, tier) - Math.ceil(p.abilityCd[slot] / abilityCooldown(id, tier, p.stats.cooldown) - 1e-6));
+}
 /** Abilities that wait for their key to be let go */
 const HELD: ReadonlySet<AbilityId> = new Set<AbilityId>(['grenade', 'wall']);
 /** Place of the ability that is being aimed while p.windup > 0, -1 for none */

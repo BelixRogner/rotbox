@@ -1,7 +1,7 @@
 /** Builder: see CHARACTERS in content.ts */
 import type { Kit } from './types';
-import { MASON, TRAPS, WALL, ZOMBIES, ZONES, unit } from '../content';
-import { TILE, wallSpots } from '../map';
+import { MASON, TRAPS, ZOMBIES, ZONES, unit } from '../content';
+import { TILE, wallSpot } from '../map';
 import { PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
 import { addUnit, addZone, reaches, type Unit } from '../units';
 
@@ -14,11 +14,11 @@ function free(sim: Sim, x: number, y: number, self?: Unit): boolean {
   return !sim.units.some((u) => u !== self && (unit(u.kind).becomes ? inside(u, 0) : unit(u.kind).solid && reaches(u, x, y, TILE / 2 - 1)));
 }
 
-/** The places of the next wall, the middle one first, and whether something can be built there */
-export function plan(sim: Sim, p: Player): { x: number; y: number; ok: boolean }[] {
-  let left = unit('wall').limit - sim.units.filter((u) => u.owner === p.id && (u.kind === 'wall' || u.kind === 'site')).length;
-  const spots = wallSpots(p.x, p.y, p.face, PLAYER_RADIUS, WALL.width), away = (s: { x: number; y: number }) => Math.hypot(s.x - p.x, s.y - p.y);
-  return spots.sort((a, b) => away(a) - away(b)).map(({ x, y }) => ({ x, y, ok: free(sim, x, y) && left-- > 0 }));
+/** Where the next piece of wall would go, and whether it can be built there */
+export function plan(sim: Sim, p: Player): { x: number; y: number; ok: boolean } {
+  const { x, y } = wallSpot(p.x, p.y, p.face, PLAYER_RADIUS);
+  const have = sim.units.filter((u) => u.owner === p.id && (u.kind === 'wall' || u.kind === 'site')).length;
+  return { x, y, ok: have < unit('wall').limit && free(sim, x, y) };
 }
 
 /** Zombies standing where a block went up are shoved to its far side */
@@ -39,18 +39,10 @@ function besieged(sim: Sim, u: Unit): boolean {
   return found;
 }
 
-function build(sim: Sim, p: Player, power: number): void {
-  if (sim.replica) return;
-  plan(sim, p).filter((s) => s.ok).forEach((s, n) => {
-    const u = addUnit(sim, p, 'site', s.x, s.y, power);
-    if (u) { u.state = n; u.life = siteSeconds(n); }
-  });
-}
-/** How long the n-th block of a row takes */
-export const siteSeconds = (n: number): number => WALL.seconds + WALL.each * n;
-
 /** The time of a building site is up: it becomes a wall, but waits while somebody stands in it */
 export function finish(sim: Sim, u: Unit): void {
+  // One piece after the other. One that waits for somebody to step out does not hold up the next.
+  if (sim.units.find((o) => o.kind === 'site' && o.owner === u.owner && o.life > TICK * 1.5) !== u && u.life > TICK * 1.5) { u.life += TICK; return; }
   if (u.life > 0) return;
   u.life = TICK;
   if (!free(sim, u.x, u.y, u)) return;
@@ -66,7 +58,8 @@ const underfoot = (sim: Sim, p: Player) => traps(sim, p).find((z) => Math.hypot(
 export const builder: Kit = {
   abilities: {
     wall(sim, p, _tier, power) {
-      build(sim, p, power);
+      const s = plan(sim, p);
+      if (s.ok) addUnit(sim, p, 'site', s.x, s.y, power);
     },
     trap(sim, p, _tier, power) {
       if (sim.replica) return;

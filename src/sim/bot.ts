@@ -7,7 +7,7 @@ import { KITS } from './kits';
 import { crowded, fallen, patient } from './kits/medic';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -410,7 +410,7 @@ class SkillBot implements Bot {
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
-      const wanted = p.abilityCd[i]! > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
+      const wanted = abilityWait(p, i as 0 | 1) > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
       if (!wanted || this.rng.next() >= l.abilities) return;
       const search = WAYS[a.id], way = search?.(sim, p, seen, this.rng, l.clumsy);
       if (search && !way) return;
