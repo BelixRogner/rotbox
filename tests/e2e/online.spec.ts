@@ -34,7 +34,7 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   // Names reach the others right away and are never treated as HTML
   await b.locator('#lobbySeats .name').fill('<i>Bo</i>');
   await b.keyboard.press('Enter');
-  await expect(a.locator('#lobbySeats .slot').nth(2).locator('b')).toHaveText('<i>Bo</i>');
+  await expect(a.locator('#lobbySeats .slot').nth(2).locator('b').first()).toHaveText('<i>Bo</i>');
   // Everybody sees what the others play with
   await expect(a.locator('#lobbySeats .slot').nth(2).locator('small')).toHaveText('Keyboard');
   await expect(b.locator('#lobbySeats .slot').first().locator('small')).toHaveText('Controller');
@@ -154,6 +154,25 @@ test('a menu pauses the game for everybody, only that player continues it, after
   await mode(b).toBe('title');
   await expect(hold(b)).toBeHidden();
   await runs(a);
+});
+
+test('a guest sees the statistics of the last round', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const a = await open(browser);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  const b = await open(browser, `/?bot=1#${(await state(a)).code}`); // plays by itself
+  await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(2);
+  await a.locator('#lobbyList [data-i="0"]').click();
+  await mode(b).toBe('game');
+  // The first wave has to be won for real, nobody can reach into the server
+  await expect.poll(async () => (await state(b)).phase, { timeout: 150_000 }).toBe('shop');
+  await b.locator('[data-page="round"]').click();
+  await expect(b.locator('.line:has(.share)').first()).toContainText('%');
+  const damage = await b.evaluate(() => { const r = (window as any).__ROTBOX__; return Object.values(r.sim.players[r.net.own[0]].last.by).reduce((n: number, x: any) => n + x.damage, 0); });
+  expect(damage).toBeGreaterThan(20);
+  await expect(b.locator('.big b').first()).toHaveText(Math.round(damage).toLocaleString('en-US'));
+  await shot(b, 'online-round');
 });
 
 test('unknown code shows an error and returns to the menu', async ({ browser }) => {

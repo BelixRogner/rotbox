@@ -13,7 +13,7 @@ const press = (buttons: number): PlayerInput => ({ mx: 0, my: 0, buttons });
 /** Ticks of one reload step */
 const ticks = (id: WeaponId) => Math.ceil(weapon(id).reload! / TICK - 0.5);
 const PISTOL = ticks('pistol'), SHELL = ticks('shotgun');
-const RANGED = (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).kind === 'ranged');
+const RANGED = (Object.keys(WEAPONS) as WeaponId[]).filter((id) => !!weapon(id).feed);
 
 /** Empty arena without reinforcements, pistol and bat unless another gun goes into slot 1 */
 function arena(gun: WeaponId = 'pistol'): Sim {
@@ -57,15 +57,15 @@ describe('Supplies', () => {
   it('every ranged weapon has a kind, a capacity and a reload time, melee weapons have none', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const w = weapon(id);
-      if (w.kind === 'melee') expect([w.feed, w.capacity, w.reload], id).toEqual([undefined, undefined, undefined]);
+      if (w.kind !== 'ranged' || w.cat !== 'gun' && w.cat !== 'fire' || id === 'flaregun') expect([w.feed, w.capacity, w.reload], id).toEqual([undefined, undefined, undefined]);
       else expect([w.feed! in FEEDS, w.capacity! > 0, w.reload! > 0], id).toEqual([true, true, true]);
     }
-    expect(RANGED.map((id) => weapon(id).feed)).toEqual(['magazine', 'magazine', 'shells', 'rounds', 'tank', 'grenades', 'belt']);
+    expect(RANGED.map((id) => weapon(id).feed)).toEqual(['magazine', 'magazine', 'shells', 'rounds', 'tank', 'grenades', 'belt', 'tank', 'tank']);
     for (const texts of [en.feeds, de.feeds]) expect(Object.keys(texts).sort()).toEqual(Object.keys(FEEDS).sort());
   });
 
   it('a full reload from empty takes about as long as planned, for every kind', () => {
-    const planned: Partial<Record<WeaponId, number>> = { pistol: 1.3, smg: 1.9, shotgun: 2.6, rifle: 2.3, flamer: 2.8, launcher: 3, minigun: 4.2 };
+    const planned: Partial<Record<WeaponId, number>> = { pistol: 1.3, smg: 1.9, shotgun: 2.6, rifle: 2.3, flamer: 2.8, launcher: 3, minigun: 4.2, sprayer: 2, dragon: 2.8 };
     for (const id of RANGED) {
       const s = arena(id), p = me(s);
       p.ammo[0] = 0;

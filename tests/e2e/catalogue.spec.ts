@@ -15,8 +15,8 @@ test.afterEach(() => expect(errors).toEqual([]));
 const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
 const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 40 }); await frames(page, 3); };
 const tab = (page: Page) => page.locator('#catalogue nav .cur');
-const row = (page: Page, name: string) => page.locator('#catalogue .row', { has: page.getByText(name, { exact: true }) });
-const current = (page: Page) => page.locator('#catalogue .row.cur b');
+const row = (page: Page, name: string) => page.locator('#catalogue .row', { has: page.locator(`div > b:text-is("${name}")`) });
+const current = (page: Page) => page.locator('#catalogue .row.cur > div > b');
 const last = (page: Page) => page.locator('#catalogue .row').last();
 const entry = (page: Page) => page.locator('#titleList').getByRole('button', { name: /^[CK]atalog$/ });
 
@@ -35,9 +35,10 @@ test('keyboard: open the catalogue, change sections, go down to the last entry a
   await expect(tab(page)).toHaveText('Weapons');
   await expect(current(page)).toHaveText('Pistol');
   await expect(row(page, 'Pistol')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#catalogue h4').first()).toHaveText('Guns');
   await tap(page, 'ArrowUp'); // the sections follow each other in one list
   await expect(tab(page)).toHaveText('Characters');
-  await expect(current(page)).toHaveText('Tinkerer');
+  await expect(current(page)).toHaveText('Vampire');
   await tap(page, 'KeyA');
   await expect(tab(page)).toHaveText('Enemies');
 

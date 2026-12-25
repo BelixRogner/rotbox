@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addUnit } from '../../src/sim/units';
 import { botInput, botShop } from '../../src/sim/bot';
 import { BASE_STATS } from '../../src/sim/content';
 import { BULLET_ARRAYS, SAVE_VERSION, ZOMBIE_ARRAYS, loadSim, saveSim } from '../../src/sim/save';
@@ -27,19 +28,25 @@ function busy(): Sim {
   expect(s.phase).toBe('wave');
   const [a, b] = s.players as [Sim['players'][0], Sim['players'][0]];
   a.weapons[0] = { id: 'rifle', tier: 2 };
-  a.abilities = [{ id: 'turret', tier: 1 }, { id: 'grenade', tier: 1 }];
+  a.weapons[1] = { id: 'machete', tier: 1 };
+  a.abilities = [{ id: 'dash', tier: 1 }, { id: 'turret', tier: 1 }];
   b.weapons[0] = { id: 'launcher', tier: 1 };
   for (let i = 0; i < 300; i++) s.spawnZombie(i % 6, a.x + 200 + (i % 20) * 9, a.y - 150 + Math.floor(i / 20) * 20, i % 7 ? 0 : 0.5);
   a.abilityCd = [0, 0];
-  a.buttons = 0;
-  s.step([{ mx: 1, my: 0, buttons: 1 | 4 | 8 }, { mx: -1, my: 0, buttons: 1 }]);
-  for (let t = 0; t < 600 && !(s.bn && s.grenades.length && s.turrets.length && s.coins.length && s.barrels.length && s.shots.length); t++) advance(s, 1);
+  b.abilities[1] = { id: 'grenade', tier: 1 };
+  b.abilityCd = [0, 0];
+  a.buttons = b.buttons = 0;
+  s.step([{ mx: 1, my: 0, buttons: 1 | 8 }, { mx: -1, my: 0, buttons: 1 | 8 }]);
+  // The turret stays, but it does not shoot all the time
+  for (let t = 0; t < 600 && !(s.bn && s.grenades.length && s.units.length && s.coins.length && s.barrels.length && s.shots.length); t++) advance(s, 1);
+  s.throwGrenade(b, b.x, b.y, 0.5, 1);
+  addUnit(s, a, 'turret', a.x, a.y, 1);
   // A barrel about to go off leaves a fuse behind
   s.barrels[0]!.hp = 0;
-  for (const p of s.players) { p.weaponCd = [0, 0]; p.buttons = 0; p.dash = 0; p.swap = 0; p.active = 0; }
+  for (const p of s.players) { p.weaponCd = [0, 0]; p.buttons = 0; p.dash = 0; p.swap = 0; p.active = 0; p.ammo = [4, 4]; p.reload = 0; }
   s.events = [];
   s.step(s.players.map(() => ({ mx: 1, my: 0, buttons: 1 })));
-  const counts = { zombies: s.zn, bullets: s.bn, grenades: s.grenades.length, turrets: s.turrets.length, coins: s.coins.length, barrels: s.barrels.length, shots: s.shots.length, fuses: s.internals.fuses.length };
+  const counts = { zombies: s.zn, bullets: s.bn, grenades: s.grenades.length, units: s.units.length, coins: s.coins.length, barrels: s.barrels.length, shots: s.shots.length, fuses: s.internals.fuses.length };
   for (const [name, n] of Object.entries(counts)) expect(n, name).toBeGreaterThan(0);
   return s;
 }
@@ -97,6 +104,19 @@ describe('Saved runs', () => {
     expect(p).not.toHaveProperty('somethingNewer');
   });
 
+  it('from before abilities had a fixed place keep what fits and fill up the rest', () => {
+    const old = (char: string, abilities: [string, number][]) => {
+      const data = json(new Sim(1, 1));
+      Object.assign(data.players[0], { char, abilities: abilities.map(([id, tier]) => ({ id, tier })) });
+      return loadSim(data)!.players[0]!.abilities.map((a) => `${a.id}${a.tier}`);
+    };
+    expect(old('tank', [['shockwave', 2], ['grenade', 1]])).toEqual(['ram1', 'shockwave2']);
+    expect(old('engineer', [['turret', 1], ['mine', 3]])).toEqual(['blink1', 'mine3']);
+    expect(old('survivor', [['grenade', 2], ['dash', 3]])).toEqual(['dash3', 'grenade2']);
+    expect(old('acrobat', [['roll', 2], ['dash', 1]])).toEqual(['roll2', 'grenade1']);
+    expect(old('survivor', [['dash', 2], ['turret', 3]])).toEqual(['dash2', 'turret3']);
+  });
+
   it('are rejected when malformed, unknown or from another version', () => {
     const s = busy(), good = json(s);
     expect(loadSim(good)).not.toBeNull();
@@ -119,7 +139,7 @@ describe('Saved runs', () => {
       (d) => delete d.zombies.zwalk,
       (d) => d.bulletHits.pop(),
       (d) => (d.grenades[0].owner = 4),
-      (d) => (d.turrets[0].owner = -1),
+      (d) => (d.units[0].owner = -1),
       (d) => (d.coins[0] = 1),
       (d) => d.map.solid.pop(),
       (d) => (d.map.props = 'none'),
@@ -140,11 +160,11 @@ describe('Saved runs', () => {
   it('know every field of the simulation', () => {
     const saved = [
       'rng', 'map', 'players', 'phase', 'wave', 'tick', 'time', 'god', 'friendlyFire', 'toSpawn', 'spawnTotal', 'spawnAcc', 'bossPending', 'phaseT',
-      'nextId', 'nextShot', 'nextCoin', 'zn', 'bn', ...ZOMBIE_ARRAYS, ...BULLET_ARRAYS, 'blast', 'shots', 'grenades', 'turrets', 'barrels', 'coins', 'fuses',
+      'nextId', 'nextShot', 'nextCoin', 'nextUnit', 'zn', 'bn', ...ZOMBIE_ARRAYS, ...BULLET_ARRAYS, 'blast', 'shots', 'grenades', 'units', 'zones', 'barrels', 'coins', 'fuses',
     ];
     // Pending events, the online flag, the lab, and the collision grid that every step rebuilds
-    const ignored = ['events', 'replica', 'lab', 'cellStart', 'cellItems', 'zcell'];
+    const ignored = ['events', 'replica', 'lab', 'cellStart', 'cellItems', 'zcell', 'zslow'];
     expect(Object.keys(new Sim(1, 1)).sort()).toEqual([...saved, ...ignored].sort());
-    expect(Object.keys(new Sim(1, 1).map).sort()).toEqual(['solid', 'props', 'lamps', 'dist', 'queue', 'ox', 'oy'].sort());
+    expect(Object.keys(new Sim(1, 1).map).sort()).toEqual(['solid', 'props', 'lamps', 'dist', 'queue', 'ox', 'oy', 'blocked', 'walls'].sort());
   });
 });

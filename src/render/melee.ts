@@ -6,10 +6,11 @@
  *
  * Everything is in the frame of the player: x ahead, y to their right, angles clockwise.
  */
-import { WEAPONS, weaponAt, type WeaponId } from '../sim/content';
+import { MIN_COOLDOWN, WEAPONS, attackRate, weaponAt, type WeaponId } from '../sim/content';
 import { PLAYER_RADIUS, type Player } from '../sim/sim';
+import { KITS } from '../sim/kits';
 
-export type MeleeId = 'bat' | 'machete' | 'sledge' | 'chainsaw' | 'katana';
+export type MeleeId = 'bat' | 'machete' | 'sledge' | 'chainsaw' | 'katana' | 'sword' | 'hammer' | 'torch' | 'claws' | 'scythe';
 export const isMelee = (id: WeaponId): id is MeleeId => WEAPONS[id].kind === 'melee';
 
 export interface Pose {
@@ -25,13 +26,15 @@ export interface Pose {
   right: number; left: number;
   /** 1 = the left hand is not at the weapon but at (fx, fy) */
   free: number; fx: number; fy: number;
+  /** Where the claws in the left hand point */
+  fa: number;
   /** How far the left foot is ahead of the right one */
   step: number;
 }
-const KEYS = ['x', 'y', 'a', 'len', 'lift', 'twist', 'lean', 'side', 'right', 'left', 'free', 'fx', 'fy', 'step'] as const satisfies readonly (keyof Pose)[];
+const KEYS = ['x', 'y', 'a', 'len', 'lift', 'twist', 'lean', 'side', 'right', 'left', 'free', 'fx', 'fy', 'fa', 'step'] as const satisfies readonly (keyof Pose)[];
 
 /** How a gun is held. The renderer moves it for recoil and reloading. */
-export const gunPose = (): Pose => ({ x: 15, y: 0, a: 0, len: 1, lift: 0, twist: 0, lean: 0, side: 0, right: 0, left: 0, free: 0, fx: 0, fy: 0, step: 0 });
+export const gunPose = (): Pose => ({ x: 15, y: 0, a: 0, len: 1, lift: 0, twist: 0, lean: 0, side: 0, right: 0, left: 0, free: 0, fx: 0, fy: 0, fa: 0, step: 0 });
 const pose = (p: Partial<Pose>): Pose => ({ ...gunPose(), ...p });
 
 /** How long the weapon looks: things high up are closer to the camera. */
@@ -74,6 +77,8 @@ interface Strike {
   lands: number;
   /** While the weapon leaves a trail */
   trail: readonly [from: number, to: number];
+  /** Done with what is in the left hand */
+  left?: boolean;
 }
 
 /** turn: full turns the weapon has made at the end, so that it can go on round the back instead of returning the way it came. */
@@ -88,7 +93,7 @@ function strike(rest: Pose, s: { end: number; lands: number; trail: readonly [nu
 // ── The weapons ────────────────────────────────────────────────────
 
 /** Texture of a trail */
-export type TrailLook = 'bat' | 'machete' | 'smear' | 'wave' | 'saw' | 'katana';
+export type TrailLook = 'bat' | 'machete' | 'smear' | 'wave' | 'saw' | 'katana' | 'sword' | 'hammer' | 'torch' | 'claws' | 'scythe';
 
 interface Move {
   rest: Pose;
@@ -114,6 +119,31 @@ const MACHETE = pose({ x: 13, y: 15, a: 1.05, len: 0.9, lift: 0.2, twist: 0.12, 
 const SLEDGE = pose({ x: 17, y: 3, a: 2.72, len: 0.84, lift: 0.7, twist: 0.1, right: 17, left: 3 });
 /** Sheathed at the left hip, the right hand waits at the hilt and the left one holds the scabbard. */
 const KATANA = pose({ x: 13, y: -7, a: -2.72, len: 0.8, twist: -0.35, right: 6, free: 1, fx: 4, fy: -12 });
+/** Low guard of a knight: hilt at the right hip, point ahead. The left arm belongs to the shield, without one it is a fist in front. */
+const SWORD = pose({ x: 13, y: 14, a: 0.42, len: 0.94, lift: 0.1, twist: 0.12, free: 1, fx: 12, fy: -12 });
+/** Drawn back over the right shoulder, ready for the next nail, which the left hand is holding. */
+const HAMMER = pose({ x: 9, y: 18, a: 3.28, len: 0.62, lift: 0.9, twist: 0.3, lean: -1, right: 1, free: 1, fx: 17, fy: -6 });
+/** Held up to see something. Waved across like at wolves, then the fire draws a loop above the hand. */
+const TORCH = pose({ x: 21, y: 13, a: 0, len: 0.72, lift: 0.6, twist: -0.08, right: 1, free: 1, fx: 9, fy: -13 });
+/** Both hands open in front, hunched. They strike in turns, each across to the other side. */
+const CLAWS = pose({ x: 14, y: 14, a: -0.4, lean: 3, free: 1, fx: 14, fy: -14, fa: 0.4 });
+/** Upright at the right side with the blade above the head. Reaps everything from the right to the left and drags it in. */
+const SCYTHE = pose({ x: 13, y: 17, a: 0.4, len: 0.18, lift: 0.95, twist: 0.2, right: 16, left: -4, lean: -1 });
+
+/** The strike of the other hand */
+function mirrored(keys: readonly (readonly [number, Partial<Pose>])[]): (readonly [number, Partial<Pose>])[] {
+  const flip = (v: number | undefined) => (v === undefined ? undefined : -v);
+  return keys.map(([t, p]) => [t, Object.fromEntries(Object.entries({
+    ...p, x: p.fx, y: flip(p.fy), a: flip(p.fa), fx: p.x, fy: flip(p.y), fa: flip(p.a), twist: flip(p.twist), side: flip(p.side), step: flip(p.step),
+  }).filter(([, v]) => v !== undefined))] as const);
+}
+const RAKE: readonly (readonly [number, Partial<Pose>])[] = [
+  [0.013, { x: 23, y: 22, a: 0.95, twist: 0.3, lean: 5, fx: 13, fy: -15, fa: 0.2 }],
+  [0.034, { x: 38, y: 2, a: 0, twist: -0.4, lean: 10, fx: 6, fy: -17, fa: 0.5, step: 6 }],
+  [0.052, { x: 25, y: -10, a: -1.05, twist: -0.6, lean: 7 }],
+  [0.075, { x: 17, y: -11, a: -1.35, twist: -0.6, lean: 5, fx: 4, fy: -17, fa: 0.6 }],
+  [0.12, { x: 13, y: 3, a: -0.9, twist: -0.25, lean: 4, step: 2 }],
+];
 
 const MOVES: Record<Exclude<MeleeId, 'chainsaw'>, Move> = {
   bat: {
@@ -178,6 +208,65 @@ const MOVES: Record<Exclude<MeleeId, 'chainsaw'>, Move> = {
       [0.47, { x: 15, y: -6, a: 3.45, len: 0.72, lift: 0.6, twist: -0.3 }],
     ])],
   },
+  sword: {
+    rest: SWORD, pace: 0.5, trail: { look: 'sword', from: 20, to: 64, keep: 0.07, alpha: 0.85 },
+    // A wide cut out of a lunge. Then the blade goes up in front of the face like in a salute and sinks back into the guard.
+    strikes: [strike(SWORD, { end: 0.48, lands: 0.046, trail: [0.018, 0.085] }, [
+      [0.018, { x: 19, y: 17, a: 1.28, len: 1, lift: 0.15, twist: 0.4, lean: 5 }],
+      [0.046, { x: 30, y: 3, a: 0, len: 1, lift: 0.1, twist: -0.25, lean: 11, fx: 5, fy: -15, step: 12 }],
+      [0.066, { x: 26, y: -7, a: -1.12, len: 1, twist: -0.55, lean: 10 }],
+      [0.09, { x: 20, y: -12, a: -1.5, len: 0.98, lift: 0.1, twist: -0.7, lean: 9 }],
+      [0.18, { x: 18, y: -13, a: -1.62, len: 0.95, lift: 0.15, twist: -0.72, lean: 8, fx: 3, fy: -15, step: 11 }],
+      [0.29, { x: 20, y: -1, a: -0.6, len: 0.36, lift: 0.95, twist: -0.15, lean: 2, fx: 8, fy: -14, step: 4 }],
+      [0.35, { x: 19, y: 3, a: -0.1, len: 0.3, lift: 1, twist: 0, lean: 0 }],
+    ])],
+  },
+  hammer: {
+    rest: HAMMER, pace: 0.5, trail: { look: 'hammer', from: 24, to: 42, keep: 0.06, alpha: 0.75 },
+    // Down and across, then it bounces and drives the nail in with two short taps.
+    strikes: [strike(HAMMER, { end: 0.47, lands: 0.044, trail: [0.018, 0.078] }, [
+      [0.018, { x: 20, y: 16, a: 1.05, len: 1, lift: 0.4, twist: 0.2, lean: 5 }],
+      [0.044, { x: 34, y: 2, a: 0, len: 1, lift: 0.05, twist: -0.3, lean: 10, fx: 7, fy: -14, step: 7 }],
+      [0.062, { x: 25, y: -7, a: -0.95, len: 1, twist: -0.5, lean: 8 }],
+      [0.08, { x: 20, y: -9, a: -1.2, len: 0.96, lift: 0.15, twist: -0.5, lean: 7 }],
+      [0.13, { x: 20, y: 3, a: -0.35, len: 0.6, lift: 0.8, twist: -0.1, lean: 5, fx: 20, fy: -5, step: 5 }],
+      [0.175, { x: 24, y: 1, a: -0.12, len: 0.98, lift: 0.1, twist: -0.22, lean: 8, fx: 23, fy: -6 }],
+      [0.225, { x: 20, y: 4, a: -0.3, len: 0.66, lift: 0.65, twist: -0.08, lean: 5 }],
+      [0.265, { x: 24, y: 1, a: -0.12, len: 0.98, lift: 0.1, twist: -0.2, lean: 7, fx: 23, fy: -6, step: 5 }],
+      [0.36, { x: 14, y: 12, a: 1.5, len: 0.42, lift: 1, twist: 0.12, lean: 1 }],
+    ])],
+  },
+  torch: {
+    rest: TORCH, pace: 0.36, trail: { look: 'torch', from: 16, to: 44, keep: 0.09, alpha: 0.9 },
+    strikes: [strike(TORCH, { end: 0.35, lands: 0.042, trail: [0.018, 0.08], turn: 1 }, [
+      [0.018, { x: 22, y: -8, a: -1.15, len: 1, lift: 0.3, twist: -0.4, lean: 4, fx: 4, fy: -15 }],
+      [0.042, { x: 33, y: 1, a: 0, len: 1, lift: 0, twist: 0, lean: 8, step: 7 }],
+      [0.062, { x: 25, y: 12, a: 1, len: 1, twist: 0.35, lean: 6 }],
+      [0.085, { x: 18, y: 17, a: 1.3, len: 0.95, lift: 0.2, twist: 0.45, lean: 5 }],
+      [0.15, { x: 13, y: 19, a: 2.3, len: 0.62, lift: 0.8, twist: 0.4, lean: 2, fx: 10, fy: -14, step: 4 }],
+      [0.215, { x: 14, y: 16, a: 3.7, len: 0.42, lift: 1, twist: 0.2, lean: 0 }],
+      [0.28, { x: 18, y: 14, a: 5.2, len: 0.52, lift: 0.9, twist: 0 }],
+    ])],
+  },
+  claws: {
+    rest: CLAWS, pace: 0.17, trail: { look: 'claws', from: 5, to: 27, keep: 0.055, alpha: 0.95 },
+    strikes: [
+      strike(CLAWS, { end: 0.165, lands: 0.034, trail: [0.008, 0.07] }, RAKE),
+      { ...strike(CLAWS, { end: 0.165, lands: 0.034, trail: [0.008, 0.07] }, mirrored(RAKE)), left: true },
+    ],
+  },
+  scythe: {
+    rest: SCYTHE, pace: 0.6, trail: { look: 'scythe', from: 46, to: 81, keep: 0.08, alpha: 0.85 },
+    strikes: [strike(SCYTHE, { end: 0.575, lands: 0.05, trail: [0.021, 0.088] }, [
+      [0.021, { x: 10, y: 15, a: 2, len: 1, lift: 0.3, twist: 0.6, lean: 2, right: 22, left: 3 }],
+      [0.05, { x: 24, y: 2, a: 0, len: 1, lift: 0.05, twist: -0.25, lean: 9, side: 0, right: 13, left: 2, step: 9 }],
+      [0.08, { x: 9, y: -10, a: -2, len: 1, lift: 0, twist: -1, lean: 3, side: -2, right: 13 }],
+      [0.12, { x: 2, y: -11, a: -2.2, len: 0.97, twist: -1.1, lean: -1, right: 12 }],
+      [0.2, { x: 0, y: -10, a: -2.2, len: 0.95, lift: 0.1, twist: -1.1, lean: -4, right: 12, left: 2, step: 6 }],
+      [0.33, { x: 5, y: -3, a: -1.45, len: 0.72, lift: 0.6, twist: -0.55, lean: -4 }],
+      [0.46, { x: 13, y: 11, a: -0.2, len: 0.28, lift: 1, twist: 0.08, lean: -2, right: 15, left: -3, step: 0 }],
+    ])],
+  },
 };
 
 /** At the hip, idling. The chainsaw attacks without a break, so it has a second pose instead of a strike. */
@@ -190,9 +279,9 @@ const SAW_OUT = 0.07, SAW_BACK = 0.34;
 export const restPose = (id: MeleeId): Readonly<Pose> => (id === 'chainsaw' ? SAW : MOVES[id].rest);
 
 /** Seconds between two attacks of a player with this weapon, like in the simulation */
-export function attackInterval(p: Pick<Player, 'weapons' | 'stats' | 'rage'>, id: WeaponId): number {
+export function attackInterval(p: Player, id: WeaponId): number {
   const tier = p.weapons.find((w) => w.id === id)?.tier ?? 1;
-  return Math.max(0.03, weaponAt(id, tier).cooldown / (Math.max(0.2, 1 + p.stats.attackSpeed / 100) * (p.rage > 0 ? 1.4 : 1)));
+  return Math.max(MIN_COOLDOWN, weaponAt(id, tier).cooldown / (attackRate(p.stats.attackSpeed) * (p.rage > 0 ? 1.4 : 1) * (KITS[p.char]?.haste?.(p) ?? 1)));
 }
 
 // ── The animation of one player ────────────────────────────────────
@@ -285,13 +374,14 @@ function take(m: Motion, id: WeaponId, gun?: Readonly<Pose>): void {
   } else if (isMelee(before) || !gun) leave(m, CHANGE, gun);
 }
 
-/** The player attacks. interval: seconds until they can do it again */
-export function attack(m: Motion, id: WeaponId, interval: number): void {
+/** The player attacks. interval: seconds until they can do it again. busy: the left hand holds something else, a shield */
+export function attack(m: Motion, id: WeaponId, interval: number, busy = false): void {
   if (!isMelee(id)) return;
   if (m.weapon !== id) take(m, id);
   if (id === 'chainsaw') { m.hold = Math.max(0.12, interval * 1.6); return; }
   const { pace, strikes } = MOVES[id];
   m.turn = m.t < interval * SERIES ? (m.turn + 1) % strikes.length : 0;
+  if (busy && strikes[m.turn]!.left) m.turn = 0;
   m.rate = Math.min(MAX_RATE, Math.max(1, pace / interval));
   m.t = 0;
   leave(m, CHAIN);
@@ -356,11 +446,14 @@ export function trail(m: Motion, out: Trail): void {
   // At a high rate it stays as long as ever, otherwise nobody would see it
   const head = Math.min(now, stop), tail = Math.max(start, now - keep * m.rate);
   if (tail >= head) return;
-  ribbon(out, look, alpha * Math.min(1, (stop - now) / (keep * m.rate) + 1), from, to, (k, i) => {
-    const t = (head + (tail - head) * i) / m.rate;
+  ribbon(out, look, alpha * Math.min(1, (stop - now) / (keep * m.rate) + 1), from, to, (part, i) => {
+    const k = s.left ? OTHER[part] : part, t = (head + (tail - head) * i) / m.rate;
     return target(m, k, t) + m.gap[k] * remains(m, m.since - (m.t - t));
   });
 }
+
+/** Where the claws of the left hand are found in a pose */
+const OTHER = { x: 'fx', y: 'fy', a: 'fa', len: 'len', lift: 'lift' } as const;
 
 /** Follows a part of the weapon. value: the pose, from i = 0 now to i = 1 at the end of the trail */
 function ribbon(out: Trail, look: TrailLook, alpha: number, from: number, to: number, value: (k: 'x' | 'y' | 'a' | 'len' | 'lift', i: number) => number): void {

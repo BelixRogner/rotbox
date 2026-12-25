@@ -1,0 +1,188 @@
+/**
+ * How far a dash goes or how hard a turret hits is part of the simulation and not written down in content.ts.
+ * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
+ */
+import {
+  BASE_STATS, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
+  type AbilityId, type CharacterId, type WeaponId, type ZoneDef,
+} from './sim/content';
+import { openLab } from './sim/lab';
+import { WORLD_H, WORLD_W } from './sim/map';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, PLAYER_RADIUS, Sim, TICK, moving, type GameEvent, type Player } from './sim/sim';
+import type { Zone } from './sim/units';
+import { weaponPower } from './statinfo';
+
+interface Arena { sim: Sim; p: Player; step: (buttons?: number, walk?: number) => GameEvent[] }
+
+function arena(char: CharacterId = 'survivor'): Arena {
+  const sim = new Sim(1, 1, { characters: [char] }), p = sim.players[0]!;
+  openLab(sim);
+  sim.map.solid.fill(0);
+  sim.units = [];
+  sim.lab!.frozen = sim.god = true;
+  // Always the average roll of the dice: no critical hits, no spread
+  sim.rng.next = () => 0.5;
+  Object.assign(p, { x: WORLD_W / 2, y: WORLD_H / 2, face: 0, stats: { ...BASE_STATS } });
+  p.weapons[0] = { id: 'pistol', tier: 1 };
+  const step = (buttons = 0, walk = 0) => {
+    sim.events = [];
+    sim.step([{ mx: walk, my: 0, ax: 1, ay: 0, buttons }]);
+    return sim.events;
+  };
+  step(); // buttons count as held at first
+  return { sim, p, step };
+}
+
+/** What an ability does at a tier. Everything it has nothing to do with is 0. */
+export interface Effect {
+  distance: number; invulnerable: number; seconds: number; speed: number; attackSpeed: number; armor: number;
+  /** The hardest single hit, and how far it reaches: around the player or the explosion, or straight ahead */
+  damage: number; radius: number; range: number; stun: number;
+  /** Damage per second to a single zombie, by fire, spikes or an ally */
+  dps: number; slow: number;
+  /** Allies and structures it brings, or knives it throws, and the health of one of them */
+  count: number; health: number;
+  /** Share of the damage of the own weapons, and of the maximum health that comes back at most */
+  weapons: number; heal: number;
+}
+
+/** The trail of the fire dash is laid by its character */
+const OWNER: Partial<Record<AbilityId, CharacterId>> = { firedash: 'pyro' };
+const LONGEST = 40 / TICK;
+
+function start(id: AbilityId, tier: number): Arena & { button: number } {
+  const slot = abilitySlot(id), a = arena(OWNER[id]);
+  a.p.abilities[slot] = { id, tier };
+  return { ...a, button: slot ? BTN_ABILITY2 : BTN_ABILITY1 };
+}
+
+/** What happens to the player, and what appears in the arena */
+function tryMotion(id: AbilityId, tier: number) {
+  const { sim, p, step, button } = start(id, tier);
+  const walk = () => { p.using = 0; step(0, 1); return p.x - p.px; };
+  const attack = () => { p.weaponCd[0] = 0; step(BTN_PRIMARY); return p.weaponCd[0] + TICK; };
+  const pace = walk(), pause = attack(), from = p.x;
+  sim.bn = 0;
+  step(button);
+  const states = () => Math.max(p.rage, p.vanish, p.form, p.storm);
+  const lasts = states() && states() + TICK, thrown = p.storm ? 0 : sim.bn, units = sim.units.map((u) => ({ ...u }));
+  let time = 0, invulnerable = Math.max(0, p.invuln), range = 0;
+  // Everything on the ground as fresh as it was laid
+  const zones = new Map<Zone, Zone>(), look = () => { for (const z of sim.zones) if (!zones.has(z)) zones.set(z, { ...z, life: z.life + TICK }); };
+  look();
+  for (; moving(p) && time < 5; time += TICK) { step(); look(); }
+  const distance = lasts ? 0 : Math.abs(p.x - from);
+  for (; thrown && sim.bn; step()) range = Math.max(range, Math.hypot(sim.bx[0]! - from, sim.by[0]! - p.y));
+  const speed = lasts && !p.storm ? walk() / pace - 1 : 0, attackSpeed = p.rage > 0 ? pause / attack() - 1 : 0;
+  // Forms renew their protection until they end
+  for (; (p.form > 0) && time < 10; time += TICK) { step(); invulnerable = Math.max(invulnerable, time + p.invuln); }
+  return { lasts, distance, invulnerable, speed, attackSpeed, zones: [...zones.values()], units, thrown, range };
+}
+
+/** What happens to a dense row of zombies that starts right at the player, so that everything hits something */
+function tryHits(id: AbilityId, tier: number) {
+  const { sim, p, step, button } = start(id, tier), from = p.x;
+  for (let d = 0; d <= 400; d++) sim.spawnZombie(Z_WALKER, from + d, p.y, 0);
+  sim.zhp.fill(1e9);
+  let damage = 0, reach = 0, radius = 0, stun = 0;
+  const look = (events: GameEvent[]) => {
+    const ring = sim.zones.some((z) => (ZONES[z.kind] as ZoneDef).grow);
+    for (const e of events) {
+      if (e.t === 'explosion') radius = e.r;
+      if (e.t !== 'hit' || (e.flame && !ring)) continue;
+      damage = Math.max(damage, e.dmg);
+      reach = Math.max(reach, e.x - from - ZOMBIES[Z_WALKER]!.radius);
+    }
+    for (let i = 0; i < sim.zn; i++) stun = Math.max(stun, sim.zstun[i]!);
+    // What burns or lies on the ground counts on its own
+    sim.zburn.fill(0);
+    sim.zones = sim.zones.filter((z) => (ZONES[z.kind] as ZoneDef).grow);
+  };
+  look(step(button));
+  look(step()); // a grenade is thrown when the key is released
+  for (const g of sim.grenades) g.vx = g.vy = 0;
+  for (const b of sim.barrels) b.hp = 0;
+  const busy = () => moving(p) || sim.bn || sim.zones.length || sim.units.length || sim.grenades.length || sim.barrels.length || sim.fuses.length;
+  for (let n = 0; busy() && n < LONGEST; n++) look(step());
+  return { damage, reach, radius, stun };
+}
+
+/** Allies that keep fighting are read off the units themselves instead of waiting for them */
+const FIGHTS = new Set<AbilityId>(['turret', 'raise', 'sic', 'wall', 'storm']);
+
+function tryAbility(id: AbilityId, tier: number): Effect {
+  const m = tryMotion(id, tier), power = abilityPower(tier);
+  const h = FIGHTS.has(id) ? { damage: 0, reach: 0, radius: 0, stun: 0 } : tryHits(id, tier);
+  const zones = m.zones.map((z) => ({ ...z, def: ZONES[z.kind] as ZoneDef })), lying = zones.filter((z) => !z.def.grow), first = m.units[0];
+  const most = (all: readonly number[]) => Math.max(0, ...all);
+  const fighter = first && unit(first.kind);
+  const effect: Effect = {
+    distance: m.distance, invulnerable: m.invulnerable, speed: m.speed, attackSpeed: m.attackSpeed,
+    seconds: m.lasts || most(lying.map((z) => z.life)) || (fighter?.life ?? 0),
+    armor: most(zones.map((z) => z.def.armor ?? 0)), slow: most(zones.map((z) => z.def.slow)),
+    damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
+    dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
+    count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
+  };
+  return { ...effect, ...SPECIAL[id]?.(tier, power) };
+}
+
+/** What cannot be seen from the outside, straight from the numbers the simulation uses */
+const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partial<Effect>>> = {
+  storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
+  bloodnova: (tier) => ({ heal: (NOVA.victims + NOVA.victimsPerTier * (tier - 1)) * NOVA.heal }),
+  sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
+};
+
+/** How long the dog holds on to its prey */
+function tryDog(tier: number): Partial<Effect> {
+  const { sim, p, step, button } = start('sic', tier);
+  sim.spawnZombie(Z_WALKER, p.x + 200, p.y, 0);
+  sim.zhp.fill(1e9);
+  step(button);
+  let ticks = 0;
+  for (let n = 0; n < LONGEST && sim.units.length; n++) { step(); if (sim.units[0]?.state === DOG_STATE.hold) ticks++; }
+  return { seconds: ticks * TICK };
+}
+
+/** How far a shot flies, measured from the player. A bow is drawn all the way first. */
+function tryRange(id: WeaponId): number {
+  const { sim, p, step } = arena();
+  p.x = 100;
+  p.weapons[0] = { id, tier: 1 };
+  sim.fillWeapons(p);
+  for (let n = 0; !sim.bn && n < 200; n++) step(!weaponAt(id, 1).draw || p.charge < 1 ? BTN_PRIMARY : 0);
+  let far = 0;
+  while (sim.bn) { far = Math.max(far, Math.hypot(sim.bx[0]! - p.x, sim.by[0]! - p.y)); step(); }
+  return far;
+}
+
+/** Walking speed of a character without any changes, in units per second */
+function tryWalk(): number {
+  const { p, step } = arena();
+  step(0, 1);
+  return (p.x - p.px) / TICK;
+}
+
+/** None of this ever changes, so each thing is tried out once */
+function once<A extends (string | number)[], R>(measure: (...a: A) => R): (...a: A) => R {
+  const known = new Map<string, R>();
+  return (...a) => {
+    const k = a.join();
+    if (!known.has(k)) known.set(k, measure(...a));
+    return known.get(k)!;
+  };
+}
+export const abilityEffect = once(tryAbility);
+export const shotRange = once(tryRange);
+export const walkingSpeed = once(tryWalk);
+/** How far a melee weapon reaches, measured from the middle of the character */
+export const meleeRange = (id: WeaponId) => weaponAt(id, 1).range! + PLAYER_RADIUS;
+
+/** Damage per second at a tier, all pellets hitting one target, without critical hits. reloading: on average over emptying the weapon and loading it again. */
+export function weaponDps(id: WeaponId, tier: number, reloading = false): number {
+  const d = weaponAt(id, tier), { hit, pellets, rate } = weaponPower(id, tier, BASE_STATS), damage = hit * pellets;
+  if (!reloading || !d.feed) return damage * rate;
+  const reload = d.reload! * (FEEDS[d.feed].single ? d.capacity! : 1);
+  return (damage * d.capacity!) / ((d.capacity! - 1) * d.cooldown + Math.max(d.cooldown, reload));
+}

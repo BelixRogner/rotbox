@@ -43,8 +43,8 @@ describe('Changing keys', () => {
   });
 
   it('refuses keys that menus, browser or another device need', () => {
-    for (const k of ['Escape', 'Enter', 'NumpadEnter', 'F5', 'ControlLeft', 'AltLeft', 'MetaRight', '', '<b>', 'A', 'LB']) expect(allowed('keyboard', k), k).toBe(false);
-    for (const k of ['KeyF', 'ShiftLeft', 'Numpad4', 'ArrowUp', 'Comma', 'Tab', 'MouseLeft', 'MouseMiddle']) expect(allowed('keyboard', k), k).toBe(true);
+    for (const k of ['Escape', 'Enter', 'NumpadEnter', 'F5', 'ControlLeft', 'AltRight', 'MetaRight', '', '<b>', 'A', 'LB']) expect(allowed('keyboard', k), k).toBe(false);
+    for (const k of ['KeyF', 'ShiftLeft', 'AltLeft', 'Numpad4', 'ArrowUp', 'Comma', 'Tab', 'MouseLeft', 'MouseMiddle']) expect(allowed('keyboard', k), k).toBe(true);
     expect([allowed('pad', 'LB'), allowed('pad', 'Start'), allowed('pad', 'KeyA'), allowed('pad', 'MouseLeft')]).toEqual([true, false, false, false]);
   });
 });
@@ -62,6 +62,9 @@ describe('Keys in menus', () => {
   it('never mean two things at once', () => {
     expect(menuKeys('keyboard', rebind(usual, 'primary', 'KeyW'), 'primary')).toEqual(['Space', 'KeyJ']);
     expect(menuKeys('keyboard', rebind(usual, 'primary', 'ArrowUp'), 'primary')).not.toContain('ArrowUp');
+    // The key that turns the pages of the shop
+    expect(menuKeys('keyboard', rebind(usual, 'primary', 'Tab'), 'primary')).toEqual(['Space', 'KeyJ']);
+    expect(menuKeys('pad', rebind(DEFAULTS.pad, 'ability1', 'Back'), 'ability1')).not.toContain('Back');
   });
 });
 
@@ -69,6 +72,15 @@ describe('Saved keys', () => {
   it('come back as they were', () => {
     const mine = { keyboard: rebind(usual, 'primary', 'KeyF'), pad: rebind(DEFAULTS.pad, 'reload', 'LB') };
     expect(readLayouts(JSON.stringify(mine))).toEqual(mine);
+  });
+
+  it('from before left Alt was a usual key get it, own changes stay', () => {
+    const changed = (l: object) => readLayouts(JSON.stringify({ keyboard: { ...usual, ...l } })).keyboard;
+    expect(changed({ secondary: ['MouseRight', 'KeyV', 'KeyK'] })).toEqual(usual);
+    expect(changed({ secondary: ['MouseRight', 'KeyC'] }).secondary).toEqual(['MouseRight', 'KeyC']);
+    // Alt does something else now and must not come back as a second meaning
+    const moved = rebind(usual, 'reload', 'AltLeft');
+    expect(readLayouts(JSON.stringify({ keyboard: moved })).keyboard).toEqual(moved);
   });
 
   it('fall back to the defaults when damaged, without touching the other layout', () => {
@@ -85,6 +97,9 @@ describe('Saved keys', () => {
 
   it('from the time of several keyboard layouts: a changed one lives on, first the one with the mouse', () => {
     expect(read({})).toEqual(usual);
+    // Some of them already knew left Alt
+    expect(read({ kbm: { ...kbm, secondary: usual.secondary }, kb1: { ...kb1, secondary: ['AltLeft', 'KeyV', 'KeyK'] } })).toEqual(usual);
+    expect(read({ kbm: { ...kbm, secondary: ['MouseRight', 'KeyV', 'KeyK'], reload: ['KeyF'] } })).toEqual({ ...usual, reload: ['KeyF'] });
     expect(read({ kbm: { ...kbm, reload: ['KeyF'] }, kb1: { ...kb1, reload: ['KeyG'] } })).toEqual({ ...usual, reload: ['KeyF'] });
     expect(read({ kb1: { ...kb1, primary: ['KeyF'], aimUp: ['KeyT'] } })).toEqual({ ...usual, primary: ['MouseLeft', 'KeyF'], aimUp: ['KeyT'] });
   });

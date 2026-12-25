@@ -13,6 +13,38 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
+test('the ninja vanishes and shows up again', async ({ page }) => {
+  const name = page.locator('#slots .slot.on strong');
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect(name).toHaveText('All-Rounder');
+  // To the left until it is the ninja's turn
+  for (let i = 0; i < 20 && (await name.textContent()) !== 'Ninja'; i++) {
+    await frames(page);
+    const before = await name.textContent();
+    await page.keyboard.press('KeyA', { delay: 60 });
+    await expect(name).not.toHaveText(before!);
+  }
+  await expect(name).toHaveText('Ninja');
+  await frames(page);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).mode).toBe('setup');
+  await frames(page);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).mode).toBe('game');
+  await frames(page);
+  const left = page.locator('.cell .left').nth(0), vanished = () => page.evaluate(() => (window as unknown as { __ROTBOX__: { sim: { players: { vanish: number }[] } } }).__ROTBOX__.sim.players[0]!.vanish > 0);
+  await page.keyboard.press('KeyQ', { delay: 60 });
+  await expect.poll(vanished).toBe(true);
+  await expect(left).toHaveText(/^\d\.\d s$/);
+  await shot(page, 'vanished');
+  // The same key ends it early
+  await frames(page);
+  await page.keyboard.press('KeyQ', { delay: 60 });
+  await expect.poll(vanished).toBe(false);
+  await expect(left).toHaveText('');
+  await shot(page, 'appeared');
+});
+
 test('choose a character with keys and mouse, play it, and find it again after a reload', async ({ page }) => {
   const slot = page.locator('#slots .slot.on'), name = slot.locator('strong');
   await page.keyboard.press('Space', { delay: 60 });

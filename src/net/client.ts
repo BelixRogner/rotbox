@@ -344,17 +344,18 @@ export class NetGame {
       let x = a.zx[i]!, y = a.zy[i]!, rot = a.zrot[i]!;
       if (b && j !== undefined) { x = mix(x, b.zx[j]!); y = mix(y, b.zy[j]!); rot += angleDiff(b.zrot[j]!, rot) * f; }
       sim.zx[i] = sim.zpx[i] = x; sim.zy[i] = sim.zpy[i] = y; sim.zrot[i] = rot; sim.zid[i] = id;
-      sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0;
+      sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0; sim.zburn[i] = fl & 128 ? 1 : 0;
       sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - since);
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }
+    // A teleport is a jump, however short it was: nobody must be shown sliding there
+    const jumped = new Set(b?.events.flatMap((e) => (e.t === 'ability' && (e.id === 'blink' || (e.id === 'clone' && e.strength > 0)) ? [e.player] : [])));
     a.players.forEach((p, i) => {
       if (this.ownSet.has(i) && !p.bot) return;
-      const q = sim.players[i]!, n = b?.players[i];
-      applyFast(q, p);
+      const q = sim.players[i]!, n = b?.players[i];      applyFast(q, p);
       // Keeps the tumble of others smooth between two snapshots
       if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
-      if (n && n.alive && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
+      if (n && n.alive && !jumped.has(i) && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
       q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
     });
     // Acid flies in a straight line, so it can be shown where it will be when our own input reaches the server.
@@ -364,13 +365,18 @@ export class NetGame {
       .map((s) => { const x = s.x + s.vx * lead, y = s.y + s.vy * lead; return { id: 0, x, y, px: x, py: y, vx: s.vx, vy: s.vy, life: 1, damage: 0 }; })
       .filter((s) => !sim.map.isSolid(s.x, s.y));
     sim.barrels = a.barrels.map((o) => ({ ...o, hp: 1 }));
-    sim.turrets = a.turrets.map((o) => ({ ...o, cd: 0, power: 1, owner: 0 }));
+    const later = new Map(b?.units.map((u) => [u.id, u]));
+    sim.units = a.units.map((u) => {
+      const n = later.get(u.id), x = n ? mix(u.x, n.x) : u.x, y = n ? mix(u.y, n.y) : u.y;
+      return { ...u, x, y, px: x, py: y, face: n ? u.face + angleDiff(n.face, u.face) * f : u.face };
+    });
+    sim.zones = a.zones;
   }
 }
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
-  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.invuln = f.invuln;
-  p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.charge = f.charge; p.souls = f.souls; p.invuln = f.invuln;
+  p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.reload2 = f.reload2; p.storm = f.storm; p.raise = f.raise; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
   p.ammo = [...f.ammo]; p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }
 

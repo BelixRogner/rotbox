@@ -1,0 +1,410 @@
+/** The shop between two waves: one column per player at this screen, each with three pages. */
+import { t } from './i18n';
+import type { Labels, MenuInput } from './input';
+import { icon } from './icons';
+import { byId, clock, feedText, fill, key, modifiers, name, num, playerName, roman, text } from './markup';
+import { PLAYER_CSS } from './render/renderer';
+import {
+  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
+  type AbilityId, type ItemId, type Stats, type WeaponId,
+} from './sim/content';
+import type { Offer, Player, Sim } from './sim/sim';
+import type { Source, SourceTally, Tally } from './sim/tally';
+import { helps } from './sim/benefit';
+import { shieldStrength } from './sim/kits/shield';
+import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
+import type { LocalPlayer } from './ui';
+import { growing } from './values';
+
+/** Where shop actions go: straight into the local simulation or to the server */
+export interface ShopActions {
+  buy(pid: number, index: number, slot: 0 | 1): void;
+  reroll(pid: number): void;
+  ready(pid: number, on: boolean): void;
+}
+
+const PAGES = ['offers', 'stats', 'round'] as const;
+type Page = (typeof PAGES)[number];
+
+/** What one player looks at. Below the lines of every page are two more places next to each other: reroll and ready. */
+interface View {
+  page: Page;
+  /** Selected line */
+  row: number;
+  /** Lines of the page without reroll and ready */
+  lines: number;
+  /** Where a new weapon goes */
+  slot: 0 | 1;
+  /** Statistics of the whole run instead of the last wave */
+  run: boolean;
+}
+
+const STATS = Object.keys(t.stats) as (keyof Stats)[];
+/** Always listed, everything else only when it is not zero */
+const BASICS: ReadonlySet<keyof Stats> = new Set<keyof Stats>(['maxHp', 'crit', 'cooldown', 'luck']);
+/** Line of the statistics that switches between the wave and the run */
+const SCOPE = 0;
+
+export class Shop {
+  private views = new Map<number, View>();
+  private html = new Map<number, string>();
+  /** Line that was last scrolled to */
+  private shown = new Map<number, string>();
+  private mouse = { x: -1, y: -1 };
+  constructor(private readonly sound: (k: 'move' | 'ok' | 'no') => void) {}
+
+  /** Forget cached HTML after a change of language */
+  refresh(): void {
+    this.html.clear();
+  }
+
+  open(sim: Sim, locals: readonly LocalPlayer[]): void {
+    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: 1, lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false }]));
+    this.html.clear();
+    this.shown.clear();
+    byId('shopCols').innerHTML = locals.map((l) => `<section class="col" data-p="${l.pid}" style="--c:${PLAYER_CSS[l.pid]}"></section>`).join('');
+  }
+
+  // ── Input ────────────────────────────────────────────────────────
+
+  input(sim: Sim, pid: number, m: MenuInput, act: ShopActions): void {
+    const p = sim.players[pid]!, v = this.views.get(pid);
+    if (!v) return;
+    if (m.page) { this.turn(v, PAGES[(PAGES.indexOf(v.page) + 1) % PAGES.length]!); return; }
+    const confirm = m.confirm || m.enter;
+    if (p.ready) {
+      if (m.back || (confirm && holdsReady(v))) { act.ready(pid, false); this.sound('move'); return; }
+      // Whoever waits can still read, but not shop
+      if (v.page === 'offers') return;
+    }
+    if (move(v, p, m)) this.sound('move');
+    if (confirm) { this.use(p, v, v.slot, act); return; }
+    if (m.alt) { this.use(p, v, 1, act); return; }
+    if (m.back) { this.goBack(v); return; }
+    if (m.extra && v.page === 'offers') act.reroll(pid);
+  }
+
+  /** From the other pages to the offers, from there to the ready button */
+  private goBack(v: View): void {
+    if (v.page === 'offers') v.row = v.lines + 1;
+    else this.turn(v, 'offers');
+  }
+
+  private turn(v: View, page: Page): void {
+    if (v.page === page) return;
+    Object.assign(v, { page, row: page === 'offers' ? 1 : 0, slot: 0 });
+    this.sound('move');
+  }
+
+  /** Buys or triggers what is selected */
+  private use(p: Player, v: View, slot: 0 | 1, act: ShopActions): void {
+    if (v.row === v.lines) { act.reroll(p.id); return; }
+    if (v.row > v.lines) { this.sound('ok'); act.ready(p.id, !p.ready); return; }
+    if (v.page === 'offers') act.buy(p.id, v.row, slot);
+    if (v.page === 'round' && v.row === SCOPE) { v.run = !v.run; this.sound('move'); }
+  }
+
+  click(sim: Sim, target: HTMLElement, act: ShopActions): void {
+    const at = (name: string) => target.closest<HTMLElement>(`[data-${name}]`)?.dataset[name];
+    const pid = Number(at('p') ?? -1), p = sim.players[pid], v = this.views.get(pid);
+    if (!p || !v) return;
+    const page = at('page'), scope = at('scope'), row = at('row'), slot = at('slot');
+    if (page) { this.turn(v, page as Page); return; }
+    if (scope) { v.run = scope === 'run'; v.row = SCOPE; this.sound('move'); return; }
+    if (row === undefined) return;
+    const r = Number(row), o = v.page === 'offers' ? p.offers[r] : undefined;
+    if (p.ready && (v.page === 'offers' || r >= v.lines)) { act.ready(pid, false); return; }
+    if (v.row !== r) v.slot = 0;
+    v.row = r;
+    if (slot !== undefined) v.slot = slot === '1' ? 1 : 0;
+    // A new weapon needs a slot, so the first click only selects. The lines of the other pages have nothing to trigger.
+    if (r < v.lines && (!o || (needsSlot(o, p) && slot === undefined))) return;
+    this.use(p, v, v.slot, act);
+  }
+
+  /** Pointing at an offer shows what it would change, because a click already buys it */
+  hover(sim: Sim, e: MouseEvent): void {
+    // A mouse that lies still must not take the selection back when the lines below it change
+    if (e.clientX === this.mouse.x && e.clientY === this.mouse.y) return;
+    this.mouse = { x: e.clientX, y: e.clientY };
+    const at = (name: string) => (e.target as HTMLElement).closest<HTMLElement>(`[data-${name}]`)?.dataset[name];
+    const pid = Number(at('p') ?? -1), v = this.views.get(pid), row = Number(at('row') ?? -1), slot = at('slot');
+    if (!v || v.page !== 'offers' || sim.players[pid]?.ready || row < 0 || row >= v.lines) return;
+    if (v.row !== row) v.slot = 0;
+    v.row = row;
+    if (slot !== undefined) v.slot = slot === '1' ? 1 : 0;
+    this.shown.set(pid, place(v)); // no scrolling away under the mouse
+  }
+
+  // ── Drawing ──────────────────────────────────────────────────────
+
+  draw(sim: Sim, locals: readonly LocalPlayer[], secondsLeft: number): void {
+    text(byId('shopTitle'), t.shop.title(sim.wave));
+    text(byId('shopSub'), `${isBossWave(sim.wave + 1) ? t.shop.nextBoss : t.shop.next(sim.wave + 1)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
+    const others = sim.players.filter((p) => !p.gone && !locals.some((l) => l.pid === p.id));
+    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${p.ready ? '✓' : '…'}</span>`).join(''));
+    locals.forEach((l, i) => {
+      const p = sim.players[l.pid], v = this.views.get(l.pid), el = byId('shopCols').children[i] as HTMLElement | undefined;
+      if (p && v && el) this.drawColumn(sim, p, l, v, el);
+    });
+  }
+
+  private drawColumn(sim: Sim, p: Player, l: LocalPlayer, v: View, el: HTMLElement): void {
+    const html = column(sim, p, l, v);
+    if (html === this.html.get(p.id)) return;
+    this.html.set(p.id, html);
+    const at = place(v), before = this.shown.get(p.id) ?? '', top = el.querySelector('.page')?.scrollTop ?? 0;
+    this.shown.set(p.id, at);
+    el.innerHTML = html;
+    el.classList.toggle('ready', p.ready);
+    const page = el.querySelector('.page')!;
+    // Stay where the player has scrolled to, unless another line was selected
+    if (before.startsWith(v.page)) page.scrollTop = top;
+    if (at === before) return;
+    if (v.row === 0) page.scrollTop = 0;
+    else el.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+const place = (v: View) => `${v.page} ${v.row}`;
+/** Confirming here takes back being ready */
+const holdsReady = (v: View) => v.page === 'offers' || v.row > v.lines;
+
+/** Moves the selection. True if something changed. */
+function move(v: View, p: Player, m: MenuInput): boolean {
+  const { row, slot, run } = v, reroll = v.lines, ready = v.lines + 1;
+  if (m.up) v.row = row >= reroll ? reroll - 1 : row ? row - 1 : ready;
+  if (m.down) v.row = row >= reroll ? 0 : row + 1;
+  if (m.left || m.right) sideways(v, p, m.right ? 1 : 0);
+  if (v.row !== row) v.slot = 0;
+  return v.row !== row || v.slot !== slot || v.run !== run;
+}
+
+function sideways(v: View, p: Player, side: 0 | 1): void {
+  if (v.row >= v.lines) { v.row = v.lines + side; return; }
+  const o = p.offers[v.row];
+  if (v.page === 'offers' && o && !o.sold && needsSlot(o, p)) v.slot = side;
+  if (v.page === 'round' && v.row === SCOPE) v.run = side === 1;
+}
+
+const isNew = (o: Offer, p: Player) => o.kind === 'weapon' && !p.weapons.some((w) => w.id === o.id);
+/** Only a weapon that fits into both places has to be asked about */
+function needsSlot(o: Offer, p: Player): boolean {
+  return o.kind === 'weapon' && isNew(o, p) && fits(p.char, 0, o.id) && fits(p.char, 1, o.id);
+}
+/** Where it goes: the chosen place, or the only one it fits into */
+const target = (o: Offer, p: Player, chosen: 0 | 1): 0 | 1 => (o.kind !== 'weapon' || fits(p.char, chosen, o.id) ? chosen : chosen ? 0 : 1);
+
+// ── A column ───────────────────────────────────────────────────────
+
+const LINES: Record<Page, (sim: Sim, p: Player, l: LocalPlayer, v: View) => string[]> = {
+  offers: (_, p, __, v) => p.offers.map((o, r) => offer(o, p, v, r)),
+  stats: (sim, p) => statLines(sim, p),
+  round: (sim, p, _, v) => roundLines(sim, p, v),
+};
+
+function column(sim: Sim, p: Player, l: LocalPlayer, v: View): string {
+  const { device } = l, shopping = v.page === 'offers', content = LINES[v.page](sim, p, l, v);
+  v.lines = content.length;
+  v.row = Math.min(v.row, v.lines + 1);
+  const cur = (r: number) => (r === v.row && !(p.ready && shopping) ? 'cur' : ''), price = sim.rerollPrice(p);
+  const lines = shopping ? content : content.map((html, r) => `<div class="line ${cur(r)}" data-row="${r}">${html}</div>`);
+  return `<header><b>${playerName(p.id)}</b><strong>${Math.floor(p.money)} 🪙</strong></header>
+    <div class="hp"><i style="transform:scaleX(${p.hp / p.stats.maxHp})"></i><span>${t.shop.health(Math.ceil(p.hp), Math.round(p.stats.maxHp))}</span></div>
+    <nav>${PAGES.map((x) => `<button tabindex="-1" data-page="${x}" class="${x === v.page ? 'on' : ''}">${t.shop.pages[x]}</button>`).join('')}${key(device.pageLabel)}</nav>
+    <div class="page">${shopping ? loadout(p, device.labels) : ''}${lines.join('')}</div>
+    ${shopping ? details(sim, p, l, v) : ''}
+    <div class="foot"><div class="row btn ${price > p.money ? 'poor' : ''} ${cur(v.lines)}" data-row="${v.lines}">${shopping ? key(device.menuLabels[3]) : ''} ${t.shop.reroll} <b>${price} 🪙</b></div>
+    <div class="row btn go ${cur(v.lines + 1)}" data-row="${v.lines + 1}">${p.ready ? t.shop.waiting : t.shop.ready}</div></div>`;
+}
+
+const weaponName = (w: { id: WeaponId; tier: number }) => `${t.weapons[w.id].name} ${roman(w.tier)}`;
+const abilityName = (a: { id: AbilityId; tier: number }) => `${t.abilities[a.id].name} ${roman(a.tier)}`;
+
+function loadout(p: Player, l: Labels): string {
+  const cell = (label: string, picture: string, what: string) => `<div>${key(label)}<em>${picture}</em>${what}</div>`;
+  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), weaponName(w))).join('')}${
+    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), abilityName(a))).join('')}</div>`;
+}
+
+// ── Offers ─────────────────────────────────────────────────────────
+
+interface Card { icon: string; name: string; tag: string; desc: string }
+
+function offer(o: Offer, p: Player, v: View, r: number): string {
+  const c = card(o, p), selected = r === v.row && !p.ready;
+  const useless = !o.sold && !helps(p, o);
+  const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
+  return `<div class="${cls}" data-row="${r}"><em>${c.icon}</em><div><b>${c.name}</b><small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : `${o.price} 🪙`}</strong></div>`;
+}
+
+const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
+
+/** Where a new weapon can go. The lines keep their height whatever is selected, so nothing jumps away from the mouse. */
+function slots(p: Player, id: WeaponId, chosen: number): string {
+  const slot = (w: { id: WeaponId }, i: number) => `<button tabindex="-1" data-slot="${i}" class="${i === chosen ? 'on' : ''}">${i ? '' : '◀ '}${t.shop.replaces(t.weapons[w.id].name)}${i ? ' ▶' : ''}</button>`;
+  return `<div class="places">${p.weapons.map((w, i) => (fits(p.char, i as 0 | 1, id) ? slot(w, i) : '')).join('')}</div>`;
+}
+
+/** What the selected offer would change */
+function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string {
+  const o = p.offers[v.row];
+  if (!o || o.sold || p.ready) return '<div class="change"></div>';
+  if (!helps(p, o)) return `<div class="change"><p>${reason(o)}</p></div>`;
+  const enter = device.enterLabel ? ` ${key(device.enterLabel)}` : '';
+  return `<div class="change">${change(sim, o, p, target(o, p, v.slot))}<p>${key(device.menuLabels[0])}${enter} ${t.shop.buy}</p></div>`;
+}
+
+function card(o: Offer, p: Player): Card {
+  switch (o.kind) {
+    case 'medkit': return { icon: '⛑️', ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
+    case 'item': return {
+      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '),
+    };
+    case 'weapon': return weaponCard(o.id, o.rarity, p);
+    case 'ability': return abilityCard(o.id, o.rarity, p);
+  }
+}
+
+const mods = (id: ItemId) => Object.entries(ITEMS[id].mods) as [keyof Stats, number][];
+/** The tier after buying it: one more than the own one, or the first */
+const nextTier = (own: { tier: number } | undefined, most: number) => Math.min(most, own ? own.tier + 1 : 1);
+const upgrade = (own: unknown) => (own ? `<span class="pos">${t.shop.upgrade}</span> ` : '');
+
+function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
+  const d = weapon(id), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
+  const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name;
+  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
+  const damage = `${num(d.damage * weaponTierFactor(tier), d.damage < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
+  const ammo = d.feed ? ` · ${feedText(d)}` : '';
+  return {
+    icon: icon('weapon', id), name, tag,
+    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}</span>`,
+  };
+}
+
+/** A shield is not measured in damage per second but in what it keeps away */
+function shieldText(id: WeaponId, tier: number, stats: Stats): string {
+  const d = weaponAt(id, tier), text = t.shop.shieldStats(num(shieldStrength(id, tier), 0), num((d.arc! * 180) / Math.PI, 0), percent(t, d.move * 100));
+  return d.spikes ? `${text} · ${t.shop.spikes(num(weaponPower(id, tier, stats).hit * zombieHpScale(1), 0))}` : text;
+}
+
+function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
+  const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
+  return {
+    icon: icon('ability', id), name: own ? abilityName({ id, tier }) : t.abilities[id].name, tag: `${t.shop.ability} · ${t.rarity[rarity]}`,
+    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}: ${v.at(tier)}`)].join(' · ')}</span>`,
+  };
+}
+
+const changeLine = (what: string, now: string, after: string, better: boolean, why = '') =>
+  `<div><b>${what}</b> ${now} → <span class="${better ? 'pos' : 'neg'}">${after}</span>${why && `<i>${why}</i>`}</div>`;
+
+/** What buying it would change, now and afterwards */
+function change(sim: Sim, o: Offer, p: Player, slot: 0 | 1): string {
+  switch (o.kind) {
+    case 'medkit': return changeLine(t.shop.medkit.tag, num(Math.ceil(p.hp), 0), num(Math.ceil(Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char))), 0), true);
+    case 'item': return itemChange(sim, o.id, p);
+    case 'weapon': return weaponChange(o.id, p, slot);
+    case 'ability': return abilityChange(o.id, p);
+  }
+}
+
+function itemChange(sim: Sim, id: ItemId, p: Player): string {
+  const stats = statsWith(p.stats, id), after = { stats, abilities: p.abilities };
+  return mods(id).map(([k, n]) => {
+    const why = explain(t, k, after, sim.wave);
+    if (STAT_FLAG.has(k)) return `<div><b class="pos">${t.stats[k]}</b><i>${why}</i></div>`;
+    return changeLine(t.stats[k], statValue(t, k, p.stats[k]), statValue(t, k, stats[k]), n > 0, why);
+  }).join('');
+}
+
+function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
+  const own = p.weapons.find((w) => w.id === id), old = own ?? p.weapons[slot];
+  if (weapon(id).kind === 'shield') {
+    const before = shieldStrength(old.id, old.tier), after = shieldStrength(id, nextTier(own, MAX_WEAPON_TIER));
+    return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
+  }
+  const now = weaponPower(old.id, old.tier, p.stats).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats).dps;
+  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now);
+}
+
+function abilityChange(id: AbilityId, p: Player): string {
+  const own = p.abilities.find((a) => a.id === id), old = own ?? p.abilities[abilitySlot(id)];
+  const now = abilityCooldown(old.id, old.tier, p.stats.cooldown), next = abilityCooldown(id, nextTier(own, MAX_ABILITY_TIER), p.stats.cooldown);
+  const show = (s: number) => t.shop.seconds(num(s));
+  const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
+  // Two different abilities have little to compare, a better one of the same has
+  return own ? cooldown + growing(id).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
+}
+
+// ── Own stats ──────────────────────────────────────────────────────
+
+function statLines(sim: Sim, p: Player): string[] {
+  const line = (title: string, value: string, why: string, cls = '') => `<div class="top"><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
+  const { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
+  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => `<span>${icon('item', id)} ${t.items[id]}${n > 1 ? ` ×${n}` : ''}</span>`);
+  const weapons = p.weapons.map((w) => {
+    if (weapon(w.id).kind === 'shield') return line(`${icon('weapon', w.id)} ${weaponName(w)}`, '', `${shieldText(w.id, w.tier, p.stats)}.`);
+    const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats);
+    return line(`${icon('weapon', w.id)} ${weaponName(w)}`, '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
+  });
+  return [
+    line(`${icon('passive', passive)} ${t.passives[passive].name}`, '', t.passives[passive].desc),
+    ...used.map((k) => line(t.stats[k], statValue(t, k, p.stats[k]), explain(t, k, p, sim.wave), p.stats[k] < 0 ? 'neg' : '')),
+    ...weapons,
+    ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
+    ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => t.stats[k]).join(', ')}</p>`] : []),
+  ];
+}
+
+// ── Statistics ─────────────────────────────────────────────────────
+
+const EXTRA_ICONS = { thorns: '🌵', barrel: '💥', bloater: '☣️' } as const;
+const isWeapon = (s: Source): s is WeaponId => Object.hasOwn(WEAPONS, s);
+const isAbility = (s: Source): s is AbilityId => Object.hasOwn(ABILITIES, s);
+
+function sourceName(s: Source): string {
+  if (isWeapon(s)) return `${icon('weapon', s)} ${t.weapons[s].name}`;
+  if (isAbility(s)) return `${icon('ability', s)} ${t.abilities[s].name}`;
+  return `${EXTRA_ICONS[s]} ${t.tally.sources[s]}`;
+}
+
+const isShield = (s: Source) => isWeapon(s) && weapon(s).kind === 'shield';
+
+function usesOf(s: Source, n: string): string {
+  if (!isWeapon(s)) return t.tally.used(n);
+  if (isShield(s)) return t.tally.blocks(n);
+  return weapon(s).kind === 'melee' ? t.tally.swings(n) : t.tally.shots(n);
+}
+
+function roundLines(sim: Sim, p: Player, v: View): string[] {
+  const s = v.run ? p.total : p.last, all = Object.entries(s.by) as [Source, SourceTally][];
+  const rows = all.filter(([id, r]) => r.damage > 0 || (isWeapon(id) && r.uses > 0)).sort(([, a], [, b]) => b.damage - a.damage);
+  const sum = rows.reduce((n, [, r]) => n + r.damage, 0), kills = rows.reduce((n, [, r]) => n + r.kills, 0), most = rows[0]?.[1].damage || 1;
+  const scope = (id: string, label: string, on: boolean) => `<button tabindex="-1" data-scope="${id}" class="${on ? 'on' : ''}">${label}</button>`;
+  const big = (value: string, label: string) => `<div><b>${value}</b>${label}</div>`;
+  return [
+    `<div class="scope">${scope('wave', `◀ ${t.tally.wave(sim.wave)}`, !v.run)}${scope('run', `${t.tally.run} ▶`, v.run)}</div>
+    <div class="big">${big(num(sum, 0), t.tally.damage)}${big(num(kills, 0), t.tally.kills)}${big(num(s.alive ? sum / s.alive : 0), t.tally.dps)}</div>${rows.length ? '' : `<p>${t.tally.nothing}</p>`}`,
+    ...rows.map(([id, r]) => sourceLine(id, r, sum ? r.damage / sum : 0, r.damage / most)),
+    facts(s),
+  ];
+}
+
+function sourceLine(id: Source, r: SourceTally, share: number, bar: number): string {
+  const more = [t.tally.killed(num(r.kills, 0)), r.uses && usesOf(id, num(r.uses, 0)), r.tries && !isShield(id) && t.tally.hitRate(percent(t, (r.hits / r.tries) * 100)), isShield(id) && r.hits && t.tally.blocked(num(r.hits, 0))].filter(Boolean).join(' · ');
+  return `<div class="top"><b>${sourceName(id)}</b><strong>${num(r.damage, 0)}</strong><u>${percent(t, share * 100)}</u></div>
+    <div class="share"><i style="width:${(bar * 100).toFixed(1)}%"></i></div><p>${more}</p>`;
+}
+
+function facts(s: Tally): string {
+  const T = t.tally, whole = (n: number) => num(n, 0);
+  const always: [string, string][] = [
+    [T.taken, T.takenValue(whole(s.taken), whole(s.hurt))], [T.crits, whole(s.crits)], [T.biggest, whole(s.biggest)], [T.coins, whole(s.coins)],
+    [T.alive, T.aliveValue(clock(s.alive), clock(s.time))],
+  ];
+  const sometimes: [string, number][] = [[T.dodged, s.dodged], [T.lifesteal, s.lifesteal], [T.regen, s.regen], [T.medkit, s.medkit], [T.downs, s.downs]];
+  const all = [...always, ...sometimes.filter(([, n]) => n >= 0.5).map(([label, n]): [string, string] => [label, whole(n)])];
+  return `<dl>${all.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>`;
+}

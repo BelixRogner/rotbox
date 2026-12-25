@@ -13,6 +13,7 @@
 #catalogue .entries { position: relative; flex: 1; width: 100%; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable both-edges; outline: none; display: flex; flex-direction: column; align-items: center; gap: 30px; padding: 6px 8px 24px; user-select: text; }
 #catalogue section { display: flex; flex-direction: column; gap: 10px; }
 #catalogue h3 { font: 900 26px/1 "Arial Black", Impact, system-ui, sans-serif; letter-spacing: -.02em; }
+#catalogue h4 { margin-top: 10px; font-size: 19px; color: var(--dim); }
 #catalogue section .note { text-align: left; margin-bottom: 2px; }
 
 /* The rows of the shop, larger and with a column of their own for the values */
@@ -23,7 +24,6 @@
 #catalogue .row small { font-size: 14.5px; margin-left: 10px; }
 #catalogue .row p { font-size: 17.5px; }
 #catalogue .row > strong { grid-column: 4; color: #ffd763; font-size: 19px; text-align: right; white-space: nowrap; }
-.icon { display: inline-block; font-style: normal; line-height: 1; }
 
 #catalogue dl { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 7px; font-size: 16px; }
 #catalogue dl:empty { display: none; }
@@ -37,8 +37,10 @@
 #catalogue th, #catalogue td { padding: 2px 0 2px 8px; text-align: right; font-weight: 700; }
 #catalogue th:first-child, #catalogue td:first-child { width: 34%; padding-left: 0; text-align: left; font-weight: 500; }
 #catalogue th { font-size: 14px; border-bottom: 1px solid var(--line); }
-#catalogue .gear { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 7px; font-size: 16.5px; }
-#catalogue .gear span { white-space: nowrap; }
+#catalogue .passive { margin-top: 5px; }
+#catalogue .row .passive b { font-size: inherit; }
+/* What a button starts with, and next to it what else fits there */
+#catalogue .gear { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
 #catalogue .profile { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; align-items: center; font-size: 17px; }
 #catalogue ul { list-style: none; padding: 0; }
 #catalogue li { padding-left: .85em; text-indent: -.85em; }
@@ -52,6 +54,7 @@
   #catalogue { gap: 10px; padding: 12px 16px 8px; }
   #catalogue h2 { font-size: 30px; }
   #catalogue h3 { font-size: 21px; }
+  #catalogue h4 { font-size: 16px; }
   #catalogue button { padding: 6px 13px; font-size: 15px; }
   #catalogue .entries { gap: 22px; }
   #catalogue section { gap: 7px; }
@@ -60,7 +63,7 @@
   #catalogue .row b { font-size: 18px; }
   #catalogue .row small { font-size: 12.5px; }
   #catalogue .row p, #catalogue .mods, #catalogue .row > strong { font-size: 15px; }
-  #catalogue dl, #catalogue table, #catalogue .gear, #catalogue .profile { font-size: 14px; }
+  #catalogue dl, #catalogue table, #catalogue .profile { font-size: 14px; }
   #catalogue .row > div > dl:first-child { gap: 4px 10px; }
 }
 /* The values move below the text */
@@ -71,8 +74,12 @@
   #catalogue .row > div:nth-of-type(2) { grid-column: 2 / -1; grid-row: 2; }
 }
 @media (max-width: 560px) {
+  #catalogue .gear { grid-template-columns: minmax(0, 1fr); }
+  #catalogue .gear div { flex-wrap: wrap; min-width: 0; }
+  #catalogue .gear dd { min-width: 0; overflow-wrap: anywhere; }
   #catalogue .row > div:nth-of-type(2) { grid-column: 1 / -1; grid-row: 3; }
   #catalogue .row > em { grid-row: 1; }
+  #catalogue .row b { overflow-wrap: anywhere; }
   #catalogue .row small { display: block; margin: 0; }
   #catalogue dt { white-space: normal; }
   #catalogue .row > div > dl:first-child { grid-template-columns: 1fr 1fr; }

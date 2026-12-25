@@ -3,22 +3,26 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, capacity, characterStats, type ItemId, type Stats,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, type ItemId, type Stats,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
-import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player, type Turret } from './sim';
+import { SOURCES, readTally, type Tally } from './tally';
+import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player } from './sim';
+import type { Unit, Zone } from './units';
 
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
 
-export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk'] as const;
-export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame'] as const;
+export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen'] as const;
+/** Older saves do not have these, nothing burns then */
+const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen']);
+export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame', 'bsource'] as const;
 
 /** Parts of the result still point into the running sim, so turn it into JSON right away. Events are left out. */
 export function saveSim(sim: Sim) {
   const rows = <K extends (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number]>(names: readonly K[], n: number) =>
     Object.fromEntries(names.map((k) => [k, Array.from(sim[k].subarray(0, n))])) as Record<K, number[]>;
-  const { phase, wave, tick, time, god, friendlyFire, toSpawn, players, shots, grenades, turrets, barrels, coins } = sim;
+  const { phase, wave, tick, time, god, friendlyFire, toSpawn, players, shots, grenades, units, zones, barrels, coins } = sim;
   const { solid, props, lamps, dist } = sim.map;
   return {
     version: SAVE_VERSION,
@@ -26,9 +30,8 @@ export function saveSim(sim: Sim) {
     phase, wave, tick, time, god, friendlyFire, toSpawn,
     ...sim.internals,
     map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
-    players, shots, grenades, turrets, barrels, coins,
-    zombies: rows(ZOMBIE_ARRAYS, sim.zn),
-    bullets: rows(BULLET_ARRAYS, sim.bn),
+    players, shots, grenades, units, zones, barrels, coins,
+    zombies: rows(ZOMBIE_ARRAYS, sim.zn),    bullets: rows(BULLET_ARRAYS, sim.bn),
     bulletHits: Array.from(sim.bulletHits.subarray(0, sim.bn * 4)),
   };
 }
@@ -59,6 +62,8 @@ const int = (min: number, max = Number.MAX_SAFE_INTEGER): Check<number> => (v) =
 };
 const bool: Check<boolean> = (v) => (check(typeof v === 'boolean'), v);
 const obj: Check<Record<string, unknown>> = (v) => (check(typeof v === 'object' && v !== null && !Array.isArray(v)), v as Record<string, unknown>);
+/** For values that older saves do not have */
+const maybe = <T>(item: Check<T>): Check<T | undefined> => (v) => (v === undefined ? v : item(v));
 const list = <T>(item: Check<T>, min = 0, max = 10000): Check<T[]> => (v) => {
   check(Array.isArray(v) && v.length >= min && v.length <= max);
   return v.map(item);
@@ -96,7 +101,9 @@ function player(v: unknown, fresh: Player): Player {
   const o = obj(v);
   // Saves from before there were characters are all survivors
   const char = o.char === undefined ? DEFAULT_CHARACTER : id(CHARACTERS)(o.char);
+  const tally: Check<Tally> = (t) => readTally(obj(t));
   const special: Partial<Shape<Player>> = {
+    round: tally, last: tally, total: tally,
     id: int(fresh.id, fresh.id), char: id(CHARACTERS),
     weapons: pair(gear(WEAPONS, MAX_WEAPON_TIER)), abilities: pair(gear(ABILITIES, MAX_ABILITY_TIER)),
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
@@ -109,6 +116,12 @@ function player(v: unknown, fresh: Player): Player {
     const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);
     return [k, o[k] === undefined ? value : read(o[k])];
   })) as unknown as Player;
+  // Saves from before every ability had its place: each kind takes the best one there is, otherwise what the character starts with
+  if (p.abilities.some((a, n) => abilitySlot(a.id) !== n)) {
+    const best = (slot: 0 | 1) => p.abilities.filter((a) => abilitySlot(a.id) === slot).sort((a, b) => b.tier - a.tier)[0];
+    p.abilities = [best(0) ?? { id: CHARACTERS[char].abilities[0], tier: 1 }, best(1) ?? { id: CHARACTERS[char].abilities[1], tier: 1 }];
+    p.abilityCd = [0, 0];
+  }
   // Saves from before weapons could run empty: full ones for the weapons that were saved
   if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];
   return p;
@@ -119,7 +132,7 @@ function read(data: unknown): Sim {
   check(o.version === SAVE_VERSION);
   const saved = list(obj, 1, 4)(o.players);
   const sim = new Sim(0, saved.length);
-  const owner = int(0, saved.length - 1);
+  const owner = int(0, saved.length - 1), credit = { by: maybe(int(-1, saved.length - 1)), keg: maybe(bool) };
   saved.forEach((p, i) => { sim.players[i] = player(p, sim.players[i]!); });
 
   sim.rng.state = int(0, 0xffffffff)(o.rng);
@@ -135,14 +148,16 @@ function read(data: unknown): Sim {
 
   const pos = { x: num, y: num }, moving = { ...pos, px: num, py: num, vx: num, vy: num };
   sim.internals = {
-    nextId: int(1)(o.nextId), nextShot: int(1)(o.nextShot), nextCoin: int(1)(o.nextCoin),
+    nextId: int(1)(o.nextId), nextShot: int(1)(o.nextShot), nextCoin: int(1)(o.nextCoin), nextUnit: int(1)(o.nextUnit ?? 1),
     spawnTotal: int(0)(o.spawnTotal), spawnAcc: num(o.spawnAcc), bossPending: bool(o.bossPending), phaseT: num(o.phaseT),
-    fuses: list(shape<Fuse>({ ...pos, t: num, r: num, damage: num, owner: int(-1, saved.length - 1), hurts: bool, acid: bool }))(o.fuses),
+    fuses: list(shape<Fuse>({ ...pos, t: num, r: num, damage: num, owner: int(-1, saved.length - 1), hurts: bool, acid: bool, ...credit }))(o.fuses),
   };
   sim.shots = list(shape<EnemyShot>({ ...moving, id: int(1), life: num, damage: num }))(o.shots);
   sim.grenades = list(shape<Grenade>({ ...moving, t: num, power: num, owner }))(o.grenades);
-  sim.turrets = list(shape<Turret>({ ...pos, face: num, life: num, cd: num, power: num, owner }))(o.turrets);
-  sim.barrels = list(shape<Barrel>({ ...pos, hp: num }))(o.barrels);
+  // Older saves have turrets instead, which only lasted for seconds
+  sim.units = list(shape<Unit>({ ...pos, px: num, py: num, id: int(1), kind: id(UNITS), owner, face: num, hp: num, max: num, life: num, cd: num, power: num, state: maybe(num), aim: maybe(num) }))(o.units ?? []);
+  sim.zones = list(shape<Zone>({ ...pos, kind: id(ZONES), owner, r: num, life: num, power: num }))(o.zones ?? []);
+  sim.barrels = list(shape<Barrel>({ ...pos, hp: num, ...credit }))(o.barrels);
   sim.coins = list(shape<Coin>({ ...moving, id: int(1), value: num, age: num, pull: bool }))(o.coins);
 
   const map = obj(o.map), tiles = COLS * ROWS;
@@ -155,11 +170,13 @@ function read(data: unknown): Sim {
   // Flat arrays: every one has to hold the same number of entries
   const fill = (names: readonly (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number][], source: unknown, max: number): number => {
     const from = obj(source), n = list(num, 0, max)(from[names[0]!]).length;
-    for (const k of names) sim[k].set(list(k === 'ztype' ? int(0, ZOMBIES.length - 1) : num, n, n)(from[k]));
+    for (const k of names) if (k !== 'bsource' && !(LATER.has(k) && from[k] === undefined)) sim[k].set(list(k === 'ztype' ? int(0, ZOMBIES.length - 1) : num, n, n)(from[k]));
     return n;
   };
   sim.zn = fill(ZOMBIE_ARRAYS, o.zombies, MAX_ZOMBIES);
   sim.bn = fill(BULLET_ARRAYS, o.bullets, MAX_BULLETS);
+  // Only for the statistics, older saves do not have it
+  sim.bsource.set(list((v) => Math.min(SOURCES.length - 1, int(0)(v)), sim.bn, sim.bn)(obj(o.bullets).bsource ?? Array(sim.bn).fill(0)));
   // Negative entries are players
   sim.bulletHits.set(list(int(-saved.length), sim.bn * 4, sim.bn * 4)(o.bulletHits));
   return sim;

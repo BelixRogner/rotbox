@@ -10,36 +10,58 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
-- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. If you do not aim, you face where you walk.
-- Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
-- You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
-- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear: All-Rounder, Acrobat, Bulldozer, Gunner and Tinkerer.
+- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. If you do not aim, you face where you walk. Nobody aims for you.
+- You carry two weapons (melee or ranged, depending on the character), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
+- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on a controller Back. Enter buys whatever is selected, left and right choose the slot of a new weapon.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
+- The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
 
-| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Menu |
-|---|---|---|---|---|---|---|---|---|
-| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
-| Keyboard | WASD | mouse or arrow keys | left mouse button / Space | right mouse button / V | Q | E | R | Esc |
+### Characters
+
+| Character | Utility | Special | Passive |
+|---|---|---|---|
+| All-Rounder | Dash | Grenade | Haggler: more coins |
+| Acrobat | Dive Roll | Grenade | Nimble: avoids some hits |
+| Bulldozer | Ram: knock over everything in the way | Shockwave | Spikes: whoever bites gets hurt |
+| Gunner | Dive Roll, which also loads part of both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and some kills bring back ammunition |
+| Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
+| Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
+| Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
+| Builder | Wall: three tough blocks | Spike Trap | Mason: structures nearby repair themselves, a heavy weapon mends them fast |
+| Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul, at least one per tier | Souls: deaths nearby give souls |
+| Hunter | Leap: backwards, leaving caltrops | Fetch!: the dog holds down whoever you aim at | Companion: a dog that fights along |
+| Pyromaniac | Fire Dash: leaves a trail of fire | Inferno: a spreading ring of fire | Fireproof: no harm from fire, more damage to burning zombies |
+| Vampire | Bat Form: fly over everything | Blood Nova: costs health, drains everybody close by | Thirst: loses health in a wave, heals by hurting and killing |
+
+The shop sells other utilities and specials, and items that add passive effects.
+
+### Controls
+
+| | Move | Aim | Primary weapon | Secondary weapon | Utility | Special | Reload | Menu | Shop pages |
+|---|---|---|---|---|---|---|---|---|---|
+| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start | Back |
+| Keyboard | WASD | mouse or arrow keys | left mouse button / Space | right mouse button / left Alt / V | Q | E | R | Esc | Tab |
 
 Join with `A` on a controller or `Space` on the keyboard. Keyboard and mouse belong together, so one player per computer can use them, everybody else needs a controller. Starting a game without joining means playing with the keyboard.
 
-Mouse and arrow keys both aim all the time, whatever was used last counts. Letting go of the arrow keys gives the aim back to the walking direction or to automatic aiming, the mouse keeps it. Every run starts with the keys until the mouse is moved or clicked, and a small bump does not count. The labels at the bottom show the mouse buttons while the mouse aims.
+Mouse and arrow keys both aim all the time, whatever was used last counts. Letting go of the arrow keys gives the aim back to the walking direction, the mouse keeps it. Every run starts with the keys until the mouse is moved or clicked, and a small bump does not count. The labels at the bottom show the mouse buttons while the mouse aims.
 
 The keyboard can also use J, K, L and I. These are the defaults: every key and button except the one for the menu can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. A new key leaves the mouse button of the same action alone and the other way round. In menus the mouse clicks and the default keys always work. In the online lobby everybody sees what the others play with.
 
-The pause menu belongs to the player who opened it, nobody else at the screen can operate it. Its first entry switches to another device in the middle of a game. If a controller is missing, the keyboard and free controllers can step in for it.
+The pause menu and the settings below it belong to the player who opened it, nobody else at the screen can operate it. Its first entry switches to another device in the middle of a game. If a controller is missing, the keyboard and free controllers can step in for it.
 
 Everyone can enter a name in their player slot, on the title screen or in the online lobby. It is remembered in the browser and online everybody sees it. Typing needs a keyboard, also for players with a controller.
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. The settings have an FPS counter. The interface is available in English and German.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
 
 The catalog in the title menu lists every character, weapon, ability, item and enemy with its description and values, also per tier. Up and down scroll, left and right change the section, the mouse wheel works as well.
 
-The lab in the title menu is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
+The lab in the title menu is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best. A showcase at the left (`B`) presents characters, weapons, abilities and items with pictures: one click tries them (Page up and Page down go through them), ready-made scenes put fitting enemies there, a demo lets the computer play, and thumbs and notes can be copied as text.
 
 ## Playing online
 
@@ -62,7 +84,7 @@ npm run test:e2e     # real Chrome with simulated controllers and several online
 npm run build
 ```
 
-Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lag=150` (artificial ping for online games), `?lang=de`.
+Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lab=knight` (the lab with this character right away), `?lag=150` (artificial ping for online games), `?lang=de`.
 
 ## Structure
 
@@ -76,9 +98,13 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
 | `src/input.ts` | Controllers, keyboard and mouse |
 | `src/audio.ts` | Sounds and music, synthesized live |
-| `src/ui.ts` | Lobby, HUD, shop, menus |
-| `src/catalogue.ts` | The catalog. It takes everything from `content.ts` and tries out in a small simulation what is not written down there. |
-| `src/icons.ts` | What every thing looks like in the interface. Only the catalog uses it so far. |
+| `src/ui.ts`, `src/shop.ts` | Lobby, HUD, menus, and the shop |
+| `src/statinfo.ts` | Explains stats, weapons and abilities in concrete numbers, with the formulas of the game |
+| `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |
+| `src/values.ts`, `src/measure.ts` | The values of weapons and abilities for shop, showcase and catalog. What is not written down in `content.ts` is tried out in a small simulation. |
+| `src/showcase/` | The showcase of the lab |
+| `src/icons.ts` | What every thing looks like in the interface |
+| `src/sim/tally.ts` | Statistics per wave and run, written by the simulation and never read by it |
 
 ### How online games work
 

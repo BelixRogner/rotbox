@@ -55,6 +55,14 @@ test('the menu belongs to whoever opened it', async ({ page }) => {
   await expect(page.locator('#settings .whose')).toHaveText('Menu of Player 2');
   for (const b of [B, START]) await press(page, 0, b);
   await mode(page).toBe('settings');
+  await press(page, 1, DOWN); await press(page, 1, A);
+  await mode(page).toBe('graphics');
+  await expect(page.locator('#graphics .whose')).toHaveText('Menu of Player 2');
+  for (const b of [RIGHT, B, START]) await press(page, 0, b);
+  await mode(page).toBe('graphics');
+  await expect(page.locator('#graphicsList .cur')).toContainText('display');
+  await press(page, 1, B);
+  await mode(page).toBe('settings');
   await press(page, 1, B);
   await expect(cursor(page)).toHaveText('Settings');
   await press(page, 1, START);

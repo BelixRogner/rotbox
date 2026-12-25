@@ -55,7 +55,7 @@ test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page
   await mode(page).toBe('game');
 });
 
-test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aiming in the menu', async ({ page }) => {
+test('walk backwards: WASD moves, arrows aim, space and V attack; nobody aims for the player', async ({ page }) => {
   await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter', { delay: 60 });
@@ -69,26 +69,34 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aimi
   await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
   expect((await state(page)).players[0].face).toBeCloseTo(0);
   await page.keyboard.up('Space');
+  await page.keyboard.press('AltLeft', { delay: 60 });
+  expect((await state(page)).players[0].active).toBe(1);
+  // Shooting goes on while Alt is held, V still strikes as well
+  await page.keyboard.down('AltLeft'); await frames(page, 3);
+  await page.keyboard.down('Space'); await page.keyboard.up('AltLeft');
+  await expect.poll(async () => (await state(page)).players[0].active).toBe(0);
+  await page.keyboard.up('Space');
   await page.keyboard.press('KeyV', { delay: 60 });
   expect((await state(page)).players[0].active).toBe(1);
   await page.keyboard.up('KeyA'); await page.keyboard.up('ArrowRight');
 
   await page.keyboard.press('Escape', { delay: 60 });
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Aiming: manual' }).click();
-  await expect(page.getByRole('button', { name: 'Aiming: automatic' })).toBeVisible();
   await shot(page, 'menu');
   // Every quick tap of an arrow key counts in menus
   const current = () => page.locator('#settingsList .cur').getAttribute('data-i');
   const first = Number(await current());
   for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowDown', { delay: 40 }); await frames(page, 3); }
   expect(Number(await current())).toBe(first + 3);
+  // People aim themselves, also when an older version has remembered automatic aiming
+  await expect(page.locator('#settingsList')).not.toContainText('Aiming');
+  await page.evaluate(() => { localStorage.setItem('rotbox.autoaim', '1'); });
   await page.reload();
 
-  // Automatic aiming in the real game: turns to a zombie without any aiming key
   await startWithKeyboard(page);
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim, q = s.players[0]; s.god = true; s.map.solid.fill(0); q.face = 0; s.spawnZombie(4, q.x - 250, q.y, 0); });
-  await expect.poll(async () => Math.cos((await state(page)).players[0].face)).toBeLessThan(-0.9);
+  await frames(page, 60);
+  expect((await state(page)).players[0].face).toBe(0);
 });
 
 /** Nothing in the way, nobody dies */
@@ -146,15 +154,11 @@ test('arrow keys and mouse both aim, the last one used counts and is shown', asy
   await expect(labels(page).first()).toHaveText('Mouse L');
 });
 
-test('a mouse that lies around or gets a bump leaves automatic aiming alone', async ({ page }) => {
-  await page.evaluate(() => localStorage.setItem('rotbox.autoaim', '1'));
-  await page.reload();
-  await expect(page.locator('body')).toHaveClass(/loaded/);
+test('a mouse that lies around or gets a bump does not take over the aim', async ({ page }) => {
   await page.mouse.move(1700, 540);
   await startWithKeyboard(page);
   await clearMap(page);
-  // One zombie on the other side, of a kind that does not leap past the player, and no others that could distract
-  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim, q = s.players[0]; s.toSpawn = 0; q.face = 0; s.spawnZombie(0, q.x - 300, q.y, 0); });
+  await page.keyboard.press('KeyA', { delay: 100 }); // looks to the other side
   await expect.poll(async () => (await face(page)).x).toBeLessThan(-0.9);
   for (const x of [1712, 1700, 1709]) {
     await page.mouse.move(x, 540);
@@ -323,11 +327,11 @@ test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page })
   await expect.poll(async () => (await state(page)).wave).toBe(2);
 });
 
-test('shop with the keyboard: Enter means ready, Esc still opens the menu', async ({ page }) => {
+test('shop with the keyboard: Esc opens the menu, Enter picks there and is not ready afterwards', async ({ page }) => {
   await startWithKeyboard(page);
   await openShop(page, 100);
   await mode(page).toBe('shop');
-  await expect(page.locator('.row.go')).toHaveText('Enter Ready');
+  await expect(page.locator('.row.go')).toHaveText('Ready');
   await shot(page, 'shop1');
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('pause');
@@ -342,6 +346,9 @@ test('shop with the keyboard: Enter means ready, Esc still opens the menu', asyn
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('shop');
   await frames(page);
+  // Q goes to the ready button
+  await page.keyboard.press('KeyQ', { delay: 60 });
+  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).wave).toBe(2);
   await mode(page).toBe('game');
@@ -352,10 +359,35 @@ test('the FPS counter can be switched on in the menu and is remembered', async (
   await page.keyboard.press('Escape', { delay: 60 });
   await expect(page.locator('#debug')).toHaveText('');
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Graphics' }).click();
   await page.getByRole('button', { name: 'FPS counter: off' }).click();
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
   await page.reload();
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
+});
+
+test('graphics: limit, resolution and effects work at once and are remembered', async ({ page }) => {
+  const button = (name: string | RegExp) => page.locator('#graphicsList').getByRole('button', { name });
+  const width = () => page.evaluate(() => document.querySelector('canvas')!.width);
+  await startWithKeyboard(page);
+  const full = await width();
+  await page.keyboard.press('Escape', { delay: 60 });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Graphics' }).click();
+  await button('FPS counter: off').click();
+  for (let i = 0; i < 4; i++) await button(/^FPS limit/).click();
+  await expect(button(/^FPS limit/)).toContainText('30 FPS');
+  await expect.poll(async () => Number.parseInt(await page.locator('#debug').innerText())).toBeLessThanOrEqual(32);
+  await button(/^Resolution/).click();
+  await button(/^Effects/).click();
+  await expect(button(/^Effects/)).toContainText('low');
+  expect(Math.abs((await width()) - full * 0.75)).toBeLessThan(2);
+  await shot(page, 'graphics');
+  await page.keyboard.press('Escape', { delay: 60 });
+  await expect(page.locator('#settingsList .cur')).toHaveText('Graphics');
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await expect.poll(async () => Math.abs((await width()) - full * 0.75)).toBeLessThan(2);
 });
 
 test('defeat shows the result and allows a restart', async ({ page }) => {
@@ -478,7 +510,7 @@ test('a reload in the shop keeps the offers', async ({ page }) => {
   await mode(page).toBe('shop');
   await expect(page.locator('#shop .col')).toHaveCount(1);
   expect(await offers()).toBe(before);
-  await page.keyboard.press('Enter', { delay: 60 });
+  await page.getByText('Ready', { exact: true }).click();
   await expect.poll(async () => (await state(page)).wave).toBe(2);
 });
 

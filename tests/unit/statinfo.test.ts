@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { de } from '../../src/i18n/de';
+import { en } from '../../src/i18n/en';
+import { BASE_STATS, ITEMS, WEAPONS, weapon, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
+import { Sim } from '../../src/sim/sim';
+import { explain, statValue, statsWith, weaponPower } from '../../src/statinfo';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const say = (k: keyof Stats, value: number, wave = 1) => explain(en, k, { stats: { ...BASE_STATS, [k]: value }, abilities: [{ id: 'dash', tier: 1 }, { id: 'grenade', tier: 1 }] }, wave);
+
+describe('Explained stats', () => {
+  it('say what they do', () => {
+    expect(say('armor', 4)).toBe('Hits do 21% less damage to you.');
+    expect(say('armor', -3)).toBe('Hits do 20% more damage to you.');
+    expect(say('armor', 0)).toBe('Hits do 0% less damage to you.');
+    expect(say('ranged', 12)).toContain('12% more');
+    expect(say('melee', -20)).toContain('20% less');
+    expect(say('regen', 0.4)).toBe('You heal 24 health per minute.');
+    expect(say('cooldown', 100)).toBe('Abilities recharge 100% faster. Waiting time: Dash 1.3 s, Grenade 3.5 s.');
+    expect(say('cooldown', -80)).toContain('50% slower'); // there is a limit
+    expect(say('dodge', 80)).toContain('50%');
+    expect(statValue(en, 'crit', 5)).toBe('5%');
+    expect(statValue(de, 'crit', 5)).toBe('5 %');
+    expect(statValue(de, 'regen', 0.4)).toBe('0,4/s');
+  });
+
+  it('exist for every stat in every language, without holes', () => {
+    for (const t of [en, de]) for (const k of Object.keys(BASE_STATS) as (keyof Stats)[]) for (const v of [-20, 0, 3]) {
+      const text = explain(t, k, { stats: { ...BASE_STATS, maxHp: 90, [k]: k === 'maxHp' ? 50 : v }, abilities: [{ id: 'roll', tier: 2 }, { id: 'turret', tier: 3 }] }, 6);
+      expect(text, k).toMatch(/\.$/);
+      expect(text, k).not.toMatch(/undefined|NaN|Infinity|-\d/);
+    }
+  });
+
+  it('match what the simulation does', () => {
+    const s = new Sim(1, 1), p = s.players[0]!;
+    p.stats.armor = 4;
+    (s as any).hurtPlayer(p, 38, 0, 0);
+    expect(p.hp).toBeCloseTo(100 - 38 * (15 / 19), 5);
+    // As many bites as announced
+    p.stats.armor = 0;
+    s.wave = 2;
+    const bites = Number(/\d+/.exec(explain(en, 'maxHp', p, 1))![0]);
+    p.hp = 100;
+    let n = 0;
+    while (p.alive) { p.invuln = 0; (s as any).hurtPlayer(p, 8 * 1.05, 0, 0); n++; }
+    expect(n).toBe(bites);
+  });
+
+  it('an item changes the stats exactly like buying it', () => {
+    for (const id of Object.keys(ITEMS) as ItemId[]) {
+      const s = new Sim(1, 1), p = s.players[0]!, after = statsWith(p.stats, id);
+      s.giveItem(p, id);
+      expect(p.stats, id).toEqual(after);
+    }
+  });
+
+  it('the damage of a weapon is the one a zombie takes', () => {
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => WEAPONS[id].kind !== 'shield')) {
+      const s = new Sim(1, 1), p = s.players[0]!;
+      s.map.solid.fill(0);
+      s.barrels = [];
+      Object.assign(p.stats, { crit: 0, damage: 13, ranged: 24, melee: -20 });
+      p.weapons[0] = { id, tier: 2 };
+      s.fillWeapons(p);
+      s.zn = 0;
+      s.spawnZombie(4, p.x + 45, p.y, 0);
+      s.zhp[0] = s.zmax[0] = 1e6;
+      p.face = 0;
+      p.buttons = 0;
+      let first = 0;
+      s.events = [];
+      // A bow is drawn all the way first and shoots on release
+      const drawTicks = (weapon(id).draw ?? 0) * 60;
+      for (let i = 0; i < 100 && !first; i++) { s.step([{ mx: 0, my: 0, buttons: drawTicks && i > drawTicks + 1 ? 0 : 1 }]); first = (s.events.find((e) => e.t === 'hit') as any)?.dmg ?? 0; }
+      const { hit } = weaponPower(id, 2, p.stats);
+      // Explosions lose strength with the distance
+      if (weapon(id).blast) { expect(first).toBeGreaterThan(hit * 0.5); expect(first).toBeLessThanOrEqual(hit); } else expect(first, id).toBeCloseTo(hit, 1);
+    }
+  });
+});

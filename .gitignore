@@ -7,3 +7,5 @@ playwright-report/
 dist-bench/
 __pycache__/
 .venv-icons/
+dist-characters/
+.vite-shot/

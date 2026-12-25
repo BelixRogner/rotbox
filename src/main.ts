@@ -4,33 +4,38 @@ import { Sound } from './audio';
 import { Catalogue } from './catalogue';
 import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type LayoutId } from './controls';
 import { applyStatic, nextLang, t } from './i18n';
+import { EFFECTS, FPS_LIMITS, FrameLimiter, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
 import { Inputs, Pad, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
+import { names } from './markup';
+import { BROWSE_KEYS, SHOWCASE_KEY, Showcase } from './showcase/showcase';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, cleanName, normalizeCode, readSettings, type MatchSettings, type Profile, type Seat } from './net/protocol';
 import { Renderer } from './render/renderer';
-import { AutoAim } from './sim/autoaim';
 import { Bots, botInput, botShop } from './sim/bot';
 import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
 import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
-import { Ui, type LocalPlayer, type Screen, type ShopActions } from './ui';
+import type { ShopActions } from './shop';
+import { Ui, type LocalPlayer, type Screen } from './ui';
 
 declare const __BUILD__: string;
 
 const query = new URLSearchParams(location.search);
 const stress = Math.min(2500, Number(query.get('stress')) || 0);
 const autoplay = query.has('bot');
+/** ?lab=knight opens the lab with this character right away */
+const tryOut = query.get('lab');
 /** Test runs are experiments on the side: they neither save nor touch the saved run */
-const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k));
+const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k)) || !!tryOut;
 /** Milliseconds between two saves of a local run */
 const SAVE_EVERY = 2000;
 /** Computer players buy this many milliseconds after the shop has opened */
 const BOT_SHOP_MS = 1500;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 /** The menu of a running game and what lies below it. The settings can also be opened from the title screen. */
-const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'controls']);
+const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'controls']);
 const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
   get: (k: string) => localStorage.getItem(`rotbox.${k}`),
@@ -44,10 +49,13 @@ async function boot(): Promise<void> {
   const ui = new Ui(), sound = new Sound(), inputs = new Inputs(layouts);
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
+  let graphics = readGraphics(store.get('graphics'));
+  renderer.setGraphics(graphics);
   ui.sound = (k) => sound.ui(k);
   const catalogue = new Catalogue(document.getElementById('catalogue')!, closeCatalogue);
   catalogue.sound = ui.sound;
-  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'), (pid) => ui.name(pid, true));
+  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'));
+  const showcase = new Showcase(renderer, () => sound.ui('ok'), (message) => ui.toast(message));
 
   let mode: Screen = 'title';
   /** Devices taking part at this screen, in player order */
@@ -69,14 +77,14 @@ async function boot(): Promise<void> {
   let invited = normalizeCode(location.hash.slice(1));
   let letters = '', cursor = 0;
   let debug = stress > 0, simMs = 0, drawMs = 0, fps = 60;
-  let autoAim = store.get('autoaim') === '1', showFps = store.get('fps') === '1', frames = 0, framesSince = last;
+  let showFps = store.get('fps') === '1', frames = 0, framesSince = last;
+  const limiter = new FrameLimiter();
   /** Keys on display in the settings, and the action that waits for a new one */
   let editing: LayoutId = 'keyboard', asking: Action | null = null;
   /** Whose menu is open: the seat at this screen, and the device that opened it. null: opened by nobody on purpose, the first one to press something gets it. */
   let menuOf: { seat: number; by: Device } | null = null;
   /** The name that travels along while a player tries out devices, and what the current one was called before */
   let lent: { seat: number; name: string; device: Device; before: string } | null = null;
-  const aimers = new Map<Device, AutoAim>();
   const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
 
   const setMode = (m: Screen) => {
@@ -107,7 +115,7 @@ async function boot(): Promise<void> {
     if (net && own) net.send({ t: 'profile', pid: own.pid, profile: profile(d) });
   }
   ui.deviceName = deviceName;
-  ui.playerName = (pid) => (net ? net.profiles[pid]?.name ?? '' : joined[pid] ? deviceName(joined[pid]) : '');
+  names.of = (pid) => (net ? net.profiles[pid]?.name ?? '' : joined[pid] ? deviceName(joined[pid]) : '');
 
   // ── Characters ───────────────────────────────────────────────────
 
@@ -174,9 +182,9 @@ async function boot(): Promise<void> {
     setMode('game');
     saveRun();
   }
-  function startLab(): void {
+  function startLab(characters = choices()): void {
     demo = false;
-    newSim(joined.length, openLab, { characters: choices() });
+    newSim(joined.length, openLab, { characters });
     sound.ui('start');
     setMode('game');
   }
@@ -206,7 +214,7 @@ async function boot(): Promise<void> {
         sound.ui('start');
         if (!PAUSED.has(mode)) setMode('game');
       },
-      notice: (kind, pid) => ui.toast(t.online[kind](ui.playerName(pid) || t.hud.player(pid + 1))),
+      notice: (kind, pid) => ui.toast(t.online[kind](names.of(pid) || t.hud.player(pid + 1))),
       status: (s) => ui.status(s === 'reconnecting' ? t.online.reconnecting : null),
       end: (error) => {
         ui.toast(t.online.errors[error], true);
@@ -361,10 +369,6 @@ async function boot(): Promise<void> {
   const takeable = (s: Seat) => s === 'empty' || s === 'bot';
   const lobbyBots = () => net!.seats.filter((s) => s === 'bot').length;
   const lobbyRoom = () => net!.seats.filter(takeable).length;
-  function toggleAim(): void {
-    autoAim = !autoAim;
-    store.set('autoaim', autoAim ? '1' : '0');
-  }
   function toggleFps(): void {
     showFps = !showFps;
     debugEl.textContent = '';
@@ -401,6 +405,16 @@ async function boot(): Promise<void> {
     setMode('title');
     ui.menuIndex = entries().indexOf(openCatalogue);
   }
+  const openGraphics: Entry = ['', () => setMode('graphics')];
+  function closeGraphics(): void {
+    setMode('settings');
+    ui.menuIndex = entries().indexOf(openGraphics);
+  }
+  function changeGraphics(change: Partial<GraphicsSettings>): void {
+    graphics = { ...graphics, ...change };
+    store.set('graphics', JSON.stringify(graphics));
+    renderer.setGraphics(graphics);
+  }
   function openControls(): void {
     const d = joined[Math.max(0, menuSeat())];
     if (d) editing = d.kind;
@@ -430,7 +444,7 @@ async function boot(): Promise<void> {
     asking = action;
   }
   /** What Escape or the back button does */
-  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), setup: () => setMode('title'), settings: closeSettings, controls: closeControls };
+  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), setup: () => setMode('title'), settings: closeSettings, graphics: closeGraphics, controls: closeControls };
 
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
@@ -438,13 +452,14 @@ async function boot(): Promise<void> {
     openCatalogue[0] = t.catalogue.title;
     openKeys[0] = t.settings.keys;
     resume[0] = t.menu.resume;
+    openGraphics[0] = t.graphics.title;
     switch (mode) {
       case 'title': return [
         [t.title.playLocal, () => setMode('setup')],
         [t.title.createOnline, () => goOnline(null)],
         [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
-        [t.title.lab, startLab],
+        [t.title.lab, () => startLab()],
         openCatalogue,
         openSettings,
       ];
@@ -469,14 +484,23 @@ async function boot(): Promise<void> {
         // During a game everybody finds their own at the top of the menu
         ...(demo ? locals().map(({ pid }, i) => deviceEntry(i, t.settings.plays(ui.name(pid)))) : []),
         openKeys,
-        [`${t.menu.aim}: ${autoAim ? t.menu.aimAuto : t.menu.aimManual}`, toggleAim],
+        openGraphics,
         [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
-        [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
-        [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
-        [t.menu.fullscreen, fullscreen],
         language,
         [t.settings.back, closeSettings],
       ];
+      case 'graphics': {
+        const option = (label: string, change: (step: number) => void): Entry => [label, () => change(1), change];
+        return [
+          option(`${t.graphics.limit}: ◀ ${graphics.fps ? `${graphics.fps} FPS` : t.graphics.display} ▶`, (step) => changeGraphics({ fps: next(FPS_LIMITS, graphics.fps, step) })),
+          option(`${t.graphics.resolution}: ◀ ${graphics.resolution} % (${renderer.pixels}) ▶`, (step) => changeGraphics({ resolution: next(RESOLUTIONS, graphics.resolution, step) })),
+          option(`${t.graphics.effects}: ◀ ${t.graphics.levels[graphics.effects]} ▶`, (step) => changeGraphics({ effects: next(EFFECTS, graphics.effects, step) })),
+          [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
+          [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
+          [t.menu.fullscreen, fullscreen],
+          [t.settings.back, closeGraphics],
+        ];
+      }
       case 'controls': {
         const change = (step: number) => { editing = LAYOUT_IDS[(LAYOUT_IDS.indexOf(editing) + step + LAYOUT_IDS.length) % LAYOUT_IDS.length]!; };
         return [
@@ -514,11 +538,14 @@ async function boot(): Promise<void> {
     if (document.fullscreenElement) void document.exitFullscreen();
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
+  /** Whatever somebody holds down right now must not press anything in the menu that opens */
+  function releaseKeys(): void {
+    for (const d of inputs.devices) d.menu(performance.now());
+  }
   /** by: null if nobody opened it on purpose */
   function pause(by: Device | null): void {
     if (mode !== 'game' && mode !== 'shop') return;
-    // Whatever somebody holds down right now must not press an entry of the menu
-    for (const d of inputs.devices) d.menu(performance.now());
+    releaseKeys();
     openMenu(by);
   }
   function openMenu(by: Device | null): void {
@@ -573,10 +600,10 @@ async function boot(): Promise<void> {
     } else if (mode === 'shop') {
       for (const [d, m] of read) if (m.start && !m.enter && seatFor(d) >= 0) { pause(d); return; }
       for (const { pid, device } of net?.pause ? [] : locals())
-        if (sim.phase === 'shop' && sim.players[pid]) ui.shopInput(sim, pid, read.get(device)!, act);
+        if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, read.get(device)!, act);
       if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
       if (!net && now - shopSince > BOT_SHOP_MS) bots.shop(sim);
-      ui.shop(sim, locals(), net?.shopLeft ?? 0);
+      ui.shop.draw(sim, locals(), net?.shopLeft ?? 0);
       return;
     }
 
@@ -620,6 +647,7 @@ async function boot(): Promise<void> {
       }
       case 'pause': ui.pause(labels); break;
       case 'settings': ui.settings(labels, inputs.devices.filter((d) => isPad(d) && d.connected).length); break;
+      case 'graphics': ui.graphics(labels); break;
       case 'controls': ui.controls(editing, layouts, asking, labels[0]!, labels.slice(-2)); break;
       case 'over': ui.over(sim, record, labels); break;
     }
@@ -629,8 +657,8 @@ async function boot(): Promise<void> {
   function followPhase(): void {
     if (demo || (mode !== 'game' && mode !== 'shop')) return;
     if (sim.phase === 'shop') {
-      if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.openShop(locals()); }
-      if (mode !== 'shop') setMode('shop');
+      if (shopWave !== sim.wave) { shopWave = sim.wave; shopSince = performance.now(); ui.shop.open(sim, locals()); }
+      if (mode !== 'shop') { releaseKeys(); setMode('shop'); }
     } else if (sim.phase === 'over') {
       // With computer players helping it would not be the same record
       record = sim.wave > best && !stress && !isLabRun() && !sim.players.some((p) => p.cpu);
@@ -687,8 +715,12 @@ async function boot(): Promise<void> {
     if (code === 'F3') { debug = !debug; debugEl.textContent = ''; }
     if (code === 'KeyM') sound.toggle();
     if (code === 'KeyF') fullscreen();
+    if (mode !== 'game') return;
+    if (code === SHOWCASE_KEY) showcase.toggle();
+    if (code === BROWSE_KEYS[0]) showcase.browse(-1);
+    if (code === BROWSE_KEYS[1]) showcase.browse(1);
   };
-  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'controlsList', 'overList'])
+  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
@@ -723,7 +755,12 @@ async function boot(): Promise<void> {
       if (e.key === 'Escape' || e.key === 'Enter') input.blur();
     });
   }
-  document.getElementById('shopCols')!.addEventListener('click', (e) => { if (!net?.pause) ui.shopClick(sim, e.target as HTMLElement, act); });
+  document.getElementById('shopCols')!.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    target.closest('button')?.blur();
+    if (!net?.pause) ui.shop.click(sim, target, act);
+  });
+  document.getElementById('shopCols')!.addEventListener('mousemove', (e) => { if (!net?.pause) ui.shop.hover(sim, e); });
   codeInput.addEventListener('input', () => { letters = codeInput.value = normalizeCode(codeInput.value); cursor = Math.min(letters.length, CODE_LENGTH - 1); });
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCode(); else if (e.key === 'Escape') { codeInput.blur(); setMode('title'); } });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);
@@ -732,19 +769,18 @@ async function boot(): Promise<void> {
 
   // ── Main loop ────────────────────────────────────────────────────
 
-  function readDevice(pid: number, device: Device): PlayerInput {
-    const input = device.consume();
-    if (!autoAim) return input;
-    let aimer = aimers.get(device);
-    if (!aimer) aimers.set(device, (aimer = new AutoAim()));
-    return aimer.apply(sim, pid, input, device.aiming);
-  }
   function readLocal(): PlayerInput[] {
-    return locals().map(({ pid, device }, i) => (mode !== 'game' || net?.pause ? NEUTRAL : autoplay && i === 0 ? botInput(sim, pid) : readDevice(pid, device)));
+    return locals().map(({ pid, device }, i) => {
+      if (mode !== 'game' || net?.pause) return NEUTRAL;
+      if (autoplay && i === 0) return botInput(sim, pid);
+      // The demo of the lab plays for the first player
+      return i === 0 ? showcase.drive(sim, device.consume()) : device.consume();
+    });
   }
 
   function frame(now: number): void {
     requestAnimationFrame(frame);
+    if (!limiter.ready(now, graphics.fps)) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     inputs.keyboard.origin = playing() ? renderer.onScreen(locals()[mouseSeat()]?.pid ?? -1) : null;
@@ -781,6 +817,7 @@ async function boot(): Promise<void> {
     drawMs += (performance.now() - t1 - drawMs) * 0.05;
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);
+    showcase.update(playing() && mode === 'game' ? sim : null, locals(), now);
     sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && !held() && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
     sound.music();
     if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }
@@ -796,6 +833,7 @@ async function boot(): Promise<void> {
 
   // With an invite in the address the player came to join, the saved run waits
   if (throwaway || invited.length === CODE_LENGTH || !restoreRun()) title();
+  if (tryOut) { joined = [inputs.keyboard]; startLab([toCharacter(tryOut)]); }
   if (stress || autoplay) { joined = [inputs.devices[0]!]; if (invited) goOnline(invited); else startLocal(); }
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {

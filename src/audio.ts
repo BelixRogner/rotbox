@@ -1,6 +1,8 @@
 /** All sounds are synthesized live with Web Audio, there are no sound files. */
 import type { GameEvent } from './sim/sim';
 import { weapon, type Feed } from './sim/content';
+import { ABILITY_SOUNDS, BROKEN_SOUNDS, SHOT_SOUNDS } from './render/looks';
+import { blockSound } from './render/looks/knight';
 
 interface FeedSounds { reload: () => void; insert?: () => void; reloaded: () => void }
 
@@ -41,7 +43,7 @@ export class Sound {
     if (this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
   }
 
-  private burst(len: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q = 1, at = 0): void {
+  burst(len: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q = 1, at = 0): void {
     const c = this.ctx!, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noise;
     f.type = type; f.Q.value = q;
@@ -51,7 +53,7 @@ export class Sound {
     s.start(t, Math.random() * 0.8, len + 0.02);
   }
 
-  private tone(type: OscillatorType, f0: number, f1: number, len: number, vol: number, at = 0): void {
+  tone(type: OscillatorType, f0: number, f1: number, len: number, vol: number, at = 0): void {
     const c = this.ctx!, t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
     o.type = type;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
@@ -61,7 +63,7 @@ export class Sound {
   }
 
   /** Limits identical sounds, otherwise 200 hits turn to mush. */
-  private gate(key: string, ms: number): boolean {
+  gate(key: string, ms: number): boolean {
     const now = performance.now();
     if (now - (this.last[key] ?? -1e9) < ms) return false;
     this.last[key] = now;
@@ -81,8 +83,9 @@ export class Sound {
     for (const e of events) {
       switch (e.t) {
         case 'shot': {
-          if (!this.gate(`shot${e.player}`, 28)) break;
+          if (!this.gate(`shot${e.player}${e.weapon}`, 28)) break;
           const w = weapon(e.weapon);
+          if (SHOT_SOUNDS[e.weapon]) { SHOT_SOUNDS[e.weapon]!(this); break; }
           if (w.flame) { if (this.gate('flame', 70)) this.burst(0.18, 0.16, 'bandpass', 700, 300, 0.7); break; }
           const k = Math.min(1, (w.damage * (w.pellets ?? 1)) / 60), v = Math.random() * 0.15 + 0.92;
           this.burst(0.07 + k * 0.22, 0.24 + k * 0.32, 'lowpass', 5200 * v, 420 - k * 250);
@@ -105,17 +108,37 @@ export class Sound {
         case 'reload': case 'insert': case 'reloaded':
           if (this.gate(`${e.t}${e.player}`, e.t === 'reload' ? 250 : 60)) this.feeds[weapon(e.weapon).feed!][e.t]?.();
           break;
+        case 'appear': this.burst(0.24, 0.2, 'bandpass', 380, 2200, 1.1); this.tone('triangle', 260, 520, 0.12, 0.16, 0.05); break;
+        // A thin, quick swish past the ear
+        case 'dodge': if (this.gate(`dodge${e.player}`, 90)) this.burst(0.11, 0.24, 'highpass', 1600, 5200, 0.8); break;
+        case 'saved': [330, 494, 659, 988].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.5, 0.24, i * 0.07)); this.burst(0.6, 0.18, 'highpass', 900, 6000); break;
+        // The bow creaks tight: a short high tick
+        case 'drawn': this.tone('triangle', 1250, 1900, 0.07, 0.16); this.tone('sine', 2500, 2500, 0.09, 0.07, 0.04); break;
         case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
+        case 'block': if (this.gate(`block${e.player}${e.how}`, 90)) blockSound(this, e.how); break;
         case 'ability':
+          if (ABILITY_SOUNDS[e.id]) { ABILITY_SOUNDS[e.id]!(this, e.strength); break; }
           switch (e.id) {
             case 'shockwave': this.tone('sine', 220, 28, 0.6, 0.7); this.burst(0.5, 0.35, 'lowpass', 1600, 60); break;
             case 'rage': this.tone('sawtooth', 90, 380, 0.4, 0.22); break;
+            // Heavy steps building up, and the rush of air
+            case 'ram': this.tone('sawtooth', 70, 150, 0.35, 0.28); this.burst(0.42, 0.42, 'lowpass', 300, 1100, 1.5); for (let i = 0; i < 3; i++) this.tone('sine', 110, 40, 0.09, 0.36, i * 0.13); break;
+            // Sucked away here, popping out there
+            case 'blink': this.tone('sine', 240, 1900, 0.13, 0.24); this.tone('square', 1700, 300, 0.16, 0.07, 0.1); this.burst(0.12, 0.2, 'bandpass', 4000, 900, 2, 0.1); break;
+            case 'vanish': this.burst(0.45, 0.3, 'lowpass', 2600, 180); this.tone('sine', 520, 110, 0.35, 0.18); break;
+            case 'knives': for (let i = 0; i < 4; i++) { this.burst(0.06, 0.2, 'bandpass', 2400 + i * 500, 5200, 2.5, i * 0.028); this.tone('triangle', 2600 + i * 260, 2100, 0.05, 0.05, i * 0.028); } break;
             // A swish of cloth, then the body hits the ground
             case 'roll': this.burst(0.2, 0.22, 'bandpass', 500, 1400, 0.9); this.burst(0.14, 0.34, 'lowpass', 700, 90, 1, 0.24); this.tone('sine', 130, 45, 0.14, 0.34, 0.24); break;
             case 'dash': break; // has its own event
             default: this.tone('triangle', 300, 420, 0.1, 0.2);
           }
           break;
+        // Hammer on stone
+        case 'mend': if (this.gate('mend', 60)) { this.tone('square', 1250, 900, 0.05, 0.12); this.tone('triangle', 2300, 2100, 0.14, 0.09); this.burst(0.06, 0.28, 'bandpass', 2000, 700, 2); } break;
+        // Steel through cloth and a high ring
+        case 'stab': if (this.gate('stab', 70)) { this.burst(0.09, 0.34, 'highpass', 2600, 7000, 1.5); this.tone('square', 2350, 2200, 0.12, 0.09, 0.02); this.tone('sine', 190, 45, 0.14, 0.5, 0.03); } break;
+        case 'broken': if (BROKEN_SOUNDS[e.kind]) { if (this.gate(`broken${e.kind}`, 60)) BROKEN_SOUNDS[e.kind]!(this); break; } if (this.gate('broken', 60)) { this.burst(0.3, 0.4, 'lowpass', 1200, 120); this.tone('triangle', 160, 50, 0.2, 0.2); } break;
+        case 'ignite': if (this.gate('ignite', 60)) { this.burst(e.big ? 0.6 : 0.35, e.big ? 0.45 : 0.3, 'lowpass', 500, 2600, 0.8); this.burst(0.5, 0.2, 'bandpass', 1400, 400, 0.6, 0.05); if (e.big) this.burst(0.08, 0.3, 'highpass', 3500, 5000, 1); } break;
         case 'windup': if (this.gate('wind', 200)) this.tone('sawtooth', 60, 125, 0.55, 0.26); break;
         case 'wave': this.tone('sawtooth', 55, 58, 1.3, e.boss ? 0.42 : 0.24); this.tone('sawtooth', 82, 87, 1.3, e.boss ? 0.36 : 0.18); break;
         case 'fury': this.tone('sawtooth', 70, 140, 1.1, 0.3); break;

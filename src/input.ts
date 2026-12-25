@@ -1,4 +1,4 @@
-import { ARROWS, DEFAULTS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
+import { ARROWS, DEFAULTS, PAGE_KEYS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
 import type { DeviceKind } from './net/protocol';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
@@ -11,12 +11,14 @@ export interface MenuInput {
   confirm: boolean; alt: boolean; back: boolean; extra: boolean; start: boolean;
   /** Enter on a keyboard. Also counts as start, screens that need it for something else check it first. */
   enter: boolean;
+  /** Turns the pages of the shop */
+  page: boolean;
   /** Asks for a seat on the title screen and in the lobby */
   join: boolean;
 }
 
 /** Only for menus, above the buttons of the simulation. SEAT is the press that joins: Space or A, whatever the keys have been changed to. */
-const START = 32, ENTER = 64, SEAT = 128;
+const START = 32, ENTER = 64, SEAT = 128, PAGE = 256;
 
 export abstract class Device {
   abstract readonly id: string;
@@ -25,6 +27,8 @@ export abstract class Device {
   abstract readonly labels: Labels;
   /** Labels of the same four actions in menus */
   get menuLabels(): Labels { return this.labels; }
+  /** Name of the key that turns the pages of the shop */
+  abstract get pageLabel(): string;
   /** Name of the enter key, null on controllers */
   readonly enterLabel: string | null = null;
   protected mx = 0;
@@ -47,8 +51,6 @@ export abstract class Device {
     this.latch |= this.buttons;
   }
 
-  /** The player aims by hand right now */
-  get aiming(): boolean { return this.ax !== 0 || this.ay !== 0; }
   /** Direction in menus. The right stick moves through them, too. */
   protected get menuMove(): readonly [number, number] { return Math.hypot(this.mx, this.my) < 0.5 ? [this.ax, this.ay] : [this.mx, this.my]; }
   /** Buttons that count in menus */
@@ -75,7 +77,7 @@ export abstract class Device {
     this.dirPrev = dir;
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
-      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), join: !!(hit & SEAT),
+      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), page: !!(hit & PAGE), join: !!(hit & SEAT),
     };
   }
 
@@ -150,6 +152,7 @@ export class Keyboard extends Device {
   /** Mouse buttons while the mouse aims, otherwise keys */
   get labels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.layout[a]!.find((k) => isMouse(k) === this.mouseAims) ?? this.layout[a]![0]!)) as unknown as Labels; }
   override get menuLabels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.inMenu(a)[0]!)) as unknown as Labels; }
+  get pageLabel(): string { return keyLabel(PAGE_KEYS.keyboard); }
   get name(): string { return t.devices.keyboard; }
   protected override get menuMove(): readonly [number, number] { return this.move; }
   protected override get menuButtons(): number { return this.menuBits; }
@@ -185,7 +188,7 @@ export class Keyboard extends Device {
 
     const goes = (a: keyof typeof ARROWS) => (this.inMenu(a).some(on) || on(ARROWS[a]) ? 1 : 0);
     this.move = [goes('right') - goes('left'), goes('down') - goes('up')];
-    this.buttons = this.menuBits = (on('Escape') ? START : 0) | (on('Enter') ? START | ENTER : 0);
+    this.buttons = this.menuBits = (on('Escape') ? START : 0) | (on('Enter') ? START | ENTER : 0) | (on(PAGE_KEYS.keyboard) ? PAGE : 0);
     for (const [a, bit] of BUTTONS) {
       if (l[a]!.some(on)) this.buttons |= bit;
       if (this.inMenu(a).some(on)) this.menuBits |= bit;
@@ -232,6 +235,7 @@ export class Pad extends Device {
   get name(): string { return t.devices.padNumber(this.index + 1); }
   get labels(): Labels { return BUTTONS.map(([a]) => this.label(this.layouts.pad[a]![0]!)) as unknown as Labels; }
   override get menuLabels(): Labels { return BUTTONS.map(([a]) => this.label(DEFAULTS.pad[a]![0]!)) as unknown as Labels; }
+  get pageLabel(): string { return this.label(PAGE_KEYS.pad); }
   protected override get menuButtons(): number { return this.menuBits; }
   private menuBits = 0;
   private label(key: string): string { return this.symbols[key] ?? key; }
@@ -263,7 +267,7 @@ export class Pad extends Device {
     (std ? PAD_ORDER : PAD_ORDER_RAW).forEach((k, i) => { if (k && on(i)) this.down.add(k); });
     if (raw && p.axes[2]! > 0.2) this.down.add('LT');
     if (raw && p.axes[5]! > 0.2) this.down.add('RT');
-    this.buttons = this.menuBits = this.down.has('Start') ? START : 0;
+    this.buttons = this.menuBits = (this.down.has('Start') ? START : 0) | (this.down.has(PAGE_KEYS.pad) ? PAGE : 0);
     for (const [a, bit] of BUTTONS) {
       if (this.layouts.pad[a]!.some((k) => this.down.has(k))) this.buttons |= bit;
       if (DEFAULTS.pad[a]!.some((k) => this.down.has(k))) this.menuBits |= bit;
@@ -312,7 +316,9 @@ export class Inputs {
         return;
       }
       // Typing a game code must not move anybody
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      if (e.ctrlKey || e.metaKey || e.target instanceof HTMLInputElement) return;
+      // Left Alt attacks, so the other keys of the game work while it is held. Everything else with Alt is a shortcut.
+      if (e.altKey && !this.inUse(e.code)) return;
       if (this.inUse(e.code)) e.preventDefault();
       if (e.repeat) return;
       held.add(e.code);
@@ -320,7 +326,10 @@ export class Inputs {
       this.keyboard.pressed(e.code);
       this.onKey(e.code);
     });
-    addEventListener('keyup', (e) => held.delete(e.code));
+    addEventListener('keyup', (e) => {
+      held.delete(e.code);
+      if (e.code === 'AltLeft' && this.inUse(e.code)) e.preventDefault(); // or the browser opens its menu
+    });
     addEventListener('blur', () => held.clear());
     // Clicks on menus and on the panel of the lab are not shots, and moving there is not aiming
     const track = (e: MouseEvent): boolean => {
@@ -359,7 +368,7 @@ export class Inputs {
 
   /** The browser must not react to these keys, e.g. by scrolling */
   private inUse(code: string): boolean {
-    return ['Escape', 'Enter', 'F3', ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
+    return ['Escape', 'Enter', 'F3', PAGE_KEYS.keyboard, ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
   }
 
   // ── Changing keys ────────────────────────────────────────────────

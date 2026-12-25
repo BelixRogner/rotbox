@@ -36,8 +36,19 @@ RAMP = {
     'blue':   ('#8fcbff', '#4a90e2', '#2d579f'),
     'glass':  ('#effdff', '#a3deee', '#5597c4'),
     'pink':   ('#ffc6bd', '#f08a8c', '#b4506f'),
-    'violet': ('#d2a8f8', '#8f5fcb', '#533283'),  # magic, spirits, the undead
+    'violet': ('#d2a8f8', '#8f5fcb', '#533283'),  # magic, robes, the undead
+    'soul':   ('#d8ffe8', '#4fee9c', '#178a72'),  # soul fire and souls, as in the game. Cold: never next to poison, that is 'green'
     'zombie': ('#bfd494', '#86a35f', '#4c6848'),  # their skin
+    # Skin, hair and cloth of the cast
+    'pale':    ('#ffffff', '#dcd6ea', '#9c8fba'),
+    'ruddy':   ('#ffc4a4', '#ee9577', '#b85a55'),
+    'tan':     ('#f7c58d', '#d99a63', '#a0603f'),
+    'umber':   ('#cf8a5a', '#a4623e', '#6c3a30'),
+    'ginger':  ('#ffb066', '#de6b2c', '#9a3c2a'),
+    'leather': ('#b98a5c', '#80583a', '#4e3230'),
+    'plum':    ('#d583b6', '#934681', '#5c2b57'),
+    'soot':    ('#8d7b9e', '#51435f', '#32283f'),
+    'night':   ('#8493cc', '#4b588e', '#2d3460'),
 }
 HI, BASE, LO = 0, 1, 2
 
@@ -123,6 +134,27 @@ def blob(pts, t=.5):
     return ''.join(out) + 'Z'
 
 
+def polar(r, a):
+    """Point at distance r in direction a (degrees, clockwise from the right)"""
+    return round(r * math.cos(math.radians(a)), 2), round(r * math.sin(math.radians(a)), 2)
+
+
+def star(n, out, inner, turn=0, r=1.5, x=0, y=0):
+    """Star or burst with n points around (x, y), r: corner radius. out and inner may be lists that repeat: uneven points."""
+    out, inner = (v if isinstance(v, (list, tuple)) else [v] for v in (out, inner))
+    pts = []
+    for i in range(n):
+        for d, a in ((out[i % len(out)], i), (inner[i % len(inner)], i + .5)):
+            px, py = polar(d, turn + 360 * a / n)
+            pts.append((x + px, y + py, r))
+    return poly(pts)
+
+
+FLAME = 'M0,16C-22,16 -31,1 -25,-15C-21,-25 -14,-29 -15,-42C-5,-38 -1,-32 0,-25C7,-33 8,-45 2,-58C20,-48 30,-25 28,-5C26,9 16,16 0,16Z'
+FIRE = ('red', 'orange', 'gold', 'gold+')
+SOULFIRE = ('soul-', 'soul', 'soul+', 'bone+')
+
+
 # --- Path plumbing --------------------------------------------------------------------------------------
 def to_path(d, m):
     p = pathops.Path()
@@ -171,7 +203,7 @@ def num(v):
 
 
 def data(p, tiny=.35):
-    """Relative path data with one decimal; drops slivers left over from clipping."""
+    """Relative path data with one decimal; drops slivers left over from clipping (tiny=0: keeps everything, for lines)."""
     out, cx, cy = [], 0., 0.
 
     def pts(ps):
@@ -187,8 +219,15 @@ def data(p, tiny=.35):
     for c in p.contours:
         x0, y0, x1, y1 = c.bounds
         segs = list(c.segments)
+        if segs[0][0] == 'qCurveTo' and segs[0][1][-1] is None:  # only off-curve points, comes from circles: begin between two of them
+            off = segs[0][1][:-1]
+            on = (off[-1][0] + off[0][0]) / 2, (off[-1][1] + off[0][1]) / 2
+            segs = [('moveTo', (on,)), ('qCurveTo', (*off, on)), *segs[1:]]
         closed = any(s[0] == 'closePath' for s in segs)
-        if closed and (abs(c.area) < 1.2 or min(x1 - x0, y1 - y0) < tiny):
+        if tiny and closed and (abs(c.area) < 1.2 or min(x1 - x0, y1 - y0) < tiny):
+            continue
+        if not closed and max(x1 - x0, y1 - y0) < .05:  # a line without length is a dot, thanks to the round ends
+            out.append(f'M{num(x0)} {num(y0)}h0')
             continue
         start = None
         for kind, ps in segs:
@@ -211,6 +250,26 @@ def data(p, tiny=.35):
                 out.append('z')
                 cx, cy = start
     return ''.join(out)
+
+
+# --- Motifs that several modules use ---------------------------------------------------------------------
+def flame(k, x, y, rot=0, s=1., core=True, c=FIRE):
+    """Fire with two tongues, burning upwards from (x, y). c: four colours from outside to inside, FIRE or SOULFIRE"""
+    with k.at(x, y, rot, s):
+        k.part(FLAME, c[0])
+        with k.at(1, 3, 0, .72):
+            k.on(FLAME, c[1])
+        with k.at(1, 6, 0, .44):
+            k.on(FLAME, c[2])
+        if core:
+            k.on(ell(1, 6, 6, 5), c[3])
+
+
+def cartridge(k, x, y, w, h, tip='orange', neck=0, case=.62, line=LINE):
+    """Standing cartridge, x/y: middle of the bottom. case: share of the height that is brass"""
+    a, b, t = w / 2 - neck, y - h * (case - .07), y - h
+    k.part(f'M{x - a},{b}C{x - a},{(b + 2 * t) / 3} {x - w * .1},{t} {x},{t}C{x + w * .1},{t} {x + a},{(b + 2 * t) / 3} {x + a},{b}Z', tip, lo=w * .2, line=line)
+    k.part(box(x - w / 2, y - h * case, w, h * case, 4), 'gold', lo=w * .25, hi=w * .14, line=line)
 
 
 # --- Register ---------------------------------------------------------------------------------------------
@@ -304,7 +363,7 @@ class Icon:
                 if o['clip']:
                     out.append(self.path(both(pathops.simplify(stroked(p, o['w']), fix_winding=True), clip), c))
                 else:
-                    out.append(f'<path d="{data(p)}" fill="none" stroke="{c}" stroke-width="{num(o["w"])}"/>')
+                    out.append(f'<path d="{data(p, 0)}" fill="none" stroke="{c}" stroke-width="{num(o["w"])}"/>')
         body = ''.join(x for x in out if x)
         return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" stroke-linecap="round" stroke-linejoin="round">{body}</svg>\n'
 

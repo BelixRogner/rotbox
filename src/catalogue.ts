@@ -1,138 +1,29 @@
 /**
  * The catalogue: every character, weapon, ability, item and enemy in one long list with icon, texts and values.
- * It is built from content.ts, so anything new shows up by itself.
+ * It is built from content.ts and the values of values.ts, so anything new shows up by itself.
  */
 import './catalogue.css';
 import { t } from './i18n';
 import { icon, type IconKind } from './icons';
 import type { MenuInput } from './input';
+import { modifiers, num, roman } from './markup';
+import { walkingSpeed } from './measure';
 import {
-  ABILITIES, BASE_STATS, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BOSS, Z_WALKER,
-  abilityCooldown, isBossWave, throwDistance, weapon, weaponAt, weaponTierFactor,
-  type AbilityId, type CharacterId, type ItemId, type Rarity, type WeaponDef, type WeaponId, type ZombieDef,
+  ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BOSS, abilitySlot, isBossWave, weapon,
+  type AbilityId, type Category, type CharacterId, type ItemId, type Rarity, type WeaponId, type ZombieDef,
 } from './sim/content';
-import { openLab } from './sim/lab';
-import { WORLD_H } from './sim/map';
-import { BTN_ABILITY1, BTN_PRIMARY, PLAYER_RADIUS, Sim, TICK, type GameEvent, type Player } from './sim/sim';
-import { feedText, modifiers, num, roman } from './ui';
-
-// ── Measuring ──────────────────────────────────────────────────────
-// How far a dash goes or how hard a turret hits is part of the simulation and not written down in content.ts.
-// So the catalogue tries things out in an empty lab of its own and can never claim anything else than what happens.
-
-interface Arena { sim: Sim; p: Player; step: (buttons?: number, walk?: number) => GameEvent[] }
-
-function arena(): Arena {
-  const sim = new Sim(1, 1), p = sim.players[0]!;
-  openLab(sim);
-  sim.map.solid.fill(0);
-  sim.lab!.frozen = sim.god = true;
-  // Always the average roll of the dice: no critical hits, no spread
-  sim.rng.next = () => 0.5;
-  Object.assign(p, { x: 100, y: WORLD_H / 2, face: 0 });
-  const step = (buttons = 0, walk = 0) => {
-    sim.events = [];
-    sim.step([{ mx: walk, my: 0, buttons }]);
-    return sim.events;
-  };
-  step(); // buttons count as held at first
-  return { sim, p, step };
-}
-
-/** What an ability does at a tier. Everything it has nothing to do with is 0. */
-export interface Effect { distance: number; invulnerable: number; damage: number; radius: number; stun: number; seconds: number; dps: number; speed: number; attackSpeed: number }
-
-function tryAbility(id: AbilityId, tier: number): Effect {
-  const { sim, p, step } = arena();
-  p.abilities[0] = { id, tier };
-  const walk = () => { p.using = 0; step(0, 1); return p.x - p.px; };
-  const attack = () => { p.weaponCd[0] = 0; step(BTN_PRIMARY); sim.bn = 0; return p.weaponCd[0] + TICK; };
-  const pace = walk(), pause = attack();
-  // A dense row of zombies that starts right at the player, so that everything hits something
-  p.x = 100;
-  for (let d = 0; d <= 400; d++) sim.spawnZombie(Z_WALKER, p.x + d, p.y, 0);
-  sim.zhp.fill(1e9);
-
-  const events = [...step(BTN_ABILITY1)], invulnerable = Math.max(0, p.invuln), stun = sim.zstun[0]!;
-  const lasts = p.rage > 0 ? p.rage : sim.turrets.length ? sim.turrets[0]!.life + TICK : 0;
-  events.push(...step()); // a grenade is thrown when the key is released
-  for (const g of sim.grenades) g.vx = g.vy = 0;
-  for (const b of sim.barrels) b.hp = 0;
-  if (sim.turrets.length) sim.zn = 1; // one target is enough and takes a lot less time
-  const speed = p.rage > 0 ? walk() / pace - 1 : 0, attackSpeed = p.rage > 0 ? pause / attack() - 1 : 0;
-  const busy = () => p.dash > 0 || p.roll > 0 || sim.turrets.length || sim.grenades.length || sim.barrels.length || sim.fuses.length;
-  for (let n = 0; busy() && n < 60 / TICK; n++) events.push(...step());
-  let damage = 0, total = 0, reach = 0, radius = 0;
-  for (const e of events) {
-    if (e.t === 'explosion') radius = e.r;
-    if (e.t !== 'hit') continue;
-    damage = Math.max(damage, e.dmg);
-    total += e.dmg;
-    reach = Math.max(reach, e.x - 100 - ZOMBIES[Z_WALKER]!.radius);
-  }
-  // Whoever was only walking faster has not leapt anywhere, and what a turret hits is not a radius
-  return { distance: speed ? 0 : p.x - 100, invulnerable, damage, radius: radius || (lasts ? 0 : reach), stun, seconds: lasts, dps: lasts ? total / lasts : 0, speed, attackSpeed };
-}
-
-/** How far a shot flies, measured from the player */
-function tryRange(id: WeaponId): number {
-  const { sim, p, step } = arena();
-  p.weapons[0] = { id, tier: 1 };
-  sim.fillWeapons(p);
-  step(BTN_PRIMARY);
-  let x = p.x;
-  while (sim.bn) { x = sim.bx[0]!; step(); }
-  return x - p.x;
-}
-
-/** Walking speed of a character without any changes, in units per second */
-function tryWalk(): number {
-  const { p, step } = arena();
-  step(0, 1);
-  return (p.x - p.px) / TICK;
-}
-
-/** None of this ever changes, so each thing is tried out once */
-function once<A extends (string | number)[], R>(measure: (...a: A) => R): (...a: A) => R {
-  const known = new Map<string, R>();
-  return (...a) => {
-    const k = a.join();
-    if (!known.has(k)) known.set(k, measure(...a));
-    return known.get(k)!;
-  };
-}
-export const abilityEffect = once(tryAbility);
-export const shotRange = once(tryRange);
-const walkingSpeed = once(tryWalk);
-
-/** Damage of one attack against a single target, all pellets hitting */
-const attackDamage = (d: WeaponDef, tier: number) => d.damage * weaponTierFactor(tier) * (d.pellets ?? 1);
-/** Damage per second at a tier. reloading: on average over emptying the weapon and loading it again. */
-export function weaponDps(id: WeaponId, tier: number, reloading = false): number {
-  const d = weaponAt(id, tier), damage = attackDamage(d, tier);
-  if (!reloading || !d.feed) return damage / d.cooldown;
-  const reload = d.reload! * (FEEDS[d.feed].single ? d.capacity! : 1);
-  return (damage * d.capacity!) / ((d.capacity! - 1) * d.cooldown + Math.max(d.cooldown, reload));
-}
+import { PLAYER_RADIUS } from './sim/sim';
+import { percent } from './statinfo';
+import { abilityValues, cooldownText, weaponValues, type Value } from './values';
 
 // ── Rows ───────────────────────────────────────────────────────────
 
 const keysOf = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as K[];
-const percent = (v: number, signed = false) => v.toLocaleString(t.locale, { style: 'percent', signDisplay: signed ? 'exceptZero' : 'auto', maximumFractionDigits: 0 });
-/** Damage at every tier with a decimal place if it starts small, otherwise as a whole number */
-const amount = (first: number) => (v: number) => num(v, first < 10 ? 1 : 0);
-const seconds = (v: number) => t.lab.seconds(num(v, v < 1 ? 2 : 1));
-const degrees = (rad: number) => `${num((rad * 180) / Math.PI, 0)}°`;
-/** A change in percent, good is green and bad is red */
-const change = (v: number) => `<span class="${v < 0 ? 'neg' : 'pos'}">${percent(v, true)}</span>`;
-
-/** A value for every tier, null where the thing does not have it */
-type Value = [label: string, value: ((tier: number) => string) | null];
 
 /** What is the same at every tier becomes a list, the rest a table with one column per tier */
 function values(all: readonly Value[], tiers: number): { facts: string; table: string } {
   const list = Array.from({ length: tiers }, (_, i) => i + 1);
-  const rows = all.flatMap(([label, value]) => (value ? [{ label, cells: list.map(value) }] : []));
+  const rows = all.map(({ label, at }) => ({ label, cells: list.map(at) }));
   const fixed = rows.filter((r) => new Set(r.cells).size === 1), growing = rows.filter((r) => !fixed.includes(r));
   return {
     facts: `<dl>${fixed.map((r) => `<div><dt>${r.label}</dt><dd>${r.cells[0]}</dd></div>`).join('')}</dl>`,
@@ -141,7 +32,8 @@ function values(all: readonly Value[], tiers: number): { facts: string; table: s
   };
 }
 
-interface Entry { kind: IconKind; id: string; html: string }
+/** group: heading of the entries that belong together, in sections that have them */
+interface Entry { kind: IconKind; id: string; html: string; group?: string }
 interface Section { id: keyof typeof t.catalogue.sections; note: string; entries: Entry[] }
 interface Parts { name: string; tag?: string; rarity?: Rarity; price?: number; desc: string; below?: string; beside: string }
 
@@ -153,56 +45,40 @@ const entry = (kind: IconKind, id: string, picture: string, p: Parts): Entry => 
 });
 
 function characterEntry(id: CharacterId): Entry {
-  const c = CHARACTERS[id], text = t.characters[id];
-  const gear = [...c.weapons.map((w) => `${icon('weapon', w)} ${t.weapons[w].name}`), ...c.abilities.map((a) => `${icon('ability', a)} ${t.abilities[a].name}`)];
+  const c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
+  const chip = (picture: string, name: string) => `<span>${picture} ${name}</span>`;
+  // One line per button: what it starts with, and what else fits there
+  const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${chip(icon('weapon', w), t.weapons[w].name)}</dd></div>
+    <div><dt>${t.catalogue.carries}</dt><dd>${(c.slots[n] as readonly Category[]).map((k) => t.categories[k]).join(', ')}</dd></div>`);
+  const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${chip(icon('ability', a), t.abilities[a].name)}</dd></div>`);
   return entry('character', id, icon('character', id), {
     name: text.name, desc: text.desc,
-    below: `<div class="gear">${gear.map((g) => `<span>${g}</span>`).join('')}</div>`,
+    below: `<p class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</p><dl class="gear">${hands.join('')}${abilities.join('')}</dl>`,
     beside: `<div class="profile"><ul>${points.join('')}</ul><div class="mods">${modifiers(c.stats).join('') || `<span class="dim">${t.catalogue.plain}</span>`}</div></div>`,
   });
 }
 
+const groupOf = (id: AbilityId) => (abilitySlot(id) ? t.actions.ability2 : t.actions.ability1);
+
 function weaponEntry(id: WeaponId): Entry {
-  const d = weapon(id), v = t.catalogue.values, ranged = d.kind === 'ranged';
-  const { facts, table } = values([
-    [t.stats.damage, (n) => `${amount(d.damage)(d.damage * weaponTierFactor(n))}${(d.pellets ?? 1) > 1 ? ` × ${d.pellets}` : ''}`],
-    [v.dps, (n) => num(weaponDps(id, n), 0)],
-    [v.dpsReloading, d.feed ? (n) => num(weaponDps(id, n, true), 0) : null],
-    [v.rate, (n) => num(1 / weaponAt(id, n).cooldown)],
-    [t.stats.knock, (n) => num(weaponAt(id, n).knock, 0)],
-    [v.supply, d.feed ? () => feedText(d) : null],
-    [v.range, () => num(ranged ? Math.round(shotRange(id) / 10) * 10 : d.range! + PLAYER_RADIUS, 0)],
-    [v.spread, d.spread ? () => `±${degrees(d.spread!)}` : null],
-    [v.arc, d.arc ? () => degrees(d.arc!) : null],
-    [t.stats.pierce, d.flame ? () => t.catalogue.all : d.pierce ? () => num(d.pierce!) : null],
-    [v.blast, d.blast ? () => num(d.blast!) : null],
-    [v.move, d.move === 1 ? null : () => change(d.move - 1)],
-  ], MAX_WEAPON_TIER);
-  return entry('weapon', id, icon('weapon', id), {
-    name: t.weapons[id].name, tag: `${ranged ? t.shop.ranged : t.shop.melee} · ${t.rarity[d.rarity]}`, rarity: d.rarity, price: d.price, desc: t.weapons[id].desc, below: facts, beside: table,
-  });
+  const d = weapon(id), { facts, table } = values(weaponValues(id), MAX_WEAPON_TIER);
+  return {
+    ...entry('weapon', id, icon('weapon', id), {
+      name: t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.rarity[d.rarity]}`, rarity: d.rarity, price: d.price, desc: t.weapons[id].desc, below: facts, beside: table,
+    }),
+    group: t.categories[d.cat],
+  };
 }
 
 function abilityEntry(id: AbilityId): Entry {
-  const d = ABILITIES[id], v = t.catalogue.values, first = abilityEffect(id, 1);
-  const shown = (key: keyof Effect, format: (v: number) => string) => (first[key] > 0 ? (n: number) => format(abilityEffect(id, n)[key]) : null);
-  const { facts, table } = values([
-    [t.stats.cooldown, (n) => seconds(abilityCooldown(id, n, 0))],
-    [t.stats.damage, shown('damage', amount(first.damage))],
-    [v.dps, shown('dps', (x) => num(x, 0))],
-    [v.duration, shown('seconds', seconds)],
-    [t.stats.speed, shown('speed', (x) => percent(x, true))],
-    [t.stats.attackSpeed, shown('attackSpeed', (x) => percent(x, true))],
-    [v.radius, shown('radius', (x) => num(x, 0))],
-    [v.stun, shown('stun', seconds)],
-    [v.distance, shown('distance', (x) => num(x, 0))],
-    [v.invulnerable, shown('invulnerable', seconds)],
-    [v.throwing, id === 'grenade' ? () => `${num(throwDistance(0), 0)}–${num(throwDistance(1), 0)}` : null],
-  ], MAX_ABILITY_TIER);
-  return entry('ability', id, icon('ability', id), {
-    name: t.abilities[id].name, tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.abilities[id].desc, below: facts, beside: table,
-  });
+  const d = ABILITIES[id], { facts, table } = values([{ label: t.shop.cooldownName, at: (n) => cooldownText(id, n) }, ...abilityValues(id)], MAX_ABILITY_TIER);
+  return {
+    ...entry('ability', id, icon('ability', id), {
+      name: t.abilities[id].name, tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.abilities[id].desc, below: facts, beside: table,
+    }),
+    group: t.catalogue.groups[d.kind],
+  };
 }
 
 function itemEntry(id: ItemId): Entry {
@@ -217,12 +93,12 @@ function enemyEntry(d: ZombieDef, i: number): Entry {
   // The boss has its own waves instead of a first one
   const bossWaves = Array.from({ length: 30 }, (_, w) => w + 1).filter(isBossWave).slice(0, 3);
   const { facts } = values([
-    [v.health, () => num(d.hp, 0)],
-    [t.stats.damage, () => num(d.damage)],
-    [t.stats.speed, () => t.catalogue.ofYours(percent(d.speed / walkingSpeed()))],
-    [v.coins, () => `${d.coins} 🪙`],
-    [v.knocked, () => percent(d.push)],
-    i === Z_BOSS ? [v.waves, () => `${bossWaves.join(', ')} …`] : [v.from, () => num(d.from)],
+    { label: v.health, at: () => num(d.hp, 0) },
+    { label: t.stats.damage, at: () => num(d.damage) },
+    { label: t.stats.speed, at: () => t.catalogue.ofYours(percent(t, (d.speed / walkingSpeed()) * 100)) },
+    { label: v.coins, at: () => `${d.coins} 🪙` },
+    { label: v.knocked, at: () => percent(t, d.push * 100) },
+    { label: i === Z_BOSS ? v.waves : v.from, at: () => (i === Z_BOSS ? `${bossWaves.join(', ')} …` : num(d.from)) },
   ], 1);
   return entry('enemy', String(i), icon('enemy', i), { name: t.enemies[i] ?? `#${i}`, desc: t.enemyDescs[i] ?? '', beside: facts });
 }
@@ -232,15 +108,18 @@ const byRarity = <K extends string>(all: Record<K, { rarity: Rarity }>) => keysO
 
 /** The whole content in the current language */
 export function sections(): Section[] {
-  const n = t.catalogue.notes, weapons = byRarity(WEAPONS), kind = (k: WeaponDef['kind']) => weapons.filter((id) => weapon(id).kind === k);
+  const n = t.catalogue.notes, weapons = byRarity(WEAPONS), abilities = byRarity(ABILITIES);
   return [
     { id: 'characters', note: n.characters(num(BASE_STATS.maxHp), num(BASE_STATS.crit)), entries: keysOf(CHARACTERS).map(characterEntry) },
-    { id: 'weapons', note: n.weapons(num(PLAYER_RADIUS * 2)), entries: [...kind('ranged'), ...kind('melee')].map(weaponEntry) },
-    { id: 'abilities', note: n.abilities, entries: byRarity(ABILITIES).map(abilityEntry) },
+    { id: 'weapons', note: n.weapons(num(PLAYER_RADIUS * 2)), entries: keysOf(CATEGORIES).flatMap((c) => weapons.filter((id) => weapon(id).cat === c)).map(weaponEntry) },
+    { id: 'abilities', note: n.abilities, entries: ([0, 1] as const).flatMap((slot) => abilities.filter((id) => abilitySlot(id) === slot)).map(abilityEntry) },
     { id: 'items', note: n.items, entries: byRarity(ITEMS).map(itemEntry) },
     { id: 'enemies', note: n.enemies, entries: ZOMBIES.map(enemyEntry) },
   ];
 }
+
+/** The entries of a section, with a heading wherever another group begins */
+const grouped = (entries: readonly Entry[]) => entries.map((e, i) => (e.group && e.group !== entries[i - 1]?.group ? `<h4>${e.group}</h4>${e.html}` : e.html)).join('');
 
 // ── Screen ─────────────────────────────────────────────────────────
 
@@ -277,7 +156,7 @@ export class Catalogue {
   open(): void {
     const all = sections(), text = t.catalogue;
     this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${all.map((s, i) => `<button tabindex="-1" data-tab="${i}">${text.sections[s.id]}</button>`).join('')}</nav><button tabindex="-1" class="back">${text.back}</button></header>
-      <div class="entries" tabindex="-1">${all.map((s) => `<section><h3>${text.sections[s.id]}</h3><p class="note">${s.note}</p>${s.entries.map((e) => e.html).join('')}</section>`).join('')}</div>
+      <div class="entries" tabindex="-1">${all.map((s) => `<section><h3>${text.sections[s.id]}</h3><p class="note">${s.note}</p>${grouped(s.entries)}</section>`).join('')}</div>
       <p class="note">${text.hint}</p>`;
     const find = (what: string) => [...this.root.querySelectorAll<HTMLElement>(what)];
     this.list = this.root.querySelector<HTMLElement>('.entries')!;

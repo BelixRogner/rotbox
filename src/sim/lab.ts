@@ -3,9 +3,9 @@
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ZOMBIES, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
+import { ZOMBIES, abilitySlot, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
-import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
+import { MAX_ZOMBIES, TICK, akimbo, timerOf, type Player, type Sim } from './sim';
 
 /** The damage per second is averaged over this time */
 export const DPS_SECONDS = 5;
@@ -114,7 +114,8 @@ export function addOpponent(sim: Sim, skill: BotSkill): Player | null {
 export function removeOpponent(sim: Sim, pid: number): void {
   const p = sim.players[pid];
   if (!p?.team) return;
-  sim.turrets = sim.turrets.filter((t) => t.owner !== pid);
+  sim.units = sim.units.filter((u) => u.owner !== pid);
+  sim.zones = sim.zones.filter((z) => z.owner !== pid);
   sim.removePlayer(pid);
 }
 
@@ -177,11 +178,11 @@ export function giveWeapon(sim: Sim, pid: number, slot: 0 | 1, id: WeaponId, tie
   p.weapons[slot] = { id, tier };
   p.weaponCd[slot] = 0;
   p.ammo[slot] = capacity(id);
-  if (slot === p.active) p.reload = 0;
+  if (akimbo(p) || slot === p.active) p[timerOf(p, slot)] = 0;
 }
 
-export function giveAbility(sim: Sim, pid: number, slot: 0 | 1, id: AbilityId, tier: number): void {
-  const p = sim.players[pid]!;
+export function giveAbility(sim: Sim, pid: number, id: AbilityId, tier: number): void {
+  const p = sim.players[pid]!, slot = abilitySlot(id);
   p.abilities[slot] = { id, tier };
   p.abilityCd[slot] = 0;
 }
@@ -235,7 +236,8 @@ export function resetLab(sim: Sim): void {
   sim.god = false;
   sim.bn = 0;
   sim.grenades = [];
-  sim.turrets = [];
+  sim.units = [];
+  sim.zones = [];
   sim.barrels = [];
   sim.coins = [];
   for (const p of sim.players) if (!p.team) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face, p.char));

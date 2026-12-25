@@ -53,7 +53,7 @@ describe('Controls and combat', () => {
     s.spawnZombie(Z_WALKER, p.x + 150, p.y, 0);
     for (let i = 0; i < 200; i++) s.step([{ mx: i < 60 ? 0.3 : 1, my: 0, buttons: BTN_PRIMARY }, idle]);
     expect(p.kills).toBe(1);
-    expect(s.players.map((q) => q.money)).toEqual([1, 1]);
+    expect(s.players.map((q) => q.money)).toEqual([1.12, 1.12]); // with the passive of the all-rounder
   });
 
   it('melee hits in front, not behind', () => {
@@ -305,7 +305,7 @@ describe('Whole runs', () => {
 
   it('waves grow and weapons have sensible values', () => {
     for (let w = 1; w < 30; w++) expect(waveCount(w + 1, 1)).toBeGreaterThan(waveCount(w, 1));
-    for (const w of Object.values(WEAPONS) as WeaponDef[]) expect((w.damage * (w.pellets ?? 1)) / w.cooldown).toBeGreaterThan(25);
+    for (const w of (Object.values(WEAPONS) as WeaponDef[]).filter((d) => d.kind !== 'shield')) expect((w.damage * (w.pellets ?? 1)) / w.cooldown).toBeGreaterThan(25);
   });
 
   it('the bot survives several waves and nobody leaves the arena', () => {

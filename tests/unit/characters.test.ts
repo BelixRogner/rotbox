@@ -4,7 +4,7 @@ import { NetGame, type SocketHandlers } from '../../src/net/client';
 import { Writer, decodeSnapshot, encodeSnapshot, type ClientMessage, type ServerMessage } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
 import {
-  ABILITIES, BASE_STATS, CHARACTERS, ITEMS, ROLL, characterStats, rollTumble, toCharacter, type CharacterId, type ItemId, type Stats,
+  ABILITIES, BASE_STATS, CHARACTERS, ITEMS, PASSIVES, ROLL, characterStats, rollTumble, toCharacter, type CharacterId, type ItemId, type Stats,
 } from '../../src/sim/content';
 import { addItem, giveAbility, openLab, removeItem, resetLab, setCharacter } from '../../src/sim/lab';
 import { loadSim, saveSim } from '../../src/sim/save';
@@ -42,7 +42,7 @@ describe('Characters', () => {
   it('leave a game without a choice exactly as it was', () => {
     const plain = new Sim(7, 2), chosen = new Sim(7, 2, { characters: ['survivor', 'survivor'] });
     expect(plain.players[0]).toMatchObject({
-      char: 'survivor', hp: 100, stats: BASE_STATS, weapons: [{ id: 'pistol', tier: 1 }, { id: 'bat', tier: 1 }],
+      char: 'survivor', hp: 100, stats: characterStats('survivor'), weapons: [{ id: 'pistol', tier: 1 }, { id: 'bat', tier: 1 }],
       abilities: [{ id: 'dash', tier: 1 }, { id: 'grenade', tier: 1 }],
     });
     for (let t = 0; t < 1500; t++) for (const s of [plain, chosen]) { s.events = []; s.step(s.players.map((p) => botInput(s, p.id))); }
@@ -59,14 +59,13 @@ describe('Characters', () => {
         expect(p.char).toBe(id);
         expect(p.weapons.map((w) => w.id)).toEqual(c.weapons);
         expect(p.abilities.map((a) => a.id)).toEqual(c.abilities);
-        for (const k of Object.keys(BASE_STATS) as (keyof Stats)[]) expect(p.stats[k], `${id} ${k}`).toBe(BASE_STATS[k] + ((c.stats as Partial<Stats>)[k] ?? 0));
+        for (const k of Object.keys(BASE_STATS) as (keyof Stats)[]) expect(p.stats[k], `${id} ${k}`).toBe(BASE_STATS[k] + ((c.stats as Partial<Stats>)[k] ?? 0) + ((PASSIVES[c.passive].mods as Partial<Stats>)[k] ?? 0));
         expect(p.hp).toBe(p.stats.maxHp);
       }
       // Everybody but the all-rounder is better at something and worse at something else
       const diffs = Object.values(c.stats);
       if (id !== 'survivor') expect([diffs.some((v) => v > 0), diffs.some((v) => v < 0)], id).toEqual([true, true]);
     }
-    expect(BASE_STATS).toEqual(characterStats('survivor'));
     for (const junk of [undefined, null, 3, '', 'toString', '__proto__', 'hero', ['tank']]) expect(toCharacter(junk)).toBe('survivor');
     expect(toCharacter('tank')).toBe('tank');
   });
@@ -89,7 +88,7 @@ describe('Characters', () => {
     const s = arena('survivor'), p = s.players[0]!;
     addItem(s, 0, 'steak');
     setCharacter(s, 0, 'tank');
-    expect(p).toMatchObject({ char: 'tank', items: { steak: 1 }, weapons: [{ id: 'sledge', tier: 1 }, { id: 'pistol', tier: 1 }] });
+    expect(p).toMatchObject({ char: 'tank', items: { steak: 1 }, weapons: [{ id: 'sledge', tier: 1 }, { id: 'bat', tier: 1 }] });
     expect(p.stats.maxHp).toBe(characterStats('tank').maxHp + 12);
     expect(p.hp).toBe(p.stats.maxHp);
   });
@@ -182,11 +181,10 @@ describe('Dive roll', () => {
     expect(p.x).toBeGreaterThan(x + 150);
   });
 
-  it('does not mix with a dash', () => {
-    for (const [first, second] of [['dash', 'roll'], ['roll', 'dash']] as const) {
+  it('does not mix with a special', () => {
+    for (const second of ['shockwave', 'rage', 'turret', 'knives'] as const) {
       const s = roller(), p = s.players[0]!;
-      giveAbility(s, 0, 0, first, 1);
-      giveAbility(s, 0, 1, second, 1);
+      giveAbility(s, 0, second, 1);
       run(s, 1, { mx: 1, my: 0, buttons: BTN_ABILITY1 });
       run(s, 1, { mx: 1, my: 0, buttons: BTN_ABILITY2 });
       expect(p.abilityCd[1], second).toBe(0);
@@ -261,7 +259,7 @@ describe('Characters online', () => {
     expect(back.sent.filter((m) => m.t === 'player').map((m) => m.s.char)).toEqual(['tank', 'acrobat', 'engineer']);
   });
 
-  it('predict a dive roll exactly, with their own stats', () => {
+  it.each(['acrobat', 'tank', 'engineer', 'ninja'] as const)('predict the utility of the %s exactly, with their own stats', (char) => {
     for (const tier of [1, 3]) {
       let ms = 0, input: PlayerInput = idle, member: Member | null = null, handlers!: SocketHandlers;
       const room = new Room('TEST', () => 4242), queue: { at: number; fn: () => void }[] = [];
@@ -292,20 +290,20 @@ describe('Characters online', () => {
           if (me) worst = Math.max(worst, Math.hypot(me.ex, me.ey));
         }
       };
-      net.create(1, ['acrobat']); wait(0.5); net.send({ t: 'start' }); wait(1);
+      net.create(1, [char]); wait(0.5); net.send({ t: 'start' }); wait(1);
       const server = room.sim!;
       server.god = true;
       server.barrels = [];
       server.players[0]!.abilities[0].tier = tier;
       wait(0.5);
       const me = net.sim!.players[0]!, x = me.x;
-      expect([me.char, me.stats]).toEqual(['acrobat', characterStats('acrobat')]);
+      expect([me.char, me.stats]).toEqual([char, characterStats(char)]);
       input = { mx: -1, my: 0, ax: 1, ay: 0, buttons: BTN_ABILITY1 }; wait(0.05);
-      expect(me.roll).toBeGreaterThan(0);
-      expect(server.players[0]!.roll, 'the server has not heard of it yet').toBe(0);
+      expect(me.abilityCd[0]).toBeGreaterThan(0);
+      expect(server.players[0]!.abilityCd[0], 'the server has not heard of it yet').toBe(0);
       input = { mx: -1, my: 0, ax: 1, ay: 0, buttons: 0 }; wait(0.8);
       input = idle; wait(0.8);
-      expect(me.x).toBeLessThan(x - 250);
+      expect(me.x).toBeLessThan(x - 150);
       expect(me.x).toBeCloseTo(server.players[0]!.x, 1);
       expect(worst).toBeLessThan(3);
     }

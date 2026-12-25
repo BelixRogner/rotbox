@@ -1,11 +1,11 @@
 /** Draws all graphics onto one texture at startup. No external files, one draw call per layer. */
 import { Rectangle, Texture } from 'pixi.js';
 import { CHARACTERS, WEAPONS, ZOMBIES, type CharacterId, type WeaponId } from '../sim/content';
+import { ARM, GRIP, S, WEAPON_H, WEAPON_W, circle, eyes, face, rr, shade, type CharacterArt, type Ctx } from './draw';
+import { LOOKS as KIT_LOOKS } from './looks';
 import type { TrailLook } from './melee';
 
-/** Texture pixels per world unit */
-export const S = 2;
-type Ctx = CanvasRenderingContext2D;
+export { S };
 
 export interface Atlas {
   zombies: Texture[][]; // [type][walk phase]
@@ -35,7 +35,11 @@ export interface Atlas {
   turretBase: Texture;
   turretGun: Texture;
   grenade: Texture;
+  knife: Texture;
+  feather: Texture;
   ring: Texture;
+  /** A bright piece of a circle, for things that whirl */
+  slash: Texture;
   trails: Record<TrailLook, Texture>;
   /** A thin line that ends in points on both sides */
   cut: Texture;
@@ -43,27 +47,8 @@ export interface Atlas {
   crack: Texture;
   eyes: Texture;
   crater: Texture;
-}
-
-function rr(g: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient, line = 'rgba(8,8,12,.85)', lw = 1.6): void {
-  g.beginPath();
-  g.roundRect(x, y, w, h, r);
-  g.fillStyle = fill;
-  g.fill();
-  if (lw > 0) { g.lineWidth = lw; g.strokeStyle = line; g.stroke(); }
-}
-function circle(g: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient, lw = 0): void {
-  g.beginPath();
-  g.arc(x, y, r, 0, 7);
-  g.fillStyle = fill;
-  g.fill();
-  if (lw) { g.lineWidth = lw; g.strokeStyle = 'rgba(8,8,12,.85)'; g.stroke(); }
-}
-function shade(g: Ctx, r: number, inner: string, outer: string): CanvasGradient {
-  const gr = g.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
-  gr.addColorStop(0, inner);
-  gr.addColorStop(1, outer);
-  return gr;
+  /** Textures from src/render/looks/, by their name there */
+  extra: Record<string, Texture>;
 }
 
 interface Look { skin: [string, string]; shirt: [string, string]; pants: string; head: number; body: [number, number]; arms: number; hair: string; extra?: (g: Ctx) => void }
@@ -131,7 +116,7 @@ function zombie(g: Ctx, type: number, phase: number): void {
 }
 
 /** Weapons have their grip at x=0 and point right. */
-const WEAPON_ART: Record<WeaponId, (g: Ctx) => void> = {
+const WEAPON_ART: Partial<Record<WeaponId, (g: Ctx) => void>> = {
   pistol: (g) => { rr(g, 0, -2.5, 15, 5, 1.2, '#555e6b'); rr(g, 2, -1.2, 11, 2, 0.5, '#8a95a5', '', 0); },
   smg: (g) => { rr(g, -3, -3, 21, 6, 1.5, '#3b414b'); rr(g, 16, -1.5, 7, 3, 0.8, '#6d7683'); rr(g, 5, 2, 4, 7, 1, '#2a2e35'); },
   shotgun: (g) => { rr(g, -8, -3.2, 14, 6.4, 2, '#7a4a28'); rr(g, 5, -2.8, 26, 5.6, 1, '#4d545f'); rr(g, 12, -3.6, 9, 7.2, 1.5, '#8f5a31'); },
@@ -145,10 +130,6 @@ const WEAPON_ART: Record<WeaponId, (g: Ctx) => void> = {
   chainsaw: (g) => saw(g, 0),
   katana: (g) => { rr(g, -4, -2, 15, 4, 1.5, '#23252e'); rr(g, 10, -4.4, 3, 8.8, 1, '#d8b04a'); g.beginPath(); g.moveTo(13, -1.8); g.quadraticCurveTo(46, -4.7, 75, 2.6); g.quadraticCurveTo(44, 0.4, 13, 2); g.closePath(); g.fillStyle = '#eaf2fb'; g.fill(); g.lineWidth = 1.1; g.strokeStyle = '#273240'; g.stroke(); },
 };
-/** Size of a weapon's picture, and where its grip is */
-const WEAPON_W = 100, WEAPON_H = 34, GRIP = 14;
-export const WEAPON_ANCHOR = GRIP / WEAPON_W;
-
 /** The chain has run on by this many units. */
 function saw(g: Ctx, run: number): void {
   rr(g, 13, -4, 39, 8, 4, '#a8b2be'); rr(g, 19, -1, 26, 2, 1, '#7d8894', '', 0);
@@ -163,22 +144,7 @@ function scabbard(g: Ctx): void {
   rr(g, 13, -3.8, 4, 7.6, 1, '#d8b04a', undefined, 1); rr(g, 28, -4.6, 3, 7.4, 1, '#c9ced8', undefined, 0.9);
 }
 
-interface CharacterArt {
-  /** Half the shoulder width, depth of the torso and half the height of the pack, 0 for none */
-  build: [half: number, depth: number, pack: number];
-  /** Head gear and clothing on top of the body, not tinted */
-  head: (g: Ctx) => void;
-}
-
-function face(g: Ctx, hair = '#3a2618'): void {
-  rr(g, -8.5, -8.5, 17, 17, 4, shade(g, 13, '#f6cda6', '#c98f63'));
-  g.fillStyle = hair; g.beginPath(); g.roundRect(-7.8, -7.8, 9, 15.6, 3.4); g.fill();
-}
-function eyes(g: Ctx): void {
-  for (const s of [-1, 1]) circle(g, 5.6, s * 3.6, 1.25, '#1b120c');
-}
-
-const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
+const CHARACTER_ART: Partial<Record<CharacterId, CharacterArt>> = {
   survivor: { build: [14, 15, 8], head: (g) => { face(g); rr(g, -1.5, -8.8, 4, 17.6, 1.5, '#e7e9ee', undefined, 1.1); eyes(g); } },
   // Slim, with a headband whose ends fly behind
   acrobat: { build: [11.5, 12, 0], head: (g) => {
@@ -189,6 +155,14 @@ const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
   tank: { build: [19, 19, 10], head: (g) => {
     for (const y of [-20, 11]) { rr(g, -9, y, 14, 9, 3.5, '#8a96a8'); circle(g, -2, y + 4.5, 1.8, '#dfe6f0', 0.8); }
     circle(g, 0, 0, 10.5, shade(g, 14, '#b9c4d4', '#596375'), 1.7); rr(g, 4, -7, 4.5, 14, 2, '#1c222c', undefined, 1);
+  } },
+  // Slim and dark: a sword across the back, a hood with a slit for the eyes and the long ends of a red band
+  ninja: { build: [11, 12, 0], head: (g) => {
+    g.save(); g.rotate(0.75); rr(g, -17, -2, 27, 4, 1.5, '#1b1e28', undefined, 1.1); rr(g, -23, -1.6, 7, 3.2, 1, '#b9c3cf', undefined, 0.9); g.restore();
+    for (const s of [-1, 1]) { g.save(); g.translate(-7, s * 1.5); g.rotate(-s * 0.36); rr(g, -15, -1.6, 15, 3.2, 1.4, '#e0344a', undefined, 0.9); g.restore(); }
+    circle(g, -0.5, 0, 9.6, shade(g, 13, '#3d4560', '#141722'), 1.7);
+    rr(g, 2.6, -6.6, 5.2, 13.2, 2.4, '#eebf98', undefined, 1.1); eyes(g);
+    rr(g, -2.4, -9.2, 3.4, 18.4, 1.6, '#e0344a', undefined, 0.9); circle(g, -7.5, 0, 2.3, '#e0344a', 0.9);
   } },
   // Cap with a long brim and a belt of cartridges across the back
   gunner: { build: [14, 15, 0], head: (g) => {
@@ -241,6 +215,16 @@ const TRAILS: Record<TrailLook, [along: (u: number) => number, across: (v: numbe
   wave: [(u) => Math.min(1, Math.sin(Math.PI * u) * 3) * (0.72 + 0.28 * Math.sin(u * 47) * Math.sin(u * 19)), (v) => (v > 0.95 ? (1 - v) * 20 : v ** 3)],
   // Blurred teeth
   saw: [(u) => (1 - u) ** 1.5, (v) => Math.min(v * 3, (1 - v) * 8, 1) * (0.75 + 0.25 * Math.sin(v * 70))],
+  // A broad sheet of light with a hard edge
+  sword: [(u) => (1 - u) ** 1.1, (v) => 0.4 * v ** 1.6 + 0.6 * Math.exp(-(((v - 0.93) / 0.06) ** 2))],
+  // Two blunt lines: the face and the claw of the head
+  hammer: [(u) => (1 - u) ** 1.2, (v) => 0.75 * Math.exp(-(((v - 0.82) / 0.13) ** 2)) + 0.4 * Math.exp(-(((v - 0.35) / 0.1) ** 2))],
+  // Flickering, torn at the end
+  torch: [(u) => (1 - u) ** 0.9 * (0.75 + 0.25 * Math.sin(u * 31) * Math.sin(u * 13 + 1)), (v) => Math.sin(Math.PI * Math.min(1, v * 0.97)) ** 1.3],
+  // Four scratches in the air
+  claws: [(u) => (1 - u) ** 0.8, (v) => [0.3, 0.52, 0.73, 0.94].reduce((a, c) => a + Math.exp(-(((v - c) / 0.035) ** 2)), 0) + 0.12 * v],
+  // The whole width of the blade, brighter towards its edge on the inside, because that is where it reaps
+  scythe: [(u) => (1 - u) ** 1.2, (v) => (0.35 + 0.5 * (1 - v)) * Math.min(1, v * 9, (1 - v) * 14) + 0.7 * Math.exp(-(((v - 0.93) / 0.03) ** 2))],
   // Hardly more than the line that the tip draws
   katana: [(u) => (1 - u) ** 0.7, (v) => Math.exp(-(((v - 0.94) / 0.035) ** 2)) + 0.16 * v ** 4 * Math.min(1, (1 - v) * 20)],
 };
@@ -271,9 +255,6 @@ function crack(g: Ctx): void {
   }
 }
 
-/** Length of an upper arm and of a forearm */
-export const ARM = 10.5;
-
 export function buildAtlas(): Atlas {
   const SIZE = 2048, canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
@@ -301,17 +282,20 @@ export function buildAtlas(): Atlas {
     const size = type === 5 ? 130 : type === 4 ? 78 : 58;
     return [0, 1, 2, 3].map((ph) => add(size, size, (c) => zombie(c, type, ph)));
   });
+  const kits = Object.values(KIT_LOOKS), weaponArt = Object.assign({}, WEAPON_ART, ...kits.map((k) => k.weapons)) as Record<WeaponId, (g: Ctx) => void>;
+  const extra: Record<string, Texture> = {};
+  for (const k of kits) for (const [name, [w, h, draw]] of Object.entries(k.textures ?? {})) extra[name] = add(w, h, draw);
   const weapons = {} as Record<WeaponId, Texture>;
-  for (const id of Object.keys(WEAPONS) as WeaponId[]) weapons[id] = add(WEAPON_W, WEAPON_H, WEAPON_ART[id], GRIP, WEAPON_H / 2);
+  for (const id of Object.keys(WEAPONS) as WeaponId[]) weapons[id] = add(WEAPON_W, WEAPON_H, weaponArt[id], GRIP, WEAPON_H / 2);
 
   const characters = {} as Atlas['characters'];
   for (const id of Object.keys(CHARACTERS) as CharacterId[]) {
-    const art = CHARACTER_ART[id];
+    const art = (KIT_LOOKS[id]?.character ?? CHARACTER_ART[id])!;
     characters[id] = { body: add(50, 44, (c) => playerBody(c, art.build)), head: add(52, 44, art.head), shoulder: art.build[0] - 3 };
   }
 
   const atlas: Atlas = {
-    zombies, weapons, characters,
+    zombies, weapons, characters, extra,
     // The dashes of the chain repeat after 5 units
     saw: [0, 1.7, 3.4].map((run) => add(WEAPON_W, WEAPON_H, (c) => saw(c, run), GRIP, WEAPON_H / 2)),
     scabbard: add(WEAPON_W, WEAPON_H, scabbard, GRIP, WEAPON_H / 2),
@@ -336,7 +320,20 @@ export function buildAtlas(): Atlas {
     turretBase: add(44, 44, (c) => { for (let i = 0; i < 3; i++) { c.save(); c.rotate(i * 2.094 + 0.5); rr(c, 4, -3, 15, 6, 2, '#4a525e'); c.restore(); } circle(c, 0, 0, 10, '#69737f', 1.8); }),
     turretGun: add(56, 24, (c) => { rr(c, -9, -7, 19, 14, 4, '#d2a53a'); rr(c, 8, -5, 17, 3.4, 1, '#3a414c'); rr(c, 8, 1.6, 17, 3.4, 1, '#3a414c'); }),
     grenade: add(18, 18, (c) => { circle(c, 0, 0, 5.8, shade(c, 7, '#7d9050', '#45522a'), 1.4); rr(c, 2, -2, 6, 4, 1, '#b5bcc6', undefined, 1); }),
+    // Point to the right, spinning around the middle
+    knife: add(24, 10, (c) => {
+      rr(c, -10, -2, 8, 4, 1.2, '#4a2f1d', undefined, 1);
+      c.beginPath(); c.moveTo(-2, -3); c.lineTo(5, -2.6); c.lineTo(11, 0); c.lineTo(5, 2.6); c.lineTo(-2, 3); c.closePath(); c.fillStyle = '#dfe8f5'; c.fill(); c.lineWidth = 1; c.strokeStyle = '#14181d'; c.stroke();
+    }),
+    // White, so that it can be tinted
+    feather: add(22, 12, (c) => {
+      c.beginPath(); c.moveTo(-9, 0); c.quadraticCurveTo(0, -7, 9, -1); c.quadraticCurveTo(1, 5, -9, 0); c.fillStyle = '#fff'; c.fill();
+      c.beginPath(); c.moveTo(-10, 1); c.lineTo(7, -0.8); c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.35)'; c.stroke();
+    }),
     ring: add(128, 128, (c) => { c.lineWidth = 6; c.strokeStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(0, 0, 57, 0, 7); c.stroke(); c.lineWidth = 14; c.strokeStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.arc(0, 0, 51, 0, 7); c.stroke(); }),
+    slash: add(110, 110, (c) => {
+      for (let i = 0; i < 16; i++) { c.beginPath(); c.arc(0, 0, 50 - i * 1.5, -1 + i * 0.02, 1 - i * 0.02); c.lineWidth = 2; c.strokeStyle = `rgba(255,255,255,${0.55 * (1 - i / 16)})`; c.stroke(); }
+    }),
     trails: Object.fromEntries(Object.entries(TRAILS).map(([look, [along, across]]) => [look, add(64, 32, (c) => streak(c, along, across))])) as Record<TrailLook, Texture>,
     cut: add(92, 6, (c) => { const gr = c.createLinearGradient(-45, 0, 45, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, '#fff'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.beginPath(); c.moveTo(-45, 0); c.quadraticCurveTo(0, -3, 45, 0); c.quadraticCurveTo(0, 3, -45, 0); c.fill(); }),
     crack: add(96, 96, crack),

@@ -4,7 +4,7 @@ import { toCharacter, type CharacterId } from '../src/sim/content';
 import { WORLD_H, WORLD_W } from '../src/sim/map';
 import { BTN_ALL, Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
 import {
-  DEFAULT_SETTINGS, MAX_PLAYERS, SNAPSHOT_TICKS, Writer, cleanProfile, decodeInput, encodeSnapshot, readSettings, slowState,
+  DEFAULT_SETTINGS, MAX_PLAYERS, SNAPSHOT_TICKS, Writer, cleanProfile, decodeInput, encodeSnapshot, readSettings, slowState, statistics,
   type ClientMessage, type MatchSettings, type Profile, type Seat, type ServerMessage,
 } from '../src/net/protocol';
 
@@ -345,8 +345,9 @@ export class Room {
   }
 
   private sendSlow(m: Member, sim: Sim): void {
+    const score = sim.phase === 'shop' || sim.phase === 'over';
     for (const p of sim.players) {
-      const s = slowState(p, sim.phase === 'shop' || sim.phase === 'over'), json = JSON.stringify(s);
+      const s = { ...slowState(p, score), ...(score && m.own.includes(p.id) ? statistics(p) : {}) }, json = JSON.stringify(s);
       if (m.sentSlow[p.id] === json) continue;
       m.sentSlow[p.id] = json;
       this.send(m, { t: 'player', pid: p.id, s });

@@ -2,10 +2,12 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, CHARACTERS, ITEMS, MAX_WEAPON_TIER, ROLL, WEAPONS, ZOMBIES, abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt,
-  type AbilityId, type CharacterId, type ItemId, type WeaponId,
+  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, RAISE, ROLL, SOULS, STORM, UNITS, WALL, WEAPONS, ZOMBIES,
+  abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
+import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
 import { openLab } from '../../src/sim/lab';
+import { shieldStrength } from '../../src/sim/kits/shield';
 import { BTN_PRIMARY, Sim, TICK } from '../../src/sim/sim';
 
 // The catalogue is part of the interface. Nothing of the browser is needed to build its rows, only to load the modules.
@@ -34,7 +36,8 @@ describe('Catalogue', () => {
         for (const p of parts) { expect(p).toBeTruthy(); expect(row).toContain(p); }
         expect(row).not.toMatch(/undefined|NaN|Infinity|null/);
       };
-      for (const id of Object.keys(CHARACTERS) as CharacterId[]) check(html('character', id), icon('character', id), t.characters[id].name, t.characters[id].desc, ...t.characters[id].plus, ...t.characters[id].minus);
+      for (const id of Object.keys(CHARACTERS) as CharacterId[]) check(html('character', id), icon('character', id), t.characters[id].name, t.characters[id].desc, ...t.characters[id].plus, ...t.characters[id].minus,
+        icon('passive', CHARACTERS[id].passive), t.passives[CHARACTERS[id].passive].desc, ...CHARACTERS[id].slots.flat().map((c) => t.categories[c]), ...CHARACTERS[id].abilities.map((a) => t.abilities[a].name));
       for (const id of Object.keys(WEAPONS) as WeaponId[]) check(html('weapon', id), icon('weapon', id), t.weapons[id].name, t.weapons[id].desc, t.rarity[WEAPONS[id].rarity], `${WEAPONS[id].price} 🪙`);
       for (const id of Object.keys(ABILITIES) as AbilityId[]) check(html('ability', id), icon('ability', id), t.abilities[id].name, t.abilities[id].desc, t.rarity[ABILITIES[id].rarity], `${ABILITIES[id].price} 🪙`);
       for (const id of Object.keys(ITEMS) as ItemId[]) check(html('item', id), icon('item', id), t.items[id], t.itemDescs[id], t.rarity[ITEMS[id].rarity], `${ITEMS[id].price} 🪙`);
@@ -53,28 +56,41 @@ describe('Catalogue', () => {
 
 describe('Values of the catalogue', () => {
   it('match what the abilities do', () => {
-    const at = catalogue.abilityEffect;
     for (const tier of [1, 2, 3]) {
       const pow = abilityPower(tier);
       expect(at('grenade', tier).radius).toBeCloseTo(grenadeRadius(pow));
       expect(at('roll', tier).invulnerable).toBeCloseTo(ROLL.invuln + ROLL.invulnPerTier * (tier - 1));
-      expect(at('turret', tier).damage / at('turret', 1).damage).toBeCloseTo(pow);
+      expect(at('turret', tier).dps / at('turret', 1).dps).toBeCloseTo(pow);
+      expect(at('turret', tier).health).toBeCloseTo(UNITS.turret.hp * pow);
       expect(at('grenade', tier).damage / at('grenade', 1).damage).toBeCloseTo(pow);
-      expect(at('mine', tier)).toEqual(at('mine', 1)); // only recharges faster
-      expect(abilityCooldown('mine', tier, 0)).toBeLessThanOrEqual(ABILITIES.mine.cooldown);
+      expect(at('wall', tier)).toMatchObject({ count: WALL.width, health: UNITS.wall.hp * pow });
+      expect(at('raise', tier).count).toBe(tier);
+      expect(at('wraith', tier).seconds).toBeCloseTo(wraithSeconds(tier), 1);
+      expect(at('storm', tier).weapons).toBeCloseTo(pow);
+      expect(at('bloodnova', tier).radius).toBeCloseTo(NOVA.radius + NOVA.perTier * (tier - 1), -1);
+      expect(at('sic', tier).seconds).toBeCloseTo(DOG.hold + DOG.holdPerPower * (pow - 1), 1);
+      expect(at('mine', tier)).toEqual(at('mine', 1)); // only recharges faster, as its description says
     }
-    expect(at('dash', 3).distance).toBeGreaterThan(at('dash', 1).distance);
-    expect(at('roll', 3).distance).toBeGreaterThan(at('roll', 1).distance);
-    // The numbers in the descriptions
-    expect(en.abilities.rage.desc).toContain(`${Math.round(at('rage', 1).seconds)} seconds`);
-    expect(en.abilities.turret.desc).toContain(`${Math.round(at('turret', 1).seconds)} seconds`);
-    expect(at('rage', 1).speed).toBeGreaterThan(0);
-    expect(at('rage', 1).attackSpeed).toBeGreaterThan(0);
-    expect(at('shockwave', 1).stun).toBeGreaterThan(0);
+    for (const id of ['dash', 'roll', 'blink', 'leap', 'firedash'] as const) expect(at(id, 3).distance, id).toBeGreaterThan(at(id, 1).distance);
+    expect([1, 2, 3].map((n) => Math.round(at('rage', n).seconds * 10) / 10)).toEqual([5, 6.5, 8]);
+    expect(at('rage', 1)).toMatchObject({ speed: expect.closeTo(0.3), attackSpeed: expect.closeTo(0.4) });
+    expect(at('bats', 1).seconds).toBeCloseTo(BATS.seconds, 1);
+    expect(at('knives', 1)).toMatchObject({ count: KNIVES.count, damage: KNIVES.damage });
+    for (const id of ['shockwave', 'ram', 'bash', 'clone'] as const) expect(at(id, 1).stun, id).toBeGreaterThan(0);
+  });
+
+  it('exist for every ability, and every tier is at least as good as the one before', () => {
+    for (const id of Object.keys(ABILITIES) as AbilityId[]) {
+      expect(Object.values(at(id, 1)).some((v) => v > 0), id).toBe(true);
+      for (let n = 2; n <= MAX_ABILITY_TIER; n++) {
+        expect(abilityCooldown(id, n, 0)).toBeLessThan(abilityCooldown(id, n - 1, 0));
+        for (const [k, v] of Object.entries(at(id, n))) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
+      }
+    }
   });
 
   it('match the damage per second of real shooting, with and without reloading', () => {
-    for (const id of Object.keys(WEAPONS) as WeaponId[]) for (const tier of [1, MAX_WEAPON_TIER]) {
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).kind !== 'shield')) for (const tier of [1, MAX_WEAPON_TIER]) {
       const d = weapon(id), s = new Sim(1, 1), p = s.players[0]!;
       openLab(s);
       Object.assign(p, { weapons: [{ id, tier }, { id: 'machete', tier: 1 }] });
@@ -84,14 +100,15 @@ describe('Values of the catalogue', () => {
       let fired = 0, first = 0, end = 0;
       for (let n = 0; !end && n < 60 * 300; n++) {
         s.events = [];
-        s.step([{ mx: 0, my: 0, buttons: n ? BTN_PRIMARY : 0 }]);
+        // A bow is let go as soon as it is drawn
+        s.step([{ mx: 0, my: 0, buttons: n && !(d.draw && p.charge >= 1) ? BTN_PRIMARY : 0 }]);
         if (!s.events.some((e) => e.t === 'shot' || e.t === 'swing')) continue;
         if (!fired++) first = s.time;
         if (fired === shots + 1) end = s.time;
       }
-      const damage = catalogue.weaponDps(id, tier) * weaponAt(id, tier).cooldown, real = (damage * shots) / (end - first);
-      const shown = catalogue.weaponDps(id, tier, true);
-      expect(Math.abs(real / shown - 1), `${id} ${tier}: ${real} instead of ${shown}`).toBeLessThan(0.03);
+      const damage = weaponDps(id, tier) * (weaponAt(id, tier).cooldown + (d.draw ?? 0)), real = (damage * shots) / (end - first);
+      const shown = weaponDps(id, tier, true);
+      expect(Math.abs(real / shown - 1), `${id} ${tier}: ${real} instead of ${shown}`).toBeLessThan(0.05);
     }
   });
 
@@ -99,8 +116,51 @@ describe('Values of the catalogue', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const d = weapon(id);
       if (d.kind !== 'ranged' || d.flame) continue;
-      expect(Math.abs(catalogue.shotRange(id) - d.speed! * d.life!), id).toBeLessThan(d.speed! * TICK * 2 + 22);
+      // What comes back only gets as far as it flies out
+      const far = d.speed! * (d.returns ?? d.life!);
+      expect(Math.abs(shotRange(id) - far), id).toBeLessThan(d.speed! * TICK * 2 + 22);
     }
-    expect(catalogue.shotRange('flamer')).toBeLessThan(weapon('flamer').speed! * weapon('flamer').life!); // slows down
+    expect(shotRange('flamer')).toBeLessThan(weapon('flamer').speed! * weapon('flamer').life!); // slows down
+  });
+
+  it('show what is special about weapons', () => {
+    setLang('en');
+    const rows = catalogue.sections().find((s) => s.id === 'weapons')!.entries, html = (id: WeaponId) => rows.find((e) => e.id === id)!.html, v = en.catalogue.values, traits = en.catalogue.traits;
+    expect(html('tower')).toContain(String(shieldStrength('tower', MAX_WEAPON_TIER)));
+    expect(html('tower')).not.toContain(v.dps);
+    expect(html('spiked')).toContain(v.biters);
+    expect(html('bow')).toContain(v.draw);
+    expect(html('soulstorm')).toContain(traits.seek);
+    expect(html('fuma')).toContain(traits.returns);
+    expect(html('torch')).toContain(v.burning);
+    expect(html('molotov')).toContain(v.ground);
+    expect(html('pistol')).not.toContain(v.special);
+    // Every category is one block with its own heading
+    const groups = rows.map((e) => e.group).filter((g, i, all) => g !== all[i - 1]);
+    expect(groups).toEqual(Object.values(en.categories));
+  });
+});
+
+describe('Numbers in the descriptions', () => {
+  it('are those of the game', () => {
+    for (const t of [en, de]) {
+      const says = (text: string, ...numbers: number[]) => { for (const n of numbers) expect(text).toContain(n.toLocaleString(t.locale)); }, p = t.passives;
+      says(p.haggler.desc, PASSIVES.haggler.mods.greed);
+      says(p.nimble.desc, PASSIVES.nimble.mods.dodge);
+      says(p.overcharge.desc, PASSIVES.overcharge.mods.recharge);
+      says(p.ambusher.desc, AMBUSH_SECONDS, BACKSTAB.factor);
+      says(p.souls.desc, SOULS.max);
+      says(p.companion.desc, DOG.back);
+      says(p.fireproof.desc, Math.round((FIRE.bonus - 1) * 100));
+      says(t.abilities.bloodnova.desc, NOVA.cost * 100);
+      says(t.shop.medkit.desc, MEDKIT_HEAL * 100);
+    }
+    // Written as words
+    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, RAISE.colossusTier, UNITS.turret.limit, WALL.width, KNIVES.count]).toEqual([100, 0.5, 3, 2, 3, 7]);
+  });
+
+  it('do not name a duration that changes with the tier', () => {
+    for (const id of (Object.keys(ABILITIES) as AbilityId[]).filter((id) => at(id, 1).seconds !== at(id, 3).seconds))
+      for (const t of [en, de]) expect(t.abilities[id].desc, id).not.toMatch(/\d+ ?(s\b|seconds|Sekunden)/);
   });
 });

@@ -1,0 +1,72 @@
+/** Fire on screen: burning ground, the ring of an inferno, burning zombies and things bursting into flames. Textures from looks/pyro.ts. */
+import type { ZoneKind } from '../sim/content';
+import type { Zone } from '../sim/units';
+import { rand, type Renderer } from './renderer';
+
+/** How fast a flame flickers and sways, the same for everything that burns */
+function tongue(r: Renderer, x: number, y: number, size: number, seed: number, alpha: number): void {
+  const f = 0.82 + 0.18 * Math.sin(r.time * 13 + seed * 2.3) + 0.1 * Math.sin(r.time * 23 + seed);
+  r.glow.put(r.atlas.extra.pyroFlame!, x, y, 0.2 * Math.sin(r.time * 7 + seed * 1.7), size * (2 - f) * 0.95, size * f, 0xffffff, alpha, 0.5, 0.78);
+}
+export { tongue };
+
+/** A patch of burning ground: scorched earth, flames that always stand at the same places, and light */
+function patch(r: Renderer, z: Zone): void {
+  const A = r.atlas, fade = Math.min(1, z.life * 1.6), seed = z.x * 0.13 + z.y * 0.07;
+  r.things.put(A.extra.pyroScorch!, z.x, z.y, seed, z.r / 30, z.r / 30, 0xffffff, 0.85 * fade);
+  // A bed of embers under the zombies, and its shine above them
+  r.things.put(A.glow, z.x, z.y, 0, z.r / 40, z.r / 40, 0xff5208, (0.7 + 0.12 * Math.sin(r.time * 9 + seed)) * fade);
+  r.glow.put(A.glow, z.x, z.y, 0, z.r / 48, z.r / 48, 0xff4a08, 0.3 * fade);
+  r.lights.put(A.glow, z.x, z.y, 0, z.r / 17, z.r / 17, 0xff8a30, 0.55 * fade);
+  const full = Math.min(10, Math.max(4, Math.round(z.r / 7))), n = r.lowEffects ? Math.ceil(full / 2) : full;
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.4 + seed, d = Math.sqrt((i + 0.35) / n) * z.r * 0.82;
+    tongue(r, z.x + Math.cos(a) * d, z.y + Math.sin(a) * d * 0.9 + 6, (r.lowEffects ? 1 : 0.82) * (0.75 + ((i * 37) % 10) / 22) * (0.4 + 0.6 * fade), i + seed, 0.9 * fade);
+  }
+  if (!r.lowEffects && Math.random() < 0.07) r.emit({ x: z.x + rand(-z.r, z.r) * 0.6, y: z.y + rand(-z.r, z.r) * 0.6, vx: rand(-20, 20), vy: rand(-90, -40), life: rand(0.4, 0.8), size: rand(0.2, 0.35), tint: 0xffb040, glow: true, drag: 1 });
+}
+
+/** The ring of the inferno: a wall of flames running outwards */
+function ring(r: Renderer, z: Zone): void {
+  const A = r.atlas, fade = Math.min(1, z.life * 4), full = Math.min(56, Math.round(z.r / 4) + 8), n = r.lowEffects ? Math.ceil(full / 2) : full;
+  r.glow.put(A.ring, z.x, z.y, 0, z.r / 56, z.r / 56, 0xff5208, 0.45 * fade);
+  r.glow.put(A.glow, z.x, z.y, 0, z.r / 55, z.r / 55, 0xff3a00, 0.3 * fade);
+  r.lights.put(A.glow, z.x, z.y, 0, z.r / 22, z.r / 22, 0xff9a40, 0.95 * fade);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, d = z.r - 4 - (i % 3) * 7;
+    tongue(r, z.x + Math.cos(a) * d, z.y + Math.sin(a) * d + 6, (r.lowEffects ? 1.35 : 1.05) * (i % 2 ? 1 : 0.75), i * 3.1, fade);
+  }
+  if (!r.lowEffects) for (let i = 0; i < 3; i++) {
+    const a = rand(0, 6.28);
+    r.emit({ tex: A.smoke, x: z.x + Math.cos(a) * z.r * 0.8, y: z.y + Math.sin(a) * z.r * 0.8, vy: -20, life: rand(0.5, 0.9), size: rand(0.4, 0.8), grow: 0.8, alpha: 0.35, tint: 0x2a2320 });
+  }
+}
+
+export const FIRE_ZONES: Partial<Record<ZoneKind, (r: Renderer, z: Zone) => void>> = { fire: patch, trail: patch, embers: patch, oil: patch, napalm: patch, nova: ring };
+
+/** Flames on a zombie, and the light they give */
+export function burning(r: Renderer, x: number, y: number, radius: number, id: number): void {
+  const k = radius / 14;
+  r.glow.put(r.atlas.glow, x, y, 0, 0.34 * k, 0.34 * k, 0xff5a0a, 0.4);
+  tongue(r, x + Math.sin(id) * 6 * k, y + 1, 0.54 * k, id, 0.8);
+  if (id % 4 === 0) r.lights.put(r.atlas.glow, x, y, 0, 2.6 * k, 2.6 * k, 0xff8a30, 0.45);
+  if (r.lowEffects) return;
+  tongue(r, x - Math.sin(id * 3) * 8 * k, y + 9 * k, 0.38 * k, id * 5 + 1, 0.7);
+  if (Math.random() < 0.03) r.emit({ tex: r.atlas.smoke, x, y: y - 8, vy: -35, life: 0.7, size: 0.3, grow: 0.8, alpha: 0.35, tint: 0x302824 });
+}
+
+/** A flare, bottle or fireball comes down */
+export function burst(r: Renderer, x: number, y: number, radius: number, big: boolean): void {
+  const A = r.atlas, k = radius / 68;
+  r.light(x, y, radius * 6, 0xff8a30, 0.35);
+  r.shake = Math.min(20, r.shake + (big ? 3 : 1));
+  r.stamp(A.crater, x, y, rand(0, 6), k * 0.9, 0x000000, 0.55);
+  r.emit({ tex: A.glow, x, y, life: 0.18, size: 1.7 * k, tint: 0xffd070, glow: true });
+  r.emit({ tex: A.ring, x, y, life: 0.26, size: 0.2 * k, grow: 4.2 * k, tint: 0xff7a18, glow: true });
+  for (let i = 0; i < (big ? 14 : 9); i++) {
+    const a = rand(0, 6.28), v = rand(60, 330) * k;
+    r.emit({ tex: A.extra.pyroFlame!, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.2, 0.45), size: rand(0.5, 1.1), grow: -1.4, tint: 0xffffff, glow: true, drag: 6 });
+  }
+  // Broken glass
+  if (big) for (let i = 0; i < 6; i++) { const a = rand(0, 6.28); r.emit({ x, y, vx: Math.cos(a) * rand(120, 260), vy: Math.sin(a) * rand(120, 260), life: 0.3, size: 0.3, tint: 0xbfe8c0, glow: true }); }
+}

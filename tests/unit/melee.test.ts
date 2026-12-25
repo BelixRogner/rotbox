@@ -11,13 +11,13 @@ const MELEE = (Object.keys(WEAPONS) as WeaponId[]).filter(isMelee);
 const STRIKING = MELEE.filter((id) => id !== 'chainsaw');
 const GUN = gunPose();
 /** About the middle of the part that hits */
-const LENGTH: Record<MeleeId, number> = { bat: 46, machete: 43, sledge: 68, chainsaw: 52, katana: 75 };
+const LENGTH: Record<MeleeId, number> = { bat: 46, machete: 43, sledge: 68, chainsaw: 52, katana: 75, sword: 64, hammer: 42, torch: 44, claws: 27, scythe: 80 };
 
 const ready = (id: WeaponId): Motion => { const m = createMotion(); advance(m, id, 0, GUN); return m; };
 const run = (m: Motion, id: WeaponId, seconds: number, dt = 1 / 240) => { for (let t = 0; t < seconds - 1e-9; t += dt) advance(m, id, dt, GUN); };
 const tip = (p: Pose, length = 45) => { const k = length * p.len * size(p); return [p.x + Math.cos(p.a) * k, p.y + Math.sin(p.a) * k] as const; };
 /** Everything that can be seen of a pose, as places. The angle of a full turn is the same as none. */
-const places = (p: Pose): number[] => { const h = [0, 0, 0, 0]; hands(p, h); return [p.x, p.y, ...tip(p), ...h, p.lean, p.side, p.step, p.twist * 10, p.lift * 10]; };
+const places = (p: Pose): number[] => { const h = [0, 0, 0, 0]; hands(p, h); return [p.x, p.y, ...tip(p), ...h, p.fx + Math.cos(p.fa) * 27, p.fy + Math.sin(p.fa) * 27, p.lean, p.side, p.step, p.twist * 10, p.lift * 10]; };
 const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
 
 /** Steps through one attack and collects the angles and distances the trail has reached so far. */
@@ -38,7 +38,7 @@ function sweep(id: MeleeId, turn = 0, seconds = 0.1, interval: number = WEAPONS[
 
 describe('melee animations', () => {
   it('there is one for every melee weapon', () => {
-    expect(MELEE.toSorted()).toEqual(['bat', 'chainsaw', 'katana', 'machete', 'sledge']);
+    expect(MELEE.toSorted()).toEqual(['bat', 'chainsaw', 'claws', 'hammer', 'katana', 'machete', 'scythe', 'sledge', 'sword', 'torch']);
     for (const id of MELEE) expect(places(ready(id).pose), id).toEqual(places(restPose(id) as Pose).map((v) => expect.closeTo(v, id === 'chainsaw' ? -0.4 : 6)));
   });
 
@@ -83,7 +83,7 @@ describe('melee animations', () => {
   });
 
   it('nothing jumps when the weapon changes, not even in the middle of a strike', () => {
-    const dt = 1 / 4000, all: WeaponId[] = [...MELEE, 'pistol'];
+    const dt = 1 / 2000, all: WeaponId[] = [...MELEE, 'pistol'];
     for (const a of all)
       for (const b of all)
         for (const after of a === b ? [] : [0.02, 0.06, 0.2, 0.5]) {
@@ -93,7 +93,9 @@ describe('melee animations', () => {
           let last = places(m.pose);
           advance(m, b, 0, GUN);
           expect(apart(places(m.pose), last), `${a} to ${b}`).toBeLessThan(1e-6);
-          for (let t = 0; t < 0.3; t += dt) { advance(m, b, dt, GUN); const now = places(m.pose); expect(apart(now, last)).toBeLessThan(5); last = now; }
+          let worst = 0;
+          for (let t = 0; t < 0.3; t += dt) { advance(m, b, dt, GUN); const now = places(m.pose); worst = Math.max(worst, apart(now, last)); last = now; }
+          expect(worst, `${a} to ${b} after ${after}`).toBeLessThan(5);
           expect(apart(last, places(b === 'pistol' ? GUN : (restPose(b as MeleeId) as Pose)))).toBeLessThan(1.2);
         }
   });
@@ -162,7 +164,7 @@ describe('the strike belongs to the hit', () => {
   });
 
   it('is over before the next attack, also for faster weapons', () => {
-    for (const id of ['bat', 'machete', 'sledge'] as const)
+    for (const id of ['bat', 'machete', 'sledge', 'sword', 'hammer', 'torch', 'claws', 'scythe'] as const)
       for (let tier = 1; tier <= 4; tier++)
         for (const faster of [1, 1.3, 2]) {
           const interval = weaponAt(id, tier).cooldown / faster, m = ready(id), rest = places(m.pose);
@@ -183,6 +185,15 @@ describe('the strike belongs to the hit', () => {
         expect(sim.events.some((e) => e.t === 'swing')).toBe(true);
         expect(Math.abs(p.weaponCd[0] - attackInterval(p, id))).toBeLessThan(TICK + 1e-9);
       }
+  });
+
+  it('a thirsty vampire is animated as fast as it strikes', () => {
+    const sim = new Sim(1, 1, { characters: ['vampire'] }), p = sim.players[0]!, calm = attackInterval(p, 'claws');
+    p.hp = p.stats.maxHp * 0.1;
+    expect(attackInterval(p, 'claws')).toBeLessThan(calm * 0.95);
+    sim.step([{ mx: 0, my: 0, buttons: 0 }]);
+    sim.step([{ mx: 0, my: 0, buttons: BTN_PRIMARY }]);
+    expect(Math.abs(p.weaponCd[0] - attackInterval(p, 'claws'))).toBeLessThan(TICK + 1e-9);
   });
 });
 
@@ -230,6 +241,67 @@ describe('every weapon moves in its own way', () => {
     };
     expect(first(0.2)).toEqual([-1, 1, -1, 1]);
     expect(first(1)).toEqual([-1, -1, -1, -1]);
+  });
+
+  it('the claws strike with both hands in turns, with a shield only with the right one', () => {
+    const ways = (busy: boolean) => {
+      const m = ready('claws'), out = createTrail(), found: string[] = [];
+      for (let k = 0; k < 4; k++) {
+        attack(m, 'claws', 0.17, busy);
+        while (!advance(m, 'claws', 0.001, GUN)) { /* until it lands */ }
+        trail(m, out);
+        expect(out.alpha).toBeGreaterThan(0);
+        // The hand that is far ahead, and the trail starts there
+        const { x, y, fx, fy } = m.pose, near = (hx: number, hy: number) => Math.hypot(out.points[0]! - hx, out.points[1]! - hy) < 8;
+        found.push(x > fx ? 'right' : 'left');
+        expect(x > fx ? near(x, y) : near(fx, fy)).toBe(true);
+        run(m, 'claws', 0.13);
+      }
+      return found;
+    };
+    expect(ways(false)).toEqual(['right', 'left', 'right', 'left']);
+    expect(ways(true)).toEqual(['right', 'right', 'right', 'right']);
+  });
+
+  it('the sword salutes in front of the face on its way back', () => {
+    const m = ready('sword');
+    attack(m, 'sword', 0.5);
+    run(m, 'sword', 0.33);
+    expect(m.pose.lift).toBeGreaterThan(0.9);
+    expect(m.pose.len).toBeLessThan(0.4);
+    expect(Math.abs(m.pose.y)).toBeLessThan(6);
+  });
+
+  it('the hammer drives the nail in with two taps after the blow', () => {
+    const m = ready('hammer');
+    attack(m, 'hammer', 0.5);
+    let taps = 0, up = false;
+    for (let t = 0; t < 0.47; t += 0.002) {
+      advance(m, 'hammer', 0.002, GUN);
+      if (m.pose.lift > 0.6) up = true;
+      if (up && m.pose.lift < 0.15) { taps++; up = false; }
+    }
+    expect(taps).toBe(3); // the blow itself comes down from above as well
+  });
+
+  it('the torch goes from left to right and draws a loop', () => {
+    const m = ready('torch');
+    attack(m, 'torch', 0.36);
+    run(m, 'torch', 0.03);
+    let last = m.pose.a, turned = 0;
+    for (let t = 0.03; t < 0.4; t += 0.004) { advance(m, 'torch', 0.004, GUN); expect(m.pose.a).toBeGreaterThan(last - 1e-6); turned += m.pose.a - last; last = m.pose.a; }
+    expect(turned).toBeGreaterThan(5.5);
+  });
+
+  it('the scythe reaps from right to left and drags towards its owner', () => {
+    const m = ready('scythe');
+    attack(m, 'scythe', 0.6);
+    while (!advance(m, 'scythe', 0.001, GUN)) { /* until it lands */ }
+    const { a, x, lean } = m.pose;
+    run(m, 'scythe', 0.13);
+    expect(m.pose.a).toBeLessThan(a - 1.8);
+    expect(m.pose.x).toBeLessThan(x - 18);
+    expect(m.pose.lean).toBeLessThan(lean - 8);
   });
 
   it('the sledgehammer goes over the head, stays on the ground and is heaved up slowly', () => {
