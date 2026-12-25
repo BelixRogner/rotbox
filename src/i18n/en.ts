@@ -523,6 +523,13 @@ export const en = {
     perSecond: (v: string) => `${v}/s`,
     table: { stat: 'Stat', base: 'Base', change: 'Items', total: 'Total', min: 'min.', max: 'max.', weapons: 'Weapons', hit: 'Hit', rate: 'Attacks/s', dps: 'Damage/s', abilities: 'Abilities', cooldown: 'Cooldown' },
     blocks: (damage: string) => `blocks ${damage} damage`,
+    compare: {
+      single: 'Damage/s, one target', crowd: 'Damage/s, crowd', move: 'Speed while attacking', overall: 'Overall:', damage: 'Damage', toughness: 'Toughness', pace: 'Pace',
+      muchMore: 'Much more damage', more: 'More damage', equal: 'About the same damage', less: 'Less damage', muchLess: 'Much less damage',
+      forCrowds: 'Better against crowds, worse against a single target', forSingles: 'Better against a single target, worse against crowds',
+      farther: 'more range', closer: 'less range', faster: 'faster while attacking', slower: 'slower while attacking', noRanged: 'nothing left for long range', but: 'but',
+      than: (what: string) => `(compared to ${what})`,
+    },
   },
 
   /** Statistics of a wave or of the whole run */

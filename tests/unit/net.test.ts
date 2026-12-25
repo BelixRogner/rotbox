@@ -185,6 +185,10 @@ describe('Online game', () => {
       expect(k.events.some((e) => e.t === 'hit')).toBe(true);
     }
     expect(server.players.reduce((n, p) => n + p.kills, 0)).toBeGreaterThan(0);
+    // Everybody gets the numbers of their own hits from the server, and only those
+    const dealt = [a, b, c].map((k) => new Set(k.events.flatMap((e) => (e.t === 'dealt' ? [e.player] : []))));
+    expect(dealt.some((d) => d.size > 0)).toBe(true);
+    [a, b, c].forEach((k, n) => { for (const pid of dealt[n]!) expect(k.net.own).toContain(pid); });
   });
 
   it('somebody else who teleports is shown jumping, not sliding, however short the jump', () => {

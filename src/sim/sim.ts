@@ -22,6 +22,7 @@ import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS, KIT_US
 import { plan } from './kits/builder';
 import { spare } from './kits/medic';
 import { bury, stepCorpses, type Corpse } from './corpses';
+import { noteHit, stepDealt, type Dealt, type HitKind } from './dealt';
 import { baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, lurer, zoneArmor, type Unit, type Zone } from './units';
 import { hastenTools, isTool, stepTools } from './tools';
 import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
@@ -200,6 +201,8 @@ export type GameEvent =
   | { t: 'landed'; x: number; y: number; a: number }
   | { t: 'swing'; player: number; weapon: WeaponId; hits: number; mode?: number }
   | { t: 'hit'; x: number; y: number; a: number; dmg: number; crit: boolean; flame: boolean }
+  /** What a player did to a zombie, see dealt.ts */
+  | { t: 'dealt'; player: number; x: number; y: number; dmg: number; how: HitKind }
   | { t: 'kill'; x: number; y: number; a: number; type: number; force: number }
   | { t: 'explosion'; x: number; y: number; r: number; acid: boolean }
   | { t: 'spark'; x: number; y: number; a: number }
@@ -366,6 +369,8 @@ export class Sim {
   barrels: Barrel[] = [];
   coins: Coin[] = [];
   fuses: Fuse[] = [];
+  /** Damage that is about to be shown, see dealt.ts */
+  readonly dealt = new Map<number, Dealt>();
 
   toSpawn = 0;
   private spawnTotal = 0;
@@ -537,6 +542,7 @@ export class Sim {
     this.stepFuses();
     this.stepCoins();
     this.removeDead();
+    stepDealt(this);
     stepCorpses(this);
     if (this.lab) { labStep(this); return; }
     if (this.arena) { arenaStep(this); return; }
@@ -1425,6 +1431,9 @@ export class Sim {
     this.zky[i]! += ky * def.push;
     this.zflash[i] = 0.09;
     const x = this.zx[i]!, y = this.zy[i]!, a = Math.atan2(ky, kx);
+    // A stab is reported right before its hit
+    const plain = crit ? 1 : 0;
+    noteHit(this, i, credit, dmg, flame ? 3 : this.events.at(-1)?.t === 'stab' ? 2 : plain);
     this.events.push({ t: 'hit', x, y, a, dmg, crit, flame });
     if (this.zhp[i]! > 0) return;
     if (p) { p.kills++; this.reward(p); if (p.alive) KITS[p.char]?.kill?.(this, p, x, y); }
