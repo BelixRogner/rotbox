@@ -267,7 +267,7 @@ export class Renderer {
     for (const [pid, { damage, since }] of this.wounds) {
       const p = sim.players[pid];
       if (p && p.alive && this.time - since < 0.22) continue;
-      if (p && Math.round(damage)) this.label(`-${Math.round(damage)}`, p.x, p.y - 12, this.isOwn(p) ? 0xff5a4a : 0xffe0a0, Math.min(30, 17 + damage * 0.4));
+      if (p && Math.round(damage)) this.label(`-${Math.round(damage)}`, p.x + 36, p.y - 6, this.isOwn(p) ? 0xff5a4a : 0xffe0a0, Math.min(30, 17 + damage * 0.4));
       this.wounds.delete(pid);
     }
   }

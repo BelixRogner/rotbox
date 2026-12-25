@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fakePads, fight, press, shot, state } from './helpers';
+import { fakePads, fight, frames, press, shot, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -17,7 +17,7 @@ const option = (page: Page, list: string, text: string) => page.locator(`#${list
 /** As many rounds as a short match has */
 async function shortMatch(page: Page, list: string): Promise<void> {
   await option(page, list, 'Arena').click();
-  for (let i = 0; i < 4 && !(await option(page, list, 'Rounds: 3').count()); i++) await option(page, list, 'Rounds').click();
+  for (let i = 0; i < 4 && !(await option(page, list, 'Rounds: 3').count()); i++) { await option(page, list, 'Rounds').click(); await frames(page); }
   await expect(option(page, list, 'Rounds: 3')).toBeVisible();
 }
 test.beforeEach(() => { errors = []; });
@@ -59,6 +59,7 @@ test('a whole match on one screen against a bot, with a reload in between and a 
       await mode(page).toBe('shop');
     }
     await page.locator('#shop .btn.go').click();
+    await mode(page).toBe('game');
   }
   const total = await wins(page), best = Math.max(...total);
   expect(total.filter((n) => n === best)).toHaveLength(1);

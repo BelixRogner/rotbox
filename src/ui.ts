@@ -147,6 +147,7 @@ export class Ui {
   /** The window has another size: what is selected may be out of sight now */
   resized(): void {
     this.shownRow = '';
+    for (const e of document.querySelectorAll('.slots .cur')) e.scrollIntoView({ block: 'nearest' });
     this.shop.resized();
   }
 

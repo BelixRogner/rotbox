@@ -135,7 +135,7 @@ test('title, code, connecting, settings, graphics and keys', async ({ page }) =>
   await join(page, 1);
   for (let i = 0; i < 3; i++) await page.locator('#slots .add').first().click();
   await tap(page, 'ArrowUp');
-  await everySize(page, 'title-bots', () => walk(page, 'ArrowUp', 12));
+  await everySize(page, 'title-bots', () => walk(page, 'ArrowUp', 13));
   for (let i = 0; i < 3; i++) await page.locator('#slots .remove').first().click();
   await tap(page, 'KeyQ');
   await expect(page.locator('#slots .slot.on')).toHaveCount(0);
