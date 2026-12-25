@@ -112,6 +112,28 @@ describe('The spring plate', () => {
   });
 });
 
+describe('The damage of a spring plate', () => {
+  it('counts for whoever put it down, in the numbers above the zombies as well as on the scoreboard', () => {
+    const { s, events } = walkOver(5, 'coop', (sim) => {
+      for (const dx of [0, 6]) { sim.spawnZombie(0, 900 + dx, 700, 0); sim.zhp[sim.zn - 1] = 10; sim.zstun[sim.zn - 1] = 1e6; }
+      sim.players[1]!.x = 300;
+    });
+    for (let n = 0; n < 60; n++) { s.events = []; s.step([idle, idle]); events.push(...s.events); }
+    const shown = events.flatMap((e) => (e.t === 'dealt' ? [e] : [])), [owner, other] = s.players as [Player, Player];
+    expect(shown.length).toBeGreaterThan(0);
+    expect(new Set(shown.map((e) => e.player))).toEqual(new Set([owner.id]));
+    expect(owner.round.by.springplate).toMatchObject({ kills: 2 });
+    expect([owner.kills, other.kills]).toEqual([2, 0]);
+  });
+  it('throws elite zombies as far as the others, and they stay elite', () => {
+    const { sim, dummy, run, at } = plate(1), id = dummy(900, 700);
+    sim.zelite[at(id).i] = 1;
+    run(90);
+    expect(at(id).x).toBeGreaterThan(900 + plateRange(1) * 0.8);
+    expect(sim.zelite[at(id).i]).toBe(1);
+  });
+});
+
 describe('The spring plate in the arena', () => {
   it('throws opponents where its owner was aiming, less far, and only once in a while', () => {
     const { landed, wear, events, most } = walkOver(1, 'arena');

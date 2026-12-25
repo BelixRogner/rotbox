@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waveCount } from '../../src/sim/content';
 import { fakePads, frames, press, shot, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -215,7 +216,7 @@ async function dress(page: Page): Promise<void> {
       // The forms with the longest names in either language
       p.weapons = [{ id: 'sword', tier: i % 2 ? 4 : 2 }, { id: i % 2 ? 'pistol' : 'sword', tier: i % 2 ? 2 : 4 }];
       p.abilities[1] = { id: 'turret', tier: i % 2 ? 2 : 3 };
-      for (const id of ['steak', 'boots', 'scope', 'gloves', 'coffee', 'magnet', 'plate', 'plaster', 'clover', 'dice', 'watch', 'piggy', 'vest', 'vest', 'berserk', 'berserk', 'supply']) s.giveItem(p, id);
+      for (const id of ['steak', 'boots', 'scope', 'gloves', 'coffee', 'magnet', 'plate', 'plaster', 'clover', 'dice', 'watch', 'piggy', 'vest', 'vest', 'berserk', 'berserk', 'supply', 'serum', 'oath', 'target', 'card']) s.giveItem(p, id);
       p.stats.dodge = 60;
     });
     s.openShop();
@@ -226,7 +227,7 @@ async function dress(page: Page): Promise<void> {
 /** Everything on the page with the stats that is not in sight, cut off or not in its column */
 const untidy = (page: Page, all = true): Promise<string[]> => page.evaluate((whole) => [...document.querySelectorAll<HTMLElement>('.page.stats')].flatMap((box) => {
   const found: string[] = [], room = box.getBoundingClientRect(), rows = [...box.querySelectorAll<HTMLElement>('.value')], shown = [...box.querySelectorAll<HTMLElement>('.sheet *')].filter((e) => !(e instanceof SVGElement) && e.checkVisibility());
-  if (rows.length !== 23) found.push(`${rows.length} rows`);
+  if (rows.length !== 25) found.push(`${rows.length} rows`);
   if (whole && box.scrollHeight > box.clientHeight + 1) found.push(`${box.scrollHeight} px in ${box.clientHeight}`);
   for (const e of shown) {
     const r = e.getBoundingClientRect(), range = document.createRange();
@@ -315,14 +316,43 @@ test('the info button of a controller explains the stats row by row', async ({ p
   await expect(at).toHaveAttribute('data-info', /^stat:maxHp:/);
   await expect(box).toContainText('Max health');
   const order: string[] = [];
-  for (let i = 0; i < 23; i++) { order.push((await at.getAttribute('data-info'))!.split(':')[1]!); await press(page, 0, 13); }
+  for (let i = 0; i < 25; i++) { order.push((await at.getAttribute('data-info'))!.split(':')[1]!); await press(page, 0, 13); }
   expect(order).toEqual(await page.locator('.value').evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.info!.split(':')[1])));
   await expect(at).toHaveAttribute('data-info', /^weapon:/);
-  for (let i = 0; i < 20; i++) await press(page, 0, 12);
+  for (let i = 0; i < 21; i++) await press(page, 0, 12);
   await expect(at).toHaveAttribute('data-info', /^stat:dodge:/);
   await expect(box).toContainText('You avoid 50% of all hits.');
   await expect(box).toContainText('Totalmax. 50%');
   await expect(at.locator('b')).toHaveText('max. 50%');
+});
+
+/** Nothing, one item, and more than there will ever be: where the columns are, and whether all of the notice can be read */
+async function notices(page: Page): Promise<{ at: string[]; full: boolean[] }> {
+  const at: string[] = [], full: boolean[] = [];
+  for (const items of [{}, { megaphone: 1 }, { megaphone: 1, crown: 1, metronome: 1, fuse: 1, tooth: 1, socks: 1, hourglass: 1, invite: 1 }]) {
+    await page.evaluate((own) => { (window as any).__ROTBOX__.sim.players.forEach((p: any, i: number) => { p.items = i % 2 && Object.keys(own).length > 1 ? { megaphone: 1 } : own; p.fresh = p.items; }); }, items);
+    await frames(page);
+    at.push(await page.evaluate(() => [...document.querySelectorAll('.col, .col > *, .page .row')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }).join(' ')));
+    full.push(await page.locator('#shopNews').evaluate((e) => e.scrollHeight <= e.clientHeight + 1));
+  }
+  return { at, full };
+}
+for (const lang of ['en', 'de']) test(`the notice about the next wave never moves the columns (${lang})`, async ({ page }) => {
+  await page.goto(`/?seed=5&lang=${lang}`);
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await tap(page, 'Space'); await press(page, 0, 0);
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await openShop(page);
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [800, 600]] as const) {
+    await page.setViewportSize({ width, height });
+    await frames(page);
+    const { at, full } = await notices(page);
+    expect.soft(at[1], `${width}`).toBe(at[0]);
+    expect.soft(at[2], `${width}`).toBe(at[0]);
+    expect.soft(full, `${width}`).toEqual([true, true, true]);
+  }
 });
 
 test.describe('on a phone', () => {
@@ -337,6 +367,10 @@ test.describe('on a phone', () => {
     await openShop(page);
     await page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; p.items = { steak: 2, boots: 1, scope: 1, gloves: 1, coffee: 1, magnet: 1, plate: 1, clover: 2, dice: 1, watch: 1 }; });
     await page.waitForTimeout(700); // taps right after the fight do not count
+    const { at, full } = await notices(page);
+    expect([at[1], at[2], full[1]]).toEqual([at[0], at[0], true]);
+    // The sixth offer, and a notice above
+    await page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; p.items = { steak: 2, boots: 1, scope: 1, gloves: 1, coffee: 1, magnet: 1, plate: 1, clover: 2, dice: 1, watch: 1, megaphone: 1, serum: 1 }; p.fresh = { serum: 1 }; p.offers.push({ kind: 'item', id: 'bell', rarity: 0, price: 16, sold: false }); });
     for (const [width, height] of [[832, 384], [740, 360]] as const) {
       await page.setViewportSize({ width, height });
       // As if there were a notch at both sides
@@ -345,7 +379,7 @@ test.describe('on a phone', () => {
         await page.locator(`[data-page=${name}]`).tap();
         await frames(page);
         const where = `${name} at ${width} x ${height}, notch ${notch}`;
-        expect.soft(await page.evaluate((n) => [...document.querySelectorAll<HTMLElement>('#shopTitle, #shopMenu, .col, .col > *, .foot .row, .col nav button')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height).flatMap((e) => {
+        expect.soft(await page.evaluate((n) => [...document.querySelectorAll<HTMLElement>('#shopTitle, #shopMenu, #shopNews, .col, .col > *, .foot .row, .col nav button')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height).flatMap((e) => {
           const r = e.getBoundingClientRect(), wide = e.scrollWidth > e.clientWidth + 1;
           return wide || r.left < n || r.right > innerWidth - n || r.top < 0 || r.bottom > innerHeight ? [`${e.id || e.className} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}${wide ? ' too wide' : ''}`] : [];
         }), notch), where).toEqual([]);
@@ -378,4 +412,38 @@ test('names, tiers and one decimal: the card shows what an upgrade changes', asy
   await expect(page.locator('.change')).toContainText('Cooldown 24 s → 20 s');
   await expect(page.locator('.change')).toContainText('Lasts 2.8 s → 4 s');
   await expect(page.locator('[data-row="4"]')).toContainText('+18% Recharge speed');
+});
+
+test('the dinner bell: everybody reads whose fault it is, and the next wave is bigger', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await tap(page, 'Space');
+  await press(page, 0, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
+  await openShop(page);
+  await expect(page.locator('#shopOmens')).toBeEmpty();
+  const before = await page.locator('.col').first().boundingBox();
+  await page.evaluate(() => { for (const p of (window as any).__ROTBOX__.sim.players) p.offers.push({ kind: 'item', id: 'bell', rarity: 0, price: 16, sold: false }); });
+  const row = page.locator('.col').first().locator('[data-row="5"]');
+  await expect(row).toContainText('Dinner Bell');
+  await expect(row.locator('.pos')).toContainText('+60% Attack speed');
+  await expect(row.locator('.neg')).toHaveText('50% more zombies');
+  for (let i = 0; i < 4; i++) await tap(page, 'KeyS');
+  await expect(row).toHaveClass(/cur/);
+  await expect(page.locator('.change').first()).toContainText('50% more zombies');
+  await tap(page, 'Enter');
+  await expect(row).toContainText('Sold');
+  const names = await page.locator('.col').first().textContent();
+  await expect(page.locator('#shopOmens')).toHaveText(/^Next wave:? 50% more zombies \(.+\)$/);
+  expect(names).toContain((await page.locator('#shopOmens').textContent())!.match(/\((.+)\)/)![1]);
+  expect(await page.locator('.col').first().boundingBox()).toEqual(before);
+  await shot(page, 'shop-omen');
+
+  const usual = await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; const { wave } = s; for (const p of s.players) s.setReady(p.id, true); return wave; });
+  await expect.poll(async () => (await state(page)).wave).toBe(usual + 1);
+  await expect(page.locator('#banner i')).toHaveText(/^50% more zombies \(.+\)$/);
+  await shot(page, 'wave-omen');
+  expect(await page.evaluate(() => (window as any).__ROTBOX__.sim.spawnTotal)).toBe(Math.round(waveCount(usual + 1, 2) * 1.5));
 });

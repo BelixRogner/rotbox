@@ -38,7 +38,7 @@ async function openShop(page: Page): Promise<void> {
   await page.evaluate(() => {
     const s = (window as any).__ROTBOX__.sim;
     for (const p of s.players) {
-      p.items = { plaster: 1, clover: 2, vest: 3, steak: 1 };
+      p.items = { plaster: 1, clover: 2, vest: 3, steak: 1, crown: 1, metronome: 1, megaphone: 1 };
       p.round.by = Object.fromEntries(['pistol', 'bat', 'grenade', 'dash', 'knives', 'turret', 'smg'].map((id, i) => [id, { damage: 900 - i * 90, kills: 21, uses: 142, tries: 142, hits: 87 }]));
     }
     s.openShop();
@@ -47,6 +47,8 @@ async function openShop(page: Page): Promise<void> {
       p.offers = [
         { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'exo', rarity: 3, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
         { kind: 'item', id: 'brain', rarity: 3, price: 50, sold: false }, { kind: 'ability', id: 'blink', rarity: 2, price: 48, sold: false },
+        // With a long text, on top of the usual offers, and a notice about the next wave above it all
+        { kind: 'item', id: 'pandora', rarity: 3, price: 60, sold: false },
       ];
     }
   });

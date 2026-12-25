@@ -126,7 +126,7 @@ export function pushOut(units: readonly Unit[], map: GameMap, x: number, y: numb
 }
 
 export function stepUnits(sim: Sim): void {
-  const scale = zombieDamageScale(sim.wave) * (1 + FURY_BITE * sim.fury);
+  const scale = zombieDamageScale(sim.wave) * (1 + sim.omen.damage / 100) * (1 + FURY_BITE * sim.fury);
   for (const u of sim.units) {
     const d = unit(u.kind), bite = scale * (d.source === 'wall' ? GNAW : 1);
     u.px = u.x; u.py = u.y;
