@@ -5,7 +5,7 @@
 import { t } from './i18n';
 import type { BotSkill } from './sim/bot';
 import {
-  ABILITIES, abilitySlot, BOT_SKILLS, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
+  ABILITIES, abilitySlot, BOT_SKILLS, CHARACTERS, fits, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
   type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from './sim/content';
 import {
@@ -46,6 +46,7 @@ export class LabPanel {
     ability: { run: (c) => giveAbility(c.sim, c.pid, c.id as AbilityId, c.p.abilities[c.slot].tier), on: (c) => c.p.abilities[c.slot].id === c.id },
     abilityTier: { run: (c) => giveAbility(c.sim, c.pid, c.p.abilities[c.slot].id, c.n), on: (c) => c.p.abilities[c.slot].tier === c.n },
     items: { run: () => { this.itemsOpen = !this.itemsOpen; } },
+    allWeapons: { run: () => { this.allWeapons = !this.allWeapons; }, on: () => this.allWeapons },
     more: { run: (c) => addItem(c.sim, c.pid, c.id as ItemId) },
     less: { run: (c) => removeItem(c.sim, c.pid, c.id as ItemId) },
     invulnerable: { run: (c) => { c.sim.god = !c.sim.god; }, on: (c) => c.sim.god },
@@ -61,6 +62,8 @@ export class LabPanel {
   private amount = 5;
   private skill: BotSkill = 'normal';
   private itemsOpen = false;
+  /** Also the weapons the character could never buy */
+  private allWeapons = false;
   /** What the buttons were built for, they are only rebuilt when this changes */
   private built = '';
   private updated = 0;
@@ -78,7 +81,9 @@ export class LabPanel {
     if (!sim?.lab) return;
     const foes = opponents(sim).map((p) => p.id);
     if (!locals.some((l) => l.pid === this.pid) && !foes.includes(this.pid)) this.pid = locals[0]?.pid ?? 0;
-    const key = `${t.locale} ${locals.map((l) => l.pid)} ${foes} ${this.itemsOpen}`;
+    // Which weapons are offered depends on the character and on what is in the hands
+    const p = sim.players[this.pid]!;
+    const key = `${t.locale} ${locals.map((l) => l.pid)} ${foes} ${this.itemsOpen} ${this.allWeapons} ${p.char} ${p.weapons.map((w) => w.id)}`;
     if (key !== this.built) {
       this.built = key;
       this.root.innerHTML = this.html(sim, locals);
@@ -109,13 +114,19 @@ export class LabPanel {
       <h3>${t.lab.wave}</h3>
       <div class="tiers">${button('wave', '−5', -5)}${button('wave', '−1', -1)}<b data-n="wave"></b>${button('wave', '+1', 1)}${button('wave', '+5', 5)}</div>
       <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('unlimited', t.lab.unlimited)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
+      <div class="grid">${button('allWeapons', t.lab.allWeapons)}</div>
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
-        Object.keys(WEAPONS).map((id) => button('weapon', t.weapons[id as WeaponId].name, id, s)).join('')}</div>`).join('')}
+        this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', t.weapons[id].name, id, s)).join('')}</div>`).join('')}
       ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
         Object.entries(ABILITIES).filter(([id]) => abilitySlot(id as AbilityId) === s).map(([id, a]) => button('ability', `${a.icon} ${t.abilities[id as AbilityId].name}`, id, s)).join('')}</div>`).join('')}
       <h3>${button('items', `${this.itemsOpen ? '▾' : '▸'} ${t.lab.items}`)}</h3>
       ${this.itemsOpen ? Object.entries(ITEMS).map(([id, d]) =>
         `<div class="item"><span>${d.icon} ${t.items[id as ItemId]}</span>${button('less', '−', id)}<b data-item="${id}"></b>${button('more', '+', id)}</div>`).join('') : ''}`;
+  }
+
+  /** What fits into this hand, and what is in it now */
+  private weaponsFor(p: Player, slot: 0 | 1): WeaponId[] {
+    return (Object.keys(WEAPONS) as WeaponId[]).filter((id) => this.allWeapons || fits(p.char, slot, id) || p.weapons[slot].id === id);
   }
 
   /** Writes the current state into the existing elements. */
