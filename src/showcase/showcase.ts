@@ -8,7 +8,7 @@
  */
 import { t } from '../i18n';
 import { categoryIcon, icon } from '../icons';
-import { formIcon, formName, whatIsNew } from '../levelwords';
+import { formIcon, fullName, whatIsNew } from '../levelwords';
 import { about } from '../info';
 import { keyLabel } from '../input';
 import { byId, coins, escape, fill, key, keys, named, num, roman, supply } from '../markup';
@@ -42,7 +42,7 @@ export const BROWSE_KEYS = ['PageUp', 'PageDown'] as const;
 const PAINT_EVERY = 33;
 
 /** What the level in the hand is called and what is new about it */
-const form = (id: WeaponId | AbilityId, tier: number) => (whatIsNew(id, tier, false) ? `<p class="news"><b>${formName(id, tier)}</b> ${whatIsNew(id, tier, false)}</p>` : '');
+const form = (id: WeaponId | AbilityId, tier: number) => (whatIsNew(id, tier, false) ? `<p class="news"><b>${fullName(id, tier)}</b> ${whatIsNew(id, tier, false)}</p>` : '');
 const weaponIds = () => CATEGORIES.flatMap((c) => (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).cat === c));
 const abilityIds = () => (Object.keys(ABILITIES) as AbilityId[]).sort((a, b) => abilitySlot(a) - abilitySlot(b));
 const IDS: Record<Kind, () => readonly string[]> = { character: characterIds, weapon: weaponIds, ability: abilityIds, item: () => Object.keys(ITEMS) };

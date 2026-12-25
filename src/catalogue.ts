@@ -62,7 +62,7 @@ function characterEntry(id: CharacterId): Entry {
 /** What becomes of it: a line for every level that has a form of its own */
 function forms(id: WeaponId | AbilityId, most: number): string {
   const all = Array.from({ length: most }, (_, i) => i + 1).filter((n) => whatIsNew(id, n, false));
-  return all.length ? `<ol class="forms">${all.map((n) => `<li><em>${formIcon(id, n)}</em><p><b>${roman(n)} ${formName(id, n)}</b> ${whatIsNew(id, n, false)}</p></li>`).join('')}</ol>` : '';
+  return all.length ? `<ol class="forms">${all.map((n) => `<li><em>${formIcon(id, n)}</em><p><b>${[roman(n), formName(id, n)].filter(Boolean).join(' · ')}</b> ${whatIsNew(id, n, false)}</p></li>`).join('')}</ol>` : '';
 }
 const groupOf = (id: AbilityId) => (abilitySlot(id) ? t.actions.ability2 : t.actions.ability1);
 

@@ -76,3 +76,16 @@ describe('Words of the arena', () => {
     expect(say('grenade', 0.5)).not.toBe(say('grenade'));
   });
 });
+
+describe('Names of levels', () => {
+  for (const [lang, t] of [['en', en], ['de', de]] as const) it(`a thing is called the same at every level, its form is only an addition (${lang})`, async () => {
+    setLang(lang);
+    const { formName, fullName, levelName, nameOf } = await import('../../src/levelwords');
+    expect([nameOf('pistol'), levelName('pistol', 4), formName('pistol', 1)]).toEqual([t.weapons.pistol.name, `${t.weapons.pistol.name} IV`, '']);
+    expect(fullName('pistol', 4)).toBe(`${t.weapons.pistol.name} IV · ${t.levels.pistol![3].name}`);
+    expect(fullName('pistol', 1)).toBe(`${t.weapons.pistol.name} I`);
+    const html = info.describe(info.about('weapon', 'pistol', undefined, 4).match(/"(.*)"/)![1]!, () => null);
+    expect(html.indexOf(t.weapons.pistol.name)).toBeGreaterThan(-1);
+    expect(html.indexOf(t.weapons.pistol.name)).toBeLessThan(html.indexOf(t.levels.pistol![3].name!));
+  });
+});
