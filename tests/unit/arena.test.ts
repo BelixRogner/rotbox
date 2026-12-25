@@ -3,11 +3,12 @@ import { FORFEIT_SECONDS, Room, type Link } from '../../server/room';
 import { DEFAULT_SETTINGS, decodeSnapshot, encodeInput, readSettings, type Snapshot } from '../../src/net/protocol';
 import { arenaStep, forfeit, isDecided, isExtra, leaders, ringRadius, sideOf, standing } from '../../src/sim/arena';
 import { Bots } from '../../src/sim/bot';
-import { ARENA, CHARACTERS, arenaGold, type AbilityId, type CharacterId } from '../../src/sim/content';
+import { ARENA, CHARACTERS, DUEL, arenaGold, type AbilityId, type CharacterId } from '../../src/sim/content';
 import { daze } from '../../src/sim/duel';
 import { WORLD_H, WORLD_W } from '../../src/sim/map';
 import { loadSim, saveSim } from '../../src/sim/save';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, TICK, type Player, type PlayerInput } from '../../src/sim/sim';
+import { SOURCE } from '../../src/sim/tally';
 import { addUnit } from '../../src/sim/units';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
@@ -280,7 +281,71 @@ describe('Abilities against another player', () => {
     });
 });
 
+describe('Defibrillator in the arena', () => {
+  /** A medic, one opponent in front of them and one behind that one, out of reach for the first bolt */
+  function three(): [Sim, Player, Player, Player] {
+    const s = arena(['medic', 'tank', 'tank']), [p, q, o] = s.players as [Player, Player, Player];
+    steps(s, 0.1);
+    s.map.solid.fill(0);
+    s.barrels = []; s.units = [];
+    [p, q, o].forEach((e, i) => Object.assign(e, { x: WORLD_W / 2 + [0, 80, 170][i]!, y: WORLD_H / 2, face: 0, invuln: 0 }));
+    for (const e of s.players) { e.px = e.x; e.py = e.y; e.stats.dodge = e.stats.thorns = 0; }
+    return [s, p, q, o];
+  }
+  const shock = (s: Sim) => { s.events = []; s.step([{ mx: 0, my: 0, buttons: BTN_ABILITY2 }, idle, idle]); return s.events.filter((e) => e.t === 'bolt').length; };
+  const block = (s: Sim, x: number) => { for (let r = 0; r < 32; r++) s.map.solid[r * 48 + Math.floor(x / 50)] = 1; };
+
+  it('hits, stuns and jumps on without friendly fire, and counts in the statistics', () => {
+    const [s, p, q, o] = three();
+    expect(s.friendlyFire).toBe(false);
+    expect(shock(s)).toBe(2);
+    for (const e of [q, o]) { expect(e.hp).toBeLessThan(e.stats.maxHp); expect(e.stun).toBeGreaterThan(0); expect(e.stun).toBeLessThanOrEqual(DUEL.stunMost); expect(e.kx).toBeGreaterThan(0); }
+    expect(p.round.by.defib!.damage).toBeCloseTo(q.stats.maxHp - q.hp + o.stats.maxHp - o.hp, 3);
+    expect(p.hp).toBe(p.stats.maxHp);
+  });
+  it('is stopped by walls, at the start and between two', () => {
+    const [s, , q, o] = three();
+    block(s, o.x - 40);
+    expect(shock(s)).toBe(1);
+    expect([q.hp < q.stats.maxHp, o.hp]).toEqual([true, o.stats.maxHp]);
+    const [s2] = three();
+    block(s2, WORLD_W / 2 + 30);
+    s2.players[0]!.x = s2.players[0]!.px = WORLD_W / 2 - 40;
+    expect(shock(s2)).toBe(0);
+  });
+  it('does not find somebody vanished', () => {
+    const [s, , q, o] = three();
+    q.vanish = o.vanish = 9;
+    expect(shock(s)).toBe(0);
+  });
+  it('revives nobody', () => {
+    const [s, p, q] = three();
+    q.x = q.px = p.x + 30;
+    forfeit(s, q);
+    steps(s, 4, [{ mx: 0, my: 0, buttons: BTN_ABILITY2 }]);
+    expect([q.alive, p.mend, p.round.revived]).toEqual([false, 0, 0]);
+  });
+  it('bots use it on somebody they see, not on somebody who has just been stunned', () => {
+    const presses = (stun: number) => {
+      const [s, p, q, o] = three(), bots = new Bots(4);
+      p.cpu = 'hard'; o.x = 100;
+      let n = 0;
+      for (let i = 0; i < 60; i++) { q.stun = stun; q.hp = q.stats.maxHp; p.abilityCd = [0, 0]; if (bots.drive(s, [idle, idle, idle])[0]!.buttons & BTN_ABILITY2) n++; s.step([idle, idle, idle]); }
+      return n;
+    };
+    expect(presses(0)).toBeGreaterThan(0);
+    expect(presses(-1)).toBe(0);
+  });
+});
+
 describe('Hits between players', () => {
+  it('armour helps less against fire and more against arrows than usual, but only the first few points of it', () => {
+    const hurt = (source: 'sprayer' | 'bow' | 'pistol', armor: number) => { const [s, p, q] = duel('survivor', 'tank', 60); q.stats.armor = armor; s.strike(q, p.id, 40, p.x, p.y, { source: SOURCE[source] }); return q.stats.maxHp - q.hp; };
+    expect(hurt('sprayer', 4)).toBeGreaterThan(hurt('pistol', 4));
+    expect(hurt('bow', 4)).toBeLessThan(hurt('pistol', 4));
+    expect(hurt('sprayer', 0)).toBeCloseTo(hurt('pistol', 0), 5);
+    expect(hurt('sprayer', 20)).toBeLessThan(hurt('sprayer', ARENA.plate));
+  });
   it('stun only briefly, and not again and again', () => {
     const [s, , q] = duel('tank');
     daze(q, 5);

@@ -878,9 +878,16 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.57, knight: 0.8, gunner: 0.7, tank: 0.93, medic: 1.25, survivor: 1.04, engineer: 1.32, ninja: 1.61, vampire: 1.5, necromancer: 1.36, builder: 1.3, pyro: 1.31, acrobat: 1.11 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.6, knight: 0.77, gunner: 0.74, tank: 1.06, medic: 0.99, survivor: 1.02, engineer: 1.34, ninja: 1.71, vampire: 1.5, necromancer: 1.34, builder: 1.36, pyro: 0.92, acrobat: 1.1 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
+  /**
+   * How many times armour counts against a kind of weapon or an ability, the usual is once. Below 0 it makes things worse:
+   * steel gets hot. Only so that those in armour are not hopeless to fight for some and helpless against others.
+   * Armour beyond plate counts as usual, otherwise buying it would be a mistake.
+   */
+  armor: { fire: -3, inferno: -3, firedash: -3, bow: 3, sic: 3, heavy: 5 } as Partial<Record<string, number>>,
+  plate: 5,
   /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
   ring: { calm: 20, closing: 40, damage: 5, growth: 0.35 },
   /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader */
