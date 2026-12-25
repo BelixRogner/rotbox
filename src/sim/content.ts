@@ -349,16 +349,13 @@ export const WALL = {
   /** Pieces that can be saved up, and what every level adds */
   stock: 5,
   stockPerTier: 1,
-  /** With friendly fire on, aimed attacks of the own team bring a wall down this much faster */
-  wreck: 4,
 };
 /** Spike traps of one player. Laying one onto another renews that one instead. */
 export const TRAPS = 8;
 /**
- * The mason: structures within this range repair this share of their health per second. A hit with a heavy weapon on an
- * own structure repairs this share per second of the weapon's cooldown.
+ * The mason: structures within this range repair this share of their health per second.
  */
-export const MASON = { range: 120, perSecond: 0.015, hammer: 0.2 };
+export const MASON = { range: 120, perSecond: 0.015 };
 /** A fan of throwing knives */
 export const KNIVES = { count: 7, spread: 0.15, damage: 24, speed: 760, life: 0.45, pierce: 1, knock: 60 };
 
@@ -470,9 +467,9 @@ export interface UnitDef {
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
-  wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
+  wall: { hp: 400, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
   // Zombies and players still walk through, and only its life tells how far it is. One at a time, see finish
-  site: { hp: 1500, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
+  site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },

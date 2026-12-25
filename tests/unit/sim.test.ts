@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { quantizeInput } from '../../src/net/protocol';
 import { AutoAim } from '../../src/sim/autoaim';
 import { botInput, botShop } from '../../src/sim/bot';
-import { ITEMS, STRAFE_SLOW, WEAPONS, Z_BOSS, Z_WALKER, waveCount, type WeaponDef } from '../../src/sim/content';
+import { ITEMS, STRAFE_SLOW, WEAPONS, Z_BOSS, Z_WALKER, waveCount, weaponAt, type WeaponDef } from '../../src/sim/content';
 import { COLS, GameMap, ROWS, TILE } from '../../src/sim/map';
 import { Rng } from '../../src/sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, PLAYER_RADIUS, Sim, type PlayerInput } from '../../src/sim/sim';
@@ -33,6 +33,16 @@ function play(seed: number, players: number, maxTicks: number): Sim {
 }
 
 describe('Controls and combat', () => {
+  it('shots of others fly as far on an online client as the level of their weapon allows', () => {
+    const s = lab(2);
+    s.replica = true;
+    for (const tier of [1, 4]) {
+      s.bn = 0;
+      s.players[1]!.weapons[0] = { id: 'pistol', tier };
+      s.replayEvent({ t: 'shot', x: 300, y: 725, a: 0, weapon: 'pistol', player: 1 });
+      expect(s.blife[0]! * WEAPONS.pistol.speed).toBeCloseTo(weaponAt('pistol', tier).range!, 1);
+    }
+  });
   it('shoots in the moving direction', () => {
     const s = lab(), p = s.players[0]!;
     s.step([{ mx: 0, my: -1, buttons: BTN_PRIMARY }]);

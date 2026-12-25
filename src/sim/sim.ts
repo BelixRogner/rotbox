@@ -7,7 +7,7 @@ import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
@@ -171,7 +171,6 @@ export type GameEvent =
   /** Something of a player was destroyed or is over */
   | { t: 'broken'; kind: UnitKind; x: number; y: number }
   /** A structure was repaired with a hit */
-  | { t: 'mend'; x: number; y: number }
   /** A shield took a hit. how: 0 = blocked, 1 = perfectly, 2 = it broke */
   | { t: 'block'; player: number; how: 0 | 1 | 2 }
   /** A blade from behind. Clients work this out themselves, like 'hit'. */
@@ -183,6 +182,7 @@ export type GameEvent =
   /** Somebody picked up a first aid pack */
   | { t: 'healed'; player: number; hp: number }
   /** The wave takes too long, the zombies speed up */
+  | { t: 'chip'; x: number; y: number }
   | { t: 'fury' }
   /** Reloading starts, a single round went in, the weapon is full, the trigger of an empty one was pulled */
   | { t: 'reload' | 'insert' | 'reloaded' | 'dry'; player: number; weapon: WeaponId }
@@ -567,7 +567,7 @@ export class Sim {
       const dx = nx - b.x, dy = ny - b.y, d = Math.hypot(dx, dy);
       if (d < 28 && d > 0.01 && !airborne) { nx = b.x + (dx / d) * 28; ny = b.y + (dy / d) * 28; }
     }
-    if (!airborne) ({ x: nx, y: ny } = pushOut(this.units, nx, ny, PLAYER_RADIUS));
+    if (!airborne) ({ x: nx, y: ny } = pushOut(this.units, this.map, nx, ny, PLAYER_RADIUS));
     this.map.collide(nx, ny, PLAYER_RADIUS);
     p.x = this.map.ox;
     p.y = this.map.oy;
@@ -716,7 +716,7 @@ export class Sim {
     this.forNear(p.x, p.y, range, (i, d) => {
       const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
       // A swing always hits right next to the body
-      if (d > 34 && Math.abs(angleDiff(a, p.face)) > half) return;
+      if ((d > 34 && Math.abs(angleDiff(a, p.face)) > half) || this.map.walled(p.x, p.y, this.zx[i]!, this.zy[i]!)) return;
       const crit = this.rng.next() * 100 < p.stats.crit;
       const full = dmg * (crit ? 2 : 1) * (KITS[p.char]?.melee?.(this, p, def, i, dmg * (crit ? 2 : 1)) ?? 1);
       this.hurtZombie(i, full, Math.cos(a) * push, Math.sin(a) * push, p.id, crit, false, source);
@@ -725,7 +725,7 @@ export class Sim {
     if (this.replica) return hits;
     for (const o of this.players) {
       const d = Math.hypot(o.x - p.x, o.y - p.y), a = Math.atan2(o.y - p.y, o.x - p.x);
-      if (!o.alive || !this.harm(p.id, o) || d > range + PLAYER_RADIUS || (d > 34 && Math.abs(angleDiff(a, p.face)) > half)) continue;
+      if (!o.alive || !this.harm(p.id, o) || d > range + PLAYER_RADIUS || (d > 34 && Math.abs(angleDiff(a, p.face)) > half) || this.map.walled(p.x, p.y, o.x, o.y)) continue;
       const crit = this.rng.next() * 100 < p.stats.crit;
       this.strike(o, p.id, dmg * (crit ? 2 : 1), p.x, p.y);
       hits++;
@@ -735,11 +735,15 @@ export class Sim {
       if (d < range + 12 && Math.abs(angleDiff(Math.atan2(b.y - p.y, b.x - p.x), p.face)) < half) hitBarrel(b, dmg, p.id);
     }
     for (const u of this.units) {
-      const o = this.players[u.owner];
-      const hit = Math.hypot(u.x - p.x, u.y - p.y) < range + unit(u.kind).radius && Math.abs(angleDiff(Math.atan2(u.y - p.y, u.x - p.x), p.face)) < half;
-      const mends = u.owner === p.id && KITS[p.char]?.mend && def.cat === 'heavy';
-      if (hit && (o?.team !== p.team || (this.friendlyFire && unit(u.kind).cover && !mends))) hurtUnit(this, u, dmg * this.wreck(u, p.id));
-      if (hit && u.owner === p.id) KITS[p.char]?.mend?.(this, p, u, def);
+      const block = unit(u.kind).block ?? 0;
+      // The closest spot of it, just outside
+      const dx = Math.max(-block, Math.min(block, p.x - u.x)), dy = Math.max(-block, Math.min(block, p.y - u.y)), x = u.x + dx * 1.04, y = u.y + dy * 1.04;
+      const d = Math.hypot(x - p.x, y - p.y), reach = range + (block ? 0 : unit(u.kind).radius);
+      if (d >= reach || (d > 34 && Math.abs(angleDiff(Math.atan2(y - p.y, x - p.x), p.face)) >= half) || this.map.walled(p.x, p.y, x, y)) continue;
+      // Walls take hits from everybody, whoever built them. Other units only from enemies, or with friendly fire on.
+      if (!block && this.players[u.owner]?.team === p.team && !(this.friendlyFire && unit(u.kind).cover)) continue;
+      hurtUnit(this, u, dmg);
+      if (block) this.events.push({ t: 'chip', x, y });
     }
     // Good timing pays off: melee swats acid balls away
     this.shots = this.shots.filter((e) => {
@@ -790,10 +794,12 @@ export class Sim {
   private startAbility(p: Player, slot: 0 | 1): boolean {
     // A second press that does something of its own, also while it recharges
     if (KIT_RECASTS[p.abilities[slot].id]?.(this, p)) return false;
-    if (!HELD.has(p.abilities[slot].id)) return this.useAbility(p, slot);
+    const { id } = p.abilities[slot];
+    if (!HELD.has(id)) return this.useAbility(p, slot);
     if (abilityWait(p, slot) > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
     p.windup = TICK;
-    return true;
+    // A wall that is only being shown can still be called off, so a reload goes on until it is built
+    return id !== 'wall';
   }
 
   /**
@@ -806,10 +812,11 @@ export class Sim {
     if (!(buttons & key)) {
       // Nothing can be built here: that costs nothing either
       if (p.abilities[slot]!.id === 'wall' && !plan(this, p).ok) { p.windup = 0; return false; }
-      if (this.useAbility(p, slot as 0 | 1)) p.windup = 0;
+      if (this.useAbility(p, slot as 0 | 1)) p.windup = p.reload = p.reload2 = 0;
       return false;
     }
-    if (p.abilities[slot]!.id === 'wall' && pressed & ~key) { p.windup = 0; return true; }
+    // Buttons that went down together with the key do not call it off
+    if (p.abilities[slot]!.id === 'wall' && pressed & ~key && !(pressed & key)) { p.windup = 0; return true; }
     p.windup = Math.min(THROW.full + TICK, p.windup + TICK);
     return false;
   }
@@ -1219,7 +1226,7 @@ export class Sim {
         }
       const ol = Math.hypot(ox, oy);
       if (ol > 5) { ox *= 5 / ol; oy *= 5 / ol; }
-      const free = pushOut(this.units, x + ox, y + oy, def.radius);
+      const free = pushOut(this.units, map, x + ox, y + oy, def.radius);
       map.collide(free.x, free.y, Math.min(22, def.radius));
       zx[i] = map.ox;
       zy[i] = map.oy;
@@ -1331,10 +1338,10 @@ export class Sim {
           break;
         }
         // Walls that somebody built stop everything, too
-        const wall = !back && this.map.isBlocked(x, y) ? this.units.find((u) => unit(u.kind).block && reaches(u, x, y, 1)) : undefined;
+        const wall = !(back && thrower?.alive) && this.map.isBlocked(x, y) ? this.units.find((u) => unit(u.kind).block && reaches(u, x, y, 1)) : undefined;
         if (wall) {
-          hurtUnit(this, wall, this.bdmg[i]! * (this.bsource[i] === SOURCE.turret ? 1 : this.wreck(wall, this.bowner[i]!)));
-          if (boomerang) { this.blife[i] = this.bmax[i]! - wayOut(def); break; }
+          hurtUnit(this, wall, this.bdmg[i]!);
+          if (boomerang && !back) { this.blife[i] = this.bmax[i]! - wayOut(def); break; }
           gone = true;
           if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
           if (this.isArrow(i)) this.events.push({ t: 'landed', x: x - Math.cos(a) * 8, y: y - Math.sin(a) * 8, a });
@@ -1413,11 +1420,6 @@ export class Sim {
     return true;
   }
 
-  /** With friendly fire on, a team gets its own walls out of the way in reasonable time */
-  private wreck(u: Unit, by: number): number {
-    return this.friendlyFire && unit(u.kind).block && this.players[by]?.team === this.players[u.owner]?.team ? WALL.wreck : 1;
-  }
-
   /** Cover stops everybody's bullets, other units only those of an enemy */
   private shootable(u: Unit, by: number): boolean {
     return unit(u.kind).cover || this.players[by]?.team !== this.players[u.owner]?.team;
@@ -1466,7 +1468,7 @@ export class Sim {
     });
     for (const b of this.barrels) if (Math.hypot(b.x - x, b.y - y) < r + 10) hitBarrel(b, b.hp, credit);
     // Barrels and bloaters tear at everything, grenades only at cover and at the units of an enemy
-    for (const u of this.units) if (Math.hypot(u.x - x, u.y - y) < r + unit(u.kind).radius && (hurts || this.shootable(u, owner))) hurtUnit(this, u, hurts ? dmg : dmg * this.wreck(u, owner));
+    for (const u of this.units) if (Math.hypot(u.x - x, u.y - y) < r + unit(u.kind).radius && (hurts || this.shootable(u, owner))) hurtUnit(this, u, dmg);
     for (const p of this.players) {
       const d = Math.hypot(p.x - x, p.y - y);
       if (d >= r + 4) continue;
@@ -1714,6 +1716,7 @@ export class Sim {
     this.tick++;
     this.time += TICK;
     this.buildHash();
+    this.map.setBlocked(walls(this.units));
     for (const p of this.players) if (!own.has(p.id)) p.swing -= TICK;
     this.stepBullets();
     this.stepGrenades();
@@ -1723,7 +1726,7 @@ export class Sim {
   /** Shows an action the server reported for somebody else's player or a turret. */
   replayEvent(e: GameEvent): void {
     if (e.t === 'shot') {
-      const p = this.players[e.player] ?? this.players[0]!, def = drawnAt(weapon(e.weapon), e.draw ?? 1), lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1;
+      const p = this.players[e.player] ?? this.players[0]!, lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1, def = drawnAt(weaponAt(e.weapon, lvl), e.draw ?? 1);
       this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
     } else if (e.t === 'swing') {
       const p = this.players[e.player]!, def = weapon(e.weapon);
@@ -1762,7 +1765,6 @@ function hitBarrel(b: Barrel, dmg: number, by: number): void {
   if (!b.keg) b.by = by;
 }
 
-/** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 /** Seconds until an ability can be used. abilityCd counts until everything it can save up is back. */
 export function abilityWait(p: Player, slot: 0 | 1): number {
   const { id, tier } = p.abilities[slot];
@@ -1781,6 +1783,7 @@ export function heldSlot(p: Player): number {
   const down = p.abilities.findIndex((a, n) => HELD.has(a.id) && p.buttons & (n ? BTN_ABILITY2 : BTN_ABILITY1));
   return down >= 0 ? down : p.abilities.findIndex((a) => HELD.has(a.id));
 }
+/** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
 
 /** The buttons whose place holds a shield: they raise it instead of attacking */

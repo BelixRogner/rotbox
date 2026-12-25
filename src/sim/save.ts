@@ -8,7 +8,7 @@ import {
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player } from './sim';
-import type { Unit, Zone } from './units';
+import { walls, type Unit, type Zone } from './units';
 
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
@@ -170,6 +170,7 @@ function read(data: unknown): Sim {
   sim.map.dist.set(list(int(-1, tiles), tiles, tiles)(map.dist));
   const prop = shape<Prop>({ c: int(0, COLS - 1), r: int(0, ROWS - 1), w: int(1, COLS), h: int(1, ROWS), variant: int(0, 3) });
   sim.map.props.splice(0, Infinity, ...list(prop)(map.props));
+  sim.map.setBlocked(walls(sim.units));
   sim.map.lamps.splice(0, Infinity, ...list(shape<{ x: number; y: number }>(pos))(map.lamps));
 
   // Flat arrays: every one has to hold the same number of entries
