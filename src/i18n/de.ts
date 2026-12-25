@@ -103,7 +103,7 @@ export const de: Messages = {
     move: 'Laufen', aim: 'Zielen', pause: 'Pause', controller: 'Controller', leftStick: 'Linker Stick', rightStick: 'Rechter Stick', facing: 'Laufrichtung', mouse: 'Maus',
   },
   keyNames: {
-    Space: 'Leertaste', MouseLeft: 'Maus L', MouseMiddle: 'Mausrad', MouseRight: 'Maus R', ShiftLeft: 'Umschalt', ShiftRight: 'Umschalt rechts', Tab: 'Tab', CapsLock: 'Feststell', Backspace: 'Rücktaste',
+    Space: 'Leertaste', MouseLeft: 'Maus L', MouseMiddle: 'Mausrad', MouseRight: 'Maus R', ShiftLeft: 'Umschalt', AltLeft: 'Alt', ShiftRight: 'Umschalt rechts', Tab: 'Tab', CapsLock: 'Feststell', Backspace: 'Rücktaste',
     Insert: 'Einfg', Delete: 'Entf', Home: 'Pos1', End: 'Ende', PageUp: 'Bild auf', PageDown: 'Bild ab',
   },
   devices: { kb1: 'Tastatur WASD', kb2: 'Tastatur Pfeile', kbm: 'Tastatur + Maus', pad: (n) => `Controller ${n}` },

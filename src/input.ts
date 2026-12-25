@@ -299,14 +299,19 @@ export class Inputs {
         return;
       }
       // Typing a game code must not move anybody
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      if (e.ctrlKey || e.metaKey || e.target instanceof HTMLInputElement) return;
+      // Left Alt attacks, so the other keys of the game work while it is held. Everything else with Alt is a shortcut.
+      if (e.altKey && !this.inUse(e.code)) return;
       if (this.inUse(e.code)) e.preventDefault();
       if (e.repeat) return;
       held.add(e.code);
       tapped.add(e.code);
       this.onKey(e.code);
     });
-    addEventListener('keyup', (e) => held.delete(e.code));
+    addEventListener('keyup', (e) => {
+      held.delete(e.code);
+      if (e.code === 'AltLeft' && this.inUse(e.code)) e.preventDefault(); // or the browser opens its menu
+    });
     addEventListener('blur', () => held.clear());
     const track = (e: MouseEvent) => { mouse = { x: e.clientX, y: e.clientY }; };
     addEventListener('mousemove', track);

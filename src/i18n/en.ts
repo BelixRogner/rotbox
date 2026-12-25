@@ -124,7 +124,7 @@ export const en = {
   },
   /** Keys that carry a word instead of a letter, by their name in the browser */
   keyNames: {
-    Space: 'Space', MouseLeft: 'Mouse L', MouseMiddle: 'Mouse wheel', MouseRight: 'Mouse R', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', Tab: 'Tab', CapsLock: 'Caps Lock', Backspace: 'Backspace',
+    Space: 'Space', MouseLeft: 'Mouse L', MouseMiddle: 'Mouse wheel', MouseRight: 'Mouse R', ShiftLeft: 'Shift', AltLeft: 'Alt', ShiftRight: 'Right Shift', Tab: 'Tab', CapsLock: 'Caps Lock', Backspace: 'Backspace',
     Insert: 'Ins', Delete: 'Del', Home: 'Home', End: 'End', PageUp: 'Page up', PageDown: 'Page down',
   },
   devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', kbm: 'Keyboard + mouse', pad: (n: number) => `Controller ${n}` },

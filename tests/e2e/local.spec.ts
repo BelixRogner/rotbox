@@ -69,6 +69,13 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; nobody aims fo
   await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
   expect((await state(page)).players[0].face).toBeCloseTo(0);
   await page.keyboard.up('Space');
+  await page.keyboard.press('AltLeft', { delay: 60 });
+  expect((await state(page)).players[0].active).toBe(1);
+  // Shooting goes on while Alt is held, V still strikes as well
+  await page.keyboard.down('AltLeft'); await frames(page, 3);
+  await page.keyboard.down('Space'); await page.keyboard.up('AltLeft');
+  await expect.poll(async () => (await state(page)).players[0].active).toBe(0);
+  await page.keyboard.up('Space');
   await page.keyboard.press('KeyV', { delay: 60 });
   expect((await state(page)).players[0].active).toBe(1);
   await page.keyboard.up('KeyA'); await page.keyboard.up('ArrowRight');
