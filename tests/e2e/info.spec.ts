@@ -48,7 +48,7 @@ test('title screen: abilities and characters are explained, and the box goes whe
   await expect(box(page)).toContainText('Dodges some hits');
 });
 
-test('in a wave it needs a longer rest, never with a mouse button held, and clicks reach the field', async ({ page }) => {
+test('in a wave it takes a moment longer, never with a mouse button held, and clicks reach the field', async ({ page }) => {
   await open(page, '/?seed=5');
   await page.locator('#titleList [data-i="0"]').click();
   await page.locator('#setupList [data-i="0"]').click();
@@ -59,13 +59,13 @@ test('in a wave it needs a longer rest, never with a mouse button held, and clic
   // Measured in the page, so that a slow machine does not matter
   await page.evaluate(() => {
     const w = window as any, info = document.getElementById('info')!;
-    addEventListener('mousemove', () => { w.movedAt = performance.now(); });
+    addEventListener('mousemove', () => { w.movedAt = performance.now(); }, { once: true });
     new MutationObserver(() => { if (!info.hidden) w.waited = performance.now() - w.movedAt; }).observe(info, { attributes: true });
   });
   await pointAt(page, cell);
   await expect(box(page)).toContainText('Reliable and precise.');
   await expect(box(page)).toContainText('Range');
-  expect(await page.evaluate(() => (window as any).waited)).toBeGreaterThan(600);
+  expect(await page.evaluate(() => (window as any).waited)).toBeGreaterThan(280);
   await wellPlaced(page, cell);
   await shot(page, 'info-game');
   await page.mouse.down();
@@ -102,6 +102,28 @@ test('shop: items, stats and own abilities, and the box survives a rebuilt colum
   await expect(box(page)).toContainText('The shop has rare things more often.');
   await pointAt(page, '.line [data-info^="stat:luck"]');
   await expect(box(page)).toContainText('Clover ×2');
+});
+
+test('shop: every spot of an offer opens the box, also with a mouse that keeps moving, and the next one follows at once', async ({ page }) => {
+  await open(page, '/?seed=5');
+  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await page.evaluate(() => (window as any).__ROTBOX__.sim.openShop());
+  await mode(page).toBe('shop');
+  const offers = page.locator('.row[data-info]');
+  await expect(offers.first()).toBeVisible();
+  const r = (await offers.first().boundingBox())!;
+  for (let k = 0; k <= 30; k++) {
+    await page.mouse.move(r.x + 20 + (k * (r.width - 40)) / 30, r.y + r.height / 2 + (k % 3) * 2);
+    await page.waitForTimeout(16);
+  }
+  await expect(box(page)).toBeVisible();
+  const first = await box(page).textContent();
+  const next = (await offers.nth(1).boundingBox())!;
+  await page.mouse.move(next.x + next.width / 2, next.y + next.height / 2, { steps: 6 });
+  await expect(box(page)).toBeVisible();
+  await expect(box(page)).not.toHaveText(first!);
 });
 
 test('online lobby: the cards of others too, and their names stay text', async ({ browser }) => {

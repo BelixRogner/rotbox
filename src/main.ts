@@ -192,7 +192,7 @@ async function boot(): Promise<void> {
     document.getElementById('showcase')!.append(padMenu.type(d, { field, text, max: NOTE_LENGTH, preview: true, keys: keysFree(), change: write, done: (note) => write(note ?? text) }).root);
   }
   const codeKeys = document.getElementById('codeKeys')!, codeFocus = new Focus(() => [...document.querySelectorAll<HTMLElement>('#code button')], { wrap: true });
-  const CODE_ROW = 8;
+  const CODE_ROW = 8; // as many columns as in style.css
   codeKeys.innerHTML = Array.from({ length: Math.ceil(CODE_ALPHABET.length / CODE_ROW) }, (_, y) => `<div>${[...CODE_ALPHABET.slice(y * CODE_ROW, (y + 1) * CODE_ROW)].map((c) => `<button tabindex="-1" data-c="${c}">${c}</button>`).join('')}</div>`).join('');
 
   /** The panels of the lab, while the game goes on */

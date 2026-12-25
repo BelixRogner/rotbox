@@ -253,12 +253,12 @@ test('the code can be entered with a controller, the lobby takes more local play
   await press(b, 0, 0);
   await expect(b.locator('#slots .slot.on')).toHaveCount(1);
   await b.locator('#titleList [data-i="2"]').click();
-  // Three rows of eight letters: the first one is selected
+  // Three rows of eight letters, one below the other: the first one is selected
   const push = async (button: number, n: number) => { for (let k = 0; k < n; k++) await press(b, 0, button); };
   let [x, y] = [0, 0];
   for (const c of code) {
     const i = letters.indexOf(c), to = [i % 8, Math.floor(i / 8)] as const;
-    // The last row is a letter shorter, so its places differ a little: sideways in the first one
+    // The last row is a letter shorter: sideways in the first one
     await push(12, y); await push(to[0] > x ? 15 : 14, Math.abs(to[0] - x)); await push(13, to[1]);
     [x, y] = to;
     await expect(b.locator('#codeKeys .cur')).toHaveText(c);

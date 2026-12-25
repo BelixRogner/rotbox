@@ -262,14 +262,14 @@ function loadout(p: Player, l: Labels): string {
 /** Between two values. A line never starts with it. */
 const DOT = '&nbsp;· ';
 
-/** info: marks icon and name for the info box */
+/** info: marks the card for the info box */
 interface Card { icon: string; name: string; tag: string; desc: string; info?: string }
 
 function offer(o: Offer, p: Player, v: View, r: number): string {
   const c = card(o, p), { info = '' } = c, selected = r === v.row && !p.ready;
   const useless = !o.sold && !helps(p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
-  return `<div class="${cls}" data-row="${r}"><em${info}>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : isDenied(v, r) ? t.shop.poor : coins(o.price)}</strong><b${info}>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
+  return `<div class="${cls}" data-row="${r}"${info}><em>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : isDenied(v, r) ? t.shop.poor : coins(o.price)}</strong><b>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
 }
 
 const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
