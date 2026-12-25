@@ -1,5 +1,5 @@
 import {
-  ABILITIES, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, BLINK, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { WORLD_H, WORLD_W } from './map';
@@ -45,6 +45,8 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
     p.abilities.forEach((_, i) => {
       // The utility gets away, the special is for crowds
       const escape = !i;
+      // Pressing again would end being invisible
+      if (escape && p.vanish > 0) return;
       if ((escape && flee && near < 60) || (!escape && !flee && crowd >= 3)) buttons |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
   }
@@ -138,6 +140,8 @@ interface Plan {
   slot: 0 | 1;
   /** Ability buttons to press once */
   press: number;
+  /** Decided while invisible, when the utility key means showing up again */
+  hidden: boolean;
 }
 
 interface Scene {
@@ -153,6 +157,10 @@ interface Scene {
   /** Something is about to hit */
   danger: boolean;
   boss: boolean;
+  /** Share of the health that is left */
+  health: number;
+  /** The gun cannot shoot right now */
+  dry: boolean;
 }
 
 const escape = (s: Scene) => s.danger || s.near < 45;
@@ -160,15 +168,58 @@ const escape = (s: Scene) => s.danger || s.near < 45;
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
   roll: escape,
-  blink: escape,
-  vanish: (s) => s.danger || (s.crowd >= 4 && s.p.hp < s.p.stats.maxHp * 0.6),
-  ram: (s) => s.danger || s.crowd >= 3,
-  knives: (s) => !!s.target && s.target.d < 260 && s.around >= 3,
+  blink: (s) => escape(s) || s.crowd >= 5 || (s.crowd >= 3 && (s.dry || s.health < 0.5)),
+  vanish: (s) => s.danger || s.crowd >= 5 || (s.crowd >= 2 && (s.near < 45 || s.dry || s.health < 0.5)),
+  ram: (s) => escape(s) || s.crowd >= 3,
+  // They spread, so only up close several of them hit. Best together with the bonus of an ambush.
+  knives: (s) => !!s.target && s.target.d < 230 && (s.cluster >= 3 || s.crowd >= 3 || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player || (s.p.ambush > 0 && s.cluster >= 2)),
   grenade: (s) => !!s.target && s.target.d > 90 && s.target.d < throwDistance(1) + 60 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player) && !friendNear(s.sim, s.p, s.target.x, s.target.y, 170),
   shockwave: (s) => s.crowd >= 4 || (s.crowd >= 2 && s.p.hp < s.p.stats.maxHp * 0.4),
   mine: (s) => s.crowd >= 3,
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
   turret: (s) => s.around >= 5 || s.boss,
+};
+
+/** How crowded a place is: 0 = nobody within reach */
+const pressure = (seen: readonly Enemy[], x: number, y: number) => seen.reduce((sum, e) => sum + Math.max(0, 1 - Math.max(0, Math.hypot(e.x - x, e.y - y) - e.r) / 220) ** 2, 0);
+/** The same for the end of a leap: a place at the border is a trap */
+const landing = (seen: readonly Enemy[], x: number, y: number) => pressure(seen, x, y) + (Math.min(x, y, WORLD_W - x, WORLD_H - y) < 130 ? 1 : 0);
+
+/** The direction with the lowest cost, null if none is worth it */
+function bestWay(rng: Rng, noise: number, limit: number, cost: (dx: number, dy: number) => number): Way | null {
+  let best = limit, way: Way | null = null;
+  for (let k = 0; k < 16; k++) {
+    const x = Math.cos((k / 16) * Math.PI * 2), y = Math.sin((k / 16) * Math.PI * 2), c = cost(x, y) + rng.next() * noise;
+    if (c < best) { best = c; way = { x, y }; }
+  }
+  return way;
+}
+type Way = { x: number; y: number };
+/** Utilities follow the feet. For these the way of an ordinary step is not good enough, so the bot looks for a better one. */
+const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy[], rng: Rng, noise: number) => Way | null>> = {
+  // To the emptiest place, and only if that is much better than here
+  blink(sim, p, seen, rng, noise) {
+    const far = BLINK.distance + BLINK.perTier * (p.abilities[0].tier - 1);
+    return bestWay(rng, noise, pressure(seen, p.x, p.y) * 0.6, (dx, dy) => {
+      let d = far;
+      while (d > 0 && sim.map.isSolid(p.x + dx * d, p.y + dy * d)) d -= 10;
+      return landing(seen, p.x + dx * d, p.y + dy * d);
+    });
+  },
+  // Out of the crowd, over as many as possible
+  ram(sim, p, seen, rng, noise) {
+    const far = RAM.speed * (RAM.seconds + RAM.perTier * (p.abilities[0].tier - 1));
+    return bestWay(rng, noise, 1e9, (dx, dy) => {
+      let d = 0;
+      while (d < far && !sim.map.isSolid(p.x + dx * (d + 20), p.y + dy * (d + 20))) d += 20;
+      const hits = seen.filter((e) => {
+        const along = (e.x - p.x) * dx + (e.y - p.y) * dy, side = Math.abs((e.x - p.x) * dy - (e.y - p.y) * dx);
+        return along > 0 && along < d + RAM.reach && side < RAM.reach + e.r;
+      }).length;
+      // Whoever was knocked over does not wait at the end
+      return landing(seen, p.x + dx * d, p.y + dy * d) - hits * 0.5 + (1 - d / far) * 3;
+    });
+  },
 };
 
 /** Shots a weapon slot holds when full, 0 if it cannot run empty */
@@ -218,11 +269,12 @@ class SkillBot implements Bot {
     let press = 0;
     while (this.queue.length && this.queue[0]!.at <= now) {
       this.plan = this.queue.shift()!;
-      press |= this.plan.press;
+      // Decided before vanishing or showing up again: the keys mean something else by now
+      press |= this.plan.hidden === p.vanish > 0 ? this.plan.press : this.plan.press & ~(BTN_ABILITY1 | BTN_ABILITY2);
     }
     const plan = this.plan, grenade = p.abilities.findIndex((a) => a.id === 'grenade'), throwing = grenade < 0 ? 0 : grenade ? BTN_ABILITY2 : BTN_ABILITY1;
     if (press & throwing && now >= this.throwUntil) this.throwUntil = now + throwStrength(plan?.target?.d ?? 0) * THROW.full;
-    if (now < this.throwUntil) press |= throwing;
+    if (now < this.throwUntil && p.vanish <= 0) press |= throwing;
     if (!plan) return { mx: 0, my: 0, buttons: 0 };
 
     const t = plan.target, w = p.weapons[plan.slot], def = weaponAt(w.id, w.tier);
@@ -242,7 +294,7 @@ class SkillBot implements Bot {
       || (!!def.blast && !!t && (dist < def.blast || friendNear(sim, p, t.x, t.y, def.blast + 30)));
     // Pulling the trigger would cancel the reload: only worth it when somebody is close
     const busy = plan.slot === p.active && p.reload > 0 && (p.ammo[p.active] <= 0 || dist > INTERRUPT);
-    if (t && dist < reach && lined && !unsafe && !busy && !isEmpty(p, plan.slot)) buttons |= plan.slot ? BTN_SECONDARY : BTN_PRIMARY;
+    if (t && p.vanish <= 0 && dist < reach && lined && !unsafe && !busy && !isEmpty(p, plan.slot)) buttons |= plan.slot ? BTN_SECONDARY : BTN_PRIMARY;
     return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
   }
 
@@ -274,21 +326,39 @@ class SkillBot implements Bot {
 
     const slot = this.pickSlot(p, target);
     const threats = seen.filter((e) => e.d < 330).slice(0, 40);
-    const move = this.walk(sim, p, goal, threats, slot);
     const near = seen[0]?.d ?? 1e9;
+    if (p.vanish > 0) return this.hide(sim, p, target, threats, slot, near);
+    let move: Way & { danger: boolean } = this.walk(sim, p, goal, threats, slot);
     const scene: Scene = {
       sim, p, target, near, danger: move.danger,
       crowd: threats.filter((e) => e.d < 170).length, around: threats.length,
       cluster: target ? seen.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 110).length : 0,
       boss: threats.some((e) => e.type === Z_BOSS),
+      health: p.hp / p.stats.maxHp, dry: p.reload > 0 || isEmpty(p, slot),
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
       if (p.abilityCd[i]! > l.reaction || !USE[a.id](scene) || this.rng.next() >= l.abilities) return;
+      const search = WAYS[a.id], way = search?.(sim, p, seen, this.rng, l.clumsy);
+      if (search && !way) return;
+      if (way) move = { ...move, ...way };
       press |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
     if (this.wantsReload(p, slot, near)) press |= BTN_RELOAD;
-    return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal, error: this.rng.range(-l.error, l.error), slot, press };
+    return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal, error: this.rng.range(-l.error, l.error), slot, press, hidden: false };
+  }
+
+  /** Invisible: get away and reload. With enough health, walk up to somebody instead and strike with the bonus. */
+  private hide(sim: Sim, p: Player, target: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, near: number): Plan {
+    const l = this.limits, gun = ([0, 1] as const).find((i) => supplyOf(p, i) > 0);
+    const loaded = gun === undefined || (p.reload <= 0 && p.ammo[gun] >= supplyOf(p, gun) * 0.6);
+    const strike = loaded && !!target && p.stats.ambush > 0 && p.hp > p.stats.maxHp * 0.5 && threats.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 150).length <= 5;
+    const move = this.walk(sim, p, strike ? target : null, threats, slot, !strike);
+    // In reach, or far enough away to simply go on shooting
+    const appear = loaded && !!target && (strike ? target.d - target.r < 110 : near > 260);
+    let press = appear ? BTN_ABILITY1 : 0;
+    if (gun !== undefined && p.reload <= 0 && p.ammo[gun] < supplyOf(p, gun)) press |= BTN_RELOAD;
+    return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target, error: this.rng.range(-l.error, l.error), slot, press, hidden: true };
   }
 
   /** An empty gun always, a used one as soon as there is time for it. The button also takes the gun into the hand. */
@@ -306,17 +376,17 @@ class SkillBot implements Bot {
     if (ranged < 0) return melee as 0 | 1;
     const r = p.weapons[ranged as 0 | 1], m = p.weapons[melee as 0 | 1];
     // Melee only when it is about to be bitten anyway. Never a swing at a bloater, which explodes.
-    const close = !!target && target.d - target.r < 45 && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) >= power(r.id, r.tier));
+    const close = !!target && target.d - target.r < 45 && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
     return (close ? melee : ranged) as 0 | 1;
   }
 
-  /** Tries out directions and takes the one that looks best in a moment from now. */
-  private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1): { x: number; y: number; danger: boolean } {
+  /** Tries out directions and takes the one that looks best in a moment from now. away: more room than usual. */
+  private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
     const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
     const w = p.weapons[slot], def = weapon(w.id);
     const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.speed! * def.life! * 0.7, l.keep + 130);
     // Without a loaded gun, more room
-    const keep = l.keep + (def.kind === 'ranged' && (isEmpty(p, slot) || p.reload > 0) ? 50 : 0);
+    const keep = l.keep + (def.kind === 'ranged' && (isEmpty(p, slot) || p.reload > 0) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
     let best = -1e9, bx = 0, by = 0, danger = false;
@@ -329,7 +399,7 @@ class SkillBot implements Bot {
       const edge = Math.min(x, y, WORLD_W - x, WORLD_H - y);
       if (edge < 220) score -= ((220 - edge) / 220) ** 2 * 6;
       for (const e of threats) {
-        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = e.player || def.kind === 'melee' ? 35 : keep;
+        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = !away && (e.player || def.kind === 'melee') ? 35 : keep;
         if (d < room) score -= ((room - d) / room) ** 2 * (e.type === Z_BRUTE || e.type === Z_BOSS ? 7 : e.type === Z_BLOATER ? 5 : 3);
         // A charge comes in a straight line: step aside
         if (e.charge === null || !l.dodge) continue;
