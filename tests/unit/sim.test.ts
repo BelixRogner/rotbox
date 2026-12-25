@@ -265,7 +265,7 @@ describe('Whole runs', () => {
 
   it('waves grow and weapons have sensible values', () => {
     for (let w = 1; w < 30; w++) expect(waveCount(w + 1, 1)).toBeGreaterThan(waveCount(w, 1));
-    for (const w of Object.values(WEAPONS) as WeaponDef[]) expect((w.damage * (w.pellets ?? 1)) / w.cooldown).toBeGreaterThan(25);
+    for (const w of (Object.values(WEAPONS) as WeaponDef[]).filter((d) => d.kind !== 'shield')) expect((w.damage * (w.pellets ?? 1)) / w.cooldown).toBeGreaterThan(25);
   });
 
   it('the bot survives several waves and nobody leaves the arena', () => {

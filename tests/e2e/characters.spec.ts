@@ -17,9 +17,13 @@ test('the ninja vanishes and shows up again', async ({ page }) => {
   const name = page.locator('#slots .slot.on strong');
   await page.keyboard.press('Space', { delay: 60 });
   await expect(name).toHaveText('All-Rounder');
-  // The ninja is the last one, so one step to the left
-  await frames(page);
-  await page.keyboard.press('KeyA', { delay: 60 });
+  // To the left until it is the ninja's turn
+  for (let i = 0; i < 20 && (await name.textContent()) !== 'Ninja'; i++) {
+    await frames(page);
+    const before = await name.textContent();
+    await page.keyboard.press('KeyA', { delay: 60 });
+    await expect(name).not.toHaveText(before!);
+  }
   await expect(name).toHaveText('Ninja');
   await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });

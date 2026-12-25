@@ -137,6 +137,7 @@ describe('Ram and knives', () => {
 
   it('knives fly in a fan', () => {
     const s = arena('ninja');
+    s.players[0]!.abilities[1] = { id: 'knives', tier: 1 };
     run(s, 1, SPECIAL);
     expect(s.bn).toBe(7);
     expect(new Set([...s.bvy.subarray(0, 7)].map((v) => Math.sign(Math.round(v))))).toEqual(new Set([-1, 0, 1]));
@@ -172,7 +173,7 @@ describe('Passive effects', () => {
     expect(gained).toBeCloseTo((abilityCooldown('blink', 1, p.stats.cooldown) - abilityCooldown('turret', 1, p.stats.cooldown)) * p.stats.recharge / 100, 3);
   });
 
-  it('scavenger brings rounds back, never more than fit', () => {
+  it('kills of the gunner bring rounds back, never more than fit', () => {
     const s = arena('gunner'), p = s.players[0]!;
     for (let n = 0; n < 200; n++) { p.ammo[0] = 5; (s as unknown as { reward(q: typeof p): void }).reward(p); expect([5, 8]).toContain(p.ammo[0]); }
     p.ammo[0] = 30;

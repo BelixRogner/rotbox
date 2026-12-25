@@ -1,10 +1,11 @@
 /** Draws all graphics onto one texture at startup. No external files, one draw call per layer. */
 import { Rectangle, Texture } from 'pixi.js';
 import { CHARACTERS, WEAPONS, ZOMBIES, type CharacterId, type WeaponId } from '../sim/content';
+import { circle, eyes, face, rr, shade, type CharacterArt, type Ctx } from './draw';
+import { LOOKS as KIT_LOOKS } from './looks';
 
 /** Texture pixels per world unit */
 export const S = 2;
-type Ctx = CanvasRenderingContext2D;
 
 export interface Atlas {
   zombies: Texture[][]; // [type][walk phase]
@@ -30,27 +31,8 @@ export interface Atlas {
   slash: Texture;
   eyes: Texture;
   crater: Texture;
-}
-
-function rr(g: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient, line = 'rgba(8,8,12,.85)', lw = 1.6): void {
-  g.beginPath();
-  g.roundRect(x, y, w, h, r);
-  g.fillStyle = fill;
-  g.fill();
-  if (lw > 0) { g.lineWidth = lw; g.strokeStyle = line; g.stroke(); }
-}
-function circle(g: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient, lw = 0): void {
-  g.beginPath();
-  g.arc(x, y, r, 0, 7);
-  g.fillStyle = fill;
-  g.fill();
-  if (lw) { g.lineWidth = lw; g.strokeStyle = 'rgba(8,8,12,.85)'; g.stroke(); }
-}
-function shade(g: Ctx, r: number, inner: string, outer: string): CanvasGradient {
-  const gr = g.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
-  gr.addColorStop(0, inner);
-  gr.addColorStop(1, outer);
-  return gr;
+  /** Textures from src/render/looks/, by their name there */
+  extra: Record<string, Texture>;
 }
 
 interface Look { skin: [string, string]; shirt: [string, string]; pants: string; head: number; body: [number, number]; arms: number; hair: string; extra?: (g: Ctx) => void }
@@ -118,7 +100,7 @@ function zombie(g: Ctx, type: number, phase: number): void {
 }
 
 /** Weapons have their grip at x=0 and point right. */
-const WEAPON_ART: Record<WeaponId, (g: Ctx) => void> = {
+const WEAPON_ART: Partial<Record<WeaponId, (g: Ctx) => void>> = {
   pistol: (g) => { rr(g, 0, -2.5, 15, 5, 1.2, '#555e6b'); rr(g, 2, -1.2, 11, 2, 0.5, '#8a95a5', '', 0); },
   smg: (g) => { rr(g, -3, -3, 21, 6, 1.5, '#3b414b'); rr(g, 16, -1.5, 7, 3, 0.8, '#6d7683'); rr(g, 5, 2, 4, 7, 1, '#2a2e35'); },
   shotgun: (g) => { rr(g, -8, -3.2, 14, 6.4, 2, '#7a4a28'); rr(g, 5, -2.8, 26, 5.6, 1, '#4d545f'); rr(g, 12, -3.6, 9, 7.2, 1.5, '#8f5a31'); },
@@ -133,22 +115,7 @@ const WEAPON_ART: Record<WeaponId, (g: Ctx) => void> = {
   katana: (g) => { rr(g, -4, -2, 15, 4, 1.5, '#23252e'); rr(g, 10, -4.4, 3, 8.8, 1, '#d8b04a'); g.beginPath(); g.moveTo(13, -1.8); g.quadraticCurveTo(42, -4.5, 66, 2.6); g.quadraticCurveTo(40, 0.4, 13, 2); g.closePath(); g.fillStyle = '#eaf2fb'; g.fill(); g.lineWidth = 1.1; g.strokeStyle = '#273240'; g.stroke(); },
 };
 
-interface CharacterArt {
-  /** Half the shoulder width, depth of the torso and half the height of the pack, 0 for none */
-  build: [half: number, depth: number, pack: number];
-  /** Head gear and clothing on top of the body, not tinted */
-  head: (g: Ctx) => void;
-}
-
-function face(g: Ctx, hair = '#3a2618'): void {
-  rr(g, -8.5, -8.5, 17, 17, 4, shade(g, 13, '#f6cda6', '#c98f63'));
-  g.fillStyle = hair; g.beginPath(); g.roundRect(-7.8, -7.8, 9, 15.6, 3.4); g.fill();
-}
-function eyes(g: Ctx): void {
-  for (const s of [-1, 1]) circle(g, 5.6, s * 3.6, 1.25, '#1b120c');
-}
-
-const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
+const CHARACTER_ART: Partial<Record<CharacterId, CharacterArt>> = {
   survivor: { build: [14, 15, 8], head: (g) => { face(g); rr(g, -1.5, -8.8, 4, 17.6, 1.5, '#e7e9ee', undefined, 1.1); eyes(g); } },
   // Slim, with a headband whose ends fly behind
   acrobat: { build: [11.5, 12, 0], head: (g) => {
@@ -236,17 +203,20 @@ export function buildAtlas(): Atlas {
     const size = type === 5 ? 130 : type === 4 ? 78 : 58;
     return [0, 1, 2, 3].map((ph) => add(size, size, (c) => zombie(c, type, ph)));
   });
+  const kits = Object.values(KIT_LOOKS), weaponArt = Object.assign({}, WEAPON_ART, ...kits.map((k) => k.weapons)) as Record<WeaponId, (g: Ctx) => void>;
+  const extra: Record<string, Texture> = {};
+  for (const k of kits) for (const [name, [w, h, draw]] of Object.entries(k.textures ?? {})) extra[name] = add(w, h, draw);
   const weapons = {} as Record<WeaponId, Texture>;
-  for (const id of Object.keys(WEAPONS) as WeaponId[]) weapons[id] = add(80, 30, WEAPON_ART[id], 12, 15);
+  for (const id of Object.keys(WEAPONS) as WeaponId[]) weapons[id] = add(80, 30, weaponArt[id], 12, 15);
 
   const characters = {} as Atlas['characters'];
   for (const id of Object.keys(CHARACTERS) as CharacterId[]) {
-    const art = CHARACTER_ART[id];
+    const art = (KIT_LOOKS[id]?.character ?? CHARACTER_ART[id])!;
     characters[id] = { body: add(50, 44, (c) => playerBody(c, art.build)), head: add(52, 44, art.head) };
   }
 
   const atlas: Atlas = {
-    zombies, weapons, characters,
+    zombies, weapons, characters, extra,
     foot: add(16, 10, (c) => rr(c, -6, -3.4, 12, 6.8, 3, '#2b2f3a')),
     dot: add(12, 12, (c) => circle(c, 0, 0, 4.5, '#fff')),
     glow: add(128, 128, (c) => radial(c, 64, [[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,.62)'], [0.5, 'rgba(255,255,255,.18)'], [1, 'rgba(255,255,255,0)']])),

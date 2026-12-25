@@ -54,19 +54,22 @@ describe('Lab', () => {
   });
 
   it('every weapon at every tier damages every enemy', () => {
-    for (const id of Object.keys(WEAPONS) as WeaponId[])
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => WEAPONS[id].kind !== 'shield'))
       for (let tier = 1; tier <= MAX_WEAPON_TIER; tier++)
         for (let type = 0; type < ZOMBIES.length; type++) {
           const s = arena();
           giveWeapon(s, 0, 0, id, tier);
           target(s, type);
-          run(s, 40, { ...idle, buttons: BTN_PRIMARY });
+          run(s, 50, { ...idle, buttons: BTN_PRIMARY });
+          run(s, 30); // a bow shoots on release
           expect(s.lab!.damage, `${id} ${tier} against ${type}`).toBeGreaterThan(0);
         }
   });
 
   it('every ability works at every tier', () => {
-    for (const id of Object.keys(ABILITIES) as AbilityId[])
+    // Those that do more than damage have tests of their own in tests/unit/kits/
+    const own = new Set<AbilityId>(['bash', 'taunt', 'clone', 'wall', 'wraith', 'raise', 'leap', 'sic', 'firedash', 'bats', 'trap']);
+    for (const id of (Object.keys(ABILITIES) as AbilityId[]).filter((a) => !own.has(a)))
       for (let tier = 1; tier <= MAX_ABILITY_TIER; tier++) {
         const s = arena(), p = s.players[0]!, x = p.x;
         const slot = abilitySlot(id);

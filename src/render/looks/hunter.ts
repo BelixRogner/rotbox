@@ -1,0 +1,275 @@
+import { DOG_STATE, drawnAt, weapon, type WeaponId } from '../../sim/content';
+import type { Player } from '../../sim/sim';
+import type { Unit } from '../../sim/units';
+import type { Sound } from '../../audio';
+import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
+import type { PlayerView, Renderer } from '../renderer';
+import type { Look } from './types';
+
+const OUT = 'rgba(8,8,12,.85)';
+
+function shape(g: Ctx, points: readonly (readonly [number, number])[], fill: string | CanvasGradient, lw = 1.4): void {
+  g.beginPath();
+  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+  if (lw) { g.lineWidth = lw; g.lineJoin = 'round'; g.strokeStyle = OUT; g.stroke(); }
+}
+function stroke(g: Ctx, width: number, color: string, path: () => void): void {
+  g.beginPath();
+  path();
+  g.lineWidth = width; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color; g.stroke();
+}
+
+/** Point at the right end */
+function arrow(g: Ctx, from: number, to: number, y = 0): void {
+  stroke(g, 3.6, OUT, () => { g.moveTo(from, y); g.lineTo(to - 4, y); });
+  stroke(g, 1.8, '#d9b77a', () => { g.moveTo(from, y); g.lineTo(to - 4, y); });
+  shape(g, [[to + 2, y], [to - 6, y - 3.6], [to - 4, y], [to - 6, y + 3.6]], '#e8eef6', 1);
+  for (const s of [-1, 1]) shape(g, [[from + 7, y], [from + 3, y + s * 4], [from - 2, y + s * 4], [from + 1, y]], '#f4f1e6', 0.8);
+}
+
+/** A bow held at x = 0, pulled 0..3 back. pull < 0: nothing on the string */
+function bow(g: Ctx, pull: number, span: number, wood: string, fan: readonly number[]): void {
+  const drawn = Math.max(0, pull), bend = drawn * 2.2, tipX = 2 - bend, tip = span - drawn * 0.8, nock = tipX - drawn * 3.4;
+  const belly = 17 - drawn, limb = () => { g.moveTo(tipX, -tip); g.quadraticCurveTo(belly + 5 - bend * 0.3, -tip * 0.55, belly, 0); g.quadraticCurveTo(belly + 5 - bend * 0.3, tip * 0.55, tipX, tip); };
+  stroke(g, 7, OUT, limb);
+  stroke(g, 4.4, wood, limb);
+  for (const s of [-1, 1]) circle(g, tipX, s * tip, 2.2, '#fff4d0', 0.9);
+  stroke(g, 1.5, '#f2eede', () => { g.moveTo(tipX, -tip); g.lineTo(nock, 0); g.lineTo(tipX, tip); });
+  if (pull >= 0) for (const a of fan) { g.save(); g.translate(nock, 0); g.rotate(a); arrow(g, 0, 33); g.restore(); }
+  rr(g, belly - 3, -3.8, 5.4, 7.6, 1.8, '#2f5d34', undefined, 1);
+}
+
+/** The stages of a draw: how far the string is back. 'rest' has no arrow. */
+const PULLS = [['rest', -1], ['0', 0], ['1', 1], ['2', 2], ['3', 3]] as const;
+const BOWS: Partial<Record<WeaponId, { span: number; wood: string; fan: number[] }>> = {
+  bow: { span: 21, wood: '#e0a04a', fan: [0] },
+  tribow: { span: 23, wood: '#ffd75a', fan: [-0.3, 0, 0.3] },
+};
+const bowTextures: NonNullable<Look['textures']> = Object.fromEntries(Object.entries(BOWS).flatMap(([id, b]) =>
+  // Same size and grip as the weapons in the atlas, whose textures they replace while drawing
+  PULLS.map(([name, n]) => [`${id}${name}`, [80, 56, (g: Ctx) => { g.translate(-28, 0); bow(g, n, b.span, b.wood, b.fan); }]] as const)));
+
+/** The bowstring comes back, and a line shows where to and how far the arrow goes */
+function drawing(id: WeaponId) {
+  return (r: Renderer, p: Player, v: PlayerView, x: number, y: number): void => {
+    // Full size whenever it is in the hand, unlike the atlas art. Stage 'rest': nothing on the string.
+    const full = p.charge >= 1;
+    v.weapon.texture = r.atlas.extra[`${id}${p.charge <= 0 ? 'rest' : full ? 3 : Math.min(2, Math.floor(p.charge * 3))}`]!;
+    v.weapon.position.set(17, 0);
+    v.lastWeapon = '';
+    if (p.charge <= 0) return;
+    // Trembling at full draw
+    if (full) v.weapon.position.y = Math.sin(performance.now() / 18) * 0.7;
+    if (!r.isOwn(p)) return;
+    const def = drawnAt(weapon(id), p.charge), reach = Math.min(330, def.speed! * def.life! * 0.5);
+    const cx = Math.cos(p.face), cy = Math.sin(p.face), color = full ? 0xffe060 : 0xf4f1e6;
+    for (const off of BOWS[id]!.fan.length > 1 ? [-weapon(id).fan!, 0, weapon(id).fan!] : [0]) {
+      const ax = Math.cos(p.face + off), ay = Math.sin(p.face + off);
+      for (let d = 46; d < reach; d += 16) r.hud.moveTo(x + ax * d, y + ay * d).lineTo(x + ax * (d + 7), y + ay * (d + 7));
+    }
+    r.hud.stroke({ width: full ? 2.6 : 1.8, color, alpha: full ? 0.8 : 0.45 });
+    // Gauge: an arc behind the player that closes as the bow is drawn
+    const back = p.face + Math.PI, half = 0.85 * p.charge;
+    r.hud.moveTo(x + Math.cos(back - 0.85) * 31, y + Math.sin(back - 0.85) * 31).arc(x, y, 31, back - 0.85, back + 0.85).stroke({ width: 5, color: 0x000000, alpha: 0.5 });
+    r.hud.moveTo(x + Math.cos(back - half) * 31, y + Math.sin(back - half) * 31).arc(x, y, 31, back - half, back + half).stroke({ width: full ? 4.5 : 3, color });
+    if (full) r.glow.put(r.atlas.glow, x + cx * 40, y + cy * 40, 0, 0.3, 0.3, 0xffe060, 0.7);
+  };
+}
+
+const DRAWN: Partial<Record<WeaponId, ReturnType<typeof drawing>>> = { bow: drawing('bow'), tribow: drawing('tribow') };
+
+/** An arrow in the air: the faster it is, the longer its streak */
+const flying = (tex: string, tint: number) => (r: Renderer, x: number, y: number, a: number): void => {
+  r.things.put(r.atlas.extra[tex]!, x, y, a);
+  r.glow.put(r.atlas.bullet, x - Math.cos(a) * 14, y - Math.sin(a) * 14, a, 1.6, 0.7, tint, 0.45, 1);
+};
+
+/** A few splinters off the string instead of muzzle flash and smoke */
+function twang(r: Renderer, e: { x: number; y: number; a: number }): void {
+  for (let i = -1; i <= 1; i += 2)
+    r.emit({ tex: r.atlas.bullet, x: e.x, y: e.y, vx: Math.cos(e.a + i * 1.2) * 130, vy: Math.sin(e.a + i * 1.2) * 130, rot: e.a + i * 1.2, life: 0.12, size: 0.6, tint: 0xf4f1e6, glow: true });
+}
+const string = (f: number, vol: number) => (s: Sound): void => {
+  if (!s.gate('twang', 40)) return;
+  s.tone('triangle', f, f * 0.45, 0.14, vol);
+  s.tone('square', f * 2.02, f * 1.4, 0.05, vol * 0.2);
+  s.burst(0.09, vol * 0.7, 'highpass', 1800, 6000);
+};
+
+// ── The dog ──────────────────────────────────────────────────────
+
+/** Only for the animation: how far each dog has run */
+const gait = new Map<number, { x: number; y: number; phase: number; speed: number; at: number }>();
+
+function step(u: Unit, x: number, y: number): { phase: number; running: boolean } {
+  const now = performance.now(), m = gait.get(u.id) ?? { x, y, phase: 0, speed: 0, at: now };
+  const dist = Math.hypot(x - m.x, y - m.y), dt = Math.max(1, now - m.at) / 1000;
+  if (dist < 80) m.phase += dist * 0.2;
+  m.speed += (Math.min(400, dist / dt) - m.speed) * Math.min(1, dt * 12);
+  m.x = x; m.y = y; m.at = now;
+  gait.set(u.id, m);
+  return { phase: m.phase, running: m.speed > 30 };
+}
+
+function dog(r: Renderer, u: Unit, x: number, y: number): void {
+  const A = r.atlas.extra, t = performance.now() / 1000 + u.id, { phase, running } = step(u, x, y);
+  const state = u.state ?? DOG_STATE.run, sit = state === DOG_STATE.sit && !running, leap = state === DOG_STATE.leap, hold = state === DOG_STATE.hold;
+  const hurt = state === DOG_STATE.hurt, size = leap ? 1.35 : 1.08;
+  // Shaking what it has in its mouth
+  const face = u.face + (hold ? Math.sin(t * 30) * 0.28 : 0), cx = Math.cos(face), cy = Math.sin(face);
+  const at = (ahead: number, side: number): [number, number] => [x + (cx * ahead - cy * side) * size, y + (cy * ahead + cx * side) * size];
+  const tint = hurt ? 0xffb4a4 : 0xffffff;
+
+  // Legs
+  const stride = leap ? 6 : running || hold ? 4.5 : 0;
+  for (const [ahead, side, offset] of sit ? SITTING : LEGS) {
+    const swing = leap ? (ahead > 0 ? stride : -stride) : Math.sin(phase + offset + (hold ? t * 22 : 0)) * stride;
+    r.things.put(A.dogLeg!, ...at(ahead + swing, side), face, size, size, tint);
+  }
+  // Tail: it wags the more the less there is to do
+  const wag = hurt ? 0.15 : sit ? 0.75 : running ? 0.35 : 0.55, rate = sit ? 9 : running ? 16 : 11;
+  r.things.put(A.dogTail!, ...at(sit ? -7 : -10, 0), face + Math.PI + Math.sin(t * rate) * wag, size, size, tint, 1, 0.08, 0.5);
+  r.things.put(sit ? A.dogSit! : A.dogBody!, ...at(sit ? -2 : -1, 0), face, size * (leap ? 1.15 : 1), size, tint);
+  // Head, looking around while sitting
+  const look = sit ? Math.sin(t * 0.9) * 0.5 : 0, bob = running ? Math.sin(phase * 2) * 0.8 : 0;
+  const open = hold || state === DOG_STATE.bite || leap;
+  r.things.put(open ? A.dogSnap! : A.dogHead!, ...at((sit ? 8 : 11) + bob, 0), face + look, size, size, tint);
+  // A green ring of its own, so that it is not lost among the zombies
+  r.glow.put(r.atlas.ring, x, y, 0, 0.3, 0.3, 0x8dff7a, leap || hold ? 0.8 : 0.32);
+  if (hold) r.glow.put(r.atlas.ring, ...at(22, 0), 0, 0.55 + 0.1 * Math.sin(t * 14), undefined, 0xff5a30, 0.75);
+  if (leap) r.glow.put(r.atlas.bullet, ...at(-20, 0), face, 3, 2.4, 0xd8ffc8, 0.5, 1);
+  if (hurt) r.glow.put(r.atlas.glow, x, y, 0, 0.4, 0.4, 0xff4030, 0.25 + 0.15 * Math.sin(t * 8));
+}
+/** ahead, side, step */
+const LEGS: readonly (readonly [number, number, number])[] = [[6, -6, 0], [6, 6, Math.PI], [-9, -6, Math.PI], [-9, 6, 0]];
+const SITTING: readonly (readonly [number, number, number])[] = [[9, -3.6, 0], [9, 3.6, 0], [-4, -8, 0], [-4, 8, 0]];
+
+const COAT = '#c47a34', DARK = '#6a3c18', PALE = '#f0d3a4';
+function dogHead(g: Ctx, open: boolean): void {
+  if (open) { shape(g, [[3, -4], [11, -5.5], [5, 0], [11, 5.5], [3, 4]], '#7a1c1c', 1); for (const s of [-1, 1]) shape(g, [[6, s * 3.6], [8, s * 4.4], [7.4, s * 2]], '#fff', 0); }
+  circle(g, 0, 0, 6.4, shade(g, 9, '#d8924a', '#9a5a22'), 1.5);
+  if (!open) { rr(g, 2.5, -3, 8, 6, 2.6, PALE, undefined, 1.1); circle(g, 10, 0, 1.8, '#1b120c'); }
+  for (const s of [-1, 1]) {
+    circle(g, 3.2, s * 3, 1.25, '#1b120c');
+    shape(g, [[-1, s * 4], [-6, s * 9.5], [-6.5, s * 3]], DARK, 1.1);
+  }
+}
+
+// ── The hunter ───────────────────────────────────────────────────
+
+const HOOD = '#4f9a45', HOOD_DARK = '#23501f';
+function hood(g: Ctx): void {
+  // Quiver across the back with the fletchings sticking out
+  g.save();
+  g.translate(-9, 6); g.rotate(-0.55);
+  rr(g, -9, -4.2, 17, 8.4, 3, '#8a5327');
+  rr(g, -1, -4.2, 3, 8.4, 1, '#d7b04a', undefined, 0.7);
+  for (const [y, c] of [[-3, '#f4f1e6'], [0.4, '#d8483d'], [3.4, '#f4f1e6']] as const) shape(g, [[-8, y - 1], [-14, y - 2.6], [-16, y], [-14, y + 2.6], [-8, y + 1]], c, 0.9);
+  g.restore();
+  face(g, '#5b3a22'); eyes(g);
+  // Hood with a tip down the back, open towards the front
+  g.beginPath();
+  g.moveTo(5, -9.5); g.quadraticCurveTo(-9, -13, -11, -6); g.lineTo(-17, 0); g.lineTo(-11, 6); g.quadraticCurveTo(-9, 13, 5, 9.5);
+  g.quadraticCurveTo(0, 0, 5, -9.5);
+  g.fillStyle = shade(g, 15, HOOD, HOOD_DARK); g.fill();
+  g.lineWidth = 1.6; g.strokeStyle = OUT; g.stroke();
+  stroke(g, 1.3, '#8cc86a', () => { g.moveTo(5, -9); g.quadraticCurveTo(0.5, 0, 5, 9); });
+  // Feather
+  g.save();
+  g.translate(-1, -6); g.rotate(-2.6);
+  shape(g, [[0, 0], [6, -3.6], [16, -3], [20, 0], [14, 1.8], [6, 2]], '#e8473a', 1);
+  stroke(g, 0.9, '#ffe9c0', () => { g.moveTo(0, 0); g.lineTo(17, -0.6); });
+  g.restore();
+}
+
+export const hunter: Look = {
+  character: { build: [13, 14, 0], head: hood },
+  weapons: {
+    // The atlas gives weapons 30 units of height
+    bow: (g) => bow(g, -1, 14, BOWS.bow!.wood, []),
+    tribow: (g) => { bow(g, -1, 14, BOWS.tribow!.wood, []); for (const s of [-1, 1]) circle(g, 13, s * 8, 2.4, '#5ad1c2', 0.9); },
+    crossbow: (g) => {
+      rr(g, -8, -2.8, 28, 5.6, 1.8, '#6b4526');
+      const limb = () => { g.moveTo(10, -13); g.quadraticCurveTo(24, -6, 22, 0); g.quadraticCurveTo(24, 6, 10, 13); };
+      stroke(g, 5.4, OUT, limb); stroke(g, 3.2, '#8d99ab', limb);
+      stroke(g, 1.2, '#f2eede', () => { g.moveTo(10, -13); g.lineTo(4, 0); g.lineTo(10, 13); });
+      arrow(g, 5, 27);
+    },
+  },
+  textures: {
+    ...bowTextures,
+    arrow: [34, 12, (g) => arrow(g, -12, 13)],
+    bolt: [34, 12, (g) => { stroke(g, 5, OUT, () => { g.moveTo(-9, 0); g.lineTo(8, 0); }); stroke(g, 2.8, '#8d99ab', () => { g.moveTo(-9, 0); g.lineTo(8, 0); }); shape(g, [[15, 0], [6, -4.6], [6, 4.6]], '#e8eef6', 1.1); for (const s of [-1, 1]) shape(g, [[-6, 0], [-12, s * 5], [-13, 0]], '#d8483d', 0.9); }],
+    dogBody: [32, 20, (g) => { rr(g, -13, -7, 25, 14, 7, shade(g, 16, '#d8924a', '#8e5220')); rr(g, -8, -4, 9, 8, 4, DARK, '', 0); rr(g, 6, -6.6, 3.6, 13.2, 1.6, '#3f9a4a', undefined, 1); }],
+    dogSit: [32, 24, (g) => { circle(g, -5, 0, 9.5, shade(g, 14, '#d8924a', '#8e5220'), 1.6); rr(g, -4, -6, 14, 12, 6, COAT); rr(g, 4, -6, 3.6, 12, 1.6, '#3f9a4a', undefined, 1); }],
+    dogHead: [28, 24, (g) => dogHead(g, false)],
+    dogSnap: [28, 24, (g) => dogHead(g, true)],
+    dogTail: [18, 10, (g) => { stroke(g, 5.6, OUT, () => { g.moveTo(-6, 0); g.quadraticCurveTo(1, -2.5, 6, 0); }); stroke(g, 3.6, COAT, () => { g.moveTo(-6, 0); g.quadraticCurveTo(1, -2.5, 6, 0); }); circle(g, 6, 0, 2, PALE); }],
+    dogLeg: [12, 10, (g) => rr(g, -3.6, -2.6, 7.6, 5.2, 2.6, PALE, undefined, 1.1)],
+  },
+  units: { dog },
+  // Drawing belongs to the weapon, so this is for everybody who holds a bow
+  every(r, _sim, p, v, x, y) {
+    DRAWN[p.weapons[p.active].id]?.(r, p, v, x, y);
+  },
+  // A yelp when the dog is gone
+  broken: {
+    dog(r, e) {
+      r.puff(e.x, e.y);
+      r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.5, size: 0.9, grow: -1.5, tint: 0x8dff7a, glow: true });
+    },
+  },
+  brokenSounds: {
+    dog(s) {
+      s.tone('sawtooth', 900, 420, 0.12, 0.2);
+      s.tone('sawtooth', 760, 260, 0.28, 0.18, 0.14);
+    },
+  },
+  bullets: { bow: flying('arrow', 0xfff0c8), tribow: flying('arrow', 0xffe070), crossbow: flying('bolt', 0xbfd8ff) },
+  shots: { bow: twang, tribow: twang, crossbow: twang },
+  shotSounds: { bow: string(300, 0.28), tribow: string(380, 0.3), crossbow: string(170, 0.42) },
+  abilities: {
+    // The whistle goes out, chevrons run towards where it points
+    sic(r, _e, p) {
+      r.emit({ tex: r.atlas.ring, x: p.x, y: p.y, life: 0.3, size: 0.3, grow: 4, tint: 0x8dff7a, glow: true });
+      for (let i = 0; i < 4; i++) {
+        const d = 40 + i * 26;
+        for (const s of [-1, 1])
+          r.emit({ tex: r.atlas.bullet, x: p.x + Math.cos(p.face) * d - Math.sin(p.face) * s * 6, y: p.y + Math.sin(p.face) * d + Math.cos(p.face) * s * 6, rot: p.face - s * 0.7, vx: Math.cos(p.face) * 180, vy: Math.sin(p.face) * 180, life: 0.16 + i * 0.05, size: 1.1, tint: 0xb8ff9a, glow: true });
+      }
+    },
+    // Dust and leaves where the jump began
+    leap(r, e) {
+      r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.28, size: 0.4, grow: 5, tint: 0xd8e8c0, glow: true });
+      for (let i = 0; i < 8; i++) r.dust(e.x, e.y);
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 150;
+        r.emit({ tex: r.atlas.feather, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: a, vr: (Math.random() - 0.5) * 14, life: 0.5 + Math.random() * 0.4, size: 0.65, tint: i % 2 ? 0x7ac255 : 0x4f8a3a });
+      }
+    },
+  },
+  sounds: {
+    // Two whistled notes and a bark
+    sic(s) {
+      s.tone('sine', 1500, 2300, 0.12, 0.2);
+      s.tone('sine', 2300, 1900, 0.14, 0.18, 0.13);
+      for (const at of [0.28, 0.42]) { s.tone('sawtooth', 420, 180, 0.09, 0.26, at); s.burst(0.07, 0.24, 'bandpass', 900, 500, 2, at); }
+    },
+    leap(s) {
+      s.burst(0.24, 0.3, 'bandpass', 600, 2400, 0.9);
+      s.tone('triangle', 220, 560, 0.16, 0.18);
+      for (let i = 0; i < 4; i++) s.tone('square', 1900 + i * 230, 1500, 0.03, 0.05, 0.05 + i * 0.035);
+    },
+  },
+  // Up in the air: bigger, above its shadow
+  frame(r, _sim, p, v) {
+    if (p.dash <= 0 || p.abilities[0].id !== 'leap') return;
+    const air = Math.sin(Math.min(1, p.dash / 0.22) * Math.PI);
+    v.root.scale.set(1 + 0.35 * air);
+    v.root.y -= 16 * air;
+    r.emit({ tex: r.atlas.smoke, x: v.root.x, y: v.root.y + 16 * air, life: 0.3, size: 0.3, grow: 0.8, alpha: 0.35, tint: 0xc8d8b8 });
+  },
+};

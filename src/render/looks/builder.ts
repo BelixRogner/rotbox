@@ -1,0 +1,164 @@
+import { TILE, wallSpots } from '../../sim/map';
+import { WALL, unit, ZONES, type ZoneDef } from '../../sim/content';
+import { PLAYER_RADIUS } from '../../sim/sim';
+import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
+import type { Renderer } from '../renderer';
+import type { Look } from './types';
+
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const OUTLINE = '#1c130e';
+
+/**
+ * One block of wall from above, filling its tile so that neighbours join into a line. stage 0 = whole,
+ * 1 = cracked, 2 = bricks missing, 3 = about to fall.
+ */
+function block(g: Ctx, stage: number): void {
+  rr(g, -25, -25, 50, 50, 3, '#5a5048', OUTLINE, 1.6);
+  const colors = ['#b8623f', '#a9543a', '#c06d46', '#9e4e37'];
+  // Which bricks are gone in the later stages
+  const gone = stage < 2 ? [] : stage === 2 ? ['0:1', '3:0'] : ['0:1', '3:0', '1:1', '2:2', '3:1', '0:0'];
+  for (let row = 0; row < 4; row++) {
+    const y = -23 + row * 11.6;
+    const cuts = row % 2 ? [-23.5, -12, 11, 23.5] : [-23.5, 0, 23.5];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const x = cuts[i]! + 0.8, w = cuts[i + 1]! - cuts[i]! - 1.6;
+      if (gone.includes(`${row}:${i}`)) { rr(g, x, y, w, 10, 2, '#2b221d', '', 0); rr(g, x + 2, y + 5, w * 0.4, 3.5, 1, '#6f4434', '', 0); continue; }
+      rr(g, x, y, w, 10, 1.6, colors[(row * 3 + i) % 4]!, OUTLINE, 0.8);
+      rr(g, x + 1, y + 1, w - 2, 2.4, 1, 'rgba(255,214,170,.28)', '', 0);
+    }
+  }
+  if (!stage) return;
+  g.strokeStyle = '#120b08'; g.lineCap = 'round';
+  const crack = (width: number, ...points: number[]) => {
+    g.lineWidth = width; g.beginPath(); g.moveTo(points[0]!, points[1]!);
+    for (let i = 2; i < points.length; i += 2) g.lineTo(points[i]!, points[i + 1]!);
+    g.stroke();
+  };
+  crack(2, -24, -8, -12, -3, -8, 5, 1, 9, 4, 18);
+  if (stage > 1) { crack(2.4, 24, -16, 13, -9, 10, 2, -2, 6); crack(1.6, 1, 9, 12, 14, 16, 24); }
+  if (stage > 2) { crack(3, -3, -25, 1, -13, -6, -6, -3, 2); crack(2.4, -25, 14, -15, 11, -7, 19, -9, 25); g.fillStyle = 'rgba(20,10,6,.28)'; g.fillRect(-24, -24, 48, 48); }
+}
+
+/** 0 to 3 by the health that is left */
+const stageOf = (left: number) => (left > 0.75 ? 0 : left > 0.5 ? 1 : left > 0.25 ? 2 : 3);
+
+/** Bits of brick and mortar dust */
+function debris(r: Renderer, x: number, y: number, bricks: number, speed: number): void {
+  const A = r.atlas;
+  for (let i = 0; i < bricks; i++) {
+    const a = rnd(0, 7), v = rnd(0.3, 1) * speed;
+    r.emit({ tex: A.extra.brick!, x: x + rnd(-14, 14), y: y + rnd(-14, 14), vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: rnd(0, 7), vr: rnd(-9, 9), life: rnd(0.45, 0.9), size: rnd(0.6, 1.2), drag: 5 });
+  }
+  for (let i = 0; i < bricks / 2; i++) r.emit({ tex: A.smoke, x: x + rnd(-18, 18), y: y + rnd(-18, 18), vx: rnd(-40, 40), vy: rnd(-40, 40), life: rnd(0.4, 0.8), size: rnd(0.5, 0.9), grow: 1, tint: 0xb8a08a, alpha: 0.6 });
+}
+
+/** A round spike trap: chains on the ground, every spike that has been used up is broken off */
+function spikes(r: Renderer, z: { x: number; y: number; r: number; life: number }): void {
+  const A = r.atlas, d: ZoneDef = ZONES.spikes, fade = Math.min(1, z.life * 2), count = 19;
+  const whole = Math.ceil((z.life / d.life) * count);
+  r.shadows.put(A.extra.trapPlate!, z.x, z.y, z.x % 6, z.r / 55, z.r / 55, 0xffffff, fade * 0.95);
+  for (let i = 0; i < count; i++) {
+    // The middle one and two rings
+    const ring = i === 0 ? 0 : i < 7 ? 1 : 2, n = ring === 1 ? 6 : 12, a = ((i - (ring === 1 ? 1 : 7)) / n) * Math.PI * 2 + z.x;
+    const dist = ring * z.r * 0.4;
+    r.things.put(i < whole ? A.extra.spike! : A.extra.stub!, z.x + Math.cos(a) * dist, z.y + Math.sin(a) * dist, 0, 1.25, 1.25, 0xffffff, fade);
+  }
+  if (Math.random() < 0.06) r.glow.put(A.glow, z.x + rnd(-z.r, z.r) * 0.6, z.y + rnd(-z.r, z.r) * 0.6, 0, 0.18, 0.18, 0xffffff, 0.9 * fade);
+}
+
+export const builder: Look = {
+  // Orange vest with reflecting stripes and a white hard hat
+  character: { build: [16, 16, 0], head: (g) => {
+    for (const s of [-1, 1]) {
+      rr(g, -9, s * 11 - 5, 16, 10, 3.5, '#ff7a1a', OUTLINE, 1.2);
+      rr(g, -3, s * 11 - 4.4, 3, 8.8, 0.8, '#e8f4ff', '', 0);
+    }
+    rr(g, -12, -9, 7, 18, 2.5, '#ff7a1a', OUTLINE, 1.2); rr(g, -10, -8, 2.6, 16, 0.8, '#e8f4ff', '', 0);
+    face(g); eyes(g);
+    // Brim to the front, a ridge along the middle
+    rr(g, 0, -9.4, 10, 18.8, 6, '#dfe3e8', OUTLINE, 1.3);
+    circle(g, -0.8, 0, 9.4, shade(g, 13, '#ffffff', '#b9c2cc'), 1.5);
+    rr(g, -9.4, -2, 17, 4, 2, '#ffffff', 'rgba(40,50,60,.5)', 0.8);
+    circle(g, 5.5, 0, 1.8, '#ff7a1a', 0.7);
+  } },
+  weapons: {
+    // Claw hammer
+    hammer: (g) => {
+      rr(g, -4, -2, 25, 4, 1.6, '#b9824a'); rr(g, -4, -2.4, 9, 4.8, 1.6, '#2b2f36');
+      rr(g, 19, -6, 7, 12, 1.4, '#8d98a8'); rr(g, 20, 5, 5, 5, 1, '#c3ccd8');
+      g.beginPath(); g.moveTo(20, -5); g.quadraticCurveTo(21, -13, 13, -13); g.quadraticCurveTo(25, -15, 26, -5); g.closePath();
+      g.fillStyle = '#8d98a8'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = OUTLINE; g.stroke();
+    },
+  },
+  textures: {
+    wall0: [52, 52, (g) => block(g, 0)],
+    wall1: [52, 52, (g) => block(g, 1)],
+    wall2: [52, 52, (g) => block(g, 2)],
+    wall3: [52, 52, (g) => block(g, 3)],
+    wallShadow: [52, 52, (g) => rr(g, -25, -25, 50, 50, 5, 'rgba(0,0,0,.4)', '', 0)],
+    brick: [14, 10, (g) => rr(g, -5.5, -3, 11, 6, 1, '#b05a3c', OUTLINE, 1)],
+    spike: [16, 16, (g) => {
+      circle(g, 0, 1, 5.5, '#3a3430');
+      g.beginPath(); g.moveTo(-4, 3); g.lineTo(0, -7); g.lineTo(4, 3); g.closePath(); g.fillStyle = '#dfe6f0'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#14181d'; g.stroke();
+      g.beginPath(); g.moveTo(0, -7); g.lineTo(4, 3); g.lineTo(0, 3); g.closePath(); g.fillStyle = '#8d98a8'; g.fill();
+    }],
+    stub: [16, 16, (g) => { circle(g, 0, 1, 4.6, '#3a3430'); g.beginPath(); g.moveTo(-3, 2); g.lineTo(-1, -1); g.lineTo(1, 1); g.lineTo(3, -0.5); g.lineTo(3, 2); g.closePath(); g.fillStyle = '#7d6a5a'; g.fill(); }],
+    trapPlate: [116, 116, (g) => {
+      circle(g, 0, 0, 54, 'rgba(70,48,30,.5)');
+      g.strokeStyle = '#a89c8c'; g.lineWidth = 3.5; g.setLineDash([7, 4]); g.beginPath(); g.arc(0, 0, 53, 0, 7); g.stroke();
+      g.setLineDash([]); g.strokeStyle = 'rgba(30,20,12,.6)'; g.lineWidth = 2;
+      for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(i * 1.047) * 52, Math.sin(i * 1.047) * 52); g.stroke(); }
+    }],
+  },
+  units: {
+    wall(r, u, x, y) {
+      const A = r.atlas, stage = stageOf(u.hp / u.max), half = unit(u.kind).block!;
+      r.shadows.put(A.extra.wallShadow!, x + 6, y + 8, 0, 1, 1, 0xffffff, 0.9);
+      // Cracks look different on every tile
+      const flip = (Math.floor(x / TILE) + Math.floor(y / TILE) * 3) % 2 ? -1 : 1;
+      r.things.put(A.extra[`wall${stage}`]!, x, y, 0, flip, 1);
+      if (stage === 3 && Math.random() < 0.05) r.emit({ tex: A.extra.brick!, x: x + rnd(-half, half), y: y + rnd(-half, half), vx: rnd(-20, 20), vy: rnd(5, 45), vr: rnd(-6, 6), life: 0.5, size: 0.45 });
+    },
+  },
+  broken: {
+    wall(r, e) {
+      debris(r, e.x, e.y, 16, 260);
+      r.stamp(r.atlas.extra.brick!, e.x - 9, e.y + 5, 0.6, 1.1, 0x8a6a5a, 0.8);
+      r.stamp(r.atlas.extra.brick!, e.x + 11, e.y - 7, 2.2, 0.9, 0x8a6a5a, 0.8);
+      r.stamp(r.atlas.extra.brick!, e.x + 3, e.y + 14, 4, 0.8, 0x8a6a5a, 0.8);
+      r.shake = Math.min(14, r.shake + 4);
+    },
+  },
+  brokenSounds: {
+    // A heap of bricks coming down
+    wall(s) {
+      s.burst(0.55, 0.55, 'lowpass', 1500, 70); s.tone('triangle', 130, 34, 0.35, 0.4);
+      for (let i = 0; i < 5; i++) s.burst(0.05, 0.22, 'bandpass', 900 - i * 90, 400, 3, 0.07 + i * 0.065);
+    },
+  },
+  zones: { spikes },
+  abilities: {
+    wall(r, _, p) {
+      for (const s of wallSpots(p.x, p.y, p.face, PLAYER_RADIUS, WALL.width)) debris(r, s.x, s.y, 5, 130);
+      r.shake = Math.min(12, r.shake + 4);
+    },
+    trap(r, e) {
+      const A = r.atlas;
+      r.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.4, grow: 6, tint: 0xdfe6f0, glow: true });
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; r.emit({ x: e.x + Math.cos(a) * 25, y: e.y + Math.sin(a) * 25, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 0.22, size: 0.45, tint: 0xdfe6f0, glow: true }); }
+    },
+  },
+  sounds: {
+    // Three stones set down, one after the other
+    wall(s) { for (let i = 0; i < 3; i++) { s.tone('sine', 150 - i * 14, 46, 0.12, 0.42, i * 0.07); s.burst(0.09, 0.34, 'lowpass', 1300, 180, 1, i * 0.07); } },
+    // A spring snapping and teeth of metal
+    trap(s) { s.tone('square', 190, 950, 0.07, 0.14); s.burst(0.07, 0.34, 'highpass', 2600, 5200, 2, 0.06); s.tone('triangle', 2100, 1700, 0.2, 0.12, 0.08); s.tone('triangle', 3150, 2900, 0.14, 0.07, 0.1); },
+  },
+  // Sparkles on what is just repairing itself close by
+  frame(r, sim, p) {
+    if (Math.random() > 0.12) return;
+    const near = sim.units.filter((u) => u.owner === p.id && u.hp < u.max && unit(u.kind).solid && Math.hypot(u.x - p.x, u.y - p.y) < 120);
+    const u = near[Math.floor(Math.random() * near.length)];
+    if (u) r.emit({ x: u.x + rnd(-18, 18), y: u.y + rnd(-18, 18), vx: 0, vy: -28, life: 0.55, size: 0.38, tint: 0x8dff9a, glow: true, drag: 0 });
+  },
+};
