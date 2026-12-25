@@ -102,7 +102,7 @@ function ammo(id: WeaponId): string {
   return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
-export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'touch' | 'arrange' | 'pads' | 'soundlab' | 'catalogue' | 'over' | 'ask';
+export type Screen = 'title' | 'setup' | 'online' | 'dev' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'steering' | 'controls' | 'touch' | 'arrange' | 'pads' | 'soundlab' | 'catalogue' | 'over' | 'ask';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
@@ -196,7 +196,7 @@ export class Ui {
     }
   }
   private nameInput(d: Device): string {
-    return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" autocapitalize="words" enterkeyhint="done" spellcheck="false">${key(d.sign('alt'))}</div>`;
+    return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.setup.name}" aria-label="${t.setup.name}" autocomplete="off" autocapitalize="words" enterkeyhint="done" spellcheck="false">${key(d.sign('alt'))}</div>`;
   }
 
   /** Turns the page of a card. whose: what the button says about its seat, by: who can do so with a button right now */
@@ -208,7 +208,7 @@ export class Ui {
   private joinHint(joined: readonly Device[]): string {
     const pad = `${key(this.sign('confirm'))} ${deviceTag('pad', t.devices.pad)}`, keyboard = joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`;
     // One person per touch screen, whoever comes next needs a controller
-    return either(`${keyboard}${pad}`, joined.some((d) => d.kind === 'touch') ? pad : deviceTag('touch', t.title.tap));
+    return either(`${keyboard}${pad}`, joined.some((d) => d.kind === 'touch') ? pad : deviceTag('touch', t.setup.tap));
   }
 
   /** Keys and buttons, those of a controller as they are printed on it */
@@ -228,9 +228,13 @@ export class Ui {
     if (all) fill(hints, all.map(([labels, what]) => `<span>${labels.map(key).join(' ')} ${what}</span>`).join(''));
   }
 
+  /** first: number of the first one, when a menu is in more than one place */
+  private buttons(entries: readonly string[], first = 0): string {
+    return entries.map((e, i) => `<button class="${first + i === this.menuIndex ? 'cur' : ''}" data-i="${first + i}">${e}</button>`).join('');
+  }
   /** Vertical menu. The entry at menuIndex is highlighted. */
   list(id: string, entries: readonly string[]): void {
-    this.set(id, entries.map((e, i) => `<button class="${i === this.menuIndex ? 'cur' : ''}" data-i="${i}">${e}</button>`).join(''));
+    this.set(id, this.buttons(entries));
     // In a small window the list may be longer than the room it has
     const row = `${id} ${this.menuIndex} ${entries.length}`;
     if (this.shownRow === row) return;
@@ -261,9 +265,17 @@ export class Ui {
     text(e, message ?? '');
   }
 
-  // ── Title and lobby ──────────────────────────────────────────────
+  // ── Title, players and lobby ──────────────────────────────────────────────
 
-  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], team: Team, best: number, entries: readonly string[], layouts: Layouts, note: { text: string; urgent: boolean }): void {
+  /** inList: so many entries are in the middle, the others stand apart in the corners */
+  title(best: number, entries: readonly string[], inList: number): void {
+    text($('best'), best ? t.title.best(best) : '');
+    this.list('titleList', entries.slice(0, inList));
+    this.set('titleCorners', this.buttons(entries.slice(inList), inList));
+  }
+
+  /** Who takes part at this screen, before a local game */
+  setup(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], team: Team, entries: readonly string[], layouts: Layouts, note: { text: string; urgent: boolean }): void {
     // The first seat always waits for a person
     const people = Math.max(1, joined.length);
     this.slots('slots', Array.from({ length: MAX_PLAYERS }, (_, i) => {
@@ -272,11 +284,10 @@ export class Ui {
     }));
     this.fillNames('slots', joined);
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
-    text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);
-    text($('titleNote'), note.text);
-    $('titleNote').classList.toggle('urgent', note.urgent);
-    text($('best'), best ? t.title.best(best) : '');
-    this.list('titleList', entries);
+    text($('padinfo'), pads ? t.setup.pads(pads) : t.setup.noPads);
+    text($('setupNote'), note.text);
+    $('setupNote').classList.toggle('urgent', note.urgent);
+    this.list('setupList', entries);
     this.keysTable(layouts);
   }
 
@@ -284,8 +295,8 @@ export class Ui {
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
     const away = team.by === d && team.at >= 0, details = this.detailed(d);
-    const keys = away ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
-    const leave = leaves ? `<button tabindex="-1" class="leave tap-only" data-pad="back" data-do="leave" data-seat="${seat}" aria-label="${t.title.leave}">${icon('ui', 'cross')}</button>` : '';
+    const keys = away ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.setup.leave}`] : [])];
+    const leave = leaves ? `<button tabindex="-1" class="leave tap-only" data-pad="back" data-do="leave" data-seat="${seat}" aria-label="${t.setup.leave}">${icon('ui', 'cross')}</button>` : '';
     const look = { arrows: `data-do="seat" data-seat="${seat}"`, details, turn: this.turn(details, `data-seat="${seat}"`, away ? null : d), arena: this.forArena() };
     return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><header><b>${t.hud.player(seat + 1)}</b><span class="device">${deviceTag(d.kind, d.name)}</span>${leave}</header>${this.nameInput(d)}${character(char, seat, look)}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
   }
@@ -296,7 +307,7 @@ export class Ui {
     if (bot) return this.bot(seat, n, bot, team, team.bots.length === all && n === all - 1 ? `${this.joinHint(joined)} ${t.setup.joinInstead}` : '');
     const label = here ? ` ${key(team.by!.sign('confirm'))}` : next && joined.length ? ` ${key('ArrowUp')}` : '';
     const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add"${next ? '' : ' data-pad="confirm"'}>+ ${t.setup.addBot}${label}</button>` : '';
-    return `<div class="slot" data-pad="confirm"><b>${t.title.free}</b><span>${how}</span>${add}</div>`;
+    return `<div class="slot" data-pad="confirm"><b>${t.setup.free}</b><span>${how}</span>${add}</div>`;
   }
 
   /** join: how a person takes this seat, empty if there are free ones */
@@ -473,9 +484,9 @@ export class Ui {
     fill(e, pause.countdown ? `<b>${pause.countdown}</b>${start || `<span>${t.online.goesOn}</span>`}` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2>${pause.wait ? `<span>${t.online.hasToContinue(who)}</span><span>${t.online.continueIn(clock(pause.wait))}</span>` : `<button tabindex="-1" data-pad="confirm">${this.continueHint(waiting)}</button>`}`);
   }
 
-  settings(entries: readonly string[], pads: number): void {
-    text($('settingsNote'), pads ? '' : t.title.noPads);
-    this.list('settingsList', entries);
+  steering(entries: readonly string[], pads: number): void {
+    text($('steeringNote'), pads ? '' : t.setup.noPads);
+    this.list('steeringList', entries);
   }
 
   soundMenu(entries: readonly string[]): void {

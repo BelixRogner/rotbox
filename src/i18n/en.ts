@@ -301,29 +301,28 @@ const arenaWords: ArenaWords = {
 export const en = {
   locale: 'en-US',
   languageName: 'English',
+  languageShort: 'EN',
   weapons, abilities, characters, passives, items, itemDescs, stats, statsShort, effects, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
   categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields', tool: 'Tools' },
 
   title: {
-    lead: 'Move. Aim. Clean up. Go shopping. And then there are more of them.',
+    play: 'Play',
+    best: (wave: number) => `Personal best: wave ${wave}`,
+    language: 'Language',
+  },
+  setup: {
+    title: 'Who is playing?',
+    go: 'Go',
     free: 'Free',
     name: 'Your name',
     leave: 'leave',
     pads: (n: number) => (n === 1 ? '1 controller detected' : `${n} controllers detected`),
     noPads: 'Controller? Press any button once so the browser can see it.',
-    joinFirst: 'Everyone at this screen joins first, then pick a mode.',
     tap: 'Tap here to join',
-    tapFirst: 'Tap a free seat to join, then pick a mode. Hold your finger on a picture to read about it.',
-    best: (wave: number) => `Personal best: wave ${wave}`,
-    playLocal: 'Play on this screen',
-    createOnline: 'Create online game',
-    joinOnline: 'Join online game',
-    language: 'Language',
-    lab: 'Lab',
-  },
-  setup: {
+    othersJoin: 'Anybody else at this screen can join now.',
+    hold: 'Hold your finger on a picture to read about it.',
     friendlyFire: 'Friendly fire',
     skills,
     addBot: 'Add a bot',
@@ -348,6 +347,10 @@ export const en = {
   devices: { pad: 'Controller', keyboard: 'Keyboard', touch: 'Touch', padNumber: (n: number) => `Controller ${n}` },
 
   online: {
+    title: 'Online',
+    create: 'Create a game',
+    joinByCode: 'Join with a code',
+    joinInvited: (code: string) => `Join game ${code}`,
     enterCode: 'Enter the game code',
     codeHint: 'Type it, or pick the letters with a controller.',
     join: 'Join',
@@ -494,6 +497,11 @@ export const en = {
     alive: 'Time alive', aliveValue: (alive: string, all: string) => `${alive} of ${all}`,
     downs: 'Times down', revived: 'Friends revived',
   },
+
+  /** What everybody plays with, below the settings */
+  steering: { title: 'Controls' },
+  /** For trying things out */
+  dev: { title: 'Dev', lab: 'Lab' },
 
   settings: {
     title: 'Settings',

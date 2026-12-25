@@ -33,14 +33,20 @@ h1, h2 { font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight:
 h2 { font-size: clamp(26px, 3.4vw, 46px); }
 
 .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; background: rgba(8, 9, 12, .72); overflow: clip; }
-[data-screen=title] #title, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=sound] #sound, [data-screen=controls] #controls, [data-screen=over] #over, [data-screen=ask] #ask { display: flex; }
+[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=online] #online, [data-screen=dev] #dev, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=sound] #sound, [data-screen=steering] #steering, [data-screen=controls] #controls, [data-screen=over] #over, [data-screen=ask] #ask { display: flex; }
 #hud, #banner { visibility: hidden; }
 [data-screen=game] #hud, [data-screen=game] #banner, [data-screen=pause] #hud, [data-screen=over] #hud { visibility: visible; }
 
-#title { gap: 14px; background: linear-gradient(rgba(8, 9, 12, .3), rgba(8, 9, 12, .8)); }
-h1 { font-size: clamp(64px, 13vw, 170px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
+#title { gap: clamp(8px, 2.6vh, 28px); background: linear-gradient(rgba(8, 9, 12, .3), rgba(8, 9, 12, .8)); }
+#titleList button { font-size: 19px; }
+#titleList [data-i="0"] { font-size: 24px; }
+/* Not part of the menu: two small buttons in the lower corners */
+#titleCorners { position: absolute; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); display: flex; justify-content: space-between; pointer-events: none; }
+#titleCorners button { --icon: 24px; min-height: 38px; padding: 4px 12px; border: 2px solid transparent; border-radius: 10px; background: rgba(16, 18, 23, .6); color: var(--dim); font-size: 14px; font-weight: 700; pointer-events: auto; }
+#titleCorners .cur { border-color: var(--red); background: #33191a; color: var(--ink); }
+#titleCorners .sign { --icon: 18px; width: 18px; height: 18px; }
+h1 { font-size: clamp(52px, min(13vw, 21vh), 200px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
-.lead { font-size: 18px; color: #d5d9e0; }
 .slots { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(4, minmax(150px, 340px)); gap: 12px; }
 /*
  * The card of a player: head, name field, character, body, button, key hints. Every row has a fixed height, so nothing
@@ -128,7 +134,7 @@ h1 span { color: var(--red); }
 [data-screen=game] > .guide { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 34vw; text-shadow: 0 1px 3px #000; pointer-events: none; }
 .note { color: var(--dim); font-size: 14px; max-width: 640px; text-align: center; }
 .note:empty, #best:empty { display: none; }
-#best { color: #ffc845; font-weight: 700; }
+#best { color: #ffc845; font-size: 18px; font-weight: 700; }
 .keys { border-collapse: collapse; font-size: 13px; color: #c9ced6; background: rgba(16, 18, 23, .66); border-radius: 10px; }
 .keys th { color: var(--dim); font-weight: 600; }
 .keys th, .keys td { padding: 5px 13px; text-align: center; }
@@ -395,7 +401,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 .list button { flex: none; outline-offset: -2px; padding: 12px; border-radius: 10px; border: 2px solid transparent; background: var(--panel); font-size: 17px; font-weight: 700; }
 .list button.cur { border-color: var(--red); background: #33191a; }
 #pauseList { width: min(400px, 90vw); }
-#settingsList, #graphicsList, #soundList, #controlsList { width: min(480px, 94vw); }
+#settingsList, #steeringList, #graphicsList, #soundList, #controlsList { width: min(480px, 94vw); }
 #soundNote { max-width: min(480px, 94vw); }
 #soundNote span { display: block; }
 .whose { text-align: center; color: #ffcf63; font-weight: 700; }
@@ -435,7 +441,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #hold button { pointer-events: auto; padding: 12px 22px; border-radius: 10px; border: 2px solid var(--red); background: #33191a; font-size: 21px; font-weight: 700; }
 #hold.count { padding-top: 6vh; gap: 0; background: none; }
 /* Next to an open menu, not on top of it */
-:is([data-screen=pause], [data-screen=settings], [data-screen=graphics], [data-screen=sound], [data-screen=controls], [data-screen=pads]) #hold.count { left: 62%; padding-top: 30vh; }
+:is([data-screen=pause], [data-screen=settings], [data-screen=graphics], [data-screen=sound], [data-screen=steering], [data-screen=controls], [data-screen=pads]) #hold.count { left: 62%; padding-top: 30vh; }
 #hold.count h2 { color: #fff; font-size: clamp(30px, 5vh, 54px); text-shadow: 0 4px 22px #000; }
 #hold b { font: 900 clamp(120px, 24vh, 260px)/1 "Arial Black", Impact, sans-serif; color: #ffcf63; text-shadow: 0 6px 34px #000; animation: count .9s both; }
 @keyframes count { 0% { opacity: 0; transform: scale(1.6); } 25% { opacity: 1; transform: none; } }
@@ -470,26 +476,24 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #fail[hidden] { display: none; }
 @media (max-width: 900px) { .slots { width: 100%; grid-template-columns: repeat(2, minmax(140px, 1fr)); } .slot .hints { gap: 7px; font-size: 10.5px; } .keys { display: none; } .cell span { display: none; } }
 @media (max-width: 560px) { .slots { grid-template-columns: minmax(0, 1fr); } }
-/* The cards make the title screen and the lobby tall. The lower the window, the smaller their rows, but all of them stay. */
-@media (max-height: 1560px) { #title h1 { font-size: 96px; } .slots { --pad: 14px; --gap: 8px; --field: 32px; --who: 40px; --body: 210px; --turn: 32px; --portrait: 118px; --tile: 46px; --thing: 30px; } }
-@media (max-height: 1400px) { #title { gap: 8px; } #title h1 { font-size: 52px; } #title .keys { display: none; } #title .list { gap: 3px; } #title .list button { padding: 4px; } }
+/* The cards make their screens tall. The lower the window, the smaller their rows, but all of them stay. */
+@media (max-height: 1560px) { .slots { --pad: 14px; --gap: 8px; --field: 32px; --who: 40px; --body: 210px; --turn: 32px; --portrait: 118px; --tile: 46px; --thing: 30px; } }
+@media (max-height: 1240px) { #setup .keys { display: none; } #setup { gap: 14px; } }
 @media (max-height: 1020px) { .slots { --pad: 8px; --gap: 4px; --field: 28px; --who: 32px; --body: 160px; --turn: 26px; --keys: 18px; --portrait: 86px; --tile: 40px; --thing: 25px; } }
 /* Four narrow cards: longer texts need another line, and devices are only a picture in the hints */
 @media (max-width: 1200px) and (max-height: 1020px) { .slots { --body: 168px; } }
 @media (min-width: 561px) and (max-width: 1100px) { .slot .hints { gap: 5px; font-size: 10px; } .slot .hints .named { font-size: 0; } .slot .hints .named .icon { width: 14px; height: 14px; margin: 0; } }
 @media (max-height: 890px) {
-  #title { gap: 8px; padding: 8px; }
-  #title h1 { font-size: 46px; }
-  #lobby { gap: 8px; padding: 8px; }
+  :is(#setup, #lobby) { gap: 8px; padding: 8px; }
+  #setup .list { gap: 6px; } #setup .list button { padding: 6px; font-size: 16px; }
   #lobbyCode { font-size: 40px; }
-  #title .lead { display: none; }
-  #lobby h2 { font-size: 26px; }
-  #title .list, #lobby .list { gap: 2px; }
-  #title .list button, #lobby .list button { padding: 2px 4px; font-size: 15px; }
+  :is(#setup, #lobby) h2 { font-size: 26px; }
+  #lobby .list { gap: 2px; }
+  #lobby .list button { padding: 2px 4px; font-size: 15px; }
 }
 @media (max-height: 760px) {
   .slots { --pad: 6px; --body: 152px; --portrait: 80px; }
-  h1 { font-size: 84px; } .screen { gap: 11px; } .row p { font-size: 12px; } #title { gap: 6px; padding: 4px 8px; } #title .list { gap: 2px; } #title .list button { padding: 2px; font-size: 14px; } #title h1 { font-size: 34px; }
+  .screen { gap: 11px; } .row p { font-size: 12px; }
 }
 @media (max-height: 800px) {
   #shop { gap: 2px; padding: 8px; } #shop h2 { font-size: 22px; } #shopSub, #shopTeam { font-size: 12.5px; }
@@ -511,16 +515,15 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 /* Too low for profiles above the buttons: they go next to each other */
 @media (max-height: 700px) and (min-width: 560px) {
   /* Whichever screen has cards. Only those that are open are shown, so each has to be named here. */
-  [data-screen=title] #title, [data-screen=lobby] #lobby { display: grid; gap: 6px 16px; }
+  [data-screen=setup] #setup, [data-screen=lobby] #lobby { display: grid; gap: 6px 16px; }
   .screen:has(> .slots) { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) clamp(210px, 32vw, 320px); justify-items: center; }
   .screen > .slots { grid-area: 1 / 1 / 4 / 2; min-height: 0; max-height: 100%; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-self: center; }
   .screen:has(> .slots) > :is(h1, h2) { grid-area: 1 / 2; }
-  .screen:has(> .slots) > :is(#best, #lobbyCode) { grid-area: 2 / 2; }
+  .screen:has(> .slots) > #lobbyCode { grid-area: 2 / 2; }
   .screen:has(> .slots) > .list { grid-area: 3 / 2; max-height: 100%; align-self: start; width: 100%; }
   .screen:has(> .slots) > .guide { grid-column: 1 / -1; }
   .screen:has(> .slots) > .note { grid-row: 4; grid-column: 1; }
   .screen:has(> .slots) > :is(#padinfo, #lobbySettings) { grid-column: 2; }
-  #title h1 { font-size: clamp(34px, 7.4vw, 64px); }
 }
 /* Two cards next to each other would be too narrow there */
 @media (max-height: 700px) and (min-width: 560px) and (max-width: 740px) { .screen > .slots:not(:has(.typing ~ .typing)) { grid-template-columns: minmax(0, 1fr); } }
@@ -539,7 +542,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 }
 @media (max-height: 520px) {
   .screen { gap: 7px; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-  h2, #lobby h2 { font-size: 22px; }
+  h2, #setup h2, #lobby h2 { font-size: 22px; }
   .list { gap: 4px; }
   .list button, #controlsList button { min-height: 0; padding: 4px 10px; font-size: 14px; }
   .note { font-size: 12px; line-height: 1.25; }
@@ -561,7 +564,6 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
   #showcase { width: 44vw; } #lab { width: 32vw; } #lab .grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
-  h1 { font-size: 64px; }
   .screen { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
   #codeBoxes { gap: 8px; } #codeBoxes i { width: 19vw; }
   #overText table { border-spacing: 12px 4px; }

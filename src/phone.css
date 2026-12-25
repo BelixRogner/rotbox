@@ -13,6 +13,8 @@
 .touch button:enabled:active, .touch .row:active { filter: brightness(1.35); }
 .touch :is(#title, .screen) > .list { gap: 8px; }
 .touch :is(#title, .screen) > .list button { padding: 4px 12px; font-size: 16px; }
+.touch #titleCorners { left: var(--edge-l); right: var(--edge-r); bottom: var(--edge-b); }
+.touch #titleCorners button { padding: 4px 14px; }
 
 /* Cards of the players */
 .touch .slots { --head: 44px; --field: 44px; --who: 44px; --turn: 44px; --keys: 0px; --gap: 8px; --body: 180px; --portrait: 100px; --tile: 44px; --thing: 27px; }
@@ -95,17 +97,16 @@
 
 /* Lying on the side: seats at the left, the menu at the right, both scroll */
 @media (min-width: 560px) and (min-aspect-ratio: 1/1) {
-  .touch[data-screen=title] #title, .touch[data-screen=lobby] #lobby { display: grid; gap: 6px 14px; }
+  .touch[data-screen=setup] #setup, .touch[data-screen=lobby] #lobby { display: grid; gap: 6px 14px; }
   .touch .screen:has(> .slots) { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) clamp(230px, 36vw, 380px); justify-items: center; }
   .touch .screen > .slots { grid-area: 1 / 1 / 4 / 2; align-self: center; width: 100%; min-height: 0; max-height: 100%; gap: 8px; }
   .touch .screen > .slots:not(:has(.typing ~ .typing)) { grid-template-columns: repeat(auto-fit, minmax(max(220px, 50% - 4px), 1fr)); }
   .touch .screen:has(> .slots) > :is(h1, h2) { grid-area: 1 / 2; }
-  .touch :is(#title h1, #lobby h2) { font-size: clamp(24px, 5vw, 64px); }
-  .touch .screen:has(> .slots) > :is(#best, #lobbyCode) { grid-area: 2 / 2; }
+  .touch :is(#setup, #lobby) h2 { font-size: clamp(22px, 3.4vw, 46px); }
+  .touch .screen:has(> .slots) > #lobbyCode { grid-area: 2 / 2; }
   .touch .screen:has(> .slots) > .list { grid-area: 3 / 2; align-self: start; width: 100%; max-height: 100%; }
   .touch .screen:has(> .slots) > .note { grid-row: 4; grid-column: 1; }
   .touch .screen:has(> .slots) > :is(#padinfo, #lobbySettings) { grid-column: 2; }
-  .touch #title .lead { display: none; }
 }
 /* Phones: a card is seen as a whole, below it one line for all free seats. More people or bots scroll, card by card. */
 @media (max-height: 520px), (max-width: 559px) {
@@ -115,7 +116,7 @@
   .touch .slots:has(.slot.on) .slot:not(.on) { min-height: 0; height: 44px; padding: 0 0 0 12px; flex-direction: row; align-items: center; gap: 10px; border: 0; }
   .touch .slot:not(.on) .add { flex: 1; align-self: stretch; margin: 0; padding: 0 6px; }
   .touch .slots:has(.slot.on) .slot:not(.on) .why, .touch .slot:not(.on):has(.add) ~ .slot:not(.on):has(.add), .touch .slot:not(.on):not(:has(.add)) ~ .slot:not(.on):not(:has(.add)) { display: none; }
-  .touch .screen:has(> .slots .slot.on) > .note:not(#lobbySettings, .urgent), .touch .screen:has(> .slots) > #padinfo { display: none; }
+  .touch .screen:has(> .slots .slot.on) > .note:not(#lobbySettings, #setupNote, .urgent), .touch .screen:has(> .slots) > #padinfo { display: none; }
 }
 /* Lying on its side: portrait and arrows at the left of the card, the page in the middle. The menu at the right begins at the top. */
 @media (min-width: 640px) and (max-height: 520px) {
@@ -137,9 +138,11 @@
   .touch .slot .body { grid-area: 2 / 2; justify-content: space-evenly; }
   .touch .slot .turn { grid-area: 3 / 2; }
   .touch .slot .hints { display: none; }
-  .touch :is(#title h1, #lobby #lobbyCode) { grid-area: 1 / 2; font-size: clamp(22px, 3.5vw, 30px); line-height: 1; }
-  .touch #title #best { grid-area: 1 / 2; place-self: center end; max-width: calc(100% - 125px); font-size: 12px; line-height: 1.15; text-align: right; }
-  .touch #title:not(:has(#best:empty)) h1 { justify-self: start; }
+  .touch #lobby #lobbyCode { grid-area: 1 / 2; font-size: clamp(22px, 3.5vw, 30px); line-height: 1; }
+  /* Next to the button that closes, the note below the menu */
+  .touch #setup > .slots { grid-row: 1 / 5; }
+  .touch #setup > h2 { justify-self: start; align-self: center; min-height: 44px; max-width: calc(100% - 60px); display: flex; align-items: center; font-size: clamp(17px, 2.6vw, 24px); text-align: left; }
+  .touch #setup > #setupNote { grid-area: 4 / 2; }
   .touch #lobby h2 { display: none; }
 }
 @media (min-width: 560px) and (max-height: 520px) {
@@ -177,7 +180,7 @@
 @media (max-width: 559px) {
   .touch .screen > .slots { flex: 0 1 auto; min-height: min(468px, 66dvh); }
   .touch .screen:has(> .slots) > .list { min-height: 20dvh; }
-  .touch :is(#title .lead, #lobby .note:not(#lobbySettings)) { display: none; }
+  .touch #lobby .note:not(#lobbySettings) { display: none; }
   .touch .slots { --pad: 8px; }
   .touch #arrange .bar { left: var(--edge-l); transform: none; width: calc(100vw - 80px); }
   .touch #code { padding-left: 4px; padding-right: 4px; }

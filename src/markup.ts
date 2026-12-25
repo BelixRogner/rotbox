@@ -25,6 +25,8 @@ export const glass = { here: false };
 export const coins = (n: number) => `<span class="coins">${Math.floor(n)}${icon('thing', 'coin')}</span>`;
 /** A picture and its name, never torn apart by a line break. info: what about() says, if it is explained at the mouse */
 export const named = (picture: string, name: string, info = '') => `<span class="named"${info}>${picture}${name}</span>`;
+/** A short sign with what it stands for in full, for screen readers */
+export const spoken = (short: string, full: string) => `<span role="img" aria-label="${full}">${short}</span>`;
 /** A value that left and right change */
 export const choice = (value: string) => `<span class="choice">${icon('ui', 'left')} ${value} ${icon('ui', 'right')}</span>`;
 export const keys = (codes: readonly string[]) => codes.map((k) => key(keyLabel(k))).join(' ');

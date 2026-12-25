@@ -17,7 +17,7 @@ import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } fr
 import { words } from './words';
 
 /** note: a button whose name alone does not say enough, scene: a scene of the showcase */
-export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'ui'> | 'stat' | 'note' | 'scene';
+export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'flag' | 'ui'> | 'stat' | 'note' | 'scene';
 export type NoteId = keyof typeof t.info.notes;
 
 /** Marks an element. pid: whose thing it is, so that the values and the key are theirs. tier: if it is not the one they have. */
