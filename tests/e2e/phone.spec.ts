@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { frames, shot, state } from './helpers';
+import { calm, frames, shot, state } from './helpers';
 
 /**
  * Menus on a phone, with nothing but fingers: no key, no mouse and no controller is used in here. Every screen is
@@ -57,11 +57,7 @@ async function finger(page: Page, on: Locator, { ms = 0, dy = 0 } = {}): Promise
   if (ms) await page.waitForTimeout(ms);
   await send('touchEnd', y + dy);
   await frames(page);
-  // While a list still glides on, the next tap only stops it
-  if (dy) await page.evaluate(async () => {
-    const at = () => [...document.querySelectorAll('.list, .entries, .page')].map((e) => e.scrollTop).join();
-    for (let was = at(), calm = 0; calm < 6; ) { await new Promise(requestAnimationFrame); const now = at(); calm = now === was ? calm + 1 : 0; was = now; }
-  });
+  if (dy) await calm(page); // while a list still glides on, the next tap only stops it
   await cdp.detach();
 }
 
