@@ -123,10 +123,11 @@ describe('Gold of the arena', () => {
     expect(kill).toBeGreaterThan(behind * 2);
   });
 
-  it('grows with the rounds, and whoever is behind gets a bit more, but less than a win is worth', () => {
+  it('grows with the rounds, and whoever is behind gets a bit more, but losing never pays', () => {
     expect(arenaGold(ARENA.gold.kill, 5)).toBeGreaterThan(ARENA.gold.kill * 1.5);
-    const { kill, win: bonus, behind, behindMost } = ARENA.gold;
-    expect(behind * behindMost).toBeLessThan(kill + bonus);
+    const { kill, win: bonus, behind } = ARENA.gold;
+    // A won round costs one step of the extra gold and brings a good deal more
+    expect(kill + bonus).toBeGreaterThan(behind * 3);
   });
 
   it('a kill by the ring counts for whoever hit last, but not for long', () => {
