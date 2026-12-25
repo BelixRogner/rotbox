@@ -192,7 +192,7 @@ export const de: Messages = {
   },
 
   menu: {
-    pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', aim: 'Zielen', aimManual: 'manuell', aimAuto: 'automatisch', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
+    pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',
   },
 

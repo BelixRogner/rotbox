@@ -55,7 +55,7 @@ test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page
   await mode(page).toBe('game');
 });
 
-test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aiming in the menu', async ({ page }) => {
+test('walk backwards: WASD moves, arrows aim, space and V attack; nobody aims for the player', async ({ page }) => {
   await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter', { delay: 60 });
@@ -75,20 +75,21 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aimi
 
   await page.keyboard.press('Escape', { delay: 60 });
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Aiming: manual' }).click();
-  await expect(page.getByRole('button', { name: 'Aiming: automatic' })).toBeVisible();
   await shot(page, 'menu');
   // Every quick tap of an arrow key counts in menus
   const current = () => page.locator('#settingsList .cur').getAttribute('data-i');
   const first = Number(await current());
   for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowDown', { delay: 40 }); await frames(page, 3); }
   expect(Number(await current())).toBe(first + 3);
+  // People aim themselves, also when an older version has remembered automatic aiming
+  await expect(page.locator('#settingsList')).not.toContainText('Aiming');
+  await page.evaluate(() => { localStorage.setItem('rotbox.autoaim', '1'); });
   await page.reload();
 
-  // Automatic aiming in the real game: turns to a zombie without any aiming key
   await startWithKeyboard(page);
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim, q = s.players[0]; s.god = true; s.map.solid.fill(0); q.face = 0; s.spawnZombie(4, q.x - 250, q.y, 0); });
-  await expect.poll(async () => Math.cos((await state(page)).players[0].face)).toBeLessThan(-0.9);
+  await frames(page, 60);
+  expect((await state(page)).players[0].face).toBe(0);
 });
 
 test('keyboard and mouse: click a slot, aim with the mouse, attack with its buttons', async ({ page }) => {

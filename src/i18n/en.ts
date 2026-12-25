@@ -213,7 +213,7 @@ export const en = {
   },
 
   menu: {
-    pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', aim: 'Aiming', aimManual: 'manual', aimAuto: 'automatic', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
+    pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
   },
 

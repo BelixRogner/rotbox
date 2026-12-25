@@ -8,7 +8,6 @@ import { LabPanel } from './labpanel';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, readSettings, type MatchSettings, type Seat } from './net/protocol';
 import { Renderer } from './render/renderer';
-import { AutoAim } from './sim/autoaim';
 import { Bots, botInput, botShop } from './sim/bot';
 import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
 import { openLab } from './sim/lab';
@@ -66,10 +65,9 @@ async function boot(): Promise<void> {
   let invited = normalizeCode(location.hash.slice(1));
   let letters = '', cursor = 0;
   let debug = stress > 0, simMs = 0, drawMs = 0, fps = 60;
-  let autoAim = store.get('autoaim') === '1', showFps = store.get('fps') === '1', frames = 0, framesSince = last;
+  let showFps = store.get('fps') === '1', frames = 0, framesSince = last;
   /** Keys on display in the settings, and the action that waits for a new one */
   let editing: LayoutId = 'kbm', asking: Action | null = null;
-  const aimers = new Map<Device, AutoAim>();
   const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
 
   const setMode = (m: Screen) => { inputs.cancel(); mode = m; ui.show(m); };
@@ -301,10 +299,6 @@ async function boot(): Promise<void> {
   const takeable = (s: Seat) => s === 'empty' || s === 'bot';
   const lobbyBots = () => net!.seats.filter((s) => s === 'bot').length;
   const lobbyRoom = () => net!.seats.filter(takeable).length;
-  function toggleAim(): void {
-    autoAim = !autoAim;
-    store.set('autoaim', autoAim ? '1' : '0');
-  }
   function toggleFps(): void {
     showFps = !showFps;
     debugEl.textContent = '';
@@ -389,7 +383,6 @@ async function boot(): Promise<void> {
       case 'settings': return [
         ...locals().map(({ pid, device }, i): Entry => [`${t.settings.plays(t.hud.player(pid + 1))}: ◀ ${device.name} ▶`, () => changeDevice(i, 1), (step) => changeDevice(i, step)]),
         [t.settings.keys, openControls],
-        [`${t.menu.aim}: ${autoAim ? t.menu.aimAuto : t.menu.aimManual}`, toggleAim],
         [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
         [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
         [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
@@ -608,15 +601,8 @@ async function boot(): Promise<void> {
 
   // ── Main loop ────────────────────────────────────────────────────
 
-  function readDevice(pid: number, device: Device): PlayerInput {
-    const input = device.consume();
-    if (!autoAim) return input;
-    let aimer = aimers.get(device);
-    if (!aimer) aimers.set(device, (aimer = new AutoAim()));
-    return aimer.apply(sim, pid, input, device.aiming);
-  }
   function readLocal(): PlayerInput[] {
-    return locals().map(({ pid, device }, i) => (mode !== 'game' ? NEUTRAL : autoplay && i === 0 ? botInput(sim, pid) : readDevice(pid, device)));
+    return locals().map(({ pid, device }, i) => (mode !== 'game' ? NEUTRAL : autoplay && i === 0 ? botInput(sim, pid) : device.consume()));
   }
 
   function frame(now: number): void {
