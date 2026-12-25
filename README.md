@@ -60,6 +60,8 @@ Everyone can enter a name in their player slot, on the title screen or in the on
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
 
+Rest the mouse on a weapon, ability, item, stat or character to read what it is: on the title screen, in the lobby, in the shop, in the lab and on your panel during a game, where it takes a little longer so that aiming never opens it.
+
 The catalog in the title menu lists every character, weapon, ability, item and enemy with its description and values, also per tier. Up and down scroll, left and right change the section, the mouse wheel works as well.
 
 The lab in the title menu is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best. A showcase at the left (`B`) presents characters, weapons, abilities and items with pictures: one click tries them (Page up and Page down go through them), ready-made scenes put fitting enemies there, a demo lets the computer play, and thumbs and notes can be copied as text.
@@ -104,6 +106,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |
 | `src/values.ts`, `src/measure.ts` | The values of weapons and abilities for shop, showcase and catalog. What is not written down in `content.ts` is tried out in a small simulation. |
 | `src/showcase/` | The showcase of the lab |
+| `src/info.ts`, `src/infobox.ts` | The info box at the mouse: elements are marked with `about(kind, id)`, everything else happens in one place |
 | `src/icons.ts` | What every thing looks like in the interface |
 | `src/sim/tally.ts` | Statistics per wave and run, written by the simulation and never read by it |
 
