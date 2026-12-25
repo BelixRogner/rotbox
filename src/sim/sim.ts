@@ -7,16 +7,15 @@ import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
   ABILITIES, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, fits, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, abilitySlot, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
+  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, abilitySlot, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
   MEDKIT_HEAL, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
 import { labDuel, labHit, labStep, type Lab } from './lab';
-import { SOURCE, addTally, from, newTally, type Tally } from './tally';
+import { SOURCE, SOURCES, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
-import { KITS, KIT_ABILITIES } from './kits';
-import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
+import { KITS, KIT_ABILITIES, KIT_STEPS } from './kits';import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -170,6 +169,10 @@ export type GameEvent =
   | { t: 'over' };
 
 export type Phase = 'wave' | 'cleared' | 'shop' | 'over';
+
+/** How fast the bullets of each source turn towards zombies, by place in SOURCES */
+let seeking: number[] | null = null;
+const seekOf = (source: number) => (seeking ??= SOURCES.map((s) => (WEAPONS as Partial<Record<string, WeaponDef>>)[s]?.seek ?? 0))[source]!;
 
 const HC = 40; // tile size of the collision grid
 const HCOLS = Math.ceil(WORLD_W / HC), HROWS = Math.ceil(WORLD_H / HC);
@@ -457,6 +460,7 @@ export class Sim {
     if (p.hp <= 0) p.hp = 1; // negative regeneration does not kill
 
     KITS[p.char]?.step?.(this, p, inp, pressed);
+    for (const a of p.abilities) KIT_STEPS[a.id]?.(this, p, inp, pressed);
     // Doing anything cancels a reload, walking and aiming do not count
     if (p.windup > 0) this.prepareThrow(p, inp.buttons);
     if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) p.reload = 0;
@@ -471,7 +475,7 @@ export class Sim {
     // With a melee weapon in hand, the reload button takes out the gun
     const other = p.active ? 0 : 1;
     if (slot < 0 && pressed & BTN_RELOAD && !moving(p) && !capacity(p.weapons[p.active].id) && p.ammo[other] < capacity(p.weapons[other].id)) { p.active = other; p.swap = 0.1; }
-    const trigger = slot >= 0 && !moving(p) && p.vanish <= 0;
+    const trigger = slot >= 0 && !moving(p) && p.vanish <= 0 && !ghost(p);
     if (trigger && slot !== p.active) { p.active = slot as 0 | 1; p.swap = 0.1; p.reload = 0; }
     // 0 where there is nothing to reload: melee, or a weapon that never runs empty
     const size = s.endless > 0 ? 0 : capacity(p.weapons[p.active].id);
@@ -497,7 +501,7 @@ export class Sim {
     }
     p.buttons = inp.buttons;
 
-    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1);
+    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1);
     if (p.using > 0) sp *= weapon(p.weapons[p.active].id).move;
     sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
     let vx = mx * sp, vy = my * sp;
@@ -513,7 +517,7 @@ export class Sim {
       this.ramInto(p);
     }
     // A dive roll goes over barrels like a dash, but getting up does not
-    const airborne = p.dash > 0 || tumbling(p);
+    const airborne = p.dash > 0 || tumbling(p) || ghost(p);
     if (tumbling(p)) {
       vx = Math.cos(p.dashA) * ROLL.speed;
       vy = Math.sin(p.dashA) * ROLL.speed;
@@ -670,7 +674,7 @@ export class Sim {
   /** A grenade is only prepared here and thrown when the key is released, everything else happens at once. */
   private startAbility(p: Player, slot: 0 | 1): boolean {
     if (p.abilities[slot].id !== 'grenade') return this.useAbility(p, slot);
-    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || p.windup > 0) return false;
+    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
     p.windup = TICK;
     return true;
   }
@@ -687,7 +691,7 @@ export class Sim {
   private useAbility(p: Player, slot: 0 | 1): boolean {
     const { id, tier } = p.abilities[slot], pow = abilityPower(tier);
     // Nothing else during a dive roll or a ram or while invisible, and no other utility out of a dash
-    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || (id !== 'dash' && !slot && p.dash > 0)) return false;
+    if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || (id !== 'dash' && !slot && p.dash > 0)) return false;
     p.abilityCd[slot] = abilityCooldown(id, tier, p.stats.cooldown);
     this.countUse(p, SOURCE[id]);
     const cx = Math.cos(p.face), cy = Math.sin(p.face), { x, y } = p;
@@ -1104,6 +1108,7 @@ export class Sim {
     this.events.push({ t: 'hit', x, y, a, dmg, crit, flame });
     if (this.zhp[i]! > 0) return;
     if (p) { p.kills++; this.reward(p); if (p.alive) KITS[p.char]?.kill?.(this, p, x, y); }
+    for (const o of this.players) if (o.alive) KITS[o.char]?.reap?.(this, o, x, y);
     this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
     if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true, by: credit });
     const n = def.coins > 10 ? 15 : 1;
@@ -1144,6 +1149,8 @@ export class Sim {
       const flame = this.bflame[i] === 1, blast = this.bblast[i]!;
       const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : 5;
       if (flame) { this.bvx[i]! *= 0.975; this.bvy[i]! *= 0.975; }
+      const seek = seekOf(this.bsource[i]!);
+      if (seek) this.home(i, seek * TICK);
       const a = Math.atan2(this.bvy[i]!, this.bvx[i]!);
       for (let step = 0; step < 2 && !gone; step++) {
         const x = (this.bx[i]! += this.bvx[i]! * TICK * 0.5), y = (this.by[i]! += this.bvy[i]! * TICK * 0.5);
@@ -1181,6 +1188,21 @@ export class Sim {
         this.blast.copyWithin(i * 4, l * 4, l * 4 + 4);
       }
     }
+  }
+
+  /** Turns bullet i by at most `turn` towards the zombie that is closest to its way. Also how clients replay it. */
+  private home(i: number, turn: number): void {
+    const x = this.bx[i]!, y = this.by[i]!, vx = this.bvx[i]!, vy = this.bvy[i]!, a = Math.atan2(vy, vx);
+    let best: number = SEEK.cone, off = 0;
+    this.forNear(x, y, SEEK.range, (z, d) => {
+      if (this.zhp[z]! <= 0 || this.zrise[z]! > 0 || this.blast.subarray(i * 4, i * 4 + 4).includes(this.zid[z]!)) return;
+      const to = angleDiff(Math.atan2(this.zy[z]! - y, this.zx[z]! - x), a), score = Math.abs(to) + d * 0.002;
+      if (Math.abs(to) < SEEK.cone && score < best) { best = score; off = to; }
+    });
+    if (!off) return;
+    const by = Math.max(-turn, Math.min(turn, off)), cos = Math.cos(by), sin = Math.sin(by);
+    this.bvx[i] = vx * cos - vy * sin;
+    this.bvy[i] = vx * sin + vy * cos;
   }
 
   /** Cover stops everybody's bullets, other units only those of an enemy */

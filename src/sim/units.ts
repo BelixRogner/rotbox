@@ -1,5 +1,5 @@
 /** Allies, structures and effects on the ground. Only the server and local games run this, clients get the result. */
-import { UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
+import { RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
 import { SOURCE } from './tally';
 import { TICK, visible, type Player, type Sim } from './sim';
 
@@ -93,8 +93,14 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
     sim.events.push({ t: 'shot', x, y, a: u.face, weapon: 'smg', player: -1 });
   },
   dog: hunt,
-  skeleton: hunt,
+  skeleton: risen,
+  colossus: risen,
 };
+
+/** Still climbing out of the ground: nothing to do yet */
+function risen(sim: Sim, u: Unit): void {
+  if (unit(u.kind).life - u.life >= RAISE.rise) hunt(sim, u);
+}
 
 /** Runs to the closest zombie around the owner and bites it, otherwise stays with the owner */
 function hunt(sim: Sim, u: Unit): void {

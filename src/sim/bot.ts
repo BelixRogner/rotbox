@@ -188,7 +188,7 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   taunt: (s) => s.around >= 5,
   clone: (s) => s.crowd >= 3,
   trap: (s) => s.around >= 4,
-  raise: (s) => s.around >= 3,
+  raise: (s) => s.around >= 3 && (s.p.souls >= 3 || s.crowd >= 2 || s.boss || s.health < 0.5),
   sic: (s) => !!s.target,
   inferno: (s) => s.crowd >= 4,
   bloodnova: (s) => s.crowd >= 3,

@@ -21,6 +21,12 @@ export interface Look {
   shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;
   /** How what a weapon or ability shoots looks in the air, instead of a glowing line */
   bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number) => void>>;
+  /** A zombie died, for every living player with this character */
+  kill?: (r: Renderer, e: { x: number; y: number }, p: Player) => void;
+  /** Instead of the usual puff when a unit of this kind is destroyed or over */
+  broken?: Partial<Record<UnitKind, (r: Renderer, e: { x: number; y: number }) => void>>;
+  /** Like frame, but for every player, for abilities that others may have as well */
+  every?: NonNullable<Look['frame']>;
   /** Every frame after the usual pose, for every player with this character. v.off is a second weapon, hidden unless this shows it. */
   frame?: (r: Renderer, sim: Sim, p: Player, v: PlayerView, x: number, y: number, dt: number) => void;
 }

@@ -8,7 +8,7 @@ import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
-import { ABILITY_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
+import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -76,7 +76,7 @@ export class Renderer {
   private stampPool: Sprite[] = [];
   private stampCount = 0;
   shadows!: Batch;
-  private zombies!: Batch;
+  zombies!: Batch;
   things!: Batch;
   fxBatch!: Batch;
   glow!: Batch;
@@ -259,6 +259,7 @@ export class Renderer {
           if (e.crit) this.label(String(Math.round(e.dmg)), e.x, e.y, 0xffd84a, 21);
           break;
         case 'kill': {
+          for (const p of sim.players) if (p.alive) LOOKS[p.char]?.kill?.(this, e, p);
           const d = ZOMBIES[e.type]!, k = d.radius / 14, tint = e.type === 3 ? ACID : BLOOD;
           this.blood(e.x, e.y, e.a, Math.ceil(9 * k * busy), 330, tint);
           for (let i = 0; i < 2 * k; i++) this.stamp(A.blood[(Math.random() * 5) | 0]!, e.x + rand(-12, 12) * k, e.y + rand(-12, 12) * k, rand(0, 6), rand(0.5, 1) * k, tint, 0.75);
@@ -358,6 +359,7 @@ export class Renderer {
           }
           break;
         case 'broken':
+          if (BROKEN_LOOKS[e.kind]) { BROKEN_LOOKS[e.kind]!(this, e); break; }
           this.puff(e.x, e.y);
           for (let i = 0; i < 8; i++) this.dust(e.x, e.y);
           break;
@@ -649,6 +651,7 @@ export class Renderer {
       }
       v.off.visible = false;
       LOOKS[p.char]?.frame?.(this, sim, p, v, x, y, dt);
+      for (const every of EVERY_FRAME) every(this, sim, p, v, x, y, dt);
       this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air, 0.8 - 0.25 * air, 0xffffff, see);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, (0.35 + 0.15 * Math.sin(this.time * 20)) * see);
       // Red edge while the extra damage of an ambush lasts

@@ -17,6 +17,10 @@ export interface Kit {
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */
   kill?: (sim: Sim, p: Player, x: number, y: number) => void;
+  /** A zombie died, whoever killed it. Only the server and local games run this. */
+  reap?: (sim: Sim, p: Player, x: number, y: number) => void;
+  /** Like step, but for whoever has the ability, for what goes on after it was used */
+  steps?: Partial<Record<AbilityId, NonNullable<Kit['step']>>>;
   /** Damage about to be taken from this direction. Returns what is left of it, 0 = nothing happened. by: player, -1 = zombie */
   hurt?: (sim: Sim, p: Player, damage: number, fromX: number, fromY: number, by: number) => number;
 }
