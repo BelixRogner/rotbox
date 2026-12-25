@@ -1,5 +1,5 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
-import vite from './vite.config';
+import vite from './vite.config.ts';
 
 export default defineConfig((env) => mergeConfig(vite(env), {
   // More than 8 at once only slow each other and everybody else down.

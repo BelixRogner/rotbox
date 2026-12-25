@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
   // They mostly wait for frames, but more of them disturb each other
-  workers: process.env.CI ? 2 : 4,
+  workers: process.env.CI ? 3 : 4,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   use: {

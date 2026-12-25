@@ -52,4 +52,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The layouts are measured to the pixel with this font, others are wider
+      - name: Install the font
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-noto-core > /dev/null || (sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends fonts-noto-core > /dev/null)
+          mkdir -p ~/.config/fontconfig
+          echo '<fontconfig><alias binding="same"><family>system-ui</family><prefer><family>Noto Sans</family></prefer></alias><alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-match system-ui && fc-match Arial && fc-match "Arial Black" && nproc
       - run: npx playwright test --shard=${{ matrix.part }}/8 --reporter=list
