@@ -106,7 +106,8 @@ export function weaponValues(id: WeaponId, stats?: Stats, through?: number): Val
     burn && { label: v.burns, at: () => seconds(burn.seconds), minor: true },
     ground && { label: v.groundTime, at: () => seconds(ground.life), minor: true },
     ground && ground.slow > 0 && { label: v.slow, at: () => share(ground.slow), minor: true },
-    d.move !== 1 && { label: v.move, at: () => change(d.move - 1) },
+    // Without a color: it says nothing about whether another weapon is better
+    d.move !== 1 && { label: v.move, at: () => share(d.move) },
     special && { label: v.special, at: () => special },
   ]);
 }
