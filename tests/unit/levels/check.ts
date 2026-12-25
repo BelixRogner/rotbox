@@ -12,15 +12,17 @@ import { levelsOf } from '../../../src/sim/levels';
 export type LevelId = WeaponId | AbilityId;
 /** Who does what, as in docs/levels.md */
 export const PACKAGES = {
-  pistol: ['pistol'], sword: ['sword'], turret: ['turret'],
+  pistol: ['pistol'], sword: ['sword'], turret: ['turret'], springplate: ['springplate'],
   guns: ['smg', 'shotgun', 'rifle', 'launcher', 'minigun', 'storm', 'mine'],
   heavy: ['bat', 'sledge', 'chainsaw', 'ram', 'shockwave', 'dash', 'grenade', 'rage'],
-  shields: ['buckler', 'kite', 'spiked', 'tower', 'bash', 'taunt', 'blink'],
+  shields: ['buckler', 'kite', 'spiked', 'tower', 'bash', 'taunt'],
   blades: ['machete', 'katana', 'shuriken', 'kunai', 'axe', 'fuma', 'vanish', 'clone'],
   fire: ['flamer', 'torch', 'flaregun', 'sprayer', 'molotov', 'dragon', 'firedash', 'inferno'],
   undead: ['wand', 'skullstaff', 'soulstorm', 'claws', 'scythe', 'wraith', 'raise', 'bats', 'bloodnova'],
   hunt: ['bow', 'crossbow', 'tribow', 'leap', 'sic', 'knives', 'roll'],
   support: ['hammer', 'trap', 'defib', 'hop', 'wall', 'medpack', 'adrenaline'],
+  // Nobody carries it at the moment, so it gets no levels of its own either
+  onhold: ['blink'],
 } as const satisfies Record<string, readonly LevelId[]>;
 
 const ICONS = join(import.meta.dirname, '../../../src/icons');

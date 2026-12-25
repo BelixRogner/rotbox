@@ -238,7 +238,7 @@ describe('Matches of bots', () => {
 const press: Record<string, { by: CharacterId; distance?: number; wait?: number; check: (s: Sim, p: Player, q: Player, before: { x: number; hp: number }) => void }> = {
   dash: { by: 'survivor', check: (_, p) => expect(p.invuln).toBeGreaterThan(0) },
   roll: { by: 'acrobat', check: (_, p) => expect(p.invuln).toBeGreaterThan(0) },
-  blink: { by: 'engineer', check: (_, p) => expect(p.x).toBeGreaterThan(WORLD_W / 2 + 100) },
+  springplate: { by: 'engineer', wait: 0.1, check: (s, _, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.x).toBeGreaterThan(b.x + 20); expect(s.units.some((u) => u.kind === 'springplate')).toBe(true); } },
   vanish: { by: 'ninja', check: (_, p) => expect(p.vanish).toBeGreaterThan(0) },
   wraith: { by: 'necromancer', check: (_, p) => expect(p.form).toBeGreaterThan(0) },
   bats: { by: 'vampire', check: (_, p) => expect(p.form).toBeGreaterThan(0) },
@@ -274,7 +274,7 @@ describe('Abilities against another player', () => {
       steps(s, 2 * TICK);
       if (id === 'medpack') p.hp = p.stats.maxHp * 0.5;
       const before = { x: q.x, hp: q.hp };
-      const away = ['firedash'].includes(id) ? { mx: 1, my: 0 } : ['dash', 'blink', 'ram', 'roll'].includes(id) ? { mx: 1, my: 0 } : { mx: 0, my: 0 };
+      const away = ['firedash'].includes(id) ? { mx: 1, my: 0 } : ['dash', 'ram', 'roll'].includes(id) ? { mx: 1, my: 0 } : { mx: 0, my: 0 };
       s.step([{ ...away, buttons: button }, idle]);
       steps(s, 0.03, [{ ...away, buttons: button }]);
       steps(s, wait, [idle]);

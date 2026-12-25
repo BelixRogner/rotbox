@@ -10,6 +10,7 @@ import { openLab } from './sim/lab';
 import { WORLD_H, WORLD_W } from './sim/map';
 import { Rng } from './sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, PLAYER_RADIUS, Sim, TICK, moving, type GameEvent, type Player } from './sim/sim';
+import { burstDamage, burstRadius, plateRange, plateUses } from './sim/levels/springplate';
 import { towerDps, towerRange } from './sim/levels/turret';
 import type { Zone } from './sim/units';
 import { weaponPower } from './statinfo';
@@ -54,6 +55,8 @@ export interface Effect {
   stock: number;
   /** Seconds until one piece of a wall stands */
   builds: number;
+  /** Zombies that a spring plate throws before it is worn out */
+  throws: number;
   /** Raising: seconds that the dead may have been dead */
   window: number;
 }
@@ -121,7 +124,7 @@ function tryHits(id: AbilityId, tier: number) {
 }
 
 /** Allies that keep fighting are read off the units themselves instead of waiting for them */
-const FIGHTS = new Set<AbilityId>(['turret', 'raise', 'sic', 'wall', 'storm']);
+const FIGHTS = new Set<AbilityId>(['turret', 'raise', 'sic', 'wall', 'storm', 'springplate']);
 
 function tryAbility(id: AbilityId, tier: number): Effect {
   const m = tryMotion(id, tier), power = abilityPower(tier);
@@ -136,7 +139,7 @@ function tryAbility(id: AbilityId, tier: number): Effect {
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
     count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
-    mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, builds: fighter?.becomes ? buildSeconds(tier) : 0, window: 0,
+    mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, builds: fighter?.becomes ? buildSeconds(tier) : 0, throws: 0, window: 0,
   };
   return { ...effect, ...SPECIAL[id]?.(tier, power) };
 }
@@ -149,6 +152,7 @@ const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partia
   bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
   adrenaline: (tier) => ({ radius: rushRadius(tier), lifeline: lifelineHealth(tier) }),
   turret: (tier, power) => ({ dps: towerDps(tier, power), range: towerRange(tier) }),
+  springplate: (tier, power) => ({ damage: burstDamage(power), radius: burstRadius, distance: plateRange(tier), throws: plateUses(tier), count: 0, health: 0 }),
   medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),
   sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
 };

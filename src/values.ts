@@ -138,6 +138,7 @@ export function abilityValues(id: AbilityId, through?: number): Value[] {
   return list([
     shown('mends', v.mends, whole),
     shown('stock', v.stock, whole),
+    shown('throws', v.throws, whole),
     shown('builds', v.builds, seconds),
     first.damage > 0 && { label: t.stats.damage, at: (n) => `${amount(first.damage)(effect(n).damage)}${times(first.health ? 1 : first.count)}` },
     shown('weapons', v.weapons, share),

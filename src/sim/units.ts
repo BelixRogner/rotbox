@@ -134,7 +134,7 @@ export function stepUnits(sim: Sim): void {
     u.cd -= TICK;
     // Whoever touches it, bites it
     sim.forNear(u.x, u.y, d.radius * (d.block ? 1.5 : 1) + 2, (i) => {
-      if (sim.lab?.frozen || sim.zstun[i]! > 0) return;
+      if (d.flat || sim.lab?.frozen || sim.zstun[i]! > 0) return;
       if (d.block && !reaches(u, sim.zx[i]!, sim.zy[i]!, Math.min(WALL_GIRTH, ZOMBIES[sim.ztype[i]!]!.radius) + 3)) return;
       u.hp -= (ZOMBIES[sim.ztype[i]!]!.damage * bite * (sim.zstate[i] === 2 ? 2 : 1) * TICK) / 0.8;
     });
@@ -146,6 +146,7 @@ export function stepUnits(sim: Sim): void {
 /** What the kinds do on their own. Walls and decoys just stand there. */
 const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
   turret: (sim, u) => rulesOf('turret', unitLevel(sim, u, 'turret')).act?.(sim, u),
+  springplate: (sim, u) => rulesOf('springplate', unitLevel(sim, u, 'springplate')).act?.(sim, u),
   site: (sim, u) => finish(sim, u),
   dog: (sim, u) => actDog(sim, u),
   risenWalker: risen,

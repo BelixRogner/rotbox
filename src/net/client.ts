@@ -349,7 +349,7 @@ export class NetGame {
       sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0; sim.zburn[i] = fl & 128 ? 1 : 0;
       sim.zwalk[i] = an & 3; const up = an >> 2, stands = up >= 32;
       sim.zrise[i] = stands ? 0 : Math.max(0, up / 30 - since);
-      sim.zmark[i] = stands ? up & 3 : 0; sim.zchill[i] = stands && up & 4 ? 1 : 0; sim.zair[i] = stands && up & 8 ? 1 : 0;
+      sim.zmark[i] = stands ? up & 3 : 0; sim.zchill[i] = stands && up & 4 ? 1 : 0; sim.zair[i] = stands && up & 8 ? 1 : 0; sim.zfly[i] = stands && up & 16 ? 1 : 0;
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }
     // A teleport is a jump, however short it was: nobody must be shown sliding there
@@ -360,6 +360,7 @@ export class NetGame {
       // Keeps the tumble of others smooth between two snapshots
       if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
       if (n && n.form <= p.form) q.form = mix(p.form, n.form);
+      if (n && p.fly > 0 && n.fly <= p.fly) q.fly = mix(p.fly, Math.max(0, n.fly));
       if (n && n.alive && !jumped.has(i) && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
       q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
     });
@@ -382,7 +383,7 @@ export class NetGame {
 }
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
-  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.charge = f.charge; p.souls = f.souls; p.mend = f.mend; p.mendCd = f.mendCd; p.rush = f.rush; p.rushTier = f.rushTier; p.lifeline = f.lifeline; p.invuln = f.invuln;
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.fly = f.fly; p.flyOf = f.flyOf; p.spotX = f.spotX; p.spotY = f.spotY; p.charge = f.charge; p.souls = f.souls; p.mend = f.mend; p.mendCd = f.mendCd; p.rush = f.rush; p.rushTier = f.rushTier; p.lifeline = f.lifeline; p.invuln = f.invuln;
   p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.reload2 = f.reload2; p.storm = f.storm; p.raise = f.raise; p.stun = f.stun; p.slow = f.slow; p.burn = f.burn; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
   p.ammo = [...f.ammo]; p.beat = [...f.beat]; p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }

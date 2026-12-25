@@ -63,6 +63,12 @@ export interface AbilityRules {
   ends?: WeaponRules['ends'];
   /** It was destroyed or its time is up. Server and local games only. */
   falls?: ((sim: Sim, u: Unit) => void) | null;
+  /** An opponent has just been thrown by this spring plate */
+  trodden?: ((sim: Sim, u: Unit) => void) | null;
+  /** Zombie z, which was thrown with hurl(), comes down. by: the player whose doing it was. Server and local games only. */
+  lands?: ((sim: Sim, z: number, by: number, tier: number) => void) | null;
+  /** A player thrown by a spring plate of this level comes down. by: whose plate it was. Also part of the prediction. */
+  touchdown?: ((sim: Sim, p: Player, by: number, tier: number) => void) | null;
 }
 
 /** Shows a `form` event of this weapon or ability on a client that did not calculate it, e.g. by letting its bullets fly */

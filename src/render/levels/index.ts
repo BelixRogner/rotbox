@@ -10,13 +10,14 @@ import { heavy } from './heavy';
 import { hunt } from './hunt';
 import { pistol } from './pistol';
 import { shields } from './shields';
+import { springplate } from './springplate';
 import { support } from './support';
 import { sword } from './sword';
 import { turret } from './turret';
 import type { LevelLook, LevelLooks } from './types';
 import { undead } from './undead';
 
-export const LEVEL_LOOKS: readonly LevelLooks[] = [pistol, sword, turret, guns, heavy, shields, blades, fire, undead, hunt, support];
+export const LEVEL_LOOKS: readonly LevelLooks[] = [pistol, sword, turret, guns, heavy, shields, blades, fire, undead, hunt, support, springplate];
 export const LEVEL_ZONES: NonNullable<LevelLooks['zones']> = Object.assign({}, ...LEVEL_LOOKS.map((l) => l.zones)) as NonNullable<LevelLooks['zones']>;
 /** Every level of every weapon and ability that has some, as they are written down */
 export const LEVELS = Object.assign({}, ...LEVEL_LOOKS.map((l) => ({ ...l.weapons, ...l.abilities }))) as Partial<Record<string, readonly LevelLook[]>>;

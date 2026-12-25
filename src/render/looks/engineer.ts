@@ -1,11 +1,22 @@
 import { unit } from '../../sim/content';
+import { PLATE } from '../../synth';
+import { effect } from '../../voices';
 import { circle, rr } from '../draw';
 import type { Look } from './types';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
-/** The tinkerer's turret. The character itself is drawn in atlas.ts. */
+/** The tinkerer's turret. The spring plate is in src/render/levels/springplate.ts. The character itself is drawn in atlas.ts. */
 export const engineer: Look = {
+  sounds: {
+    // Slammed onto the ground, and the spring in it lets go
+    springplate: effect('special', 0.7, (s) => {
+      s.driven(2.6, 0.8, (d) => { d.thump(170, 52, 0.22, 1); d.burst(0.14, 0.7, 'lowpass', 2200, 220, 0.8); });
+      s.ring(430, 0.45, 0.16, 0, PLATE);
+      s.tone('triangle', 420, 130, 0.42, 0.3, 0.03, { fm: [0.5, 2.4] });
+      s.burst(0.35, 0.3, 'bandpass', 500, 1900, 0.8, 0.04, 0.06);
+    }, { room: 'near', trim: -1 }),
+  },
   textures: {
     // Torn plates, a hole and bare wires
     turretDents: [44, 44, (g) => {
@@ -16,6 +27,14 @@ export const engineer: Look = {
       g.strokeStyle = '#59c8ff'; g.beginPath(); g.moveTo(-3, 5); g.quadraticCurveTo(-5, 13, -1, 14); g.stroke();
       rr(g, 1, -9, 6, 4, 1, '#3a3028', '', 0);
     }],
+  },
+  broken: {
+    // Worn out: the spring jumps out of it
+    springplate(r, e) {
+      for (let i = 0; i < 7; i++) r.emit({ x: e.x, y: e.y, vx: rnd(-190, 190), vy: rnd(-190, 190), life: rnd(0.15, 0.35), size: rnd(0.25, 0.4), tint: 0xffd060, glow: true });
+      r.emit({ tex: r.atlas.extra.plateSpring!, x: e.x, y: e.y, vx: rnd(-90, 90), vy: -150, vr: 9, life: 0.7, size: 1, drag: 1 });
+      for (let i = 0; i < 4; i++) r.dust(e.x, e.y);
+    },
   },
   units: {
     turret(r, u, x, y) {

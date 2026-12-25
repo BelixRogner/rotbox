@@ -287,7 +287,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'mend', 'mendCd', 'rush', 'rushTier', 'lifeline', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'raise', 'stun', 'slow', 'burn', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'fly', 'flyOf', 'spotX', 'spotY', 'charge', 'souls', 'mend', 'mendCd', 'rush', 'rushTier', 'lifeline', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'raise', 'stun', 'slow', 'burn', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;
@@ -365,9 +365,9 @@ const CORPSE_SLACK = 40;
 
 const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry', 'drawn', 'touchdown', 'tool']);
 
-/** Six bits: how far a zombie still has to rise, and once it stands, from 32 on, its marks, whether it is chilled and whether it is in the air */
+/** Six bits: how far a zombie still has to rise, and once it stands, from 32 on, its marks, whether it is chilled, in the air, and thrown there by a spring plate */
 const above = (sim: Sim, i: number): number =>
-  sim.zrise[i]! > 0 ? Math.min(31, Math.ceil(sim.zrise[i]! * 30)) : 32 | Math.min(3, sim.zmark[i]!) | (sim.zchill[i]! > 0 ? 4 : 0) | (sim.zair[i]! > 0 ? 8 : 0);
+  sim.zrise[i]! > 0 ? Math.min(31, Math.ceil(sim.zrise[i]! * 30)) : 32 | Math.min(3, sim.zmark[i]!) | (sim.zchill[i]! > 0 ? 4 : 0) | (sim.zair[i]! > 0 ? 8 : 0) | (sim.zfly[i]! > 0 ? 16 : 0);
 
 export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
   const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;

@@ -248,6 +248,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
   roll: escape,
   blink: (s) => escape(s) || s.crowd >= 5 || (s.crowd >= 3 && (s.dry || s.health < 0.5)),
+  // It throws them off, and stays where the next ones come through
+  springplate: (s) => escape(s) || s.crowd >= 4 || (s.crowd >= 2 && (s.dry || s.health < 0.5)),
   vanish: (s) => s.danger || s.crowd >= 5 || (s.crowd >= 2 && (s.near < 45 || s.dry || s.health < 0.5)),
   ram: (s) => escape(s) || s.crowd >= 3,
   // They spread, so only up close several of them hit. Best together with the bonus of an ambush.
@@ -297,6 +299,7 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   // Also to load the guns
   roll: (s) => s.danger || s.p.burn > 0.5 || (s.dry && s.p.stats.endless <= 0),
   blink: (s) => s.danger && (s.health < 0.6 || s.dry),
+  springplate: (s) => s.target!.d < 110 || (s.danger && s.health < 0.5),
   vanish: (s) => s.target!.d < 420 && (s.danger || s.target!.d > 130),
   ram: facing(210),
   shockwave: facing(140),

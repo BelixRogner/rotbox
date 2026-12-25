@@ -111,7 +111,9 @@ describe('Saved runs', () => {
       return loadSim(data)!.players[0]!.abilities.map((a) => `${a.id}${a.tier}`);
     };
     expect(old('tank', [['shockwave', 2], ['grenade', 1]])).toEqual(['ram1', 'shockwave2']);
-    expect(old('engineer', [['turret', 1], ['mine', 3]])).toEqual(['blink1', 'mine3']);
+    expect(old('engineer', [['turret', 1], ['mine', 3]])).toEqual(['springplate1', 'mine3']);
+    // The teleporter became the spring plate, at the same level
+    expect(old('engineer', [['blink', 4], ['turret', 2]])).toEqual(['springplate4', 'turret2']);
     expect(old('survivor', [['grenade', 2], ['dash', 3]])).toEqual(['dash3', 'grenade2']);
     expect(old('acrobat', [['roll', 2], ['dash', 1]])).toEqual(['roll2', 'grenade1']);
     expect(old('survivor', [['dash', 2], ['turret', 3]])).toEqual(['dash2', 'turret3']);

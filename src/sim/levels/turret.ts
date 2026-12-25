@@ -4,6 +4,7 @@ import { TICK, type FormEvent, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addUnit, nearest, type Unit } from '../units';
 import { unitLevel } from '.';
+import { clay, isClay } from './springplate';
 import { chain, shoot, show, splash, thickest } from './toolbox';
 import { BUILT, type AbilityLevels } from './types';
 
@@ -23,7 +24,7 @@ const ROCKETS = { damage: 12, r: 85, every: 2.4, most: 7, range: 430, near: 80, 
 const BREATH = 0.6;
 const STORM = { damage: 12.3, every: 1.35, range: 300, jump: 150, most: 5, fade: 0.8, stun: 0.35, last: 9, charge: 0.35 };
 const BASTION = {
-  gun: { damage: 2.2, every: 0.2, range: 380 },
+  gun: { damage: 2.2, every: 0.2, range: 380, speed: 980 },
   flames: { damage: 1.4, burn: [2, 0.8] as const, range: 125 },
   salvo: { damage: 4, shots: 3, every: 4, apart: 0.14 },
   shock: { damage: 4, every: 1.6, reach: 40, most: 3 },
@@ -38,8 +39,11 @@ const muzzle = (u: Unit, ahead: number, side = 0) => ({ x: u.x + Math.cos(u.face
 const look = (u: Unit, to: Prey) => { u.face = Math.atan2(to.y - u.y, to.x - u.x); };
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Whoever a plate of the same tinkerer has thrown into the air comes first, from level IV of the plate on. speed: of the shot, 0 if it is there at once */
+const target = (sim: Sim, u: Unit, range: number, speed: number): Prey | null => clay(sim, u, range, speed) ?? nearest(sim, u, u.x, u.y, range);
+
 function pop(sim: Sim, u: Unit): void {
-  const at = nearest(sim, u, u.x, u.y, POP.range);
+  const at = target(sim, u, POP.range, POP.speed);
   if (!at) return;
   look(u, at);
   if (u.cd > 0) return;
@@ -51,7 +55,7 @@ function pop(sim: Sim, u: Unit): void {
 
 /** Turns to the closest one, sweeps over the others and burns. True while there is somebody to burn. */
 function blaze(sim: Sim, u: Unit, { range, damage, burn }: { range: number; damage: number; burn: readonly [number, number] }): boolean {
-  const at = nearest(sim, u, u.x, u.y, range), level = unitLevel(sim, u, 'turret');
+  const at = target(sim, u, range, 0), level = unitLevel(sim, u, 'turret');
   u.state = level | (at ? BLAZING : 0);
   if (!at) return false;
   // Only for the ears: the flames themselves are in the state
@@ -73,7 +77,7 @@ function launch(sim: Sim, u: Unit, damage: number, ahead: number, side: number):
   show(sim, 'turret', tier, TURRET.rocket, { x, y, a: u.face });
 }
 /** Where a rocket is worth most: into the crowd, otherwise at whoever is closest */
-const crowd = (sim: Sim, u: Unit): Prey | null => thickest(sim, u.x, u.y, ROCKETS.near, ROCKETS.range, ROCKETS.r) ?? nearest(sim, u, u.x, u.y, ROCKETS.range);
+const crowd = (sim: Sim, u: Unit): Prey | null => clay(sim, u, ROCKETS.range, ROCKETS.speed) ?? thickest(sim, u.x, u.y, ROCKETS.near, ROCKETS.range, ROCKETS.r) ?? nearest(sim, u, u.x, u.y, ROCKETS.range);
 
 function rockets(sim: Sim, u: Unit): void {
   const at = u.cd <= 0.5 || (sim.tick + u.id) % 15 === 0 ? crowd(sim, u) : null;
@@ -105,7 +109,7 @@ function storm(sim: Sim, u: Unit): void {
   strike(sim, u, STORM.damage, STORM.most);
 }
 function strike(sim: Sim, u: Unit, damage: number, most: number, range = STORM.range): void {
-  if (chain(sim, { of: 'turret', by: u.owner, x: u.x, y: u.y, range, jump: STORM.jump, most, fade: STORM.fade, dmg: hurts(sim, u, damage), stun: STORM.stun })) show(sim, 'turret', unitLevel(sim, u, 'turret'), TURRET.zap, u);
+  if (chain(sim, { of: 'turret', by: u.owner, x: u.x, y: u.y, range, jump: STORM.jump, most, fade: STORM.fade, dmg: hurts(sim, u, damage), stun: STORM.stun, first: (z) => isClay(sim, z, u.owner) })) show(sim, 'turret', unitLevel(sim, u, 'turret'), TURRET.zap, u);
 }
 
 function bastion(sim: Sim, u: Unit): void {
@@ -123,20 +127,20 @@ function bastion(sim: Sim, u: Unit): void {
     u.face = face;
   }
   if (blaze(sim, u, flames)) return;
-  const at = nearest(sim, u, u.x, u.y, gun.range);
+  const at = target(sim, u, gun.range, gun.speed);
   if (!at) return;
   look(u, at);
   if (u.cd > 0) return;
   u.cd = gun.every;
   u.aim = u.aim ? 0 : 1;
   const { x, y } = muzzle(u, 28, u.aim ? 6 : -6), a = u.face + sim.rng.range(-0.04, 0.04);
-  shoot(sim, { of: 'turret', tier: 5, by: u.owner, x, y, a, speed: 980, range: gun.range + 30, dmg: hurts(sim, u, gun.damage), knock: 40, mode: GUN });
+  shoot(sim, { of: 'turret', tier: 5, by: u.owner, x, y, a, speed: BASTION.gun.speed, range: gun.range + 30, dmg: hurts(sim, u, gun.damage), knock: 40, mode: GUN });
   show(sim, 'turret', 5, TURRET.gun, { x, y, a });
 }
 
 function replay(sim: Sim, e: FormEvent): void {
   const by = Math.max(0, e.player);
-  if (e.kind === TURRET.gun) shoot(sim, { of: 'turret', tier: 5, by, x: e.x, y: e.y, a: e.a, speed: 980, range: BASTION.gun.range + 30, dmg: 0, mode: GUN });
+  if (e.kind === TURRET.gun) shoot(sim, { of: 'turret', tier: 5, by, x: e.x, y: e.y, a: e.a, speed: BASTION.gun.speed, range: BASTION.gun.range + 30, dmg: 0, mode: GUN });
   if (e.kind === TURRET.rocket) shoot(sim, { of: 'turret', tier: e.tier, by, x: e.x, y: e.y, a: e.a, speed: ROCKETS.speed, range: ROCKETS.range, dmg: 0, mode: ROCKET });
 }
 

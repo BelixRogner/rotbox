@@ -318,6 +318,7 @@ export const ABILITIES = {
   bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10 },
   medpack: { kind: 'utility', rarity: 1, price: 34, cooldown: 10 },
   adrenaline: { kind: 'special', rarity: 2, price: 54, cooldown: 22 },
+  springplate: { kind: 'utility', rarity: 2, price: 48, cooldown: 7 },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -413,6 +414,12 @@ export const trapPower = (tier: number) => nth(TRAP_POWER, tier);
 export const HOP = { speed: 360, distance: 200, perTier: 30, extra: 65, least: 24, invuln: 0.15 };
 export const hopDistance = (tier: number) => byTier(HOP.distance, HOP.perTier, tier);
 /**
+ * A player who walks onto a spring plate of the tinkerer flies like in a hop, but wherever they were walking. step: this close
+ * to its middle. left: this far away from where they came down, or from a plate they have just put under their own feet, before
+ * a plate throws them again, and rest: so many seconds later. What a plate does to zombies is in src/sim/levels/springplate.ts.
+ */
+export const SPRING = { speed: 480, distance: 240, extra: 65, least: 60, invuln: 0.15, step: 17, left: 26, rest: 0.8, foe: { distance: 130, rest: 2 } };
+/**
  * The mason: structures within this range repair this share of their health per second.
  */
 export const MASON = { range: 120, perSecond: 0.015 };
@@ -474,8 +481,8 @@ export const wraithSeconds = (tier: number) => byTier(WRAITH.seconds, WRAITH.per
 /** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
 export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
 
-/** In the air of a hop: nothing reaches them, and they cannot attack */
-export const hopping = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'hop';
+/** In the air of a hop or of a spring plate: nothing reaches them, and they cannot attack */
+export const hopping = (p: { form: number; fly?: number; abilities: readonly { id: AbilityId }[] }): boolean => p.fly! > 0 || (p.form > 0 && p.abilities[0]!.id === 'hop');
 
 export interface ItemDef {
   rarity: Rarity;
@@ -522,6 +529,8 @@ export interface UnitDef {
   /** At wave 1. Grows with the damage of the zombies, so that a structure lasts equally long in every wave. */
   hp: number;
   radius: number;
+  /** Lies on the ground: everybody walks and shoots over it, and nobody bites it */
+  flat?: true;
   /** Nobody walks through it */
   solid: boolean;
   /** Bullets stop there and damage it, those of friends as well */
@@ -555,6 +564,8 @@ export const GNAW = 1.6;
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
+  // What is left of its health is how many it can still throw, see src/sim/levels/springplate.ts
+  springplate: { hp: 60, radius: 18, flat: true, solid: false, cover: false, bait: false, life: 0, limit: 2, source: 'springplate' },
   wall: { hp: 400, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
   // Zombies and players still walk through and shots fly over it, whoever fires them. One at a time, see finish. life: see WALL.seconds
   site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 4.5, becomes: 'wall', limit: 48, source: 'wall' },
@@ -751,7 +762,7 @@ export const CHARACTERS = {
   acrobat: { stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
   tank: { stats: { maxHp: 85, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
   gunner: { stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
-  engineer: { stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
+  engineer: { stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['springplate', 'turret'], passive: 'overcharge' },
   ninja: { stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
   knight: { stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
   builder: { stats: { maxHp: 20, melee: 25, ranged: -15 }, weapons: ['hammer', 'trap'], slots: [['heavy', 'gun'], ['tool']], abilities: ['hop', 'wall'], passive: 'mason' },

@@ -49,11 +49,11 @@ describe('Utility and special', () => {
   };
 
   it('both belong to the character: others cannot be bought, the own ones get better up to the last level', () => {
-    for (const id of ['blink', 'turret'] as const) {
+    for (const id of ['springplate', 'turret'] as const) {
       const { s, p } = shop('survivor', id);
       expect(s.buy(0, 0)).toBe(false);
       expect([p.abilities.map((a) => a.id), p.money]).toEqual([['dash', 'grenade'], 999]);
-      expect(abilitySlot(id)).toBe(id === 'blink' ? 0 : 1);
+      expect(abilitySlot(id)).toBe(id === 'springplate' ? 0 : 1);
     }
     for (const [slot, id] of (['dash', 'grenade'] as const).entries()) {
       const { s, p } = shop('survivor', id);
@@ -86,7 +86,7 @@ describe('Utility and special', () => {
 
 describe('Teleporter', () => {
   it('jumps at once, over whatever is in between, without a streak', () => {
-    const s = arena('engineer'), p = s.players[0]!, x = p.x;
+    const s = arena('engineer', 'blink'), p = s.players[0]!, x = p.x;
     run(s, 1, UTILITY);
     expect(p.x - x).toBeGreaterThan(BLINK.distance - 5);
     expect(Math.abs(p.x - p.px)).toBeLessThan(10);
@@ -95,6 +95,7 @@ describe('Teleporter', () => {
   it('never ends inside an obstacle or outside the arena', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const s = new Sim(seed, 1, { characters: ['engineer'] }), p = s.players[0]!;
+      p.abilities[0] = { id: 'blink', tier: 1 };
       for (let n = 0; n < 40; n++) {
         const a = seed + n * 1.7;
         p.abilityCd = [0, 0];
@@ -204,7 +205,7 @@ describe('Passive effects', () => {
     for (let n = 0; n < 60 && s.zn; n++) run(s, 1, { ...idle, buttons: BTN_PRIMARY });
     expect(p.kills).toBe(1);
     const gained = p.abilityCd[1] - p.abilityCd[0];
-    expect(gained).toBeCloseTo((abilityCooldown('blink', 3, p.stats.cooldown) - abilityCooldown('turret', 3, p.stats.cooldown)) * p.stats.recharge / 100, 3);
+    expect(gained).toBeCloseTo((abilityCooldown('springplate', 3, p.stats.cooldown) - abilityCooldown('turret', 3, p.stats.cooldown)) * p.stats.recharge / 100, 3);
   });
 
   it('kills of the gunner bring rounds back, never more than fit', () => {

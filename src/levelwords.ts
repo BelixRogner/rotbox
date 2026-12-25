@@ -25,6 +25,6 @@ export const formIcon = (id: Id, tier: number): string => (isWeapon(id) ? icon('
 export const whatIsNew = (id: Id, tier: number, arena: boolean): string => { const now = textOf(id, tier); return (arena && now?.arena) || now?.what || ''; };
 /** For the sound lab: what a sound of this level belongs to */
 export const soundName = (id: Id, tier: number, key: string): string => {
-  for (let n = tier; n > 1; n--) { const name = textOf(id, n)?.sounds?.[key]; if (name) return name; }
+  for (let n = tier; n > 0; n--) { const name = textOf(id, n)?.sounds?.[key]; if (name) return name; }
   return '';
 };
