@@ -74,10 +74,10 @@ export class Shop {
       if (v.page === 'offers') return;
     }
     if (move(v, p, m)) this.sound('move');
-    if (confirm) this.use(p, v, v.slot, act);
-    else if (m.alt) this.use(p, v, 1, act);
-    else if (m.extra && v.page === 'offers') act.reroll(pid);
-    else if (m.back) this.goBack(v);
+    if (confirm) { this.use(p, v, v.slot, act); return; }
+    if (m.alt) { this.use(p, v, 1, act); return; }
+    if (m.back) { this.goBack(v); return; }
+    if (m.extra && v.page === 'offers') act.reroll(pid);
   }
 
   /** From the other pages to the offers, from there to the ready button */

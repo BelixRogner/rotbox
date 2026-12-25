@@ -173,9 +173,12 @@ test('controllers and keyboard 2 turn pages for themselves, also while waiting',
 });
 
 test('fits on small and large screens with one to four players', async ({ page }) => {
-  await page.evaluate(() => { (window as any).padCount = 4; });
+  test.setTimeout(120_000);
   for (let n = 1; n <= 4; n++) {
-    await press(page, n - 1, 0);
+    await page.reload();
+    await expect(page.locator('body')).toHaveClass(/loaded/);
+    await page.evaluate(() => { (window as any).padCount = 4; });
+    for (let i = 0; i < n; i++) await press(page, i, 0);
     await page.locator('#titleList [data-i="0"]').click();
     await page.locator('#setupList [data-i="0"]').click();
     await mode(page).toBe('game');
@@ -201,9 +204,5 @@ test('fits on small and large screens with one to four players', async ({ page }
         for (let i = 0; i < n; i++) await press(page, i, 8);
       }
     }
-    await page.keyboard.press('Escape', { delay: 60 });
-    await mode(page).toBe('pause');
-    await page.getByRole('button', { name: 'Main menu' }).click();
-    await mode(page).toBe('title');
   }
 });

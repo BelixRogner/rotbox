@@ -38,8 +38,8 @@ The shop sells other utilities and specials, and items that add passive effects.
 | | Move | Aim | Primary weapon | Secondary weapon | Utility | Special | Reload | Pause |
 |---|---|---|---|---|---|---|---|---|
 | Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
-| Keyboard + mouse | WASD | mouse | left button | right button | Q | E | R | Esc |
-| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | R | Esc |
+| Keyboard + mouse | WASD | mouse | left button or Space | right button, left Alt or V | Q | E | R | Esc |
+| Keyboard 1 | WASD | arrow keys | Space | left Alt or V | Q | E | R | Esc |
 | Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num 0 | Num Enter |
 
 Everyone joins on the title screen with their primary weapon button; for keyboard + mouse, click on one of the player slots. It uses the same keys as keyboard 1, so only one of the two can play: joining with the other one takes over the seat. Starting a game with a click and without joining also means keyboard + mouse. In menus the mouse clicks, and Space and V work as on keyboard 1.
