@@ -1,5 +1,5 @@
 import { ARENA, byTier, MEDKIT_HEAL, medkitShare, raiseMost,
-  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  BLINK, DEFIB, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
@@ -268,7 +268,8 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   raise: (s) => s.target!.d < 380 && rising(s.sim, s.p).length > 0,
   inferno: facing(190),
   bloodnova: (s) => s.target!.d < 150 && s.health < 0.9,
-  defib: facing(120),
+  // The bolt never misses, and a stun is wasted on somebody who has just had one
+  defib: (s) => { const o = s.sim.players.find((q) => q.x === s.target!.x && q.y === s.target!.y); return s.target!.d < byTier(DEFIB.reach, DEFIB.reachPerTier, s.p.abilities[1].tier) && (!o || (o.invuln <= 0 && o.stun >= 0)); },
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */

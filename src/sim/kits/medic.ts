@@ -2,7 +2,7 @@
 import {
   BEDSIDE, DEFIB, MEDKIT_HEAL, PACK, REVIVE, ZOMBIES, ZONES, boltTargets, byTier, medkitShare, reviveCooldown, reviveHealth, reviveSeconds,
 } from '../content';
-import { BTN_ABILITY2, BTN_ALL, PLAYER_RADIUS, TICK, angleDiff, type Player, type Sim } from '../sim';
+import { BTN_ABILITY2, BTN_ALL, PLAYER_RADIUS, TICK, angleDiff, visible, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addZone, type Zone } from '../units';
 import type { Kit } from './types';
@@ -47,7 +47,8 @@ interface Conductor { x: number; y: number; r: number; i: number; n: number }
 function lightning(sim: Sim, p: Player, tier: number): [Conductor, Conductor][] {
   const left: Conductor[] = [], reach = byTier(DEFIB.reach, DEFIB.reachPerTier, tier), most = boltTargets(tier);
   for (let i = 0; i < sim.zn; i++) if (sim.zhp[i]! > 0 && sim.zrise[i]! <= 0) left.push({ x: sim.zx[i]!, y: sim.zy[i]!, r: ZOMBIES[sim.ztype[i]!]!.radius, i, n: 0 });
-  for (const o of sim.players) if (o.alive && sim.harm(p.id, o)) left.push({ x: o.x, y: o.y, r: PLAYER_RADIUS, i: -o.id - 1, n: 0 });
+  // An opponent nobody can see is not found by the lightning either
+  for (const o of sim.players) if ((o.team === p.team ? o.alive : visible(o)) && sim.harm(p.id, o)) left.push({ x: o.x, y: o.y, r: PLAYER_RADIUS, i: -o.id - 1, n: 0 });
   const next = (from: Conductor, range: number, front = false): Conductor | null => {
     let best = range, found: Conductor | null = null;
     for (const c of left) {
@@ -85,7 +86,7 @@ export const medic: Kit = {
       for (const [from, to] of lightning(sim, p, tier)) {
         const a = Math.atan2(to.y - from.y, to.x - from.x);
         sim.events.push({ t: 'bolt', x: from.x, y: from.y, tx: to.x, ty: to.y, n: to.n });
-        if (to.i < 0) { sim.strike(sim.players[-to.i - 1]!, p.id, damage, from.x, from.y); continue; }
+        if (to.i < 0) { sim.strike(sim.players[-to.i - 1]!, p.id, damage, from.x, from.y, { source: SOURCE.defib, knock: DEFIB.knock, stun }); continue; }
         sim.zstun[to.i] = Math.max(sim.zstun[to.i]!, stun);
         sim.zstate[to.i] = 0;
         sim.hurtZombie(to.i, damage, Math.cos(a) * DEFIB.knock, Math.sin(a) * DEFIB.knock, p.id, false, false, SOURCE.defib);

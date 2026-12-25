@@ -10,7 +10,8 @@ import { shieldStrength } from './sim/kits/shield';
 import { percent, weaponPower } from './statinfo';
 
 /** A value for every tier. minor: only for lists with a lot of room */
-export interface Value { label: string; at: (tier: number) => string; minor?: true }
+/** team: means nothing without friends, so the arena leaves it out */
+export interface Value { label: string; at: (tier: number) => string; minor?: true; team?: true }
 
 export const seconds = (v: number) => t.shop.seconds(num(v, v < 1 ? 2 : 1));
 const degrees = (rad: number) => `${num((rad * 180) / Math.PI, 0)}°`;
@@ -86,9 +87,7 @@ export function abilityValues(id: AbilityId): Value[] {
     shown('window', v.window, seconds),
     shown('heal', v.heal, share),
     shown('stun', v.stun, seconds),
-    shown('revive', v.revive, seconds),
-    shown('revived', v.revived, share),
-    shown('again', v.again, seconds),
+    ...[shown('revive', v.revive, seconds), shown('revived', v.revived, share), shown('again', v.again, seconds)].map((x): Value | false => x && { ...x, team: true }),
     shown('radius', v.radius, whole),
     shown('distance', v.distance, whole),
     shown('range', v.range, whole),
@@ -100,6 +99,9 @@ export function abilityValues(id: AbilityId): Value[] {
     id === 'grenade' && { label: v.throwing, at: () => `${whole(throwDistance(0))}–${whole(throwDistance(1))}` },
   ]);
 }
+
+/** What an ability does. The arena has its own words where it is different. */
+export const abilityText = (id: AbilityId, arena = false): string => (arena && t.arena.abilities[id]) || t.abilities[id].desc;
 
 /** What a better tier improves besides the cooldown, just the most important. Of the defibrillator both of its uses. */
 export const growing = (id: AbilityId, most = id === 'defib' ? 5 : 2): Value[] => abilityValues(id).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);

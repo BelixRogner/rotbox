@@ -323,6 +323,7 @@ export const en = {
     out: 'is out',
     next: (n: number, of: number) => `Up next: round ${n} of ${of}`, nextExtra: 'It is a tie. Up next: one more round for everybody.',
     champion: (who: string) => `${who} wins`, after: (rounds: number, time: string) => `after ${rounds} rounds and ${time} minutes of fighting`,
+    abilities: { defib: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.' } as Partial<Record<AbilityId, string>>,
     won: 'Rounds', rematch: 'Rematch',
     dropped: (who: string) => `${who} lost connection and is out for now`,
   },

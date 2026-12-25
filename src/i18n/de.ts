@@ -296,6 +296,7 @@ export const de: Messages = {
     out: 'ist raus',
     next: (n, of) => `Als Nächstes: Runde ${n} von ${of}`, nextExtra: 'Gleichstand. Als Nächstes: noch eine Runde für alle.',
     champion: (who) => `${who} gewinnt`, after: (rounds, time) => `nach ${rounds} Runden und ${time} Minuten Kampf`,
+    abilities: { defib: 'Ein Blitz trifft, wer vor dir steht, springt von Gegner zu Gegner weiter und betäubt sie. Wände halten ihn auf.' },
     won: 'Runden', rematch: 'Revanche',
     dropped: (who) => `${who} ist getrennt und erst mal raus`,
   },

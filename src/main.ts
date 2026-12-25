@@ -146,7 +146,7 @@ async function boot(): Promise<void> {
     const labels = locals().find((l) => l.pid === pid)?.device.labels;
     if (!playing()) return { gear: starter(team()[openSeats().indexOf(pid)]?.char ?? (net ? toCharacter(net.chars[pid]) : choice(pid))), labels, wave: 0 };
     const gear = sim.players[pid];
-    return gear ? { gear, labels, wave: sim.wave } : null;
+    return gear ? { gear, labels, wave: sim.wave, arena: !!sim.arena } : null;
   }
   new InfoBox((ref) => describe(ref, owner));
 
