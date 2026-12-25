@@ -345,6 +345,27 @@ describe('Online game', () => {
     expect(w.room.dead).toBe(true);
   });
 
+  it('in the shop everybody gets their own statistics, and only then', () => {
+    const w = new World(60), a = w.client(asBot), b = w.client(asBot);
+    a.net.create(1); w.run(0.3);
+    b.net.join('TEST', 1); w.run(0.3);
+    a.net.send({ t: 'start' }); w.run(0.3);
+    w.room.sim!.god = true;
+    w.run(12);
+    const s = w.room.sim!, damage = (p: { last: { by: object } }) => Object.values(p.last.by).reduce((n: number, r) => n + (r as { damage: number }).damage, 0);
+    expect(damage(s.players[0]!)).toBe(0);
+    // The prediction shoots as well, but only the server counts
+    expect(a.me.round.by).toEqual({});
+    (s as unknown as { openShop(): void }).openShop();
+    w.run(0.5);
+    for (const [c, pid] of [[a, 0], [b, 1]] as const) {
+      expect(damage(s.players[pid]!)).toBeGreaterThan(0);
+      expect(damage(c.me)).toBeCloseTo(damage(s.players[pid]!), 0);
+      expect(c.me.total.time).toBeCloseTo(s.players[pid]!.total.time, 0);
+      expect(damage(c.net.sim!.players[1 - pid]!)).toBe(0);
+    }
+  });
+
   it('needs little bandwidth even with 300 zombies', () => {
     const w = new World(40), a = w.client();
     a.net.create(1); w.run(0.2); a.net.send({ t: 'start' }); w.run(0.5);

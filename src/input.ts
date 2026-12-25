@@ -1,4 +1,4 @@
-import { ARROWS, DEFAULTS, actionsOf, allowed, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
+import { ARROWS, DEFAULTS, PAGE_KEYS, actionsOf, allowed, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
@@ -10,12 +10,14 @@ export interface MenuInput {
   confirm: boolean; alt: boolean; back: boolean; extra: boolean; start: boolean;
   /** Enter on a keyboard. Also counts as start, screens that need it for something else check it first. */
   enter: boolean;
+  /** Turns the pages of the shop */
+  page: boolean;
   /** Asks for a seat on the title screen and in the lobby */
   join: boolean;
 }
 
 /** Only for menus, above the buttons of the simulation */
-const START = 32, ENTER = 64, SEAT = 128;
+const START = 32, ENTER = 64, SEAT = 128, PAGE = 256;
 
 export abstract class Device {
   abstract readonly id: string;
@@ -23,6 +25,8 @@ export abstract class Device {
   abstract readonly labels: Labels;
   /** Labels of the same four actions in menus */
   get menuLabels(): Labels { return this.labels; }
+  /** Name of the key that turns the pages of the shop */
+  abstract get pageLabel(): string;
   /** Name of the enter key, null on controllers */
   readonly enterLabel: string | null = null;
   protected mx = 0;
@@ -74,7 +78,7 @@ export abstract class Device {
     this.dirPrev = dir;
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
-      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), join: !!(hit & this.joinButton),
+      confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), page: !!(hit & PAGE), join: !!(hit & this.joinButton),
     };
   }
 
@@ -136,6 +140,7 @@ class Keyboard extends Device {
   private get layout(): Layout { return this.layouts[this.id]; }
   get labels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.layout[a]![0]!)) as unknown as Labels; }
   override get menuLabels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.inMenu(a)[0]!)) as unknown as Labels; }
+  get pageLabel(): string { return keyLabel(PAGE_KEYS[this.id]); }
   get name(): string { return t.devices[this.id]; }
   protected override get menuMove(): readonly [number, number] { return this.move; }
   protected override get menuButtons(): number { return this.menuBits; }
@@ -153,7 +158,7 @@ class Keyboard extends Device {
 
     const goes = (a: keyof typeof ARROWS) => (this.inMenu(a).some(on) || (this.arrows && on(ARROWS[a])) ? 1 : 0);
     this.move = [goes('right') - goes('left'), goes('down') - goes('up')];
-    const extra = (this.start && on(this.start) ? START : 0) | (on(this.enter) ? START | ENTER : 0);
+    const extra = (this.start && on(this.start) ? START : 0) | (on(this.enter) ? START | ENTER : 0) | (on(PAGE_KEYS[this.id]) ? PAGE : 0);
     this.buttons = this.menuBits = extra;
     for (const [a, bit] of BUTTONS) {
       if (l[a]!.some(on)) this.buttons |= bit;
@@ -211,6 +216,7 @@ export class Pad extends Device {
   get name(): string { return t.devices.pad(this.index + 1); }
   get labels(): Labels { return BUTTONS.map(([a]) => this.label(this.layouts.pad[a]![0]!)) as unknown as Labels; }
   override get menuLabels(): Labels { return BUTTONS.map(([a]) => this.label(DEFAULTS.pad[a]![0]!)) as unknown as Labels; }
+  get pageLabel(): string { return this.label(PAGE_KEYS.pad); }
   protected override get menuButtons(): number { return this.menuBits; }
   private menuBits = 0;
   private label(key: string): string { return this.symbols[key] ?? key; }
@@ -242,7 +248,7 @@ export class Pad extends Device {
     (std ? PAD_ORDER : PAD_ORDER_RAW).forEach((k, i) => { if (k && on(i)) this.down.add(k); });
     if (raw && p.axes[2]! > 0.2) this.down.add('LT');
     if (raw && p.axes[5]! > 0.2) this.down.add('RT');
-    const start = this.down.has('Start') ? START : 0;
+    const start = (this.down.has('Start') ? START : 0) | (this.down.has(PAGE_KEYS.pad) ? PAGE : 0);
     this.buttons = this.menuBits = start;
     for (const [a, bit] of BUTTONS) {
       if (this.layouts.pad[a]!.some((k) => this.down.has(k))) this.buttons |= bit;
@@ -342,7 +348,7 @@ export class Inputs {
 
   /** The browser must not react to these keys, e.g. by scrolling */
   private inUse(code: string): boolean {
-    return ['Escape', 'Enter', 'NumpadEnter', 'F3', ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
+    return ['Escape', 'Enter', 'NumpadEnter', 'F3', ...Object.values(PAGE_KEYS), ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
   }
 
   // ── Changing keys ────────────────────────────────────────────────

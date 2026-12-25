@@ -26,6 +26,9 @@ export const DEFAULTS: Layouts = {
   pad: { primary: ['A', 'RT'], secondary: ['X', 'LT'], ability1: ['B', 'LB'], ability2: ['Y', 'RB'], reload: ['R3'] },
 };
 
+/** Turns the pages of the shop. Cannot be changed. */
+export const PAGE_KEYS: Record<LayoutId, string> = { kbm: 'Tab', kb1: 'Tab', kb2: 'NumpadAdd', pad: 'Back' };
+
 export const actionsOf = (l: Layout): Action[] => ACTIONS.filter((a) => l[a]);
 const isMouse = (key: string) => (MOUSE_KEYS as readonly string[]).includes(key);
 
@@ -55,7 +58,7 @@ export function rebind(layout: Layout, action: Action, key: string): Layout {
  */
 export function menuKeys(id: LayoutId, layout: Layout, action: Action): string[] {
   const usual = DEFAULTS[id];
-  const taken = (k: string) => actionsOf(usual).some((a) => a !== action && a !== 'reload' && usual[a]!.includes(k)) || (id !== 'kb2' && (Object.values(ARROWS) as string[]).includes(k));
+  const taken = (k: string) => k === PAGE_KEYS[id] || actionsOf(usual).some((a) => a !== action && a !== 'reload' && usual[a]!.includes(k)) || (id !== 'kb2' && (Object.values(ARROWS) as string[]).includes(k));
   return [...new Set([...(layout[action] ?? []).filter((k) => !taken(k)), ...(usual[action] ?? [])])].filter((k) => !isMouse(k));
 }
 

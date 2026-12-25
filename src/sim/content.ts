@@ -58,6 +58,21 @@ export const REFUND = 0.1;
 /** What is left after a hit that should have been deadly */
 export const SECOND_WIND = { health: 0.3, invuln: 1.5 };
 
+// What stats do. The simulation and the explanations in the shop share these.
+/** Share of a hit that gets through the armor */
+export const armorFactor = (armor: number) => (armor >= 0 ? 15 / (15 + armor) : 1 - armor / 15);
+export const damageBoost = (percent: number) => Math.max(0.1, 1 + percent / 100);
+export const attackRate = (percent: number) => Math.max(0.2, 1 + percent / 100);
+/** No weapon attacks faster than this, in seconds */
+export const MIN_COOLDOWN = 0.03;
+/** How often each rarity is offered in the shop after a wave */
+export const rarityWeights = (wave: number, luckPercent: number): [number, number, number, number] => {
+  const luck = Math.max(0.2, 1 + luckPercent / 100);
+  return [10, (1.5 + wave * 0.7) * luck, (wave - 1) * 0.42 * luck, Math.max(0, wave - 4) * 0.16 * luck];
+};
+/** Share of the full health a first aid kit restores */
+export const MEDKIT_HEAL = 0.35;
+
 /** Stats that are either there or not, so they are shown without a number */
 export const STAT_FLAG = new Set<keyof Stats>(['endless']);
 

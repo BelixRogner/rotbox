@@ -4,6 +4,7 @@
  */
 import type { BotSkill } from '../sim/bot';
 import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import { roundTally } from '../sim/tally';
 import { BTN_ALL, type Coin, type GameEvent, type GameSetup, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
@@ -35,8 +36,12 @@ export function readSettings(v: unknown): MatchSettings {
 
 export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';
 
+/** Statistics for the shop. They are finished by then, and only the players at the receiving screen get their own. */
+export type Statistics = Pick<Player, 'last' | 'total'>;
+export const statistics = (p: Player): Statistics => ({ last: roundTally(p.last), total: roundTally(p.total) });
+
 /** Player data that changes rarely. Sent as JSON only when it differs from the last version. */
-export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage' | 'cpu'>;
+export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage' | 'cpu'> & Partial<Statistics>;
 export function slowState(p: Player, withScore: boolean): SlowState {
   return {
     char: p.char, weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready, cpu: p.cpu,

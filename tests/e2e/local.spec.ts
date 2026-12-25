@@ -213,11 +213,11 @@ test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page })
   await expect.poll(async () => (await state(page)).wave).toBe(2);
 });
 
-test('shop with the keyboard: Enter means ready, Esc still opens the menu', async ({ page }) => {
+test('shop with the keyboard: Esc opens the menu, Enter picks there and is not ready afterwards', async ({ page }) => {
   await startWithKeyboard(page);
   await openShop(page, 100);
   await mode(page).toBe('shop');
-  await expect(page.locator('.row.go')).toHaveText('Enter Ready');
+  await expect(page.locator('.row.go')).toHaveText('Ready');
   await shot(page, 'shop1');
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('pause');
@@ -231,6 +231,9 @@ test('shop with the keyboard: Enter means ready, Esc still opens the menu', asyn
   await frames(page);
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('shop');
+  await frames(page);
+  // Q goes to the ready button
+  await page.keyboard.press('KeyQ', { delay: 60 });
   await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).wave).toBe(2);
@@ -368,7 +371,7 @@ test('a reload in the shop keeps the offers', async ({ page }) => {
   await mode(page).toBe('shop');
   await expect(page.locator('#shop .col')).toHaveCount(1);
   expect(await offers()).toBe(before);
-  await page.keyboard.press('Enter', { delay: 60 });
+  await page.getByText('Ready', { exact: true }).click();
   await expect.poll(async () => (await state(page)).wave).toBe(2);
 });
 
