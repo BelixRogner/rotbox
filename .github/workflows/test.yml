@@ -1,0 +1,55 @@
+# Checks every pull request: types, unit tests and all browser tests, in parts at the same time.
+#
+# By hand: Actions > Test > "Run workflow", or `gh workflow run test.yml --ref <branch>`.
+# It only reports. Deploying does not wait for it and has checks of its own, see deploy.yml.
+name: Test
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [test-speed]
+
+permissions:
+  contents: read
+
+# A new commit makes the run for the one before pointless
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  browser:
+    name: Browser tests ${{ matrix.part }}/8
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright test --shard=${{ matrix.part }}/8 --reporter=list
