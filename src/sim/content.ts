@@ -554,7 +554,7 @@ export interface UnitDef {
 export const GNAW = 1.6;
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
-  turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
+  turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: Infinity, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
   wall: { hp: 400, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
   // Zombies and players still walk through and shots fly over it, whoever fires them. One at a time, see finish. life: see WALL.seconds
   site: { hp: 400, radius: 25, solid: false, cover: false, bait: false, life: 4.5, becomes: 'wall', limit: 48, source: 'wall' },
