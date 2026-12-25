@@ -1,3 +1,4 @@
+import type { CharacterId } from '../../src/sim/content';
 import type { Sim } from '../../src/sim/sim';
 
 export interface Decision {
@@ -19,6 +20,8 @@ export interface Strategy {
   idea: string;
   /** Use the automatic aiming of the game whenever a decision has no aim */
   autoAim?: boolean;
+  /** Who is played, the all-rounder if missing. --char of the bench replaces it. */
+  char?: CharacterId;
   /** A new player for every run, may keep notes between decisions */
   create(): {
     /** Asked every 0.15 s, takes effect 0.2 s later */

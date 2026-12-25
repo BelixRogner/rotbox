@@ -1,10 +1,12 @@
 /**
  * Measures how far simple strategies get. Usage, from the root of the repository:
- *   npx vite build --ssr tools/strategies/bench.ts --outDir dist-bench --logLevel error && node dist-bench/server.mjs --seeds 40 --only spin
+ *   npx vite build --ssr tools/strategies/bench.ts --outDir dist-bench --logLevel error && node dist-bench/server.mjs --seeds 40 --only stand-and-spin
+ * --first 1000 is the first seed, --char ninja plays every strategy with that character instead of its own.
  * All strategies play the same arenas. The bench enforces human limits, so a strategy cannot win through perfect reactions.
  */
 import { AutoAim } from '../../src/sim/autoaim';
 import { botInput, botShop } from '../../src/sim/bot';
+import { CHARACTERS, DEFAULT_CHARACTER, type CharacterId } from '../../src/sim/content';
 import { BTN_ABILITY1, BTN_ABILITY2, Sim, TICK, type PlayerInput } from '../../src/sim/sim';
 import type { Decision, Strategy } from './types';
 
@@ -19,8 +21,8 @@ const EIGHTH = Math.PI / 4;
 
 export interface Run { wave: number; kills: number; minutes: number; end: 'dead' | 'stalled' | 'won'; build: string }
 
-export function play(strategy: Strategy, seed: number): Run {
-  const sim = new Sim(seed, 1), p = sim.players[0]!, mind = strategy.create(), aimer = new AutoAim();
+export function play(strategy: Strategy, seed: number, char: CharacterId = strategy.char ?? DEFAULT_CHARACTER): Run {
+  const sim = new Sim(seed, 1, { characters: [char] }), p = sim.players[0]!, mind = strategy.create(), aimer = new AutoAim();
   const idle: Decision = { mx: 0, my: 0, buttons: 0 };
   const queue: { at: number; d: Decision }[] = [];
   let now = idle, fresh = false, waveStart = 0, wave = 1, spin = 0;
@@ -53,8 +55,8 @@ export function play(strategy: Strategy, seed: number): Run {
 }
 
 /** The computer player of the game, without the human limits, for comparison */
-function playGameBot(seed: number): Run {
-  const sim = new Sim(seed, 1), p = sim.players[0]!;
+function playGameBot(seed: number, char: CharacterId = DEFAULT_CHARACTER): Run {
+  const sim = new Sim(seed, 1, { characters: [char] }), p = sim.players[0]!;
   while (sim.phase !== 'over' && sim.wave <= MAX_WAVE) {
     if (sim.phase === 'shop') botShop(sim, 0);
     else sim.step([botInput(sim, 0)]);
@@ -67,6 +69,9 @@ const modules = import.meta.glob<{ default: Strategy[] }>('./players/*.ts', { ea
 const strategies = Object.values(modules).flatMap((m) => m.default);
 const arg = (name: string, fallback: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]!; };
 const seeds = Number(arg('seeds', '40')), first = Number(arg('first', '1000')), only = arg('only', '').split(',').filter(Boolean);
+const wish = arg('char', '');
+if (wish && !Object.hasOwn(CHARACTERS, wish)) throw new Error(`No such character: ${wish}`);
+const char = wish ? (wish as CharacterId) : undefined;
 
 function report(name: string, runs: Run[]): void {
   if (process.argv.includes('--json')) { console.log(JSON.stringify({ name, runs })); return; }
@@ -79,5 +84,5 @@ function report(name: string, runs: Run[]): void {
 }
 
 const range = Array.from({ length: seeds }, (_, i) => first + i * 7919);
-if (!only.length || only.includes('game-bot')) report('game-bot', range.map(playGameBot));
-for (const s of strategies) if (!only.length || only.includes(s.name)) report(s.name, range.map((seed) => play(s, seed)));
+if (!only.length || only.includes('game-bot')) report('game-bot', range.map((seed) => playGameBot(seed, char)));
+for (const s of strategies) if (!only.length || only.includes(s.name)) report(s.name, range.map((seed) => play(s, seed, char)));

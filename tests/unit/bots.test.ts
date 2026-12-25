@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Bots, type BotSkill } from '../../src/sim/bot';
-import { BOT_SKILLS } from '../../src/sim/content';
+import { BOT_SKILLS, Z_WALKER, type CharacterId } from '../../src/sim/content';
 import { addOpponent, openLab, setFrozen } from '../../src/sim/lab';
 import { loadSim, saveSim } from '../../src/sim/save';
-import { Sim, TICK, angleDiff, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, TICK, angleDiff, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 const SKILLS = Object.keys(BOT_SKILLS) as BotSkill[];
@@ -109,6 +109,58 @@ describe('Computer players', () => {
     setFrozen(s, false);
     advance(s, bots, 600);
     expect(s.lab!.duel[1] > 0 || me.hp < me.stats.maxHp).toBe(true);
+  });
+
+  /** A hard bot in the middle of an empty arena with a ring of walkers around it */
+  function surrounded(char: CharacterId, count = 10, radius = 70): Sim {
+    const s = new Sim(4, 1, { characters: [char] }), p = s.players[0]!;
+    p.cpu = 'hard';
+    s.map.solid.fill(0);
+    s.barrels = [];
+    s.toSpawn = 0;
+    for (let n = 0; n < count; n++) s.spawnZombie(Z_WALKER, p.x + Math.cos((n / count) * 6.28) * radius, p.y + Math.sin((n / count) * 6.28) * radius, 0);
+    return s;
+  }
+  const around = (s: Sim, r = 150) => { const p = s.players[0]!; let n = 0; for (let i = 0; i < s.zn; i++) if (Math.hypot(s.zx[i]! - p.x, s.zy[i]! - p.y) < r) n++; return n; };
+  /** Steps until the bot has used its utility */
+  function untilUtility(s: Sim, bots: Bots): void {
+    const p = s.players[0]!;
+    for (let t = 0; t < 120 && p.abilityCd[0] <= 0; t++) advance(s, bots, 1);
+    expect(p.abilityCd[0], 'used its utility').toBeGreaterThan(0);
+  }
+
+  it('teleport out of a crowd to a place with fewer zombies', () => {
+    const s = surrounded('engineer');
+    // More of them on one side
+    for (let n = 0; n < 12; n++) s.spawnZombie(Z_WALKER, s.players[0]!.x + 260, s.players[0]!.y - 90 + n * 15, 0);
+    expect(around(s)).toBe(10);
+    untilUtility(s, new Bots(4));
+    expect(around(s)).toBeLessThan(3);
+  });
+
+  it('ram through the crowd around them', () => {
+    const s = surrounded('tank'), bots = new Bots(4);
+    untilUtility(s, bots);
+    advance(s, bots, 30);
+    expect(s.players[0]!.ram).toBe(0);
+    expect(around(s)).toBeLessThan(5);
+  });
+
+  it('vanish in trouble, then neither shoot nor throw, reload and show up again', () => {
+    const s = surrounded('ninja'), p = s.players[0]!, bots = new Bots(4), gun = p.weapons.findIndex((w) => w.id === 'pistol');
+    p.ammo[gun as 0 | 1] = 0;
+    untilUtility(s, bots);
+    expect(p.vanish).toBeGreaterThan(0);
+    const attack = BTN_PRIMARY | BTN_SECONDARY | BTN_ABILITY2;
+    let ticks = 0;
+    for (; p.vanish > 0 && ticks < 300; ticks++) {
+      s.events = [];
+      const [input] = bots.drive(s, []);
+      expect(input!.buttons & attack).toBe(0);
+      s.step([input!]);
+    }
+    expect(ticks).toBeGreaterThan(30);
+    expect(p.ammo[gun as 0 | 1]).toBeGreaterThan(0);
   });
 
   it('get further the more skilled they are', () => {
