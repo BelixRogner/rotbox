@@ -620,6 +620,8 @@ export interface UnitDef {
   /** Counts for the statistics as this */
   source: AbilityId;
 }
+/** Zombies do so many times their damage to a wall, finished or not: only few of them get at it at once */
+export const GNAW = 1.6;
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
@@ -872,7 +874,7 @@ export const rushRate = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALI
 export const BEDSIDE = { range: 150, heal: 1 };
 
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
-export const THIRST = { drain: 0.8, killHeal: 3.5, killReach: 130, speed: 0.25, attack: 0.35, damage: 0.3 };
+export const THIRST = { drain: 0.8, killHeal: 1.8, killReach: 130, speed: 0.25, attack: 0.35, damage: 0.3 };
 /** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
 export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
 export const batSeconds = (tier: number): number => byTier(BATS.seconds, BATS.perTier, tier);
@@ -912,11 +914,11 @@ export interface ZombieDef {
   weight: number;
 }
 export const ZOMBIES: readonly ZombieDef[] = [
-  { hp: 22, speed: 74, damage: 8, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
-  { hp: 15, speed: 158, damage: 6, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 26, speed: 72, damage: 7, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
-  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 1.3 }, // bloater
-  { hp: 190, speed: 56, damage: 15, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
+  { hp: 16, speed: 74, damage: 5, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
+  { hp: 11, speed: 158, damage: 4, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
+  { hp: 20, speed: 72, damage: 5, radius: 14, coins: 2, push: 1, from: 7, weight: 1 }, // spitter
+  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 0.8 }, // bloater
+  { hp: 190, speed: 56, damage: 13, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.4 }, // brute
   { hp: 1500, speed: 66, damage: 13, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
@@ -924,7 +926,11 @@ export const ZOMBIES: readonly ZombieDef[] = [
  * How many zombies a wave has: base + perWave * w + square * w².
  * For every further player there are perPlayer times as many on top, and the boss has bossPerPlayer times its health on top.
  */
-export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1 };
+export const WAVE = { base: 13, perWave: 2.7, square: 0.2, perPlayer: 1.5, bossPerPlayer: 1.5 };
+/** What all of them together are worth, in coins of a walker. Apart from their number, so that bigger waves make nobody richer. */
+export const PURSE = { base: 11, perWave: 1.5, square: 0.06 };
+/** Seconds within which they appear: base + perWave * w, at most so many */
+export const PACE = { base: 13, perWave: 1.2, most: 38 };
 export const BOSS_EVERY = 5;
 export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
 /**
@@ -933,9 +939,9 @@ export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
  */
 export const DEBUT = {
   /** Size of the wave compared to a usual one, with a new kind and with the first bosses */
-  size: 0.65, bossSize: [0.65, 0.75, 0.85],
+  size: 0.65, bossSize: [0.6, 0.65, 0.75],
   /** Share of the new kind in its first wave, and at least so many */
-  share: 0.15, least: 3,
+  share: 0.14, least: 3,
   /** Share of its weight in the waves after that, then all of it */
   ramp: [0.4, 0.7],
   /** Share of the health that the first bosses have, all later ones have all of it */
@@ -949,17 +955,18 @@ export const bossHealth = (w: number): number => bossShare(DEBUT.boss, w);
 /** The same for one that comes out of turn */
 export const guestHealth = (w: number): number => bossHealth(Math.ceil(w / BOSS_EVERY) * BOSS_EVERY) * GUEST.health;
 
-const usualCount = (w: number) => WAVE.base + WAVE.perWave * w + WAVE.square * w * w;
+const curve = ({ base, perWave, square }: { base: number; perWave: number; square: number }, w: number) => base + perWave * w + square * w * w;
+const usualCount = (w: number) => curve(WAVE, w);
 const debutSize = (w: number): number => (newKind(w) ? DEBUT.size : bossShare(DEBUT.bossSize, w));
 /** So many times the zombies of a single player */
 const teamSize = (players: number): number => 1 + WAVE.perPlayer * Math.max(0, players - 1);
 export const waveCount = (w: number, players: number) =>
   Math.round(usualCount(w) * debutSize(w) * teamSize(players));
 /**
- * What a coin is worth. Every coin counts for everybody in the team and a team meets more zombies, so without this
+ * What a coin is worth in this wave. Every coin counts for everybody in the team and a team meets more zombies, so without this
  * everybody in it would be much richer than somebody alone.
  */
-export const coinShare = (players: number): number => 1 / teamSize(players);
+export const coinShare = (players: number, w: number): number => curve(PURSE, w) / usualCount(w) / teamSize(players);
 /** How often a kind comes in a wave compared to the others. The new one is not drawn, see newcomer. */
 export const spawnWeight = (kind: number, w: number): number => {
   const { from, weight } = ZOMBIES[kind]!;
@@ -973,7 +980,7 @@ export const newcomer = (w: number, n: number, total: number): number => {
 };
 /** The ring of acid at the end of every charge of the boss */
 export const BOSS_RING = { shots: 14, speed: 210, damage: 5 };
-export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
+export const waveSpawnSeconds = (w: number) => Math.min(PACE.most, PACE.base + PACE.perWave * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
 /** The kick of a gun fades within these seconds. Firing faster makes every kick weaker, so that together they push the same. */
@@ -1116,9 +1123,9 @@ export const BOT_SKILLS = {
  * Income grows with the number of zombies, and items add up: without this, a run that got past wave 16 could not be lost any more.
  * After wave `from`, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
  */
-export const LATE = { from: 16, hp: 0.07, damage: 0.035, price: 0.04 };
+export const LATE = { from: 17, hp: 0.07, damage: 0.035, price: 0.04 };
 /** What every wave adds, from the first one on */
-export const GROWTH = { hp: 0.05, damage: 0.01, price: 0.06 };
+export const GROWTH = { hp: 0.035, damage: 0.01, price: 0.06 };
 /** Coins for surviving a wave: base + perWave * w */
 export const BONUS = { base: 10, perWave: 3 };
 const late = (w: number) => Math.max(0, w - LATE.from) ** 2;

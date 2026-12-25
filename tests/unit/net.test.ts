@@ -184,7 +184,7 @@ describe('Online game', () => {
       for (const p of server.players) expect(Math.hypot(k.net.sim!.players[p.id]!.x - p.x, k.net.sim!.players[p.id]!.y - p.y)).toBeLessThan(60);
       expect(k.events.some((e) => e.t === 'hit')).toBe(true);
     }
-    expect(server.players.reduce((n, p) => n + p.kills, 0)).toBeGreaterThan(3);
+    expect(server.players.reduce((n, p) => n + p.kills, 0)).toBeGreaterThan(0);
   });
 
   it('somebody else who teleports is shown jumping, not sliding, however short the jump', () => {

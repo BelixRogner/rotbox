@@ -1,5 +1,5 @@
 /** Allies, structures and effects on the ground. Only the server and local games run this, clients get the result. */
-import { BURN, RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, flight, unit, weapon, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
+import { BURN, GNAW, RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, flight, unit, weapon, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
 import { SOURCE } from './tally';
 import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
@@ -126,7 +126,7 @@ export function pushOut(units: readonly Unit[], map: GameMap, x: number, y: numb
 export function stepUnits(sim: Sim): void {
   const scale = zombieDamageScale(sim.wave) * (1 + sim.omen.damage / 100) * (1 + FURY_BITE * sim.fury);
   for (const u of sim.units) {
-    const d = unit(u.kind);
+    const d = unit(u.kind), bite = scale * (d.source === 'wall' ? GNAW : 1);
     u.px = u.x; u.py = u.y;
     if (d.life) u.life -= TICK;
     u.cd -= TICK;
@@ -134,7 +134,7 @@ export function stepUnits(sim: Sim): void {
     sim.forNear(u.x, u.y, d.radius * (d.block ? 1.5 : 1) + 2, (i) => {
       if (sim.lab?.frozen || sim.zstun[i]! > 0) return;
       if (d.block && !reaches(u, sim.zx[i]!, sim.zy[i]!, Math.min(WALL_GIRTH, ZOMBIES[sim.ztype[i]!]!.radius) + 3)) return;
-      u.hp -= (ZOMBIES[sim.ztype[i]!]!.damage * scale * (sim.zstate[i] === 2 ? 2 : 1) * TICK) / 0.8;
+      u.hp -= (ZOMBIES[sim.ztype[i]!]!.damage * bite * (sim.zstate[i] === 2 ? 2 : 1) * TICK) / 0.8;
     });
     ACT[u.kind]?.(sim, u);
   }
