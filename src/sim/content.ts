@@ -824,7 +824,7 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.57, knight: 0.8, gunner: 0.7, tank: 0.93, medic: 1.25, survivor: 1.04, engineer: 1.32, ninja: 1.61, vampire: 1.4, necromancer: 1.46, builder: 1.3, pyro: 1.31, acrobat: 1.11 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.57, knight: 0.8, gunner: 0.7, tank: 0.93, medic: 1.25, survivor: 1.04, engineer: 1.32, ninja: 1.61, vampire: 1.5, necromancer: 1.36, builder: 1.3, pyro: 1.31, acrobat: 1.11 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
   /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
