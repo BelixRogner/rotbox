@@ -8,6 +8,7 @@ import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
+import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
@@ -358,6 +359,10 @@ export class Renderer {
               break;
           }
           break;
+        case 'stab':
+          stabEffect(this, e);
+          this.label(String(Math.round(e.dmg)), e.x, e.y - 8, 0xff5a78, 28);
+          break;
         case 'broken':
           if (BROKEN_LOOKS[e.kind]) { BROKEN_LOOKS[e.kind]!(this, e); break; }
           this.puff(e.x, e.y);
@@ -508,7 +513,7 @@ export class Renderer {
         this.things.put(A.turretBase, x, y);
         this.things.put(A.turretGun, x, y, u.face);
         this.lights.put(A.glow, x, y, 0, 3.4, 3.4, 0xffd890, 0.5);
-      } else UNIT_LOOKS[u.kind]?.(this, u, x, y);
+      } else UNIT_LOOKS[u.kind]?.(this, u, x, y, sim);
       if (left < 0.995) this.damaged.push({ x, y: y - d.radius - 12, left });
     }
     for (const g of sim.grenades) {
@@ -700,6 +705,10 @@ export class Renderer {
       const x = sim.zx[i]!, y = sim.zy[i]! - 64, f = Math.max(0, sim.zhp[i]! / sim.zmax[i]!);
       g.rect(x - 52, y, 104, 9).fill({ color: 0x000000, alpha: 0.7 }).rect(x - 50, y + 2, 100 * f, 5).fill(0xe03a2a);
     }
+  }
+
+  colorOf(p: Player): number {
+    return colorOf(p);
   }
 
   isOwn(p: Player): boolean {

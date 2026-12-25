@@ -288,7 +288,7 @@ export class NetGame {
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }
     // A teleport is a jump, however short it was: nobody must be shown sliding there
-    const jumped = new Set(b?.events.flatMap((e) => (e.t === 'ability' && e.id === 'blink' ? [e.player] : [])));
+    const jumped = new Set(b?.events.flatMap((e) => (e.t === 'ability' && (e.id === 'blink' || (e.id === 'clone' && e.strength > 0)) ? [e.player] : [])));
     a.players.forEach((p, i) => {
       if (this.ownSet.has(i) && !p.bot) return;
       const q = sim.players[i]!, n = b?.players[i];      applyFast(q, p);

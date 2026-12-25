@@ -1,6 +1,7 @@
 /** Allies, structures and effects on the ground. Only the server and local games run this, clients get the result. */
 import { RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
 import { SOURCE } from './tally';
+import { KIT_ENDS } from './kits';
 import { TICK, visible, type Player, type Sim } from './sim';
 
 export interface Unit {
@@ -37,6 +38,7 @@ export function addZone(sim: Sim, p: Player, kind: ZoneKind, x: number, y: numbe
 function removeUnit(sim: Sim, u: Unit): void {
   sim.units = sim.units.filter((o) => o !== u);
   sim.events.push({ t: 'broken', kind: u.kind, x: u.x, y: u.y });
+  KIT_ENDS[u.kind]?.(sim, u);
 }
 
 export function hurtUnit(sim: Sim, u: Unit, damage: number): void {

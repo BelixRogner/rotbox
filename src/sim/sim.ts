@@ -15,7 +15,8 @@ import type { BotSkill } from './bot';
 import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, SOURCES, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
-import { KITS, KIT_ABILITIES, KIT_STEPS } from './kits';import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
+import { KITS, KIT_ABILITIES, KIT_RECASTS, KIT_STEPS } from './kits';
+import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -152,6 +153,8 @@ export type GameEvent =
   | { t: 'dash'; player: number }
   /** Something of a player was destroyed or is over */
   | { t: 'broken'; kind: UnitKind; x: number; y: number }
+  /** A blade from behind. Clients work this out themselves, like 'hit'. */
+  | { t: 'stab'; x: number; y: number; a: number; dmg: number }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
   | { t: 'dodge' | 'saved' | 'appear'; player: number }
   /** The wave takes too long, the zombies speed up */
@@ -607,7 +610,8 @@ export class Sim {
       // A swing always hits right next to the body
       if (d > 34 && Math.abs(angleDiff(a, p.face)) > half) return;
       const crit = this.rng.next() * 100 < p.stats.crit;
-      this.hurtZombie(i, dmg * (crit ? 2 : 1), Math.cos(a) * push, Math.sin(a) * push, p.id, crit, false, source);
+      const full = dmg * (crit ? 2 : 1) * (KITS[p.char]?.melee?.(this, p, def, i, dmg * (crit ? 2 : 1)) ?? 1);
+      this.hurtZombie(i, full, Math.cos(a) * push, Math.sin(a) * push, p.id, crit, false, source);
       hits++;
     });
     if (this.replica) return hits;
@@ -673,6 +677,8 @@ export class Sim {
 
   /** A grenade is only prepared here and thrown when the key is released, everything else happens at once. */
   private startAbility(p: Player, slot: 0 | 1): boolean {
+    // A second press that does something of its own, also while it recharges
+    if (KIT_RECASTS[p.abilities[slot].id]?.(this, p)) return false;
     if (p.abilities[slot].id !== 'grenade') return this.useAbility(p, slot);
     if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
     p.windup = TICK;
@@ -1147,36 +1153,55 @@ export class Sim {
       this.blife[i]! -= TICK;
       let gone = this.blife[i]! <= 0;
       const flame = this.bflame[i] === 1, blast = this.bblast[i]!;
-      const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : 5;
+      const def = (WEAPONS as Partial<Record<string, WeaponDef>>)[SOURCES[this.bsource[i]!]!];
+      const boomerang = !!def?.returns;
+      const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : boomerang ? 20 : 5;
+      const back = boomerang && this.bmax[i]! - this.blife[i]! >= def.returns!;
+      const thrower = this.players[this.bowner[i]!];
+      if (back && thrower?.alive) {
+        const dx = thrower.x - this.bx[i]!, dy = thrower.y - this.by[i]!, d = Math.hypot(dx, dy);
+        // Caught
+        if (d < 24) gone = true;
+        else { this.bvx[i] = (dx / d) * def.speed! * 1.25; this.bvy[i] = (dy / d) * def.speed! * 1.25; }
+      }
+      let bounced = false;
       if (flame) { this.bvx[i]! *= 0.975; this.bvy[i]! *= 0.975; }
       const seek = seekOf(this.bsource[i]!);
       if (seek) this.home(i, seek * TICK);
       const a = Math.atan2(this.bvy[i]!, this.bvx[i]!);
       for (let step = 0; step < 2 && !gone; step++) {
         const x = (this.bx[i]! += this.bvx[i]! * TICK * 0.5), y = (this.by[i]! += this.bvy[i]! * TICK * 0.5);
-        if (this.map.isSolid(x, y)) {
+        // On the way back it gets through everything
+        if (this.map.isSolid(x, y) && !(back && thrower?.alive)) {
+          // Off a wall on the way out: turn around early
+          if (boomerang && !back) { this.blife[i] = this.bmax[i]! - def.returns!; break; }
           gone = true;
           if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
           break;
         }
+        // What flies out and back stops nowhere, and hits once on entering
+        const px = x - this.bvx[i]! * TICK * 0.5, py = y - this.bvy[i]! * TICK * 0.5, first = this.bmax[i]! - this.blife[i]! < TICK * 1.5 && !step;
+        const entered = (tx: number, ty: number, r: number) => !boomerang || first || Math.hypot(px - tx, py - ty) > r;
         for (const b of this.barrels)
-          if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR) { if (!this.replica) hitBarrel(b, this.bdmg[i]!, this.bowner[i]!); if (!flame) gone = true; }
+          if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR && entered(b.x, b.y, 14 + hitR)) { if (!this.replica) hitBarrel(b, this.bdmg[i]!, this.bowner[i]!); if (!flame && !boomerang) gone = true; }
         for (const u of this.units) {
           // Flames lick at it and go on
-          if (!this.shootable(u, this.bowner[i]!) || Math.hypot(u.x - x, u.y - y) >= unit(u.kind).radius + 4) continue;
+          if (!this.shootable(u, this.bowner[i]!) || Math.hypot(u.x - x, u.y - y) >= unit(u.kind).radius + 4 || !entered(u.x, u.y, unit(u.kind).radius + 4)) continue;
           hurtUnit(this, u, this.bdmg[i]! * (flame ? 0.3 : 1));
-          if (!flame) gone = true;
+          if (!flame && !boomerang) gone = true;
         }
         if (gone) break;
         if (this.bulletStrike(i, x, y, hitR, blast > 0)) { gone = true; break; }
         this.forNear(x, y, hitR, (z) => {
-          if (gone || this.zhp[z]! <= 0) return;
-          const first = !this.hasHit(i);
-          if (!this.firstContact(i, this.zid[z]!)) return;
+          if (gone || bounced || this.zhp[z]! <= 0 || !entered(step ? this.zx[z]! : this.zpx[z]!, step ? this.zy[z]! : this.zpy[z]!, hitR + ZOMBIES[this.ztype[z]!]!.radius)) return;
+          const fresh = !this.hasHit(i);
+          if (boomerang) this.firstContact(i, this.zid[z]!);
+          else if (!this.firstContact(i, this.zid[z]!)) return;
           if (blast) { gone = true; return; }
-          if (first) this.countBulletHit(i);
+          if (fresh) this.countBulletHit(i);
           this.hurtZombie(z, this.bdmg[i]!, Math.cos(a) * this.bknock[i]!, Math.sin(a) * this.bknock[i]!, this.bowner[i]!, this.bcrit[i] === 1, flame, this.bsource[i]!);
           if (--this.bpierce[i]! < 0) gone = true;
+          else if (def?.ricochet) bounced = this.ricochet(i, x, y, def.ricochet);
         });
       }
       if (!gone) continue;
@@ -1203,6 +1228,22 @@ export class Sim {
     const by = Math.max(-turn, Math.min(turn, off)), cos = Math.cos(by), sin = Math.sin(by);
     this.bvx[i] = vx * cos - vy * sin;
     this.bvy[i] = vx * sin + vy * cos;
+  }
+
+  /** Turns bullet i towards the closest zombie it has not met yet. False if there is none. */
+  private ricochet(i: number, x: number, y: number, range: number): boolean {
+    const o = i * 4;
+    let best = -1, near = range;
+    this.forNear(x, y, range, (z, d) => {
+      const id = this.zid[z]!;
+      if (d >= near || this.blast[o] === id || this.blast[o + 1] === id || this.blast[o + 2] === id || this.blast[o + 3] === id || !this.map.lineOfSight(x, y, this.zx[z]!, this.zy[z]!)) return;
+      best = z; near = d;
+    });
+    if (best < 0) return false;
+    const a = Math.atan2(this.zy[best]! - y, this.zx[best]! - x), v = Math.hypot(this.bvx[i]!, this.bvy[i]!);
+    this.bvx[i] = Math.cos(a) * v; this.bvy[i] = Math.sin(a) * v;
+    this.blife[i] = Math.max(this.blife[i]!, (near + 20) / v);
+    return true;
   }
 
   /** Cover stops everybody's bullets, other units only those of an enemy */
