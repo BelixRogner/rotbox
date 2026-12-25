@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, state } from './helpers';
+import { fakePads, frames, go, press, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 test.describe.configure({ mode: 'parallel' });
@@ -23,19 +23,17 @@ const tracks = (page: Page) => expect.poll(async () => Object.keys(await music(p
 const lab = (page: Page) => page.evaluate(() => { const s = (window as any).__ROTBOX__.soundlab; return { ...s, loudest: Number.isFinite(s.loudest) ? s.loudest : -999 } as { picked: string | null; track: string | null; fight: string | null; series: boolean; loudest: number; busy: number }; });
 const loudest = (page: Page) => expect.poll(async () => (await lab(page)).loudest, { timeout: 10_000 });
 const at = (page: Page, what: string) => page.locator(`#soundlab ${what}`);
-async function fromSettings(page: Page): Promise<void> {
-  await page.locator('#titleList button', { hasText: 'Settings' }).click();
-  await page.locator('#settingsList button', { hasText: 'Sound' }).click();
-  await page.locator('#soundList button', { hasText: 'Sound lab' }).click();
+async function enter(page: Page): Promise<void> {
+  await go(page, 'Dev', 'Sound lab');
   await mode(page).toBe('soundlab');
 }
 
-test('opens from the settings and is silent until something is played, then the music of the menu goes on', async ({ page }) => {
+test('opens from the menu and is silent until something is played, then the music of the menu goes on', async ({ page }) => {
   await open(page);
   await page.locator('#title h1').click();
   await tracks(page).toBe('menu');
   await expect.poll(async () => (await piece(page))!.position).toBeGreaterThan(2);
-  await fromSettings(page);
+  await enter(page);
   await tracks(page).toBe('');
   await page.waitForTimeout(400);
   expect((await lab(page)).loudest).toBe(-999);
@@ -59,8 +57,8 @@ test('opens from the settings and is silent until something is played, then the 
   await tracks(page).toBe('boss,wave');
   await tracks(page).toBe('wave');
   await tap(page, 'Escape');
-  await mode(page).toBe('sound');
-  await expect(page.locator('#soundList .cur')).toHaveText('Sound lab');
+  await mode(page).toBe('dev');
+  await expect(page.locator('#devList .cur')).toHaveText('Sound lab');
   await tracks(page).toBe('menu');
   const after = (await piece(page))!;
   expect(after.position).toBeGreaterThan(2); // where it was, not from the beginning
@@ -117,7 +115,7 @@ test('opens from the lab, effects sound once, from afar and in a series, and lea
 test('the fight plays with its music, sound that is off is explained, verdicts are kept and copied', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (s: string) => { (window as any).copied = s; } } }));
   await open(page);
-  await fromSettings(page);
+  await enter(page);
   await at(page, 'nav [data-v=fight]').click();
   await at(page, '[data-a=fight][data-v=boss]').click();
   await tracks(page).toBe('boss');
@@ -145,10 +143,11 @@ test('the fight plays with its music, sound that is off is explained, verdicts a
   await page.mouse.click(bar.x + 2, bar.y + bar.height / 2);
   await expect(at(page, '.levels .bad')).toContainText('effects are at 0 %');
   await page.locator('#close').click();
+  await go(page, 'Back', 'Settings', 'Sound');
   await expect(page.locator('#soundList button', { hasText: 'Effects' })).toContainText(/\D0 %/);
 
   await open(page);
-  await fromSettings(page);
+  await enter(page);
   await expect(at(page, '[data-a=copy]')).toHaveText('Copy verdicts (2)');
   await at(page, 'nav [data-v=ability]').click();
   await expect(at(page, '[data-v="clone:again"] .mark svg')).toHaveCount(1);
@@ -157,10 +156,7 @@ test('the fight plays with its music, sound that is off is explained, verdicts a
 test('fingers: everything is large enough, a slider follows sideways, and a phone on its side has room', async ({ browser }) => {
   const page = await (await browser.newContext({ hasTouch: true, viewport: { width: 844, height: 390 } })).newPage();
   await open(page);
-  await page.locator('#titleList button', { hasText: 'Settings' }).tap();
-  await page.locator('#settingsList button', { hasText: 'Sound' }).tap();
-  await page.locator('#soundList button', { hasText: 'Sound lab' }).tap();
-  await mode(page).toBe('soundlab');
+  await enter(page);
   for (const [width, height] of [[844, 390], [390, 844], [640, 360]] as const) {
     await page.setViewportSize({ width, height });
     for (const section of ['music', 'weapon']) {
@@ -182,12 +178,12 @@ test('fingers: everything is large enough, a slider follows sideways, and a phon
 test('a controller leaves with back and nothing goes on playing', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { (window as any).padCount = 1; });
-  await fromSettings(page);
+  await enter(page);
   await at(page, 'nav [data-v=fight]').click();
   await at(page, '[data-a=fight][data-v=wave]').click();
   await tracks(page).toBe('wave');
   await press(page, 0, 1);
-  await mode(page).toBe('sound');
+  await mode(page).toBe('dev');
   expect((await lab(page)).fight).toBeNull();
   await tracks(page).toBe('menu');
 });

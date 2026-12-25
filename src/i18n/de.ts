@@ -6,6 +6,7 @@ export const de: Messages = {
   levels,
   locale: 'de-DE',
   languageName: 'Deutsch',
+  languageShort: 'DE',
   weapons: {
     pistol: { name: 'Pistole', desc: 'Zuverlässig und präzise.' },
     smg: { name: 'Maschinenpistole', desc: 'Schnell, aber streut.' },
@@ -234,23 +235,22 @@ export const de: Messages = {
   categories: { gun: 'Schusswaffen', fire: 'Feuer', bow: 'Bögen', magic: 'Magie', thrown: 'Wurfwaffen', blade: 'Klingen', heavy: 'Schweres', shield: 'Schilde', tool: 'Werkzeug' },
 
   title: {
-    lead: 'Laufen. Zielen. Aufräumen. Einkaufen. Und dann kommen noch mehr.',
+    play: 'Spielen',
+    best: (wave) => `Bestleistung: Welle ${wave}`,
+    language: 'Sprache',
+  },
+  setup: {
+    different: 'Anders als normal',
+    title: 'Wer spielt mit?',
+    go: 'Los geht’s',
     free: 'Frei',
     name: 'Dein Name',
     leave: 'verlassen',
     pads: (n) => `${n} Controller erkannt`,
     noPads: 'Controller? Einmal eine Taste drücken, dann erkennt ihn der Browser.',
-    joinFirst: 'Erst treten alle an diesem Bildschirm bei, dann wählt ihr einen Modus.',
     tap: 'Tippen zum Mitspielen',
-    tapFirst: 'Tippe auf einen freien Platz, dann wähl einen Modus. Halte den Finger auf ein Bild, um mehr darüber zu lesen.',
-    best: (wave) => `Bestleistung: Welle ${wave}`,
-    playLocal: 'An diesem Bildschirm spielen',
-    createOnline: 'Online-Spiel erstellen',
-    joinOnline: 'Online-Spiel beitreten',
-    language: 'Sprache',
-    lab: 'Labor',
-  },
-  setup: {
+    othersJoin: 'Wer noch an diesem Bildschirm mitspielt, kann jetzt einsteigen.',
+    hold: 'Halte den Finger auf ein Bild, um mehr darüber zu lesen.',
     friendlyFire: 'Eigenbeschuss',
     skills: { easy: 'leicht', normal: 'normal', hard: 'schwer' },
     addBot: 'Bot dazuholen',
@@ -273,6 +273,10 @@ export const de: Messages = {
   devices: { pad: 'Controller', keyboard: 'Tastatur', touch: 'Touch', padNumber: (n) => `Controller ${n}` },
 
   online: {
+    title: 'Online',
+    create: 'Spiel erstellen',
+    joinByCode: 'Mit Code beitreten',
+    joinInvited: (code) => `Spiel ${code} beitreten`,
     enterCode: 'Spielcode eingeben',
     codeHint: 'Tippen oder die Buchstaben mit dem Controller auswählen.',
     join: 'Beitreten',
@@ -495,6 +499,11 @@ export const de: Messages = {
     alive: 'Am Leben', aliveValue: (alive, all) => `${alive} von ${all}`,
     downs: 'Gefallen', revived: 'Freunde zurückgeholt',
   },
+
+  /** What everybody plays with, below the settings */
+  steering: { title: 'Steuerung' },
+  /** For trying things out */
+  dev: { title: 'Dev', lab: 'Labor' },
 
   settings: {
     title: 'Einstellungen',

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { fakePads, frames, go, press, shot, startLocal, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -21,8 +21,7 @@ const moment = (track: string) => (PIECES.includes(track) ? 'menu' : track);
 const track = (page: Page) => expect.poll(async () => { const all = Object.keys((await music(page)).playing); return all.length === 1 ? moment(all[0]!) : null; }, { timeout: 15_000 });
 const row = (page: Page, text: string | RegExp) => page.locator('#soundList button', { hasText: text });
 async function openSound(page: Page): Promise<void> {
-  await page.locator('#titleList button', { hasText: 'Settings' }).click();
-  await page.locator('#settingsList button', { hasText: 'Sound' }).click();
+  await go(page, 'Settings', 'Sound');
   await mode(page).toBe('sound');
 }
 
@@ -47,7 +46,7 @@ test('the sound menu changes both volumes with keys, mouse and controller, and t
 
   await open(page);
   await openSound(page);
-  await expect(page.locator('#soundList button')).toHaveText([/50 %/, /\D0 %/, /off/, 'Sound lab', 'Back']);
+  await expect(page.locator('#soundList button')).toHaveText([/50 %/, /\D0 %/, /off/, 'Back']);
 });
 
 test('the tracks load and decode, follow the game and go on where they were', async ({ page }) => {
@@ -56,7 +55,7 @@ test('the tracks load and decode, follow the game and go on where they were', as
   await track(page).toBe('menu');
   // One piece and the waves, the rest has time
   await expect.poll(async () => (await music(page)).files.map(moment)).toEqual(['menu', 'wave']);
-  await page.locator('#titleList [data-i="0"]').click();
+  await startLocal(page);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await track(page).toBe('wave');
   const { piece } = await music(page);
@@ -90,7 +89,7 @@ test('in the arena it is quiet before a round, changes with the ring, and the me
   await track(page).toBe('menu');
   // One piece and the waves, the rest has time
   await expect.poll(async () => (await music(page)).files.map(moment)).toEqual(['menu', 'wave']);
-  await page.locator('#titleList [data-i="0"]').click();
+  await startLocal(page);
   await expect.poll(async () => (await music(page)).playing.wave?.cutoff ?? 0).toBeGreaterThan(900); // not muffled like in a pause
   await expect(page.locator('#hold')).toBeHidden({ timeout: 10_000 });
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; for (const p of s.players) p.hp = p.stats.maxHp = 1e6; });
@@ -108,8 +107,7 @@ test('the game starts without waiting for the music, and plays without it', asyn
   let ask = 0;
   await page.route(/\.ogg/, async (route) => { ask++; await route.abort(); });
   await open(page);
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await expect.poll(() => ask).toBe(5); // every piece of the menu is tried
   const { time } = await state(page);
   await expect.poll(async () => (await state(page)).time).toBeGreaterThan(time);
@@ -121,8 +119,7 @@ test('after the end of a piece the next one plays', async ({ page }) => {
   await page.locator('#title h1').click();
   await track(page).toBe('menu');
   const { piece } = await music(page), next = PIECES[(PIECES.indexOf(piece) + 1) % PIECES.length]!;
-  await openSound(page);
-  await row(page, 'Sound lab').click();
+  await go(page, 'Dev', 'Sound lab');
   await mode(page).toBe('soundlab');
   const lab = page.locator('#soundlab');
   await expect(lab.locator('article b').filter({ hasText: /^(Crowd Hammer|Clean Soul|Groove Grove)$/ })).toHaveCount(3);
@@ -138,7 +135,7 @@ test('after the end of a piece the next one plays', async ({ page }) => {
   await expect(play).toHaveText('Play', { timeout: 15_000 });
   await expect(bar).toContainText('0:00');
   await tap(page, 'Escape');
-  await mode(page).toBe('sound');
+  await mode(page).toBe('dev');
   await track(page).toBe('menu');
   expect(Object.keys((await music(page)).playing)).toEqual([piece]); // the game has its own turn
 

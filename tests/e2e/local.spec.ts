@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state, stick } from './helpers';
+import { fakePads, frames, go, press, shot, startLocal, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -167,8 +167,7 @@ test('a mouse that lies around or gets a bump does not take over the aim', async
   await page.keyboard.press('Escape', { delay: 60 });
   await page.locator('#pauseList button', { hasText: 'Main menu' }).click();
   await mode(page).toBe('title');
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await frames(page);
   await expect(labels(page).first()).toHaveText('Space');
 });
@@ -181,13 +180,10 @@ test('the keyboard and the mouse are one player, a click on a free slot is the s
   await expect(page.locator('#slots .slot').nth(1)).toHaveText(/^Free\s*A Controller\s*\+ Add a bot\s*$/); // not offered a second time
   for (const i of [1, 3]) { await page.locator('#slots .slot').nth(i).click({ position: { x: 20, y: 20 } }); await frames(page); }
   await expect(seats).toHaveCount(1);
-  await mode(page).toBe('title');
+  await mode(page).toBe('setup');
   await page.keyboard.press('KeyQ', { delay: 60 });
-  await expect(seats).toHaveCount(0);
-  await page.locator('#slots .slot').nth(1).click({ position: { x: 20, y: 20 } });
-  await expect(seats).toHaveCount(1);
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await mode(page).toBe('title'); // the last one to leave closes the screen
+  await startLocal(page);
   expect((await state(page)).players).toHaveLength(1);
 
   // One click in the shop buys once, whatever row the keys have selected
@@ -215,15 +211,20 @@ test('keyboard: the menu opens while a controller is missing', async ({ page }) 
 
 test('there is exactly one button to join per device', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0); // on Play, that is the first seat
   for (const k of ['KeyJ', 'Numpad1', 'Enter']) { await page.keyboard.press(k, { delay: 60 }); await frames(page); }
-  for (const b of [7, 9]) await press(page, 0, b); // RT and Start
-  await page.locator('.lead').click();
+  await page.locator('#setup h2').click();
   await frames(page);
-  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
-  await expect(page.locator('#slots .slot').first()).toContainText(/^Free\s*Space Keyboard\s*A Controller$/);
-  await press(page, 0, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await expect(page.locator('#slots .slot').nth(1)).toContainText(/^Free\s*Space Keyboard/);
   await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await page.evaluate(() => { (window as any).padCount = 2; });
+  for (const b of [7, 9]) await press(page, 1, b); // RT and Start
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await press(page, 1, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(3);
+  await mode(page).toBe('setup');
 });
 
 test('names can be typed in the slot, are shown in the game and remembered', async ({ page }) => {
@@ -252,7 +253,7 @@ test('names can be typed in the slot, are shown in the game and remembered', asy
   await expect(name.first()).toHaveValue('Anna');
   await page.keyboard.press('Enter');
   await expect(name.first()).not.toBeFocused();
-  await mode(page).toBe('title');
+  await mode(page).toBe('setup');
   await shot(page, 'names');
 });
 
@@ -296,8 +297,7 @@ test('four controllers play at once and shop separately', async ({ page }) => {
 });
 
 test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page }) => {
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await openShop(page, 500);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].offers[2] = { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }; });
   await page.locator('[data-row="2"]').click();
@@ -318,7 +318,7 @@ test('shop with the keyboard: Esc opens the menu, Enter picks there and is not r
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('pause');
   // In the menu, Enter picks the highlighted entry instead of always resuming
-  await page.keyboard.press('KeyS', { delay: 60 });
+  for (let i = 0; i < 2; i++) { await page.keyboard.press('KeyS', { delay: 60 }); await frames(page); }
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('settings');
   await frames(page);
@@ -337,12 +337,8 @@ test('shop with the keyboard: Esc opens the menu, Enter picks there and is not r
 });
 
 test('the FPS counter can be switched on in the menu and is remembered', async ({ page }) => {
-  await startWithKeyboard(page);
-  await page.keyboard.press('Escape', { delay: 60 });
   await expect(page.locator('#debug')).toHaveText('');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Graphics' }).click();
-  await page.getByRole('button', { name: 'FPS counter: off' }).click();
+  await go(page, 'Dev', 'FPS counter: off');
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
   await page.reload();
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
@@ -351,12 +347,12 @@ test('the FPS counter can be switched on in the menu and is remembered', async (
 test('graphics: limit, resolution and effects work at once and are remembered', async ({ page }) => {
   const button = (name: string | RegExp) => page.locator('#graphicsList').getByRole('button', { name });
   const width = () => page.evaluate(() => document.querySelector('canvas')!.width);
-  await startWithKeyboard(page);
+  await go(page, 'Dev', 'FPS counter: off', 'Back');
+  await startLocal(page);
   const full = await width();
   await page.keyboard.press('Escape', { delay: 60 });
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Graphics' }).click();
-  await button('FPS counter: off').click();
   for (let i = 0; i < 4; i++) await button(/^FPS limit/).click();
   await expect(button(/^FPS limit/)).toContainText('30 FPS');
   await expect.poll(async () => Number.parseInt(await page.locator('#debug').innerText())).toBeLessThanOrEqual(32);
@@ -383,16 +379,15 @@ test('defeat shows the result and allows a restart', async ({ page }) => {
 });
 
 test('language can be switched and is remembered', async ({ page }) => {
-  const entry = page.locator('#titleList [data-i="5"]');
-  await expect(entry).toHaveText('Language: English');
+  const entry = page.locator('#titleCorners [data-i="4"]');
+  await expect(entry).toHaveText('EN');
   await entry.click();
-  await expect(entry).toHaveText('Sprache: Deutsch');
-  await expect(page.locator('.lead')).toContainText('Laufen');
+  await expect(entry).toHaveText('DE');
+  await expect(page.locator('#titleList')).toContainText('Spielen');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await page.reload();
-  await expect(page.locator('.lead')).toContainText('Laufen');
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await expect(page.locator('#titleList')).toContainText('Spielen');
+  await startLocal(page);
   await expect(page.locator('#wave')).toHaveText('Welle 1');
   await openShop(page, 100);
   await expect(page.locator('#shopTitle')).toHaveText('Welle 1 überstanden');
@@ -401,7 +396,7 @@ test('language can be switched and is remembered', async ({ page }) => {
 
 test('lab: pick a weapon and an enemy with the mouse, attack with Space', async ({ page }) => {
   await expect(page.locator('#lab')).toBeHidden();
-  await page.locator('#titleList [data-i="6"]').click();
+  await go(page, 'Dev', 'Lab');
   await mode(page).toBe('game');
   const panel = page.locator('#lab'), total = panel.locator('[data-n="total"]');
   await expect(panel).toBeVisible();
@@ -433,7 +428,7 @@ test('lab: pick a weapon and an enemy with the mouse, attack with Space', async 
 test('German browsers start in German', async ({ browser }) => {
   const context = await browser.newContext({ locale: 'de-DE' }), page = await context.newPage();
   await page.goto('/');
-  await expect(page.locator('#titleList [data-i="1"]')).toHaveText('Online-Spiel erstellen');
+  await expect(page.locator('#titleList [data-i="0"]')).toHaveText('Spielen');
   await context.close();
 });
 
@@ -506,7 +501,7 @@ test('after going to the main menu a reload shows the title', async ({ page }) =
 
 test('the lab is not saved', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: 'Lab', exact: true }).click();
+  await go(page, 'Dev', 'Lab');
   await mode(page).toBe('game');
   await reload(page);
   await mode(page).toBe('title');

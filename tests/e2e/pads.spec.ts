@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { fakePads, frames, go, press, shot, state } from './helpers';
 
 /** Controllers of every kind: what they are called, where their buttons are, and the screen that tests and teaches them */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,10 +36,9 @@ const push = async (page: Page, pad: number, axis: number, value: number) => {
   await page.evaluate(([p, a, v]) => { (window as any).pads[p!].axes[a!] = v; }, [pad, axis, value]);
   await frames(page);
 };
-const setting = (page: Page, text: string) => page.locator('#settingsList button', { hasText: text });
+const setting = (page: Page, text: string) => page.locator('#steeringList button', { hasText: text });
 async function openTest(page: Page): Promise<void> {
-  await page.locator('#titleList button', { hasText: 'Settings' }).click();
-  await setting(page, 'Test controllers').click();
+  await go(page, 'Settings', 'Controls', 'Test controllers');
   await mode(page).toBe('pads');
   await frames(page);
 }
@@ -53,6 +52,29 @@ const SHOPPERS = [
   { name: 'Xbox controller', kind: { id: XBOX }, confirm: 0, back: 1, start: 9, trigger: 7, top: 3, label: 'Y', leave: 'B', panel: ['RT', 'LT', 'LB', 'RB'] },
   { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, back: 1, start: 9, trigger: 7, top: 3, label: 'Triangle', leave: 'Circle', panel: ['R2', 'L2', 'L1', 'R1'] },
 ] as const;
+/** press: the numbers of the shoulder buttons and of the page button */
+const TURNERS = [
+  { name: 'Switch Pro Controller', kind: { id: PRO }, confirm: 1, label: 'R', press: [5, 4, 8] },
+  { name: 'Switch Pro Controller in Firefox on Linux without mapping', kind: { id: PRO_LINUX, raw: { buttons: 14, axes: 6 } }, confirm: 1, label: 'R', press: [6, 5, 9] },
+  { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, label: 'R1', press: [5, 4, 8] },
+] as const;
+for (const s of TURNERS)
+  test(`the button that turns the page of a card is on it from the start and works: ${s.name}`, async ({ page }) => {
+    await open(page, [s.kind]);
+    await press(page, 0, s.confirm);
+    const turn = page.locator('#slots .slot.on .turn'), exact = page.locator('#slots .slot.on .exact');
+    await expect(turn.locator('kbd')).toHaveText(s.label);
+    // In front of the word, larger than any other key of the card, and all of it inside of the button
+    await expect(turn).toHaveText(`${s.label}Details`);
+    const [cap, button, other] = await Promise.all([turn.locator('kbd').boundingBox(), turn.boundingBox(), page.locator('#slots .slot.on .naming kbd').boundingBox()]);
+    expect(cap!.height).toBeGreaterThan(other!.height);
+    expect(cap!.y >= button!.y && cap!.x >= button!.x && cap!.y + cap!.height <= button!.y + button!.height).toBe(true);
+    for (const [i, b] of s.press.entries()) {
+      await press(page, 0, b);
+      await expect(exact).toHaveCount(i % 2 ? 0 : 1);
+    }
+  });
+
 for (const s of SHOPPERS)
   test(`the hints fit the buttons: ${s.name}`, async ({ page }) => {
     await open(page, [s.kind]);
@@ -62,7 +84,7 @@ for (const s of SHOPPERS)
     const leave = slots.locator('small kbd').last();
     expect(await leave.getAttribute('aria-label') ?? await leave.textContent()).toBe(s.leave);
     await press(page, 0, s.back);
-    await expect(slots).toHaveCount(0);
+    await mode(page).toBe('title'); // the last one to leave closes the screen
 
     await press(page, 0, s.confirm);
     await press(page, 0, s.confirm);
@@ -119,16 +141,16 @@ test('the test screen lights up what is pressed and leaves when back is held', a
   await mode(page).toBe('pads');
   await expect(page.locator('#pads .back')).toContainText('hold B');
   await hold(page, 0, 0, true); // the lower one: B
-  await mode(page).toBe('settings');
+  await mode(page).toBe('steering');
   await hold(page, 0, 0, false);
-  await expect(page.locator('#settingsList .cur')).toContainText('Test controllers');
+  await expect(page.locator('#steeringList .cur')).toContainText('Test controllers');
 
   await setting(page, 'Test controllers').click();
   await page.keyboard.press('Escape', { delay: 60 });
-  await mode(page).toBe('settings');
+  await mode(page).toBe('steering');
   await setting(page, 'Test controllers').click();
   await page.locator('#pads .back').click();
-  await mode(page).toBe('settings');
+  await mode(page).toBe('steering');
 });
 
 test('without a controller it says what to do, one that is plugged in shows up', async ({ page }) => {
@@ -158,7 +180,7 @@ test('labels can be chosen for a controller that pretends to be one for Xbox', a
   await press(page, 0, 1); // the right one confirms now
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await press(page, 0, 0);
-  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
+  await mode(page).toBe('title');
 });
 
 test('vibration', async ({ page }) => {
@@ -211,10 +233,10 @@ test('teaching a controller with swapped buttons, from the lab', async ({ page }
   // Remembered, until it is taken back
   await page.goto('/');
   await expect(page.locator('body')).toHaveClass(/loaded/);
-  await press(page, 0, 0);
-  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
   await press(page, 0, 1);
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await press(page, 0, 0);
+  await mode(page).toBe('title');
   await openTest(page);
   await card(page).locator('[data-do=reset]').click();
   await expect(card(page).locator('header')).not.toContainText('taught');

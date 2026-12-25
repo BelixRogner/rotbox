@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { Lang } from '../../src/i18n';
 import { SIGNS, THINGS, icon, type IconKind } from '../../src/icons';
 import { ABILITIES, CHARACTERS, ENEMIES, FEEDS, ITEMS, PASSIVES, WEAPONS, ZOMBIES } from '../../src/sim/content';
 
@@ -24,7 +25,7 @@ const pictographs = (file: string, text: string) => [...written(file.endsWith('.
 
 const ids: Record<IconKind, readonly string[]> = {
   character: Object.keys(CHARACTERS), weapon: Object.keys(WEAPONS), ability: Object.keys(ABILITIES), passive: Object.keys(PASSIVES), item: Object.keys(ITEMS),
-  enemy: ENEMIES, ammo: Object.keys(FEEDS), thing: THINGS, ui: SIGNS,
+  enemy: ENEMIES, ammo: Object.keys(FEEDS), thing: THINGS, ui: SIGNS, flag: Object.keys({ en: 0, de: 0 } satisfies Record<Lang, 0>),
 };
 const wanted = Object.entries(ids).flatMap(([kind, all]) => all.map((id) => `${kind}-${id}.svg`)).sort();
 const all = readdirSync(join(ROOT, 'src/icons')).sort();

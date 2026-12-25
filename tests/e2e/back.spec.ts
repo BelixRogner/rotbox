@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, state } from './helpers';
+import { createOnline, fakePads, frames, go, press, seats, startLocal, state } from './helpers';
 
 /** The back gesture of phones, the back button of browsers and the button that closes a menu. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -24,8 +24,25 @@ async function open(page: Page, path = '/?seed=5'): Promise<void> {
 const back = async (page: Page, to: string) => { await page.goBack({ waitUntil: 'commit' }); await mode(page).toBe(to); await frames(page); };
 const length = (page: Page) => page.evaluate(() => history.length);
 const leftFor = (page: Page) => expect.poll(() => page.url()).toContain('manifest.json');
-/** Every menu below the settings and what leads there */
-const BELOW = [['Graphics', 'graphics'], ['Sound', 'sound'], ['Change keys', 'controls'], ['Touch controls', 'touch'], ['Test controllers', 'pads']] as const;
+/** Every menu below another one: its list, what stands on the entry, and what that opens. One step back leads up again. */
+type Below = readonly [list: string, text: string, name: string, below?: readonly Below[]];
+const MENUS: readonly Below[] = [
+  ['titleList', 'Play', 'setup'],
+  ['titleList', 'Online', 'online', [['onlineList', 'Join with a code', 'code'], ['onlineList', 'Create a game', 'connecting']]],
+  ['titleList', 'Settings', 'settings', [
+    ['settingsList', 'Controls', 'steering', [['steeringList', 'Change keys', 'controls'], ['steeringList', 'Touch controls', 'touch', [['touchList', 'Arrange buttons', 'arrange']]], ['steeringList', 'Test controllers', 'pads']]],
+    ['settingsList', 'Sound', 'sound'], ['settingsList', 'Graphics', 'graphics'],
+  ]],
+  ['titleCorners', 'Dev', 'dev', [['devList', 'Sound lab', 'soundlab'], ['devList', 'Catalog', 'catalogue']]],
+];
+/** Into every one of them and back to where it came from */
+async function through(menus: readonly Below[], from: string, enter: (list: string, text: string, name: string) => Promise<void>, leave: (to: string) => Promise<void>): Promise<void> {
+  for (const [list, text, name, below = []] of menus) {
+    await enter(list, text, name);
+    await through(below, name, enter, leave);
+    await leave(from);
+  }
+}
 const tapTo = async (page: Page, list: string, text: string, to: string) => { await entry(page, list, text).tap(); await mode(page).toBe(to); };
 /** Something lies neither below the button nor beyond the window */
 const covered = (page: Page) => page.evaluate(() => {
@@ -60,23 +77,13 @@ test.describe('by touch', () => {
         await page.locator('#close').tap();
         await mode(page).toBe(to);
       };
-      await tapTo(page, 'titleList', 'Settings', 'settings');
-      for (const [text, name] of BELOW) {
-        await tapTo(page, 'settingsList', text, name);
-        if (name === 'sound') { await tapTo(page, 'soundList', 'Sound lab', 'soundlab'); await leave('sound'); }
-        if (name === 'touch') { await tapTo(page, 'touchList', 'Arrange buttons', 'arrange'); await leave('touch'); }
-        await leave('settings');
-      }
-      await leave('title');
-      await tapTo(page, 'titleList', 'Catalog', 'catalogue'); await leave('title');
-      await tapTo(page, 'titleList', 'Join online game', 'code'); await leave('title');
-      await tapTo(page, 'titleList', 'Create online game', 'connecting'); await leave('title');
+      await through(MENUS, 'title', (list, text, name) => tapTo(page, list, text, name), leave);
     }
   });
 
   test('in a game: fight, pause, settings and shop, and the history does not grow', async ({ page }) => {
     await open(page);
-    await tapTo(page, 'titleList', 'Play on this screen', 'game');
+    await startLocal(page);
     const long = await length(page);
     for (let i = 0; i < 3; i++) {
       await back(page, 'pause');
@@ -128,19 +135,21 @@ test.describe('by touch', () => {
 
   test('what lies on top closes first: a held explanation, a name, the panels of the lab', async ({ page }) => {
     await open(page);
-    await page.locator('#slots .slot').first().tap();
+    await seats(page);
     const picture = (await page.locator('#slots .slot.on [data-info]').first().boundingBox())!, cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: picture.x + picture.width / 2, y: picture.y + picture.height / 2 }] });
     await expect(page.locator('#info')).toBeVisible();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await back(page, 'title');
+    await back(page, 'setup');
     await expect(page.locator('#info')).toBeHidden();
     await page.waitForTimeout(800); // until then a tap belongs to the explanation
     await page.locator('#slots .name').tap();
     await expect(page.locator('#slots .name')).toBeFocused();
-    await back(page, 'title');
+    await back(page, 'setup');
     await expect(page.locator('#slots .name')).not.toBeFocused();
-    await tapTo(page, 'titleList', 'Lab', 'game');
+    await back(page, 'title');
+    await go(page, 'Dev', 'Lab');
+    await mode(page).toBe('game');
     await page.locator('#thumbs [data-do=panels]').tap();
     await expect(page.locator('#lab')).toBeVisible();
     await back(page, 'game');
@@ -195,14 +204,8 @@ test.describe('at a computer', () => {
     await open(page);
     const visit = async (list: string, text: string, name: string) => { await entry(page, list, text).click(); await mode(page).toBe(name); };
     const close = async (to: string) => { await frames(page); expect.soft(await covered(page), (await state(page)).mode).toEqual([]); await page.locator('#close').click(); await mode(page).toBe(to); };
-    await visit('titleList', 'Settings', 'settings');
-    for (const [text, name] of BELOW.filter(([, n]) => n !== 'touch')) {
-      await visit('settingsList', text, name);
-      if (name === 'sound') { await visit('soundList', 'Sound lab', 'soundlab'); await close('sound'); }
-      await close('settings');
-    }
-    await close('title');
-    for (const [text, name] of [['Catalog', 'catalogue'], ['Join online game', 'code'], ['Create online game', 'connecting']] as const) { await visit('titleList', text, name); await close('title'); }
+    const noTouch = (all: readonly Below[]): Below[] => all.filter(([, , name]) => name !== 'touch').map(([list, text, name, below]) => [list, text, name, below && noTouch(below)]);
+    await through(noTouch(MENUS), 'title', visit, close);
     await expect(page.locator('#close')).toBeHidden();
   });
 
@@ -222,16 +225,16 @@ test.describe('at a computer', () => {
 
   test('online: the code stays in the address, with others there it asks before leaving', async ({ page, browser }) => {
     await open(page, '/');
-    await entry(page, 'titleList', 'Create online game').click();
-    await mode(page).toBe('lobby');
+    await createOnline(page);
     const { code } = await state(page), guest = await (await browser.newContext()).newPage();
     await open(guest, `/#${code}`);
-    await expect(entry(guest, 'titleList', code)).toBeVisible();
+    await expect(entry(guest, 'onlineList', code)).toHaveClass(/cur/); // one press is enough
     await guest.mouse.click(5, 5);
+    await back(guest, 'title');
     await back(guest, 'ask');
     await guest.keyboard.press('Escape', { delay: 60 });
     expect(guest.url()).toContain(`#${code}`);
-    await entry(guest, 'titleList', code).click();
+    await go(guest, 'Online', code);
     await mode(guest).toBe('lobby');
     await expect(page.locator('#lobbySeats .slot.on')).toHaveCount(2);
     await back(page, 'ask');
@@ -250,7 +253,8 @@ test.describe('at a computer', () => {
     await mode(page).toBe('title');
     expect(page.url()).not.toContain('#');
     await page.evaluate(() => { location.hash = 'ABCD'; });
-    await expect(entry(page, 'titleList', 'ABCD')).toBeVisible();
+    await expect(entry(page, 'onlineList', 'ABCD')).toBeVisible();
+    await back(page, 'title');
     await back(page, 'ask');
     expect(page.url()).toContain('#ABCD');
     await page.goBack({ waitUntil: 'commit' });
