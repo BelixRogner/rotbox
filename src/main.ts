@@ -956,6 +956,8 @@ async function boot(): Promise<void> {
     keepCursor();
   }
   function codeMenu(read: Pressed): void {
+    // Before anything moves: the selection leaves what cannot be seen
+    codeKeys.hidden = !touch.active && !inputs.devices.some((d) => isPad(d) && d.connected);
     // Letters come from the text field, only controllers are read here
     for (const [d, m] of read) {
       if (!(d instanceof Pad)) continue;
@@ -966,7 +968,6 @@ async function boot(): Promise<void> {
       if (m.back) { setMode('title'); return; }
       if (m.confirm) { codeFocus.current?.click(); return; }
     }
-    codeKeys.hidden = !touch.active && !inputs.devices.some((d) => isPad(d) && d.connected);
     codeFocus.update();
     ui.code(letters, cursor);
   }
