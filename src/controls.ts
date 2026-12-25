@@ -19,8 +19,8 @@ export const DEFAULTS: Layouts = {
     up: ['KeyW'], left: ['KeyA'], down: ['KeyS'], right: ['KeyD'], aimUp: [ARROWS.up], aimLeft: [ARROWS.left], aimDown: [ARROWS.down], aimRight: [ARROWS.right],
     primary: ['MouseLeft', 'Space', 'KeyJ'], secondary: ['MouseRight', 'AltLeft', 'KeyV', 'KeyK'], ability1: ['KeyQ', 'KeyL'], ability2: ['KeyE', 'KeyI'], reload: ['KeyR'],
   },
-  // Shoulder buttons double A, X, B and Y, because the right thumb is on the stick while aiming
-  pad: { primary: ['A', 'RT'], secondary: ['X', 'LT'], ability1: ['B', 'LB'], ability2: ['Y', 'RB'], reload: ['R3'] },
+  // The right thumb is on the stick while aiming, so the shoulder buttons come first. A, X, B and Y do the same.
+  pad: { primary: ['RT', 'A'], secondary: ['LT', 'X'], ability1: ['LB', 'B'], ability2: ['RB', 'Y'], reload: ['R3'] },
 };
 
 /** Turns the pages of the shop. Cannot be changed. */
@@ -74,7 +74,8 @@ export function readLayouts(saved: string | null): Layouts {
     if (!l || typeof l !== 'object') return DEFAULTS[id];
     const keys = actions.flatMap((a) => (Array.isArray(l[a]) && l[a].length ? (l[a] as unknown[]) : [null]));
     if (!keys.every((k) => typeof k === 'string' && allowed(id, k)) || new Set(keys).size !== keys.length) return DEFAULTS[id];
-    return withAlt(Object.fromEntries(actions.map((a) => [a, l[a]])) as Layout);
+    const own = Object.fromEntries(actions.map((a) => [a, l[a]])) as Layout;
+    return id === 'pad' ? shouldersFirst(own) : withAlt(own);
   };
   return { keyboard: all.keyboard ? read('keyboard', all.keyboard) : merged(all, read), pad: read('pad', all.pad) };
 }
@@ -83,6 +84,12 @@ export function readLayouts(saved: string | null): Layouts {
 function withAlt(l: Layout): Layout {
   const usual = DEFAULTS.keyboard.secondary!, before = usual.filter((k) => k !== 'AltLeft');
   return String(l.secondary) === String(before) && !Object.values(l).flat().includes('AltLeft') ? { ...l, secondary: usual } : l;
+}
+
+/** Layouts saved when A, X, B and Y were the ones on display: whatever nobody has changed now shows the shoulder buttons. */
+function shouldersFirst(l: Layout): Layout {
+  const usual = DEFAULTS.pad, same = (a: Action) => String([...l[a]!].sort()) === String([...usual[a]!].sort());
+  return Object.fromEntries(actionsOf(l).map((a) => [a, same(a) ? usual[a]! : l[a]!]));
 }
 
 /** Older versions had two layouts for the keyboard, with and without the mouse. A changed one lives on, and gets what only the other one had. */

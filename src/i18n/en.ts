@@ -4,6 +4,8 @@ import type { Action } from '../controls';
 import type { AbilityId, CharacterId, Feed, ItemId, PassiveId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
+/** short: one sentence for the card of a character, at most 60 characters */
+interface Trait extends Described { short: string }
 interface Profile extends Described { plus: string[]; minus: string[] }
 /** reloading: shown while it happens, gauge: what is left, amount: what a full weapon holds */
 interface FeedText { reloading: string; gauge: (left: string, full: string) => string; amount: (full: string) => string }
@@ -107,7 +109,7 @@ const characters: Record<CharacterId, Profile> = {
   engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Teleporter and turret', 'Kills recharge abilities'], minus: ['Attacks slower', 'Weak in melee'] },
   ninja: { name: 'Ninja', desc: 'Now you see me.', plus: ['Fast, strong in melee', 'Strikes hard after vanishing'], minus: ['Little health', 'Only blades and throwing weapons'] },
   knight: { name: 'Knight', desc: 'Sword and shield, nothing else.', plus: ['Shield blocks from the front', 'Tough'], minus: ['Only blades and shields', 'Slow'] },
-  builder: { name: 'Builder', desc: 'Builds a wall and hops over it.', plus: ['Tough walls only they can hop over', 'Spike traps at any time'], minus: ['Only one weapon, traps take the other place', 'Building takes time'] },
+  builder: { name: 'Builder', desc: 'Builds a wall and hops over it.', plus: ['Tough walls only they can hop over', 'Spike traps at any time'], minus: ['Only one weapon besides the traps', 'Building takes time'] },
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Raises the fallen to fight along', 'Deaths nearby give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
@@ -115,20 +117,20 @@ const characters: Record<CharacterId, Profile> = {
   vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting and killing', 'The less health, the stronger'], minus: ['Loses health during a wave', 'First aid kits hardly work'] },
 };
 
-const passives: Record<PassiveId, Described> = {
-  haggler: { name: 'Haggler', desc: 'You get 12% more coins.' },
-  nimble: { name: 'Nimble', desc: 'You avoid 15% of all hits.' },
-  spikes: { name: 'Spikes', desc: 'Whoever hurts you gets hurt, and everybody next to them.' },
-  overcharge: { name: 'Overcharge', desc: 'Every kill takes 4% off the full cooldown of both abilities, also the kills of your turret.' },
-  ambusher: { name: 'Ambush', desc: 'Double damage for 1.5 seconds after your utility, after vanishing from the moment you show up again. Blades do 2.5 times the damage from behind, next to your clone and right after vanishing.' },
-  bulwark: { name: 'Bulwark', desc: 'You wear plate armor: every hit does less.' },
-  akimbo: { name: 'Akimbo', desc: 'One button per gun, hold both to fire both: that slows you more and spreads more. Each reloads on its own, the dive roll loads a part of both. Some kills bring back ammunition.' },
-  mason: { name: 'Mason', desc: 'Your structures slowly repair themselves while you stand close and no zombie is at them.' },
-  souls: { name: 'Souls', desc: 'Every zombie that dies near you gives a soul, up to 6. Raise Dead uses them up, and each one makes the raised 10% stronger.' },
-  companion: { name: 'Companion', desc: 'A dog follows you and fights for you. If it dies, it is back after 12 seconds.' },
-  fireproof: { name: 'Fireproof', desc: 'Explosions and fire do not hurt you, barrels and bloaters only a little. 30% more damage to burning zombies.' },
-  bedside: { name: 'Bedside Manner', desc: 'You slowly heal, and so do friends close to you.' },
-  thirst: { name: 'Thirst', desc: 'Your health drains in a wave. The damage you do heals you a little, every kill close by a bit more. The less health, the faster and stronger you are.' },
+const passives: Record<PassiveId, Trait> = {
+  haggler: { name: 'Haggler', short: 'You get 12% more coins.', desc: 'You get 12% more coins.' },
+  nimble: { name: 'Nimble', short: 'You avoid 15% of all hits.', desc: 'You avoid 15% of all hits.' },
+  spikes: { name: 'Spikes', short: 'Whoever hurts you gets hurt, too.', desc: 'Whoever hurts you gets hurt, and everybody next to them.' },
+  overcharge: { name: 'Overcharge', short: 'Every kill shortens the cooldown of your abilities.', desc: 'Every kill takes 4% off the full cooldown of both abilities, also the kills of your turret.' },
+  ambusher: { name: 'Ambush', short: 'Double damage for a moment after your utility.', desc: 'Double damage for 1.5 seconds after your utility, after vanishing from the moment you show up again. Blades do 2.5 times the damage from behind, next to your clone and right after vanishing.' },
+  bulwark: { name: 'Bulwark', short: 'Every hit does less damage to you.', desc: 'You wear plate armor: every hit does less.' },
+  akimbo: { name: 'Akimbo', short: 'One button per gun, hold both to fire both.', desc: 'One button per gun, hold both to fire both: that slows you more and spreads more. Each reloads on its own, the dive roll loads a part of both. Some kills bring back ammunition.' },
+  mason: { name: 'Mason', short: 'Structures close to you slowly repair themselves.', desc: 'Your structures slowly repair themselves while you stand close and no zombie is at them.' },
+  souls: { name: 'Souls', short: 'Zombies dying near you give souls for stronger raised dead.', desc: 'Every zombie that dies near you gives a soul, up to 6. Raise Dead uses them up, and each one makes the raised 10% stronger.' },
+  companion: { name: 'Companion', short: 'A dog follows you and fights for you.', desc: 'A dog follows you and fights for you. If it dies, it is back after 12 seconds.' },
+  fireproof: { name: 'Fireproof', short: 'Fire and explosions hardly hurt you.', desc: 'Explosions and fire do not hurt you, barrels and bloaters only a little. 30% more damage to burning zombies.' },
+  bedside: { name: 'Bedside Manner', short: 'You slowly heal, and so do friends close to you.', desc: 'You slowly heal, and so do friends close to you.' },
+  thirst: { name: 'Thirst', short: 'Your health drains, but fighting heals you.', desc: 'Your health drains in a wave. The damage you do heals you a little, every kill close by a bit more. The less health, the faster and stronger you are.' },
 };
 
 const items: Record<ItemId, string> = {
@@ -180,6 +182,11 @@ const stats: Record<keyof Stats, string> = {
   dodge: 'Dodge chance', thorns: 'Thorns', ambush: 'Damage after the utility', recharge: 'Recharge per kill', refund: 'Ammunition from kills', secondWind: 'Deadly hits survived per wave',
 };
 
+/** For the table in the shop, where the full names are too long */
+const statsShort = {
+  ranged: 'Ranged', melee: 'Melee', ambush: 'Ambush', secondWind: 'Extra lives', refund: 'Ammo/kill', cooldown: 'Recharge', recharge: 'Recharge/kill', endless: 'Never reload',
+} satisfies Partial<Record<keyof Stats, string>>;
+
 const some = (n: string, one: string, many: string) => `${n} ${n === '1' ? one : many}`;
 /** What the value of a stat does. n: how much, up: more instead of less */
 const effects = {
@@ -199,7 +206,7 @@ const effects = {
   luck: (rare: string, epic: string, legendary: string) => `Offers right now: ${rare} rare, ${epic} epic, ${legendary} legendary.`,
   knock: (n: string, up: boolean) => `Your weapons push zombies back ${n} ${up ? 'harder' : 'less'}.`,
   pierce: (n: string) => `Shots fly on through ${some(n, 'more zombie', 'more zombies')}. This does nothing for flames and whatever explodes.`,
-  endless: () => 'Your guns never run empty.',
+  endless: (has: boolean): string => (has ? 'Your guns never run empty.' : 'Your guns run empty and have to be reloaded.'),
   dodge: (n: string) => `You avoid ${n} of all hits.`,
   thorns: (n: string) => `In the next wave, everybody close by takes ${n} damage whenever a zombie hurts you.`,
   ambush: (n: string, seconds: string) => `For ${seconds} s after your utility, you do ${n} more damage.`,
@@ -213,7 +220,7 @@ interface ArenaWords {
   weapons: Partial<Record<WeaponId, Partial<Described>>>;
   abilities: Partial<Record<AbilityId, Partial<Described>>>;
   characters: Partial<Record<CharacterId, Partial<Profile>>>;
-  passives: Partial<Record<PassiveId, Partial<Described>>>;
+  passives: Partial<Record<PassiveId, Partial<Trait>>>;
   itemDescs: Partial<Record<ItemId, string>>;
   stats: Partial<Record<keyof Stats, string>>;
   effects: Partial<typeof effects>;
@@ -253,18 +260,18 @@ const arenaWords: ArenaWords = {
     knight: { minus: ['Only blades and shields, slow', 'Metal gets hot: fire hurts more'] },
     necromancer: { plus: ['Raises the dead to fight along', 'Opponents who fall nearby give souls'] },
     pyro: { plus: ['Sets opponents on fire', 'Fire cannot hurt them'] },
-    medic: { desc: 'Knows where it hurts.', plus: ['A bolt that stuns', 'Adrenaline makes them faster', 'Heals all the time'], minus: ['Less damage', 'Only one gun'] },
+    medic: { desc: 'Knows where it hurts.', plus: ['A bolt that stuns', 'Adrenaline makes them faster'], minus: ['Less damage', 'Only one gun'] },
     vampire: { minus: ['Loses health during a round'] },
   },
   passives: {
     spikes: { desc: 'Whoever hurts you from close by gets hurt.' },
     overcharge: { desc: 'Every kill takes 32% off the full cooldown of both abilities, also the kills of your turret.' },
     ambusher: { desc: 'Double damage for 1.5 seconds after your utility, after vanishing from the moment you show up again. Blades do 1.5 times the damage from behind, next to your clone and right after vanishing.' },
-    bulwark: { desc: 'You wear plate armor: every hit does less, only fire hurts more.' },
+    bulwark: { short: 'Every hit does less damage, but fire does more.', desc: 'You wear plate armor: every hit does less, only fire hurts more.' },
     mason: { desc: 'Your structures slowly repair themselves while you stand close.' },
-    souls: { desc: 'Every opponent who falls near you gives a soul for the rest of the round. Raise Dead uses them up, and each one makes the raised 10% stronger.' },
+    souls: { short: 'Opponents falling near you make your raised dead stronger.', desc: 'Every opponent who falls near you gives a soul for the rest of the round. Raise Dead uses them up, and each one makes the raised 10% stronger.' },
     fireproof: { desc: 'Explosions and fire do not hurt you, barrels only a little. 30% more damage to burning opponents.' },
-    bedside: { desc: 'You slowly heal.' },
+    bedside: { short: 'You slowly heal.', desc: 'You slowly heal.' },
     thirst: { desc: 'Your health slowly drains during a round. The damage you do heals you a little, every kill close by a bit more. The less health, the faster and stronger you are.' },
   },
   itemDescs: {
@@ -294,7 +301,7 @@ const arenaWords: ArenaWords = {
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, characters, passives, items, itemDescs, stats, effects, feeds,
+  weapons, abilities, characters, passives, items, itemDescs, stats, statsShort, effects, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
   categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields', tool: 'Tools' },
@@ -462,9 +469,8 @@ export const en = {
     level: (n: string, of: string) => `Level ${n} of ${of}`,
     seconds: (s: string) => `${s} s`,
     perSecond: (v: string) => `${v}/s`,
-    attack: (damage: string, rate: string, dps: string) => `${damage} damage, ${rate}/s, that is ${dps} per second.`,
-    items: 'Your items',
-    none: 'Nothing yet:',
+    table: { stat: 'Stat', base: 'Base', change: 'Items', total: 'Total', min: 'min.', max: 'max.', weapons: 'Weapons', hit: 'Hit', rate: 'Attacks/s', dps: 'Damage/s', abilities: 'Abilities', cooldown: 'Cooldown' },
+    blocks: (damage: string) => `blocks ${damage} damage`,
   },
 
   /** Statistics of a wave or of the whole run */
@@ -573,7 +579,7 @@ export const en = {
     play: 'Play', pause: 'Pause',
     seam: (seconds: number) => `Hear the loop point (${seconds} s before)`,
     changes: 'How the game changes the music',
-    intensity: 'Intensity', muffled: 'Muffled as in a pause', menuSame: 'The music of the menu always stays the same.',
+    intensity: 'Intensity', muffled: 'Muffled as in a pause', menuSame: 'The intensity does not change the music of the menu.',
     fights: { wave: 'A wave', boss: 'A wave with The Box' },
     fightHint: (seconds: number) => `The computer plays a real fight with three players, the same ${seconds} seconds again and again. The music follows it until you change the intensity.`,
     heads: { blasts: 'Explosions and fire', broken: 'Repaired and destroyed' },
@@ -604,6 +610,14 @@ export const en = {
   menu: {
     pause: 'Paused', whose: (who: string) => `Menu of ${who}`, device: 'Play with', resume: 'Resume', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', noFullscreen: 'The browser only allows this with a click or a key. F11 works, too.', homeScreen: 'To fill the screen, open this page in Safari, tap Share, then "Add to Home Screen", and start the game from there.', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
+  },
+
+  /** Before the app ends, or an online game goes on without us */
+  ask: {
+    quit: 'Quit Rotbox?', quitText: 'Going back once more quits as well.', saved: 'Your run is saved.',
+    last: 'Go back once more to quit.', lastText: 'Your phone or browser does not let the game close itself.',
+    leave: 'Leave the online game?', leaveText: 'The others stay in it.',
+    stay: 'Stay', yes: 'Quit', close: 'Close',
   },
 
   over: {
@@ -749,7 +763,7 @@ export const en = {
   hints: {
     join: 'Join', select: 'Select', change: 'Change', character: 'Character', name: 'Your name', back: 'Back', cancel: 'Cancel', erase: 'Delete', info: 'Info', close: 'Close', look: 'Look around', type: 'Type',
     scroll: 'Scroll', section: 'Section', page: 'Page', start: 'Start', resume: 'Resume', menu: 'Menu', ready: 'To the ready button', panels: 'Use the panels', toGame: 'Back to the game',
-    bots: 'Bots', skill: 'Skill', remove: 'Remove bot', self: 'Back to you',
+    details: 'Details', overview: 'Overview', bots: 'Bots', skill: 'Skill', remove: 'Remove bot', self: 'Back to you',
   },
 
   fail: {

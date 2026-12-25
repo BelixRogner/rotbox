@@ -104,6 +104,7 @@ test('online: both see the wall, the hop and the trap, and the prediction agrees
   expect(most).toBeLessThan(12);
   await a.keyboard.press('AltLeft', { delay: 80 });
   await expect.poll(async () => (await field(b)).traps).toBe(1);
-  const own = (await state(a)).own[0]!, [here, there] = [(await state(a)).players[own], (await state(b)).players[own]];
-  expect(Math.hypot(here.x - there.x, here.y - there.y)).toBeLessThan(8);
+  const own = (await state(a)).own[0]!;
+  // Nobody moves any more, the other window may only be a moment late
+  await expect.poll(async () => { const [here, there] = [(await state(a)).players[own], (await state(b)).players[own]]; return Math.hypot(here.x - there.x, here.y - there.y); }).toBeLessThan(8);
 });

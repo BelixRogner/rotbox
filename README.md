@@ -65,7 +65,7 @@ Join with `A` on a controller or `Space` on the keyboard. Keyboard and mouse bel
 
 On phones and tablets the thumbs play, best with the phone held sideways. The walking stick appears where the left thumb lands. Every button on the right is a stick as well: pressing it fires or uses the ability, dragging aims at the same time, and grenades and bows fly when the finger is lifted. Whoever holds fire without dragging is slowly turned towards the nearest zombie in sight, never towards other players. The buttons show ammunition and cooldowns. Settings → Touch controls has the aiming help, size and visibility of the buttons, a second fire button for the other hand, a left-handed layout, and "Arrange buttons" to drag and resize each of them. In the lab a button at the top opens the panels. One person per touch screen, others can join with a controller.
 
-Mouse and arrow keys both aim all the time, whatever was used last counts. Letting go of the arrow keys gives the aim back to the walking direction, the mouse keeps it. Every run starts with the keys until the mouse is moved or clicked, and a small bump does not count. The labels at the bottom show the mouse buttons while the mouse aims.
+Mouse and arrow keys both aim all the time, whatever was used last counts. Letting go of the arrow keys gives the aim back to the walking direction, the mouse keeps it. Every run starts with the keys until the mouse is moved or clicked, and a small bump does not count. The labels at the bottom show the mouse buttons while the mouse aims. On a controller they name the shoulder buttons, A, X, B and Y do the same.
 
 The keyboard can also use J, K, L and I. These are the defaults: every key and button except the one for the menu can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. A new key leaves the mouse button of the same action alone and the other way round. In menus the mouse clicks and the default keys always work. In the online lobby everybody sees what the others play with.
 
@@ -124,7 +124,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/focus.ts`, `src/osk.ts`, `src/padmenu.ts` | Menus with a controller: moving the selection, typing, explanations, the panels of the lab |
 | `src/audio.ts`, `src/mixer.ts` | What is heard when, and the volumes |
 | `src/sounds.ts`, `src/synth.ts`, `src/voices.ts` | The effects, all synthesized: what everything sounds like, the building blocks, and the playback with the level plan. Sounds of characters are in `src/render/looks/`. |
-| `src/music.ts`, `src/music/` | The music: which track plays when, loops and crossfades. `tools/music/build.sh` exchanges tracks, authors are in [docs/credits.md](docs/credits.md) |
+| `src/music.ts`, `src/music/` | The music: which track plays when, loops and crossfades, and the pieces that take turns in the menu. `tools/music/build.sh` exchanges tracks, authors are in [docs/credits.md](docs/credits.md) |
 | `src/ui.ts`, `src/shop.ts` | Lobby, HUD, menus, and the shop |
 | `src/statinfo.ts` | Explains stats, weapons and abilities in concrete numbers, with the formulas of the game |
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |

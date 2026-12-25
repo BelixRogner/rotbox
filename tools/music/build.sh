@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Turns loops (WAV) into the music of the game: src/music/<slot>.ogg and src/music/tracks.json, and writes docs/credits.md.
+# Builds the music of the game: src/music/<track>.ogg and src/music/tracks.json, and writes docs/credits.md.
 #
-#   tools/music/build.sh <folder> [slot=number ...]
+#   tools/music/build.sh <folder> [menu] [wave[=number]] [boss[=number]]
 #
-# <folder> holds tracks.json, a list of { slot, n, loop, title, author, licence, licence_url, page_url, favourite },
-# and the WAV files that "loop" names. Slots are menu, wave and boss.
-# Without slot=number the favourites are taken. "wave=2" exchanges only that track, the others stay as they are.
+# <folder> holds the sources. Only what is named is built, the rest stays as it is. Without a name everything is.
+#
+# menu: the pieces that take turns in the menus, listed in tools/music/menu.json in their order. Each plays through
+#   once, without a loop. "file" is the original inside of <folder>, "to" the second where it is cut off (none: whole),
+#   "fade" the seconds of its fade-out. Silence at both ends is removed. Author and licence may be given as well, see
+#   COMMON in build.mjs. A piece that is taken off the list leaves its .ogg behind: delete it.
+# wave, boss: loops (WAV). <folder>/tracks.json is a list of { slot, n, loop, title, author, licence, licence_url,
+#   page_url, favourite }, "loop" names the WAV file. The favourite is taken, "wave=2" takes number 2.
 set -euo pipefail
 folder=$(realpath "$1"); shift
 root=$(cd "$(dirname "$0")/../.." && pwd)

@@ -68,8 +68,10 @@ function complete(t: Tour, screen: string, least: number, shortcuts: string[] = 
   expect.soft(t.seen, `${screen}: elements reached`).toBeGreaterThanOrEqual(least);
   expect.soft(t.shortcuts, `${screen}: these have a button of their own, a test in this file has to press it`).toEqual(shortcuts);
 }
+/** In the corner of every menu, tests go back with the button for it all the time */
+const CLOSE = ['#close: back'];
 /** The first button for a bot is part of the menu, those after it do the same */
-const CARD = ['.add: confirm', '.name: alt', '.slot: confirm', 'button: left', 'button: right'];
+const CARD = ['.add: confirm', '.name: alt', '.slot: confirm', '.turn: next', 'button: left', 'button: right'];
 
 test('title, bots, settings, graphics, sound, keys and code: every element can be reached', async ({ page }) => {
   test.setTimeout(120_000);
@@ -87,17 +89,17 @@ test('title, bots, settings, graphics, sound, keys and code: every element can b
   await quick(page, 0, B);
   await pick(page, 'titleList', 'Settings');
   await mode(page).toBe('settings');
-  complete(await tour(page, list), 'settings', 6);
+  complete(await tour(page, list), 'settings', 6, CLOSE);
   for (const [i, name, least] of [['Graphics', 'graphics', 7], ['Sound', 'sound', 4], ['Change keys', 'controls', 8]] as const) {
     await pick(page, 'settingsList', i);
     await mode(page).toBe(name);
-    complete(await tour(page, list), name, least);
+    complete(await tour(page, list), name, least, CLOSE);
     await quick(page, 0, B); await mode(page).toBe('settings');
   }
   await quick(page, 0, B); await mode(page).toBe('title');
   await pick(page, 'titleList', 2);
   await mode(page).toBe('code');
-  complete(await tour(page), 'code', 25, ['#codeInput: confirm']);
+  complete(await tour(page), 'code', 25, [...CLOSE, '#codeInput: confirm']);
   await quick(page, 0, B); await mode(page).toBe('title');
   await pick(page, 'titleList', 1);
   await mode(page).toBe('connecting');
@@ -135,7 +137,7 @@ test('game over, pause and shop: every element can be reached', async ({ page })
   await play(page);
   await quick(page, 0, START);
   await mode(page).toBe('pause');
-  complete(await tour(page, [DOWN]), 'pause', 4);
+  complete(await tour(page, [DOWN]), 'pause', 4, CLOSE);
   await quick(page, 0, B); await mode(page).toBe('game');
   await openShop(page);
   // Three offers, a slot choice, three pages with their lines, the switch of the statistics, reroll and ready
@@ -159,11 +161,11 @@ test('touch controls: every setting and every button that can be arranged is rea
   await pick(page, 'titleList', 'Settings');
   await pick(page, 'settingsList', 'Touch controls');
   await mode(page).toBe('touch');
-  complete(await tour(page, [DOWN]), 'touch', 7);
+  complete(await tour(page, [DOWN]), 'touch', 7, CLOSE);
   await pick(page, 'touchList', 'Second fire button');
   await pick(page, 'touchList', 'Arrange buttons');
   await mode(page).toBe('arrange');
-  complete(await tour(page), 'arrange', 11);
+  complete(await tour(page), 'arrange', 11, CLOSE);
   await quick(page, 0, B);
   await pick(page, 'touchList', 'Arrange buttons');
   const chosen = page.locator('#arrange .bar b');
@@ -193,7 +195,7 @@ test('sound lab: every button and slider can be reached, values change, a note i
   for (const [i, n] of least.entries()) {
     // Everything on the right side is there only once something has been picked
     if (i === 0) await choose(page, 0, '#soundlab .entries [data-a=track]');
-    complete(await tour(page, [DOWN, RIGHT, UP, LEFT], 0, 2500), `sound lab ${await tab.textContent()}`, n, ['.back: back']);
+    complete(await tour(page, [DOWN, RIGHT, UP, LEFT], 0, 2500), `sound lab ${await tab.textContent()}`, n, ['#close: back']);
     await quick(page, 0, RB);
   }
   await expect(tab).toHaveText('Music');
@@ -228,7 +230,7 @@ test('catalogue: sections, scrolling with the right stick, explanations and back
   await join(page);
   await pick(page, 'titleList', 'Catalog');
   await mode(page).toBe('catalogue');
-  complete(await tour(page, [RB]), 'catalogue', 5, ['.back: back']);
+  complete(await tour(page, [RB]), 'catalogue', 5, ['#close: back']);
   const cur = page.locator('#catalogue nav .cur');
   await expect(cur).toHaveText('Enemies');
   await quick(page, 0, LB); await expect(cur).toHaveText('Items');

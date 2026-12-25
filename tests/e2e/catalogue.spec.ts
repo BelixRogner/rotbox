@@ -75,7 +75,7 @@ test('mouse: open the catalogue without joining, jump, turn the wheel to the las
   await expect(tab(page)).toHaveText('Enemies');
   await expect(current(page)).toHaveCount(0); // the selection is for the keys
 
-  await page.locator('#catalogue').getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
   await mode(page).toBe('title');
   await expect(page.locator('#slots .slot.on')).toHaveCount(0);
 });
