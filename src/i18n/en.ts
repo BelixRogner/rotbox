@@ -315,6 +315,7 @@ export const en = {
     language: 'Language',
   },
   setup: {
+    different: 'Different from normal',
     title: 'Who is playing?',
     go: 'Go',
     free: 'Free',

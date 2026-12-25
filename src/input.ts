@@ -1,4 +1,4 @@
-import { ARROWS, DEFAULTS, PAD_KEYS, PAGE_KEYS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
+import { ARROWS, DEFAULTS, PAD_KEYS, PAGE_KEYS, SCROLL_KEYS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
 import type { SignId } from './icons';
 import type { DeviceKind } from './net/protocol';
@@ -20,7 +20,7 @@ export interface MenuInput {
   prev: boolean; next: boolean;
   /** Explains what is selected, controllers only: the mouse simply rests on it */
   info: boolean;
-  /** Right stick, -1 to 1: moves long contents */
+  /** Right stick or its keys, -1 to 1: moves long contents */
   scroll: number;
   /** Asks for a seat at the cards of the players, before a game and in the lobby */
   join: boolean;
@@ -45,6 +45,8 @@ const ENTER = 64, PAGE = 256, PREV = 512, NEXT = 1024, INFO = 2048;
 
 /** Pixels per frame that the right stick moves long contents when pushed all the way */
 export const SCROLL_SPEED = 22;
+/** A key is always pushed all the way: this share of the speed, so that a tap is a few lines */
+const KEY_SCROLL = 0.6;
 /** Held directions repeat in menus: milliseconds until the second time and between the further ones, and how much of a frame counts at most */
 const REPEAT = { first: 380, next: 130, frame: 50 };
 
@@ -220,6 +222,8 @@ export class Keyboard extends Device {
   get name(): string { return t.devices.keyboard; }
   protected override get menuMove(): readonly [number, number] { return this.move; }
   protected override get menuButtons(): number { return this.menuBits; }
+  private roll = 0;
+  protected override get menuScroll(): number { return this.roll; }
 
   private inMenu(a: Action): string[] {
     if (this.menuMap?.of !== this.layout) this.menuMap = { of: this.layout, keys: new Map(actionsOf(this.layout).map((x) => [x, menuKeys('keyboard', this.layout, x)])) };
@@ -254,6 +258,7 @@ export class Keyboard extends Device {
 
     const goes = (a: keyof typeof ARROWS) => (this.inMenu(a).some(on) || on(ARROWS[a]) ? 1 : 0);
     this.move = [goes('right') - goes('left'), goes('down') - goes('up')];
+    this.roll = KEY_SCROLL * (Number(on(SCROLL_KEYS.down)) - Number(on(SCROLL_KEYS.up)));
     this.buttons = this.menuBits = (on('Escape') ? START : 0) | (on('Enter') ? START | ENTER : 0) | (on(PAGE_KEYS.keyboard) ? PAGE : 0);
     for (const [a, bit] of BUTTONS) {
       if (l[a]!.some(on)) this.buttons |= bit;
@@ -464,7 +469,7 @@ export class Inputs {
 
   /** The browser must not react to these keys, e.g. by scrolling */
   private inUse(code: string): boolean {
-    return ['Escape', 'Enter', 'F3', PAGE_KEYS.keyboard, ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
+    return ['Escape', 'Enter', 'F3', PAGE_KEYS.keyboard, ...Object.values<string>(SCROLL_KEYS), ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
   }
 
   // ── Changing keys ────────────────────────────────────────────────

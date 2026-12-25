@@ -37,7 +37,7 @@ export function starter(char: CharacterId): Gear {
 }
 
 /** All of it is HTML */
-interface Parts { picture?: string; name?: string; tags?: string[]; key?: string; desc?: string; news?: string; more?: string; rows?: [string, string][] }
+export interface Parts { picture?: string; name?: string; tags?: string[]; key?: string; desc?: string; news?: string; more?: string; rows?: [string, string][] }
 type Describe = (id: string, owner: Owner | null, tier: number | undefined) => Parts;
 
 const MOST_VALUES = 6;
@@ -67,15 +67,20 @@ const abilityInfo: Describe = (at, owner, wanted) => {
   };
 };
 
-const characterInfo: Describe = (at, owner) => {
-  const id = at as CharacterId, c = CHARACTERS[id], text = say(owner).characters[id], passive = say(owner).passives[c.passive];
-  const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
+/** What they may carry: a line for each place, or one without a name if both are the same */
+export function carries(id: CharacterId): [place: string, what: string][] {
+  const c = CHARACTERS[id];
   const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all, n) =>
     // A tool is the only thing that ever is in its place
     all.map((k) => (k === 'tool' ? named(icon('weapon', c.weapons[n]!), t.weapons[c.weapons[n]!].name) : named(categoryIcon(k), t.categories[k]))).join(', ')) as [string, string];
-  const carries: [string, string][] = first === second ? [[t.catalogue.carries, first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
+  return first === second ? [['', first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
+}
+
+const characterInfo: Describe = (at, owner) => {
+  const id = at as CharacterId, c = CHARACTERS[id], text = say(owner).characters[id], passive = say(owner).passives[c.passive];
+  const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
   return {
-    picture: icon('character', id), name: text.name, desc: text.desc, rows: carries,
+    picture: icon('character', id), name: text.name, desc: text.desc, rows: carries(id).map(([place, what]) => [place || t.catalogue.carries, what]),
     more: `<ul>${points.join('')}</ul>${mods(c.stats, owner)}<p><b>${named(icon('passive', c.passive), passive.name)}</b> ${passive.desc}</p>`,
   };
 };
@@ -127,6 +132,9 @@ const DESCRIBE: Record<InfoKind, Describe> = {
   note: (id) => ({ desc: t.info.notes[id as NoteId] }),
   scene: (id) => sceneInfo(id as SceneId),
 };
+
+/** What the box would say about a thing, for menus that put it together in their own way */
+export const partsOf = (kind: InfoKind, id: string, owner: Owner | null): Parts => DESCRIBE[kind](id, owner, undefined);
 
 /** The content of the box as HTML. ref: what about() has written. Names of players never appear in it. */
 export function describe(ref: string, ownerOf: (pid: number) => Owner | null): string {

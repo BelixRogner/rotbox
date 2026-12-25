@@ -52,6 +52,29 @@ const SHOPPERS = [
   { name: 'Xbox controller', kind: { id: XBOX }, confirm: 0, back: 1, start: 9, trigger: 7, top: 3, label: 'Y', leave: 'B', panel: ['RT', 'LT', 'LB', 'RB'] },
   { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, back: 1, start: 9, trigger: 7, top: 3, label: 'Triangle', leave: 'Circle', panel: ['R2', 'L2', 'L1', 'R1'] },
 ] as const;
+/** press: the numbers of the shoulder buttons and of the page button */
+const TURNERS = [
+  { name: 'Switch Pro Controller', kind: { id: PRO }, confirm: 1, label: 'R', press: [5, 4, 8] },
+  { name: 'Switch Pro Controller in Firefox on Linux without mapping', kind: { id: PRO_LINUX, raw: { buttons: 14, axes: 6 } }, confirm: 1, label: 'R', press: [6, 5, 9] },
+  { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, label: 'R1', press: [5, 4, 8] },
+] as const;
+for (const s of TURNERS)
+  test(`the button that turns the page of a card is on it from the start and works: ${s.name}`, async ({ page }) => {
+    await open(page, [s.kind]);
+    await press(page, 0, s.confirm);
+    const turn = page.locator('#slots .slot.on .turn'), exact = page.locator('#slots .slot.on .exact');
+    await expect(turn.locator('kbd')).toHaveText(s.label);
+    // In front of the word, larger than any other key of the card, and all of it inside of the button
+    await expect(turn).toHaveText(`${s.label}Details`);
+    const [cap, button, other] = await Promise.all([turn.locator('kbd').boundingBox(), turn.boundingBox(), page.locator('#slots .slot.on .naming kbd').boundingBox()]);
+    expect(cap!.height).toBeGreaterThan(other!.height);
+    expect(cap!.y >= button!.y && cap!.x >= button!.x && cap!.y + cap!.height <= button!.y + button!.height).toBe(true);
+    for (const [i, b] of s.press.entries()) {
+      await press(page, 0, b);
+      await expect(exact).toHaveCount(i % 2 ? 0 : 1);
+    }
+  });
+
 for (const s of SHOPPERS)
   test(`the hints fit the buttons: ${s.name}`, async ({ page }) => {
     await open(page, [s.kind]);

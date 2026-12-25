@@ -15,6 +15,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Pick a character under Play or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Free seats can go to bots, right where people join: click "Add a bot", or press up until the cursor is on the button and confirm. On the card of a bot, left and right change its character, confirm its skill, the button for the special removes it, and back returns to your own card. The keys are on the card. People come first: whoever joins when every seat is taken gets that of the last bot. Online, whoever created the game decides about the bots.
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- The card of a player shows what one needs to choose a character: strengths and weaknesses, the weapons, abilities and passive by name, and three values to compare. Its button (Tab, or a shoulder button) turns to the details, which scroll: how everything works, its values and keys, and what the character may carry.
 - The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on a controller the shoulder buttons. Enter buys whatever is selected, left and right choose the slot of a new weapon.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. Throwing weapons and magic staffs work the same way, with blades, bottles and mana; bows take their time with every arrow, and the giant shuriken has to come back first. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon you already own upgrades it.
@@ -73,7 +74,7 @@ The pause menu and the settings below it belong to the player who opened it, nob
 
 Everyone can enter a name in their player slot, before a game or in the online lobby. It is remembered in the browser and online everybody sees it. On a controller X opens a small keyboard in the own card, so several can type at once.
 
-All menus work with a controller alone: stick or d-pad select, A confirms, B goes back, the shoulder buttons turn tabs and pages, the right stick scrolls, a click on it explains what is selected. In the lab Back hands over the panels at the sides. Every screen shows what works at the moment, with the letters of the controller in use.
+All menus work with a controller alone: stick or d-pad select, A confirms, B goes back, the shoulder buttons turn tabs and pages, the right stick scrolls (Page up and Page down on the keyboard), a click on it explains what is selected. In the lab Back hands over the panels at the sides. Every screen shows what works at the moment, with the letters of the controller in use.
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. In Chrome and Edge `Escape` opens the menu in fullscreen as well, holding it leaves fullscreen. After `F11` and in other browsers it leaves right away. Under Settings → Graphics there are an FPS limit, the resolution and fewer effects, under Settings → Sound the volumes of music and effects. The interface is available in English and German, the flag in the corner of the title screen switches. Dev in the other corner has what helps with building the game: the lab, the sound lab, the catalog and an FPS counter.
 
@@ -130,6 +131,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |
 | `src/values.ts`, `src/measure.ts` | The values of weapons and abilities for shop, showcase and catalog. What is not written down in `content.ts` is tried out in a small simulation. |
 | `src/showcase/` | The showcase of the lab |
+| `src/card.ts` | The two pages of the card of a character |
 | `src/soundlab.ts`, `src/soundlablist.ts`, `src/soundlabfight.ts` | The sound lab: the screen, the list of all effects from the tables of `src/sounds.ts`, and the fight it plays |
 | `src/info.ts`, `src/infobox.ts` | The info box at the mouse: elements are marked with `about(kind, id)`, everything else happens in one place |
 | `src/icons.ts`, `src/icons/` | What every thing looks like in the interface: one SVG each, called `<kind>-<id>.svg`. Something new in `content.ts` needs one, the tests say which is missing. |

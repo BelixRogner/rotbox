@@ -201,6 +201,7 @@ export const de: Messages = {
     language: 'Sprache',
   },
   setup: {
+    different: 'Anders als normal',
     title: 'Wer spielt mit?',
     go: 'Los geht’s',
     free: 'Frei',

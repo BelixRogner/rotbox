@@ -11,7 +11,7 @@ import { keepEscape } from './fullscreen';
 import { describe, starter, type Owner } from './info';
 import { Focus, canScroll, direction, isShown } from './focus';
 import { InfoBox } from './infobox';
-import { Inputs, Pad, type Device, type MenuButton, type MenuInput } from './input';
+import { Inputs, Pad, SCROLL_SPEED, type Device, type MenuButton, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { icon, loadIcons } from './icons';
 import { choice as chooser, either, glass, named, names, roundName, roundWinner, spoken } from './markup';
@@ -225,6 +225,12 @@ async function boot(): Promise<void> {
     turnPage(bot < 0 ? d : bot);
     sound.ui('move');
   }
+  /** The card a player is at: their own, or that of the bot the cursor is on */
+  const cardOf = (d: Device) => (busyWithBot(d) && cursorAtBot() < team().length ? '.slot.bot.cur' : `.slot:has([data-device="${d.id}"])`);
+  /** The right stick or its keys move the details of that card */
+  function scrollCard(d: Device, m: MenuInput): void {
+    if (m.scroll) document.querySelector(`#${mode === 'lobby' ? 'lobbySeats' : 'slots'} ${cardOf(d)} .exact`)?.scrollBy(0, m.scroll * SCROLL_SPEED);
+  }
   /** Whoever comes next to a seat starts with the overview */
   function forgetPages(): void {
     for (const d of detailed) if (!joined.includes(d)) detailed.delete(d);
@@ -256,7 +262,7 @@ async function boot(): Promise<void> {
     scope: (d) => {
       switch (mode) {
         // On the card of a bot it is about that one
-        case 'setup': case 'lobby': return !joined.includes(d) ? '' : busyWithBot(d) && cursorAtBot() < team().length ? '.slot.bot.cur' : `.slot:has([data-device="${d.id}"])`;
+        case 'setup': case 'lobby': return joined.includes(d) ? cardOf(d) : '';
         case 'shop': return joined.includes(d) ? `.col[data-p="${pidOf(d)}"]` : '';
         case 'pause': case 'over': return '#players';
         case 'catalogue': return '#catalogue .entries';
@@ -265,6 +271,7 @@ async function boot(): Promise<void> {
       }
     },
   });
+  ui.ownerOf = owner;
   ui.typing = (d) => padMenu.keyboardOf(d);
   /** Nobody plays with the real keyboard, so it may help with typing */
   const keysFree = () => !joined.includes(inputs.keyboard);
@@ -306,19 +313,20 @@ async function boot(): Promise<void> {
   }
 
   type Hint = readonly [readonly string[], string];
+  /** The right stick, as long as one of these is longer than its room */
+  const scrolls = (what: string): Hint[] => ([...document.querySelectorAll(what)].some(canScroll) ? [[[t.keys.rightStick], t.hints.scroll]] : []);
   /** Where the cursor of a player is on the overview decides what the buttons do: in the menu, at a bot, at the button for another one */
   function atOverview(d: Pad): Hint[] {
-    const h = t.hints, name: Hint = [[d.sign('alt')], h.name], page = (who: Device | number): Hint => [[d.sign('prev'), d.sign('next')], ui.detailed(who) ? h.overview : h.details], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what], confirm = (what: string): Hint => [[d.sign('confirm')], what];
-    if (busyWithBot(d)) return cursorAtBot() < team().length ? [sides(h.character), page(cursorAtBot()), confirm(h.skill), [[d.sign('extra')], h.remove], name] : [confirm(t.setup.addBot), name];
+    const h = t.hints, name: Hint = [[d.sign('alt')], h.name], page = (who: Device | number): Hint => [[d.sign('prev'), d.sign('next')], ui.detailed(who) ? h.overview : h.details], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what], confirm = (what: string): Hint => [[d.sign('confirm')], what], text = scrolls(`.screen ${cardOf(d)} .exact`);
+    if (busyWithBot(d)) return cursorAtBot() < team().length ? [sides(h.character), page(cursorAtBot()), ...text, confirm(h.skill), [[d.sign('extra')], h.remove], name] : [confirm(t.setup.addBot), name];
     // Somebody else is at the bots: up and down take the cursor from there
-    if (onCard()) return [[['ArrowUp', 'ArrowDown'], h.menu], sides(h.character), page(d), name];
+    if (onCard()) return [[['ArrowUp', 'ArrowDown'], h.menu], sides(h.character), page(d), ...text, name];
     const at = entries()[ui.menuIndex];
-    return [confirm(at && changing.has(at) ? h.change : h.select), sides(h.character), page(d), name, ...(botEntries().length ? [[['ArrowUp'], h.bots] as const] : [])];
+    return [confirm(at && changing.has(at) ? h.change : h.select), sides(h.character), page(d), ...text, name, ...(botEntries().length ? [[['ArrowUp'], h.bots] as const] : [])];
   }
   /** What the buttons of this controller do right now. Only what works at the moment. */
   function hints(d: Pad): Hint[] {
     const h = t.hints, on = (b: MenuButton, what: string): Hint => [[d.sign(b)], what], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what];
-    const scrolls = (what: string): Hint[] => ([...document.querySelectorAll(what)].some(canScroll) ? [[[t.keys.rightStick], h.scroll]] : []);
     const info = padMenu.canLook(d) ? [on('info', h.info)] : [];
     if (padMenu.keyboardOf(d)) return [on('confirm', h.type)];
     if (padMenu.isLooking(d)) return [[['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'], h.look], on('back', h.close)];
@@ -1075,6 +1083,7 @@ async function boot(): Promise<void> {
       if (!d.connected || (back && mayLeave(d))) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); continue; }
       if (m.alt) typeName(d);
       pageButton(d, m);
+      scrollCard(d, m);
       if ((m.left || m.right) && !busyWithBot(d)) changeCharacter(i, m.right ? 1 : -1);
     }
     keepCursor();
@@ -1093,6 +1102,7 @@ async function boot(): Promise<void> {
       if (joined.length === 1 && m.back && !busyWithBot(d)) ui.menuIndex = menuLength() - 1; // alone it would end the game, so it only points there
       if (m.alt) typeName(d);
       pageButton(d, m);
+      scrollCard(d, m);
       if (busyWithBot(d)) continue;
       if (i < game.own.length && !game.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
     }

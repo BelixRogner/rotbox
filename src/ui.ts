@@ -1,23 +1,23 @@
-import { DEFAULTS, LAYOUT_IDS, PAD_KEYS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
+import { DEFAULTS, LAYOUT_IDS, PAD_KEYS, SCROLL_KEYS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
 import { leaders, ringCloses, standing } from './sim/arena';
 import { t } from './i18n';
-import type { Messages } from './i18n/en';
 import { keyLabel, type Device, type Labels, type MenuButton, type Pad } from './input';
 import { icon } from './icons';
 import { formIcon, nameOf } from './levelwords';
-import { about } from './info';
+import { detailPage, overviewPage } from './card';
+import { canScroll } from './focus';
+import { about, type Owner } from './info';
 import { byId, clock, either, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
 import { creditLines } from './music';
 import type { Osk } from './osk';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, rescuer, reviveSeconds, stockOf, weapon, weaponOf, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { ARENA, BOT_SKILLS, FEEDS, LOW_AMMO, abilityCooldown, rescuer, reviveSeconds, stockOf, weapon, weaponOf, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
 import { opposes } from './sim/lab';
 import { toolWait } from './sim/tools';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
-import { words } from './words';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
@@ -67,34 +67,17 @@ function roundState(sim: Sim): string {
 const colored = (pid: number) => `<b style="--c:${PLAYER_CSS[pid]}">${playerName(pid)}</b>`;
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
-/** What the card of a character shows besides its name. arrows: what a click on them changes, null: nothing to change here. turn: the button for the other page, empty if there is none. arena: whether that is what comes next */
-interface Look { arrows: string | null; details: boolean; turn: string; arena: boolean }
+/** What the card of a character shows besides its name. arrows: what a click on them changes, null: nothing to change here. page: what is below the name. turn: the button for the other page, empty if there is none */
+interface Look { arrows: string | null; page: string; turn: string }
 /**
  * The rows of a card from the name down to the button. Each has the same height for every character and both pages, see
  * .slot in style.css. On a phone lying on its side the portrait (.face) stands next to both pages.
  */
-function character(id: CharacterId, seat: number, { arrows, details, turn, arena }: Look): string {
+function character(id: CharacterId, seat: number, { arrows, page, turn }: Look): string {
   const self = about('character', id, seat);
   const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
   return `<div class="who">${arrow(-1, icon('ui', 'left'))}<strong${self}>${t.characters[id].name}</strong><em class="face"${self}>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div>
-    <div class="body">${(details ? detailPage : overviewPage)(id, seat, self, words(arena))}</div>${turn}`;
-}
-/** Who that is at a glance. The tiles have no words, the info box explains them. */
-function overviewPage(id: CharacterId, seat: number, self: string, said: Messages): string {
-  const c = CHARACTERS[id], tile = (info: string, picture: string, name: string) => `<em role="img" aria-label="${name}"${info}>${picture}</em>`;
-  return `<em class="portrait"${self}>${icon('character', id)}</em><p>${said.characters[id].desc}</p>
-    <div class="tiles"><div class="gear">${c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name)).join('')}</div>
-    <div class="kit">${c.abilities.map((a) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name)).join('')}</div>
-    <div>${tile(about('passive', c.passive, seat), icon('passive', c.passive), t.passives[c.passive].name)}</div></div>`;
-}
-/** What they are good and bad at, and what everything they start with is called */
-function detailPage(id: CharacterId, seat: number, self: string, said: Messages): string {
-  const c = CHARACTERS[id], { plus, minus } = said.characters[id], passive = said.passives[c.passive];
-  const thing = (info: string, picture: string, name: string) => `<span${info}>${picture}<span>${name}</span></span>`;
-  return `<ul${self}>${plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>
-    <div class="things"><div class="gear">${c.weapons.map((w) => thing(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name)).join('')}</div>
-    <div class="kit">${c.abilities.map((a) => thing(about('ability', a, seat), icon('ability', a), t.abilities[a].name)).join('')}</div></div>
-    <div class="passive"${about('passive', c.passive, seat)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.short}</p></div>`;
+    <div class="body">${page}</div>${turn}`;
 }
 
 /** What stays the same about the ammunition of a weapon in the HUD. The number goes into the empty element. */
@@ -144,6 +127,8 @@ export class Ui {
   typing: (d: Device) => Osk | null = () => null;
   /** Whose card shows the details instead of the overview: a device at this screen, or the nth bot */
   detailed: (who: Device | number) => boolean = () => false;
+  /** Whose values and keys the details show. Set by main.ts. */
+  ownerOf: (seat: number) => Owner | null = () => null;
   /** The controller used last: hints for everybody show its letters. null: there is none */
   pad: Pad | null = null;
   private readonly hints = document.createElement('p');
@@ -161,6 +146,7 @@ export class Ui {
   /** Forget cached HTML after a change of language */
   refresh(): void {
     this.hudKey = '';
+    this.pages.clear();
     this.shop.refresh();
   }
 
@@ -176,13 +162,31 @@ export class Ui {
       const fresh = !old?.classList.contains('on');
       // Changing the own character while typing: the name so far is kept
       if (old?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      const read = old?.querySelector<HTMLElement>('.exact'), at = read?.scrollTop ?? 0;
       if (old) old.outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+      // Whoever reads goes on reading when something else on the card has changed. Another character starts at the top.
+      const now = box.children[i]!.querySelector<HTMLElement>('.exact');
+      if (now && at && now.dataset.of === read!.dataset.of) now.scrollTop = at;
       // Whoever joins or changes their character sees it, also in a small window
       if (html.includes('data-step')) reveal(box, box.children[i]!, fresh);
     });
     // The cursor is more important than whatever else has changed
     const cursor = box.querySelector('.cur');
     if (cursor !== before) cursor?.scrollIntoView({ block: 'nearest' });
+    // Only what is longer than its room has a key for it, and a soft edge until the end is reached
+    for (const e of box.querySelectorAll('.exact')) {
+      e.classList.toggle('long', canScroll(e));
+      e.classList.toggle('more', e.scrollTop + e.clientHeight < e.scrollHeight - 1);
+    }
+  }
+  /** The last page of every seat, putting one together takes a while and nearly every frame needs the same */
+  private readonly pages = new Map<number, { of: string; html: string }>();
+  private page(id: CharacterId, seat: number, details: boolean): string {
+    const arena = this.forArena(), owner = details ? this.ownerOf(seat) : null, of = [id, details, arena, owner?.through, ...(owner?.labels ?? [])].join(), last = this.pages.get(seat);
+    if (last?.of === of) return last.html;
+    const html = details ? `<div class="exact" data-of="${id}">${detailPage(id, seat, arena, owner)}</div>` : overviewPage(id, seat, arena);
+    this.pages.set(seat, { of, html });
+    return html;
   }
   /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
   private fillNames(id: string, devices: readonly Device[]): void {
@@ -200,9 +204,14 @@ export class Ui {
     return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.setup.name}" aria-label="${t.setup.name}" autocomplete="off" autocapitalize="words" enterkeyhint="done" spellcheck="false">${key(d.sign('alt'))}</div>`;
   }
 
-  /** Turns the page of a card. whose: what the button says about its seat, by: who can do so with a button right now */
+  /** Turns the page of a card, with a large key in front. whose: what the button says about its seat, by: who can do so with a button right now */
   private turn(details: boolean, whose: string, by: Device | null): string {
-    return `<button tabindex="-1" class="turn" data-pad="next" data-do="turn" ${whose}>${details ? t.hints.overview : t.hints.details}${by ? ` ${key(by.sign('next') || by.sign('page'))}` : ''}</button>`;
+    return `<button tabindex="-1" class="turn" data-pad="next" data-do="turn" ${whose}>${by ? key(by.sign('next') || by.sign('page')) : ''}<span>${details ? t.hints.overview : t.hints.details}</span></button>`;
+  }
+  /** What moves the text of the details. Only seen while it is longer than its room, see .long in style.css */
+  private scrolling(d: Device): string {
+    const all = d.kind === 'keyboard' ? Object.values(SCROLL_KEYS).map(keyLabel) : [t.keys.rightStick];
+    return `<i class="scrolls">${all.map(key).join(' ')} ${t.hints.scroll}</i>`;
   }
 
   /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
@@ -296,9 +305,9 @@ export class Ui {
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
     const away = team.by === d && team.at >= 0, details = this.detailed(d);
-    const keys = away ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.setup.leave}`] : [])];
+    const keys = away ? [`${key(d.sign('back'))} ${t.setup.back}`] : [...(details ? [this.scrolling(d)] : []), `${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.setup.leave}`] : [])];
     const leave = leaves ? `<button tabindex="-1" class="leave tap-only" data-pad="back" data-do="leave" data-seat="${seat}" aria-label="${t.setup.leave}">${icon('ui', 'cross')}</button>` : '';
-    const look = { arrows: `data-do="seat" data-seat="${seat}"`, details, turn: this.turn(details, `data-seat="${seat}"`, away ? null : d), arena: this.forArena() };
+    const look = { arrows: `data-do="seat" data-seat="${seat}"`, page: this.page(char, seat, details), turn: this.turn(details, `data-seat="${seat}"`, away ? null : d) };
     return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><header><b>${t.hud.player(seat + 1)}</b><span class="device">${deviceTag(d.kind, d.name)}</span>${leave}</header>${this.nameInput(d)}${character(char, seat, look)}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
   }
 
@@ -315,10 +324,10 @@ export class Ui {
   private bot(seat: number, n: number, { char, skill }: BotChoice, { change, at, by }: Team, join: string): string {
     const here = at === n && by, off = change ? '' : ' disabled';
     const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-pad="confirm" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
-    const keys = here
-      ? [`${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
+    const details = change && this.detailed(n), keys = here
+      ? [...(details ? [this.scrolling(by)] : []), `${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
       : [join || (change ? `${upDown()} ${t.setup.change}` : '')].filter(Boolean);
-    const details = change && this.detailed(n), look = { arrows: change ? `data-do="char" data-bot="${n}"` : null, details, turn: change ? this.turn(details, `data-bot="${n}"`, here || null) : '', arena: this.forArena() };
+    const look = { arrows: change ? `data-do="char" data-bot="${n}"` : null, page: this.page(char, seat, details), turn: change ? this.turn(details, `data-bot="${n}"`, here || null) : '' };
     const remove = change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : '';
     return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><header><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${remove}</header>
       <div class="skills">${skills.join('')}</div>${character(char, seat, look)}${hints(...keys)}</div>`;
@@ -350,7 +359,7 @@ export class Ui {
       const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
       if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
       const device = kind ? `<span class="device">${deviceTag(kind, t.devices[kind])}</span>` : '';
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><header><b>${this.name(i)}</b>${device}</header><div class="status">${s === 'away' ? t.online.away : t.online.remote}</div>${character(chars[i]!, i, { arrows: null, details: false, turn: '', arena: this.forArena() })}</div>`;
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><header><b>${this.name(i)}</b>${device}</header><div class="status">${s === 'away' ? t.online.away : t.online.remote}</div>${character(chars[i]!, i, { arrows: null, page: this.page(chars[i]!, i, false), turn: '' })}</div>`;
     }));
     this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);
