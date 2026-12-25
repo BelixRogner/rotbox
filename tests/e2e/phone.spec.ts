@@ -363,7 +363,8 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(title(0)).toContainText('Rocket Tower');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Rocket Tower');
-  expect(await problems(page)).toEqual([]);
+  // It lies over the column on purpose, but no finger may hit it
+  expect((await problems(page)).filter((p) => !/ and div\.levelup.* overlap$/.test(p))).toEqual([]);
   // The next one is bought at once, with two taps like always, and then it is out of the way
   await title(1).tap();
   await expect(page.locator('.page [data-row="1"]')).toHaveClass(/cur/);
