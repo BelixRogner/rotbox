@@ -64,7 +64,7 @@ describe('Controls and combat', () => {
     s.spawnZombie(Z_WALKER, p.x + 150, p.y, 0);
     for (let i = 0; i < 200; i++) s.step([{ mx: i < 60 ? 0.3 : 1, my: 0, buttons: BTN_PRIMARY }, idle]);
     expect(p.kills).toBe(1);
-    expect(s.players.map((q) => q.money)).toEqual([1.12 * coinShare(2), 1.12 * coinShare(2)]); // with the passive of the all-rounder
+    expect(s.players.map((q) => q.money)).toEqual([1.12 * coinShare(2, s.wave), 1.12 * coinShare(2, s.wave)]); // with the passive of the all-rounder
   });
 
   it('melee hits in front, not behind', () => {
