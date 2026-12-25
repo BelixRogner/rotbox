@@ -168,21 +168,21 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
   if (type < 0) return false;
   w.u8(type);
   switch (e.t) {
-    case 'shot': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.i8(e.player); break;
+    case 'shot': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.i8(e.player); w.u8(Math.round((e.draw ?? 1) * 255)); break;
     case 'swing': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.u8(Math.min(255, e.hits)); break;
     case 'kill': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(e.type); w.u16(Math.min(65535, e.force)); break;
     case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
     case 'spit': case 'splash': w.coord(e.x); w.coord(e.y); break;
     case 'leech': w.u8(e.player); w.coord(e.x); w.coord(e.y); break;
     case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
-    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': w.u8(e.player); break;
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': w.u8(e.player); break;
     case 'reload': case 'insert': case 'reloaded': case 'dry': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); break;
     case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
     case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
@@ -190,6 +190,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
     case 'ignite': w.coord(e.x); w.coord(e.y); w.u8(e.r); w.u8(e.big ? 1 : 0); break;
     case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
+    case 'block': w.u8(e.player); w.u8(e.how); break;
     case 'broken': w.u8(UNIT_KINDS.indexOf(e.kind)); w.coord(e.x); w.coord(e.y); break;
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
     case 'cleared': w.u16(e.n); break;
@@ -201,14 +202,17 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
 function readEvent(r: Reader): GameEvent {
   const t = EVENTS[r.u8()];
   switch (t) {
-    case 'shot': return { t, x: r.coord(), y: r.coord(), a: r.angle(), weapon: WEAPON_IDS[r.u8()]!, player: r.i8() };
+    case 'shot': {
+      const shot = { t, x: r.coord(), y: r.coord(), a: r.angle(), weapon: WEAPON_IDS[r.u8()]!, player: r.i8() }, draw = r.u8();
+      return draw < 255 ? { ...shot, draw: draw / 255 } : shot;
+    }
     case 'swing': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]!, hits: r.u8() };
     case 'kill': return { t, x: r.coord(), y: r.coord(), a: r.angle(), type: r.u8(), force: r.u16() };
     case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };
     case 'spit': case 'splash': return { t, x: r.coord(), y: r.coord() };
     case 'leech': return { t, player: r.u8(), x: r.coord(), y: r.coord() };
     case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
-    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': return { t, player: r.u8() };
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': return { t, player: r.u8() };
     case 'reload': case 'insert': case 'reloaded': case 'dry': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]! };
     case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
     case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
@@ -216,6 +220,7 @@ function readEvent(r: Reader): GameEvent {
     case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
     case 'ignite': return { t, x: r.coord(), y: r.coord(), r: r.u8(), big: r.u8() === 1 };
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
+    case 'block': return { t, player: r.u8(), how: r.u8() as 0 | 1 | 2 };
     case 'broken': return { t, kind: UNIT_KINDS[r.u8()]!, x: r.coord(), y: r.coord() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
     case 'cleared': return { t, n: r.u16() };
@@ -228,7 +233,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'raise', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;
@@ -283,7 +288,7 @@ export interface SnapshotInfo {
   own: ReadonlySet<number>;
 }
 
-const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry']);
+const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry', 'drawn']);
 
 export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
   const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;
@@ -323,7 +328,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   w.u8(Math.min(255, sim.barrels.length));
   for (const o of sim.barrels.slice(0, 255)) { w.coord(o.x); w.coord(o.y); }
   w.u8(Math.min(255, sim.units.length));
-  for (const o of sim.units.slice(0, 255)) { w.u8(UNIT_KINDS.indexOf(o.kind)); w.u16(o.id & 0xffff); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil((Math.max(0, o.hp) / o.max) * 255)); w.u8(Math.min(255, Math.ceil(Math.max(0, o.life) * 10))); }
+  for (const o of sim.units.slice(0, 255)) { w.u8(UNIT_KINDS.indexOf(o.kind)); w.u16(o.id & 0xffff); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil((Math.max(0, o.hp) / o.max) * 255)); w.u8(Math.min(255, Math.ceil(Math.max(0, o.life) * 10))); w.u8(o.state ?? 0); }
   w.u8(Math.min(255, sim.zones.length));
   for (const o of sim.zones.slice(0, 255)) { w.u8(ZONE_KINDS.indexOf(o.kind)); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.coord(o.r); w.u8(Math.min(255, Math.ceil(o.life * 10))); }
 
@@ -375,7 +380,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   // Health arrives as a share. Whatever only the server needs stays at a neutral value.
   for (let n = r.u8(); n > 0; n--) {
     const kind = UNIT_KINDS[r.u8()]!, id = r.u16(), owner = r.u8(), x = r.coord(), y = r.coord();
-    s.units.push({ kind, id, owner, x, y, px: x, py: y, face: r.angle(), hp: r.u8() / 255, max: 1, life: r.u8() / 10, cd: 0, power: 1 });
+    s.units.push({ kind, id, owner, x, y, px: x, py: y, face: r.angle(), hp: r.u8() / 255, max: 1, life: r.u8() / 10, cd: 0, power: 1, state: r.u8() });
   }
   for (let n = r.u8(); n > 0; n--) s.zones.push({ kind: ZONE_KINDS[r.u8()]!, owner: r.u8(), x: r.coord(), y: r.coord(), r: r.coord(), life: r.u8() / 10, power: 1 });
   for (let n = r.u16(); n > 0; n--) s.events.push(readEvent(r));

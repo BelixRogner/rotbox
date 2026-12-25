@@ -107,8 +107,8 @@ export const vampire: Kit = {
     heal(p, THIRST.killHeal);
     sim.events.push({ t: 'leech', player: p.id, x, y });
   },
-  vigor(p) {
-    const low = bloodlust(p);
-    return { speed: 1 + THIRST.speed * low, attack: 1 + THIRST.attack * low, damage: 1 + THIRST.damage * low };
-  },
+  // The less is left, the faster and stronger
+  speed: (_sim, p) => 1 + THIRST.speed * bloodlust(p),
+  haste: (p) => 1 + THIRST.attack * bloodlust(p),
+  deal: (_sim, p, _i, damage) => damage * (1 + THIRST.damage * bloodlust(p)),
 };

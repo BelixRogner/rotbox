@@ -28,8 +28,12 @@ export interface Kit {
    * itself and runs the timer down. Like abilities it belongs to whoever has bought the ability.
    */
   forms?: Partial<Record<AbilityId, (sim: Sim, p: Player, mx: number, my: number) => void>>;
-  /** Factors on walking speed, attack rate and damage of this character. Only from the player: also part of the prediction. */
-  vigor?: (p: Player) => { speed: number; attack: number; damage: number };
+  /** Factor on the attack rate. Only from the player: also part of the prediction. */
+  haste?: (p: Player) => number;
+  /** Factor on the walking speed. Part of the prediction. */
+  speed?: (sim: Sim, p: Player) => number;
+  /** Buttons a computer player holds besides the attack. face: where it is looking */
+  bot?: (sim: Sim, p: Player, face: number) => number;
   /** Both weapons at once, one button each, each with its own reload (reload and reload2 of the player) */
   akimbo?: boolean;
   /** An ability has just been used, whichever it was */

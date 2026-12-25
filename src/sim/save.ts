@@ -155,7 +155,7 @@ function read(data: unknown): Sim {
   sim.shots = list(shape<EnemyShot>({ ...moving, id: int(1), life: num, damage: num }))(o.shots);
   sim.grenades = list(shape<Grenade>({ ...moving, t: num, power: num, owner }))(o.grenades);
   // Older saves have turrets instead, which only lasted for seconds
-  sim.units = list(shape<Unit>({ ...pos, px: num, py: num, id: int(1), kind: id(UNITS), owner, face: num, hp: num, max: num, life: num, cd: num, power: num }))(o.units ?? []);
+  sim.units = list(shape<Unit>({ ...pos, px: num, py: num, id: int(1), kind: id(UNITS), owner, face: num, hp: num, max: num, life: num, cd: num, power: num, state: maybe(num), aim: maybe(num) }))(o.units ?? []);
   sim.zones = list(shape<Zone>({ ...pos, kind: id(ZONES), owner, r: num, life: num, power: num }))(o.zones ?? []);
   sim.barrels = list(shape<Barrel>({ ...pos, hp: num, ...credit }))(o.barrels);
   sim.coins = list(shape<Coin>({ ...moving, id: int(1), value: num, age: num, pull: bool }))(o.coins);

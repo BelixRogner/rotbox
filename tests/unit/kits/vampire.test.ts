@@ -72,7 +72,10 @@ describe('thirst', () => {
       p.hp = hp;
       const x = p.x;
       run(s, 30, press(0, 1));
-      return { way: p.x - x, damage: s.damageOf(p, 10, 'other') };
+      const way = p.x - x, i = dummy(s, p.x + 300, p.y);
+      p.hp = hp;
+      s.hurtZombie(i, 1000, 0, 0, 0, false, false, 0);
+      return { way, damage: 1e6 - s.zhp[i]! };
     };
     expect(walked(10).way).toBeGreaterThan(walked(100).way * 1.15);
     expect(walked(10).damage).toBeGreaterThan(walked(100).damage * 1.2);

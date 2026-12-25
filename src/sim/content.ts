@@ -121,6 +121,10 @@ export interface WeaponDef {
   life?: number;
   pierce?: number;
   blast?: number;
+  /** Bows: seconds of holding the button for a full draw, the shot goes off on release */
+  draw?: number;
+  /** Angle between the pellets, which then fly as a fan */
+  fan?: number;
   flame?: boolean;
   /** Its bullets turn towards zombies ahead of them, in rad/s */
   seek?: number;
@@ -129,8 +133,10 @@ export interface WeaponDef {
   /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
   returns?: number;
   // Shield
-  /** Damage it takes before it breaks for a while */
+  /** Damage it takes before it breaks for a while, more with every tier. arc is how much of the front it covers. */
   block?: number;
+  /** Whoever bites into it gets hurt: damage of the weapon */
+  spikes?: boolean;
   // Melee
   range?: number;
   arc?: number;
@@ -165,9 +171,11 @@ export const WEAPONS = {
   katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 1.08, range: 92, arc: 2.5 },
   // Knight
   sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 1, range: 80, arc: 2.2 },
-  buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 10, cooldown: 0.5, knock: 260, move: 0.8, block: 60 },
-  kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 14, cooldown: 0.6, knock: 320, move: 0.7, block: 110 },
-  tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 22, cooldown: 0.8, knock: 480, move: 0.5, block: 220 },
+  // Shields: damage counts for the bash and for spikes, knock pushes biters back
+  buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 6, cooldown: 0.5, knock: 260, move: 0.82, block: 60, arc: 2.0 },
+  kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 10, cooldown: 0.6, knock: 320, move: 0.72, block: 115, arc: 2.6 },
+  spiked: { cat: 'shield', kind: 'shield', rarity: 2, price: 58, damage: 16, cooldown: 0.6, knock: 200, move: 0.76, block: 100, arc: 2.2, spikes: true },
+  tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 14, cooldown: 0.8, knock: 480, move: 0.56, block: 230, arc: 3.4 },
   // Ninja
   shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230 },
   kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
@@ -180,8 +188,9 @@ export const WEAPONS = {
   skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3, seek: 1.4 },
   soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, life: 1.25, pierce: 0, seek: 6 },
   // Hunter
-  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 34, cooldown: 0.7, knock: 120, move: 0.85, pellets: 1, spread: 0.01, speed: 980, life: 0.8, pierce: 1 },
+  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 60, cooldown: 0.25, draw: 0.65, knock: 170, move: 0.72, pellets: 1, spread: 0.01, speed: 1150, life: 0.75, pierce: 3 },
   crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
+  tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, life: 0.75, pierce: 2 },
   // Pyromaniac
   torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
   flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers' },
@@ -193,6 +202,17 @@ export const WEAPONS = {
   scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.95, range: 90, arc: 3.6, pull: 330 },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
+/** What is left of a bow's values after a mere tap, a full draw gives all of them */
+export const BOW = { damage: 0.25, speed: 0.55, knock: 0.3, life: 0.6 };
+/** A weapon as it shoots with this much of a draw, 0..1. Weapons that are not drawn stay as they are. */
+export function drawnAt(def: WeaponDef, charge: number): WeaponDef {
+  if (!def.draw) return def;
+  const part = (tap: number, c: number) => tap + (1 - tap) * c;
+  return {
+    ...def, damage: def.damage * part(BOW.damage, charge ** 1.5), speed: def.speed! * part(BOW.speed, charge), life: def.life! * part(BOW.life, charge),
+    knock: def.knock * part(BOW.knock, charge), pierce: Math.floor(def.pierce! * charge + 1e-6),
+  };
+}
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
 /** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
 export const weaponAt = (id: WeaponId, tier: number): WeaponDef => ({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] });
@@ -394,11 +414,43 @@ export const UNITS = {
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
-  dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
+  dog: { hp: 130, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
   skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
   colossus: { hp: 220, radius: 20, solid: false, cover: false, bait: true, life: 18, limit: 1, speed: 110, damage: 30, cooldown: 0.9, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
 export type UnitKind = keyof typeof UNITS;
+/** What the dog is up to. The renderer poses it after this, so it is part of the snapshot. */
+export const DOG_STATE = { run: 0, leap: 1, hold: 2, hurt: 3, bite: 4, sit: 5 } as const;
+/** The hunter's dog. Its bites, speed and health are in UNITS. */
+export const DOG = {
+  /** Seconds until a dead one comes back during a wave */
+  back: 12,
+  /** How far from its owner it goes after zombies, and when it stops following and sits down */
+  guard: 240,
+  heel: 55,
+  /** Below the first share of its health it comes back to its owner, and goes again above the second */
+  hurt: 0.35,
+  healed: 0.8,
+  /** Share of its health per second while coming back, and while nothing is going on */
+  nurse: 0.18,
+  rest: 0.03,
+  /** Fetch!: flight to the target, then holding it down. All damage is multiplied by the power of the tier. */
+  range: 480,
+  leapSpeed: 1100,
+  leapMax: 0.6,
+  pounce: 60,
+  splash: 24,
+  splashRadius: 65,
+  hold: 2.2,
+  holdPerPower: 1.2,
+  bite: 22,
+  biteEvery: 0.25,
+  /** Share of its health per second it wins back while holding, so that the pack does not tear it off at once */
+  grit: 0.2,
+  /** Share of the hold for which the big ones are stunned */
+  bruteStun: 0.5,
+  bossStun: 0.25,
+};
 export const unit = (kind: UnitKind): UnitDef => UNITS[kind];
 
 export interface ZoneDef {
@@ -409,6 +461,10 @@ export interface ZoneDef {
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
   source: AbilityId | 'flaregun' | 'molotov' | 'dragon';
+  /** It moves with its owner, and every zombie in it goes for them */
+  lure?: boolean;
+  /** Extra armor of the owner while it lasts */
+  armor?: number;
   /** Fire: instead of biting it sets alight, so that overlapping patches do not add up. damage is then what the burning does. */
   burns?: boolean;
   /** A ring that runs outwards this fast and hits whatever it passes once */
@@ -425,10 +481,35 @@ export const ZONES = {
   // The ring of the inferno. damage: once to whatever it passes, per point of ability power
   nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
   spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
-  caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
+  caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
+  challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
 
+/** Holding the button of a shield raises it, see src/sim/kits/knight.ts */
+export const SHIELD = {
+  /** A hit this soon after raising costs nothing and strikes back */
+  perfect: 0.15,
+  /** Lowered for less than this and raised again: no perfect block, so tapping does not pay */
+  retap: 0.4,
+  /** Seconds after lowering until it refills, and from empty to full */
+  pause: 1,
+  refill: 3,
+  /** Seconds it is gone after breaking, and the share it comes back with */
+  broken: 4,
+  back: 0.35,
+  /** Speed at which the other weapon gets ready while the shield is up */
+  cadence: 0.65,
+  /** Stun of a biter after a perfect block */
+  stun: 1.2,
+  /** Damage and speed of acid thrown back, the damage grows with the health of the zombies */
+  acid: 30,
+  acidSpeed: 560,
+};
+/** A short rush behind the shield */
+export const BASH = { seconds: 0.18, perTier: 0.025, damage: 16, knock: 640, stun: 0.9, width: 30, arc: 3.4 };
+/** How much bigger and longer the challenge gets with every tier, the rest is ZONES.challenge */
+export const TAUNT = { radiusPerTier: 40, secondsPerTier: 1 };
 /** Shadow clone: how it bursts at its end, damage and stun grow with the tier. invuln: after swapping places with it */
 export const CLONE = { radius: 130, damage: 45, stun: 1.1, knock: 430, invuln: 0.25 };
 /**
@@ -483,7 +564,7 @@ export const PASSIVES = {
   souls: { icon: '👻', mods: {} },
   companion: { icon: '🐾', mods: {} },
   fireproof: { icon: '🧯', mods: {} },
-  thirst: { icon: '🧛', mods: { lifesteal: 2 } },
+  thirst: { icon: '🧛', mods: { lifesteal: 2.2 } },
 } as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
 export type PassiveId = keyof typeof PASSIVES;
 
@@ -521,7 +602,7 @@ export type CharacterId = keyof typeof CHARACTERS;
 export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARACTERS[char] as CharacterDef).medkit ?? 1);
 
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
-export const THIRST = { drain: 1.5, killHeal: 1.6, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };
+export const THIRST = { drain: 1.5, killHeal: 1.7, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };
 /** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
 export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
 export const batSeconds = (tier: number): number => BATS.seconds + BATS.perTier * (tier - 1);

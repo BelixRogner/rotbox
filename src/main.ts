@@ -6,6 +6,7 @@ import { applyStatic, nextLang, t } from './i18n';
 import { EFFECTS, FPS_LIMITS, FrameLimiter, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
 import { Inputs, KeyboardMouse, Pad, keyLabel, layoutOf, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
+import { SHOWCASE_KEY, Showcase } from './showcase/showcase';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, readSettings, type MatchSettings, type Seat } from './net/protocol';
 import { Renderer } from './render/renderer';
@@ -50,6 +51,7 @@ async function boot(): Promise<void> {
   renderer.setGraphics(graphics);
   ui.sound = (k) => sound.ui(k);
   const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'));
+  const showcase = new Showcase(renderer, () => sound.ui('ok'), (message) => ui.toast(message));
 
   let mode: Screen = 'title';
   /** Devices taking part at this screen, in player order */
@@ -605,6 +607,10 @@ async function boot(): Promise<void> {
     if (code === 'F3') { debug = !debug; debugEl.textContent = ''; }
     if (code === 'KeyM') sound.toggle();
     if (code === 'KeyF') fullscreen();
+    if (mode !== 'game') return;
+    if (code === SHOWCASE_KEY) showcase.toggle();
+    if (code === 'ArrowLeft') showcase.browse(-1);
+    if (code === 'ArrowRight') showcase.browse(1);
   };
   for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
@@ -639,7 +645,12 @@ async function boot(): Promise<void> {
   // ── Main loop ────────────────────────────────────────────────────
 
   function readLocal(): PlayerInput[] {
-    return locals().map(({ pid, device }, i) => (mode !== 'game' ? NEUTRAL : autoplay && i === 0 ? botInput(sim, pid) : device.consume()));
+    return locals().map(({ pid, device }, i) => {
+      if (mode !== 'game') return NEUTRAL;
+      if (autoplay && i === 0) return botInput(sim, pid);
+      // The demo of the lab plays for the first player
+      return i === 0 ? showcase.drive(sim, device.consume()) : device.consume();
+    });
   }
 
   function frame(now: number): void {
@@ -677,6 +688,7 @@ async function boot(): Promise<void> {
     drawMs += (performance.now() - t1 - drawMs) * 0.05;
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);
+    showcase.update(playing() && mode === 'game' ? sim : null, locals(), now);
     sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
     sound.music();
     if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }

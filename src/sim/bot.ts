@@ -1,8 +1,9 @@
 import { MEDKIT_HEAL, medkitShare,
-  ABILITIES, BLINK, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
+import { KITS } from './kits';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
@@ -31,12 +32,17 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   // Up close the melee weapon, also a little earlier when the gun is empty
   const slot = melee >= 0 && near < (empty ? 90 : 75) ? melee : ranged >= 0 ? ranged : melee;
   const trigger = slot === 1 ? BTN_SECONDARY : BTN_PRIMARY;
-  if (near < 480) buttons |= akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : trigger;
-  // Two guns: one button reloads whatever is not full
-  else if (akimbo(p) && ([0, 1] as const).some((n) => p.ammo[n] < supplyOf(p, n)) && sim.tick % 6 === 0) buttons |= BTN_RELOAD;
-  // Nobody around: reload. An empty gun only has to be taken into the hand for that.
-  else if (empty && p.active !== ranged) buttons |= trigger;
-  else if (p.active === ranged && left < size && sim.tick % 6 === 0) buttons |= BTN_RELOAD;
+  const refill = (): number => {
+    const press = sim.tick % 6 === 0 ? BTN_RELOAD : 0;
+    // Two guns: one button reloads whatever is not full
+    if (akimbo(p) && ([0, 1] as const).some((n) => p.ammo[n] < supplyOf(p, n))) return press;
+    // An empty gun only has to be taken into the hand
+    if (empty && p.active !== ranged) return trigger;
+    return p.active === ranged && left < size ? press : 0;
+  };
+  const fire = akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : trigger;
+  // Nobody around: reload
+  buttons |= near < 480 ? fire : refill();
   // Single rounds: enemies are coming, let go once so that the next pull fires what is already in
   const feed = weapon(p.weapons[p.active].id).feed;
   if (near < 200 && p.reload > 0 && p.ammo[p.active] > 0 && feed && FEEDS[feed].single) buttons &= ~(p.buttons & trigger);
@@ -44,6 +50,8 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   // While the gun is being reloaded, keep walking away instead of turning back towards the enemies
   const flee = (near < 170 && sim.tick % 36 < 22) || (near < 200 && slot === ranged && (empty || p.reload > 0));
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
+  // A bow shoots on release
+  if (drawnEnough(p, slot === 1 ? 1 : 0, near)) buttons &= ~trigger;
   if (sim.tick % 6 === 0) {
     p.abilities.forEach((_, i) => {
       // The utility gets away, the special is for crowds
@@ -166,6 +174,9 @@ interface Scene {
   dry: boolean;
 }
 
+/** Drawn as far as it is worth: all the way, with somebody close only a little */
+const drawnEnough = (p: Player, slot: 0 | 1, dist: number) => !!weapon(p.weapons[slot].id).draw && p.active === slot && p.charge >= (dist < 110 ? 0.3 : 1);
+
 const escape = (s: Scene) => s.danger || s.near < 45;
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
@@ -183,17 +194,25 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // Stands still and fires all around: when they come from everywhere
   storm: (s) => s.around >= 8 || s.crowd >= 4 || (s.boss && s.near < 300),
   turret: (s) => s.around >= 5 || s.boss,
-  bash: escape,
+  // It goes where the bot looks: into whoever stands in front
+  bash: (s) => !!s.target && s.target.d < 150 && (s.crowd >= 2 || s.danger || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player),
   wall: escape,
   wraith: escape,
-  leap: escape,
+  // It jumps away from where the bot aims, so there has to be somebody in front
+  leap: (s) => escape(s) && !!s.target && s.target.d < 130,
   firedash: (s) => escape(s) || s.crowd >= 4,
   bats: escape,
-  taunt: (s) => s.around >= 5,
+  // Also to get zombies off a friend, or to get the shield back
+  taunt: (s) => s.around >= 5 || (s.around >= 3 && s.p.guard < 10) || mates(s.sim, s.p).some((o) => {
+    if (Math.hypot(o.x - s.p.x, o.y - s.p.y) > 320) return false;
+    let n = 0;
+    s.sim.forNear(o.x, o.y, 90, () => n++);
+    return n >= 3;
+  }),
   clone: (s) => s.crowd >= 3 || (s.danger && s.crowd >= 1),
   trap: (s) => s.around >= 4,
   raise: (s) => s.around >= 3 && (s.p.souls >= 3 || s.crowd >= 2 || s.boss || s.health < 0.5),
-  sic: (s) => !!s.target,
+  sic: (s) => !!s.target && s.target.d < DOG.range - 40,
   inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
@@ -333,7 +352,13 @@ class SkillBot implements Bot {
       // Single rounds: the other button stays down, so this one has to be let go once to fire what is already in
       const again = akimbo(p) && reloadOf(p, slot) > 0 && !!d.feed && FEEDS[d.feed].single && !!(p.buttons & button);
       if (t && p.vanish <= 0 && dist < far && lined && !unsafe && !busy && !again && !isEmpty(p, slot)) buttons |= button;
+      // A bow shoots on release: hold on until it is drawn far enough and there is something in the line
+      if (d.draw && p.active === slot && p.charge > 0) {
+        const loose = !t || (lined && !unsafe && drawnEnough(p, slot, dist));
+        buttons = loose ? buttons & ~button : buttons | button;
+      }
     }
+    buttons |= KITS[p.char]?.bot?.(sim, p, face) ?? 0;
     return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
   }
 
@@ -489,7 +514,7 @@ function towards(p: Point, o: Point, dx: number, dy: number): number {
 
 /** Rough worth of a weapon: damage per second, with a bonus for hitting several */
 function power(id: WeaponId, tier: number): number {
-  const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / d.cooldown;
+  const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
   if (d.kind === 'shield') return d.block!;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
   return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.speed! * d.life! < 250 ? 0.75 : 1);

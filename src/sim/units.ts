@@ -4,6 +4,7 @@ import { SOURCE } from './tally';
 import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
 import { TICK, visible, type Player, type Sim } from './sim';
+import { actDog } from './kits/hunter';
 
 export interface Unit {
   id: number; kind: UnitKind; owner: number;
@@ -14,6 +15,9 @@ export interface Unit {
   /** Seconds until the next attack */
   cd: number;
   power: number;
+  /** What it is doing, for those that have more than one thing to do, and whom it is after */
+  state?: number;
+  aim?: number;
 }
 export interface Zone { kind: ZoneKind; owner: number; x: number; y: number; r: number; life: number; power: number }
 
@@ -53,6 +57,21 @@ export function refitUnits(sim: Sim): void {
   for (const u of sim.units) { const share = u.hp / u.max; u.max = strength(sim, u); u.hp = u.max * share; }
   sim.zones = [];
 }
+
+/** The player whose challenge holds a zombie standing there, the closest one if there are several */
+export function lurer(sim: Sim, x: number, y: number): Player | null {
+  let best = 1e9, found: Player | null = null;
+  for (const z of sim.zones) {
+    const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
+    if (!d.lure || !visible(p)) continue;
+    const dist = Math.hypot(p.x - x, p.y - y);
+    if (dist <= z.r && dist < best) { best = dist; found = p; }
+  }
+  return found;
+}
+/** Extra armor of a player from their own effects on the ground */
+export const zoneArmor = (sim: Sim, p: Player): number =>
+  sim.zones.reduce((most, z) => (z.owner === p.id ? Math.max(most, (ZONES[z.kind] as ZoneDef).armor ?? 0) : most), 0);
 
 /** What zombies go for besides the players */
 export const baits = (sim: Sim): Unit[] => sim.units.filter((u) => unit(u.kind).bait);
@@ -96,7 +115,7 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
     sim.spawnBullet(x, y, u.face + sim.rng.range(-0.05, 0.05), 900, 0.5, sim.damageOf(p, d.damage! * u.power, 'ranged'), 50, 0, 0, u.owner, false, false, SOURCE[d.source]);
     sim.events.push({ t: 'shot', x, y, a: u.face, weapon: 'smg', player: -1 });
   },
-  dog: hunt,
+  dog: (sim, u) => actDog(sim, u),
   skeleton: risen,
   colossus: risen,
 };
@@ -141,7 +160,8 @@ export function stepZones(sim: Sim): void {
     const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
     z.life -= TICK;
     if (d.grow) { sweepRing(sim, z, p, d); continue; }
-    const bite = (sim.tick & 7) === 0;
+    if (d.lure) { z.x = p.x; z.y = p.y; if (!p.alive) z.life = 0; }
+    const bite = d.damage > 0 && (sim.tick & 7) === 0;
     sim.forNear(z.x, z.y, z.r, (i) => {
       sim.zslow[i] = Math.max(sim.zslow[i]!, sim.ztype[i] === Z_BOSS ? d.slow / 2 : d.slow);
       if (bite && d.burns) ignite(sim, i, BURN[d.source]!.seconds, sim.damageOf(p, d.damage * z.power * zombieHpScale(sim.wave), 'other'), z.owner, SOURCE[d.source], 1);
