@@ -103,17 +103,23 @@ export abstract class Device {
     this.gamePrev = this.buttons;
     const [x, y] = this.menuMove;
     const dir = Math.hypot(x, y) < 0.5 ? '' : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'r' : 'l') : y > 0 ? 'd' : 'u';
-    let fire = '';
     // Nobody knows what happened during a long frame: it must not turn a short press into a held one
     this.dirWait -= Math.min(REPEAT.frame, now - this.dirSeen);
     this.dirSeen = now;
-    if (dir !== this.dirPrev) { fire = dir; this.dirWait = REPEAT.first; } else if (dir && this.dirWait <= 0) { fire = dir; this.dirWait += REPEAT.next; }
-    this.dirPrev = dir;
+    const fire = this.repeat(dir);
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
       confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), page: !!(hit & PAGE), join: !!(hit & SEAT),
       prev: !!(hit & PREV), next: !!(hit & NEXT), info: !!(hit & INFO), scroll: this.menuScroll,
     };
+  }
+
+  /** The direction that counts in this frame: a new one right away, a held one again after every wait, otherwise none */
+  private repeat(dir: string): string {
+    if (dir !== this.dirPrev) { this.dirPrev = dir; this.dirWait = REPEAT.first; return dir; }
+    if (!dir || this.dirWait > 0) return '';
+    this.dirWait += REPEAT.next;
+    return dir;
   }
 
   /** Buttons at the last look at Start and the page button during the game */
@@ -255,12 +261,15 @@ export class Keyboard extends Device {
       if (len > 6) { this.ax = dx / len; this.ay = dy / len; } // right on top of the player there is no direction, keep the last one
       return;
     }
-    if (x || y) {
-      this.aimT = now;
-      if (x && y) this.aimDiagT = now;
-      else if (now - this.aimDiagT < 70) return; // same as for walking: hold the diagonal while letting go
-      this.ax = x; this.ay = y;
-    } else if (now - this.aimT > 200) { this.ax = 0; this.ay = 0; } // keep the aim while changing keys
+    if (!x && !y) {
+      if (now - this.aimT > 200) { this.ax = 0; this.ay = 0; } // keep the aim while changing keys
+      return;
+    }
+    const diagonal = x !== 0 && y !== 0;
+    this.aimT = now;
+    if (diagonal) this.aimDiagT = now;
+    if (!diagonal && now - this.aimDiagT < 70) return; // same as for walking: hold the diagonal while letting go
+    this.ax = x; this.ay = y;
   }
   override consume(): PlayerInput {
     const f = super.consume();
@@ -379,8 +388,8 @@ export class Inputs {
         if (e.repeat) return;
         if (!e.shiftKey) learn(e.code, e.key);
         if (!this.question.from(this.keyboard)) return;
-        if (e.code === 'Escape') this.reply(null);
-        else if (this.question.id !== 'pad') this.reply(e.code);
+        if (e.code === 'Escape') { this.reply(null); return; }
+        if (this.question.id !== 'pad') this.reply(e.code);
         return;
       }
       // Typing a game code must not move anybody
@@ -489,7 +498,7 @@ export class Inputs {
     const q = this.question;
     if (!q) return;
     const pressed = this.devices.map((d) => (d instanceof Pad && q.from(d) ? d.fresh : null)).find((k) => k !== null);
-    if (pressed === 'Start') this.reply(null);
-    else if (pressed && q.id === 'pad') this.reply(pressed);
+    if (pressed === 'Start') { this.reply(null); return; }
+    if (pressed && q.id === 'pad') this.reply(pressed);
   }
 }

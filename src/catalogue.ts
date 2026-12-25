@@ -161,16 +161,19 @@ export class Catalogue {
   /** Reacts to a device. True: it wants to leave. */
   input(m: MenuInput): boolean {
     if (m.back || (m.start && !m.enter)) return true;
-    const n = this.tabs.length, by = m.down ? 1 : m.up ? -1 : 0;
     if (m.scroll) { this.target = null; this.list.scrollBy(0, m.scroll * SCROLL_SPEED); }
-    if (m.left || m.right || m.prev || m.next) this.jump((this.of[this.cursor]! + (m.right || m.next ? 1 : n - 1)) % n);
-    else if (by) {
-      const next = Math.min(this.rows.length - 1, Math.max(0, this.cursor + by));
-      this.select(next, true);
-      this.reveal(this.rows[next]!);
-    } else return false;
-    this.sound('move');
+    if (this.move(m)) this.sound('move');
     return false;
+  }
+  /** Sideways to the next section, up and down to the next row. True if a direction was pressed. */
+  private move(m: MenuInput): boolean {
+    const n = this.tabs.length, by = m.down ? 1 : m.up ? -1 : 0;
+    if (m.left || m.right || m.prev || m.next) { this.jump((this.of[this.cursor]! + (m.right || m.next ? 1 : n - 1)) % n); return true; }
+    if (!by) return false;
+    const next = Math.min(this.rows.length - 1, Math.max(0, this.cursor + by));
+    this.select(next, true);
+    this.reveal(this.rows[next]!);
+    return true;
   }
 
   /** The window has another size: the selected row stays in sight */
@@ -187,7 +190,9 @@ export class Catalogue {
       if (calm || Math.abs(left) < 2) { list.scrollTop = this.target; this.target = null; }
       else list.scrollTop += Math.sign(left) * Math.max(1, Math.abs(left) * (1 - Math.exp(-14 * dt)));
       this.seen = list.scrollTop;
-    } else if (Math.abs(list.scrollTop - this.seen) > 1) {
+      return;
+    }
+    if (Math.abs(list.scrollTop - this.seen) > 1) {
       this.seen = list.scrollTop;
       this.select(this.inView(), false);
     }
