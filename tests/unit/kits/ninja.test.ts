@@ -141,3 +141,38 @@ describe('thrown weapons', () => {
     expect([p.reload, s.events.some((e) => e.t === 'reload' || e.t === 'dry')]).toEqual([0, false]);
   });
 });
+
+describe('zombies that see nobody', () => {
+  /** A ring of zombies around the ninja, who has just vanished */
+  const vanished = () => {
+    const s = arena(), p = s.players[0]!;
+    s.startWave();
+    s.toSpawn = 0;
+    s.map.solid.fill(0);
+    for (let n = 0; n < 24; n++) s.spawnZombie(0, p.x + Math.cos(n) * 220, p.y + Math.sin(n) * 220, 0);
+    for (let i = 0; i < s.zn; i++) s.zstun[i] = 0;
+    for (let t = 0; t < 10; t++) s.step([IDLE]);
+    p.vanish = 1e9;
+    return s;
+  };
+  it('walk around in all directions looking for them, slower than when hunting, and do not bite', () => {
+    const s = vanished(), p = s.players[0]!, from = Array.from({ length: s.zn }, (_, i) => [s.zx[i]!, s.zy[i]!, s.zspd[i]!] as const);
+    for (let t = 0; t < 60; t++) s.step([IDLE]);
+    const way = from.map(([x, y, v], i) => ({ d: Math.hypot(s.zx[i]! - x, s.zy[i]! - y) / v, a: Math.atan2(s.zy[i]! - y, s.zx[i]! - x) }));
+    expect(way.filter((w) => w.d > 0.15).length).toBeGreaterThan(s.zn * 0.8);
+    expect(Math.max(...way.map((w) => w.d))).toBeLessThan(0.8);
+    expect(new Set(way.map((w) => Math.floor(((w.a + Math.PI) / (Math.PI * 2)) * 4) & 3)).size).toBe(4);
+    for (let t = 0; t < 600; t++) s.step([IDLE]);
+    expect(p.hp).toBe(p.stats.maxHp);
+  });
+  it('are the same for the same seed, and hunt again once somebody shows up', () => {
+    const a = vanished(), b = vanished();
+    for (let t = 0; t < 200; t++) { a.step([IDLE]); b.step([IDLE]); }
+    expect([...a.zx.subarray(0, a.zn)]).toEqual([...b.zx.subarray(0, b.zn)]);
+    a.players[0]!.vanish = 0;
+    a.god = true;
+    for (let t = 0; t < 600; t++) a.step([IDLE]);
+    const p = a.players[0]!, near = Array.from({ length: a.zn }, (_, i) => Math.hypot(a.zx[i]! - p.x, a.zy[i]! - p.y));
+    expect(near.filter((d) => d < 150).length).toBe(a.zn);
+  });
+});

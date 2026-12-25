@@ -328,8 +328,19 @@ export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock:
 export const BLINK = { distance: 270, perTier: 45, invuln: 0.25 };
 /** Invisible: zombies lose track of the player, who cannot attack meanwhile. Pressing the key again ends it early. */
 export const VANISH = { seconds: 3, perTier: 0.6, speed: 1.2 };
+/** Zombies that see nobody. speed: share of their own. seconds until each picks another way. last: how many of them go where somebody was seen last. */
+export const SEARCH = { speed: 0.6, seconds: 1.1, last: 0.4 };
 /** The wall of the builder: blocks in a row across the facing direction, snapped to the tiles of the map */
-export const WALL = { width: 3 };
+export const WALL = {
+  width: 3,
+  /** Seconds until the first block stands, and how much longer each of the others takes */
+  seconds: 0.9,
+  each: 0.5,
+  /** With friendly fire on, aimed attacks of the own team bring a wall down this much faster */
+  wreck: 4,
+};
+/** Spike traps of one player. Laying one onto another renews that one instead. */
+export const TRAPS = 8;
 /**
  * The mason: structures within this range repair this share of their health per second. A hit with a heavy weapon on an
  * own structure repairs this share per second of the weapon's cooldown.
@@ -431,7 +442,9 @@ export interface UnitDef {
   bait: boolean;
   /** Seconds, 0 = until it is destroyed */
   life: number;
-  /** How many of them one player can have, a new one replaces the oldest */
+  /** A building site: what stands there when its life is over */
+  becomes?: 'wall';
+  /** How many of them one player can have. A new one replaces the oldest, only walls never go: no more can be built then. */
   limit: number;
   /** For those that fight: walking speed, damage, seconds between attacks and how far they reach */
   speed?: number;
@@ -444,7 +457,9 @@ export interface UnitDef {
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
-  wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 12, source: 'wall' },
+  wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
+  // Zombies and players still walk through, and only its life tells how far it is. state: which block of the row it is
+  site: { hp: 1500, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
@@ -507,6 +522,8 @@ export interface ZoneDef {
   heals?: number;
   /** Seconds of its life that every bite takes off: it also wears out by being used. Better upgrades wear less. */
   wear?: number;
+  /** Time does nothing to it, only wear, and it is still there in the next wave */
+  stays?: boolean;
 }
 export const ZONES = {
   fire: { radius: 46, life: 3, damage: 12, slow: 0, source: 'inferno', burns: true },
@@ -518,7 +535,7 @@ export const ZONES = {
   napalm: { radius: 38, life: 2, damage: 18, slow: 0, source: 'dragon', burns: true },
   // The ring of the inferno. damage: once to whatever it passes, per point of ability power
   nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
-  spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, source: 'trap' },
+  spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, stays: true, source: 'trap' },
   caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
   challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
   medpack: { radius: 26, life: 20, damage: 0, slow: 0, source: 'medpack', heals: 30 },

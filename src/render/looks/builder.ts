@@ -1,6 +1,7 @@
 import { TILE, wallSpots } from '../../sim/map';
 import { WALL, unit, ZONES, type ZoneDef } from '../../sim/content';
-import { PLAYER_RADIUS } from '../../sim/sim';
+import { plan, siteSeconds } from '../../sim/kits/builder';
+import { PLAYER_RADIUS, heldSlot } from '../../sim/sim';
 import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
 import type { Renderer } from '../renderer';
 import type { Look } from './types';
@@ -111,6 +112,14 @@ export const builder: Look = {
     }],
   },
   units: {
+    // Brick by brick, from the near edge to the far one
+    site(r, u, x, y) {
+      const A = r.atlas, k = Math.min(1, Math.max(0.06, 1 - u.life / siteSeconds(u.state ?? 0))), half = TILE / 2;
+      r.shadows.put(A.extra.wallShadow!, x, y, 0, 1, 1, 0xffffff, 0.45);
+      r.things.put(A.extra.wall1!, x, y + half * (1 - k), 0, 1, k, 0xffffff, 0.55 + 0.45 * k);
+      r.hud.rect(x - half + 2, y - half + 2, TILE - 4, TILE - 4).stroke({ width: 1.5, color: 0xffb050, alpha: 0.6 });
+      if (Math.random() < 0.25) r.emit({ tex: A.extra.brick!, x: x + rnd(-half, half), y: y + half - TILE * k, vx: rnd(-25, 25), vy: rnd(-50, -10), vr: rnd(-6, 6), life: 0.35, size: 0.45 });
+    },
     wall(r, u, x, y) {
       const A = r.atlas, stage = stageOf(u.hp / u.max), half = unit(u.kind).block!;
       r.shadows.put(A.extra.wallShadow!, x + 6, y + 8, 0, 1, 1, 0xffffff, 0.9);
@@ -153,6 +162,15 @@ export const builder: Look = {
     wall(s) { for (let i = 0; i < 3; i++) { s.tone('sine', 150 - i * 14, 46, 0.12, 0.42, i * 0.07); s.burst(0.09, 0.34, 'lowpass', 1300, 180, 1, i * 0.07); } },
     // A spring snapping and teeth of metal
     trap(s) { s.tone('square', 190, 950, 0.07, 0.14); s.burst(0.07, 0.34, 'highpass', 2600, 5200, 2, 0.06); s.tone('triangle', 2100, 1700, 0.2, 0.12, 0.08); s.tone('triangle', 3150, 2900, 0.14, 0.07, 0.1); },
+  },
+  // Where the wall goes when the key is let go. Red: something is in the way there.
+  every(r, sim, p) {
+    if (p.windup <= 0 || p.abilities[heldSlot(p)]?.id !== 'wall') return;
+    for (const s of plan(sim, p)) {
+      const color = s.ok ? 0x7dffa0 : 0xff5a4a;
+      r.fxBatch.put(r.atlas.extra.wall1!, s.x, s.y, 0, 1, 1, color, 0.45 + 0.1 * Math.sin(r.time * 7));
+      r.hud.rect(s.x - TILE / 2 + 1, s.y - TILE / 2 + 1, TILE - 2, TILE - 2).stroke({ width: 2, color, alpha: 0.9 });
+    }
   },
   // Sparkles on what is just repairing itself close by
   frame(r, sim, p) {

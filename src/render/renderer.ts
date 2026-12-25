@@ -7,7 +7,7 @@ import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, 
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
-import { reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
+import { heldSlot, reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
 import { FIRE_ZONES, burning, burst } from './fire';
@@ -713,10 +713,11 @@ export class Renderer {
         if (v.tag.text !== name) v.tag.text = name;
         v.tag.position.set(x, y - 46);
       }
-      if (p.windup > 0) {
-        const grenade = p.abilities.find((a) => a.id === 'grenade'), d = throwDistance(windupStrength(p));
+      const aimed = p.windup > 0 ? p.abilities[heldSlot(p)] : undefined;
+      if (aimed?.id === 'grenade') {
+        const d = throwDistance(windupStrength(p));
         const tx = x + Math.cos(p.face) * d, ty = y + Math.sin(p.face) * d;
-        g.circle(tx, ty, grenadeRadius(abilityPower(grenade?.tier ?? 1))).fill({ color: col, alpha: 0.08 }).stroke({ width: 2, color: col, alpha: 0.6 });
+        g.circle(tx, ty, grenadeRadius(abilityPower(aimed.tier))).fill({ color: col, alpha: 0.08 }).stroke({ width: 2, color: col, alpha: 0.6 });
         g.circle(tx, ty, 5).fill({ color: col, alpha: 0.9 });
       }
       // Direction arrow

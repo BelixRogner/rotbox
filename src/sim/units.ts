@@ -6,6 +6,7 @@ import { ignite } from './burn';
 import { TICK, visible, type Player, type Sim } from './sim';
 import { actDog } from './kits/hunter';
 import { pickUp } from './kits/medic';
+import { finish } from './kits/builder';
 
 /** A wave that takes too long: furious zombies tear structures down this much faster, so nobody waits it out behind walls */
 const FURY_BITE = 25;
@@ -57,9 +58,9 @@ export function hurtUnit(sim: Sim, u: Unit, damage: number): void {
 
 /** At the start of a wave: as strong as the wave asks for, with the same share of health */
 export function refitUnits(sim: Sim): void {
-  sim.units = sim.units.filter((u) => !unit(u.kind).life && !sim.players[u.owner]?.gone);
+  sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !sim.players[u.owner]?.gone);
   for (const u of sim.units) { const share = u.hp / u.max; u.max = strength(sim, u); u.hp = u.max * share; }
-  sim.zones = [];
+  sim.zones = sim.zones.filter((z) => (ZONES[z.kind] as ZoneDef).stays && !sim.players[z.owner]?.gone);
 }
 
 /** The player whose challenge holds a zombie standing there, the closest one if there are several */
@@ -147,6 +148,7 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
     sim.spawnBullet(x, y, u.face + sim.rng.range(-0.05, 0.05), 900, 0.5, sim.damageOf(p, d.damage! * u.power, 'ranged'), 50, 0, 0, u.owner, false, false, SOURCE[d.source]);
     sim.events.push({ t: 'shot', x, y, a: u.face, weapon: 'smg', player: -1 });
   },
+  site: (sim, u) => finish(sim, u),
   dog: (sim, u) => actDog(sim, u),
   skeleton: risen,
   colossus: risen,
@@ -190,7 +192,7 @@ export function stepZones(sim: Sim): void {
   sim.zslow.fill(0, 0, sim.zn);
   for (const z of sim.zones) {
     const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
-    z.life -= TICK;
+    if (!d.stays) z.life -= TICK;
     if (d.heals) { pickUp(sim, z); continue; }
     if (d.grow) { sweepRing(sim, z, p, d); continue; }
     if (d.lure) { z.x = p.x; z.y = p.y; if (!p.alive) z.life = 0; }

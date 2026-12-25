@@ -125,11 +125,13 @@ describe('Vanish', () => {
     run(s, 1, { ...UTILITY, mx: 0 });
     const x = s.zx[0]!;
     run(s, 60);
-    expect(s.zx[0]).toBeCloseTo(x, 0);
+    // It looks around, but no longer comes running: that would be 158 units
+    expect(Math.abs(s.zx[0]! - x)).toBeLessThan(110);
     expect(p.hp).toBe(p.stats.maxHp);
     run(s, VANISH.seconds * 60);
     expect(p.vanish).toBe(0);
-    expect(s.zx[0]).toBeGreaterThan(x + 20);
+    run(s, 180);
+    expect(Math.hypot(s.zx[0]! - p.x, s.zy[0]! - p.y)).toBeLessThan(60);
   });
 
   it('neither weapons nor specials work meanwhile, pressing again ends it', () => {

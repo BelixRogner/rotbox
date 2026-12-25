@@ -5,9 +5,9 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  byTier, levelPrice, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
@@ -16,6 +16,7 @@ import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, SOURCES, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
 import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS } from './kits';
+import { plan } from './kits/builder';
 import { addUnit, baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, lurer, zoneArmor, type Unit, type Zone } from './units';
 import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
 
@@ -91,7 +92,7 @@ export interface Player {
   dashA: number;
   /** Rest of the current dive roll in seconds, tumble and getting up */
   roll: number;
-  /** Seconds the grenade key has been held, 0 = no throw being prepared */
+  /** Seconds the key of a grenade or a wall has been held, 0 = nothing is being aimed, see heldSlot */
   windup: number;
   rage: number;
   /** Seconds left of a ram, of being invisible, and of the extra damage after a utility */
@@ -489,7 +490,7 @@ export class Sim {
     if (!moving(p)) p.dashA = walk; // a dash, roll or ram follows the feet, not the eyes
 
     const s = p.stats, rage = p.rage > 0 ? 1 : 0;
-    const pressed = inp.buttons & ~p.buttons;
+    let pressed = inp.buttons & ~p.buttons;
     p.invuln -= TICK; p.using -= TICK; p.swing -= TICK; p.rage -= TICK; p.swap -= TICK;
     p.ambush = Math.max(0, p.ambush - TICK);
     if (p.vanish > 0 && ((p.vanish -= TICK) <= 0 || pressed & BTN_ABILITY1)) this.appear(p);
@@ -513,7 +514,7 @@ export class Sim {
       return;
     }
     // Doing anything cancels a reload, walking and aiming do not count
-    if (p.windup > 0) this.prepareThrow(p, inp.buttons);
+    if (p.windup > 0 && this.stepAiming(p, inp.buttons, pressed)) pressed = 0;
     if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) p.reload = p.reload2 = 0;
     for (const lasting of KIT_LASTING) lasting(this, p);
 
@@ -727,7 +728,8 @@ export class Sim {
     for (const u of this.units) {
       const o = this.players[u.owner];
       const hit = Math.hypot(u.x - p.x, u.y - p.y) < range + unit(u.kind).radius && Math.abs(angleDiff(Math.atan2(u.y - p.y, u.x - p.x), p.face)) < half;
-      if (hit && o?.team !== p.team) hurtUnit(this, u, dmg);
+      const mends = u.owner === p.id && KITS[p.char]?.mend && def.cat === 'heavy';
+      if (hit && (o?.team !== p.team || (this.friendlyFire && unit(u.kind).cover && !mends))) hurtUnit(this, u, dmg * this.wreck(u, p.id));
       if (hit && u.owner === p.id) KITS[p.char]?.mend?.(this, p, u, def);
     }
     // Good timing pays off: melee swats acid balls away
@@ -779,18 +781,28 @@ export class Sim {
   private startAbility(p: Player, slot: 0 | 1): boolean {
     // A second press that does something of its own, also while it recharges
     if (KIT_RECASTS[p.abilities[slot].id]?.(this, p)) return false;
-    if (p.abilities[slot].id !== 'grenade') return this.useAbility(p, slot);
+    if (!HELD.has(p.abilities[slot].id)) return this.useAbility(p, slot);
     if (p.abilityCd[slot] > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
     p.windup = TICK;
     return true;
   }
 
-  /** Holding the key adds distance. A throw waits until a dive roll is over. */
-  private prepareThrow(p: Player, buttons: number): void {
-    const slot = p.abilities.findIndex((a) => a.id === 'grenade');
-    if (slot < 0) p.windup = 0;
-    else if (buttons & (slot ? BTN_ABILITY2 : BTN_ABILITY1)) p.windup = Math.min(THROW.full + TICK, p.windup + TICK);
-    else if (this.useAbility(p, slot as 0 | 1)) p.windup = 0;
+  /**
+   * The key is held: a grenade gains distance, a wall shows where it would go. Letting go does it, a throw waits until a
+   * dive roll is over. True if another button has just called a wall off, which is all that press does.
+   */
+  private stepAiming(p: Player, buttons: number, pressed: number): boolean {
+    const slot = heldSlot(p), key = slot ? BTN_ABILITY2 : BTN_ABILITY1;
+    if (slot < 0) { p.windup = 0; return false; }
+    if (!(buttons & key)) {
+      // Nothing can be built here: that costs nothing either
+      if (p.abilities[slot]!.id === 'wall' && !plan(this, p).some((s) => s.ok)) { p.windup = 0; return false; }
+      if (this.useAbility(p, slot as 0 | 1)) p.windup = 0;
+      return false;
+    }
+    if (p.abilities[slot]!.id === 'wall' && pressed & ~key) { p.windup = 0; return true; }
+    p.windup = Math.min(THROW.full + TICK, p.windup + TICK);
+    return false;
   }
 
   /** False while the ability is still recharging or another move is going on */
@@ -1074,6 +1086,18 @@ export class Sim {
     }
   }
 
+  /** Every zombie makes up its mind anew after a moment: some check where somebody was seen last, the others go anywhere. */
+  private searchWay(i: number, x: number, y: number): number {
+    const id = this.zid[i]!, turn = Math.floor(this.time / SEARCH.seconds + id * 0.37);
+    const chance = (salt: number) => (Math.imul(Math.imul(id + 1, 73856093) ^ Math.imul(turn + salt, 19349663), 0x9e3779b1) >>> 0) / 2 ** 32;
+    if (chance(0) < SEARCH.last) {
+      this.map.steer(x, y);
+      const dx = this.map.ox - x, dy = this.map.oy - y;
+      if (Math.hypot(dx, dy) > TILE * 0.75) return Math.atan2(dy, dx);
+    }
+    return chance(7919) * Math.PI * 2;
+  }
+
   private stepZombies(): void {
     const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zn, map } = this;
     const dmgScale = zombieDamageScale(this.wave);
@@ -1156,6 +1180,14 @@ export class Sim {
         // Units are bitten in stepUnits
         if (td < reach && 'char' in tp) this.hurtPlayer(tp, def.damage * dmgScale * (zstate[i] === 2 ? 1.5 : 1), x, y);
         if (td < reach - 3 && zstate[i] !== 2) { vx *= 0.1; vy *= 0.1; }
+      }
+      // Nobody to be seen: they look around for whoever was just there
+      if (!tp && zstun[i]! <= 0) {
+        const a = this.searchWay(i, x, y), sp = this.zspd[i]! * SEARCH.speed * (1 - this.zslow[i]!);
+        zstate[i] = 0;
+        zrot[i]! += angleDiff(a, zrot[i]!) * 0.08;
+        vx = Math.cos(zrot[i]!) * sp; vy = Math.sin(zrot[i]!) * sp;
+        this.zwalk[i]! += sp * TICK * 0.075;
       }
       zkx[i]! *= kf; zky[i]! *= kf;
       x += (vx + zkx[i]!) * TICK;
@@ -1289,6 +1321,16 @@ export class Sim {
           if (this.isArrow(i)) this.events.push({ t: 'landed', x: x - Math.cos(a) * 8, y: y - Math.sin(a) * 8, a });
           break;
         }
+        // Walls that somebody built stop everything, too
+        const wall = !back && this.map.isBlocked(x, y) ? this.units.find((u) => unit(u.kind).block && reaches(u, x, y, 1)) : undefined;
+        if (wall) {
+          hurtUnit(this, wall, this.bdmg[i]! * (this.bsource[i] === SOURCE.turret ? 1 : this.wreck(wall, this.bowner[i]!)));
+          if (boomerang) { this.blife[i] = this.bmax[i]! - def.returns!; break; }
+          gone = true;
+          if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
+          if (this.isArrow(i)) this.events.push({ t: 'landed', x: x - Math.cos(a) * 8, y: y - Math.sin(a) * 8, a });
+          break;
+        }
         if (def?.lob) continue;
         // What flies out and back stops nowhere, and hits once on entering
         const px = x - this.bvx[i]! * TICK * 0.5, py = y - this.bvy[i]! * TICK * 0.5, first = this.bmax[i]! - this.blife[i]! < TICK * 1.5 && !step;
@@ -1297,7 +1339,7 @@ export class Sim {
           if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR && entered(b.x, b.y, 14 + hitR)) { if (!this.replica) hitBarrel(b, this.bdmg[i]!, this.bowner[i]!); if (!flame && !boomerang) gone = true; }
         for (const u of this.units) {
           // Flames lick at it and go on
-          if (!this.shootable(u, this.bowner[i]!) || !reaches(u, x, y, 4) || !entered(u.x, u.y, unit(u.kind).radius + 4)) continue;
+          if (unit(u.kind).block || !this.shootable(u, this.bowner[i]!) || !reaches(u, x, y, 4) || !entered(u.x, u.y, unit(u.kind).radius + 4)) continue;
           hurtUnit(this, u, this.bdmg[i]! * (flame ? 0.3 : 1));
           if (!flame && !boomerang) gone = true;
         }
@@ -1362,6 +1404,11 @@ export class Sim {
     return true;
   }
 
+  /** With friendly fire on, a team gets its own walls out of the way in reasonable time */
+  private wreck(u: Unit, by: number): number {
+    return this.friendlyFire && unit(u.kind).block && this.players[by]?.team === this.players[u.owner]?.team ? WALL.wreck : 1;
+  }
+
   /** Cover stops everybody's bullets, other units only those of an enemy */
   private shootable(u: Unit, by: number): boolean {
     return unit(u.kind).cover || this.players[by]?.team !== this.players[u.owner]?.team;
@@ -1410,7 +1457,7 @@ export class Sim {
     });
     for (const b of this.barrels) if (Math.hypot(b.x - x, b.y - y) < r + 10) hitBarrel(b, b.hp, credit);
     // Barrels and bloaters tear at everything, grenades only at cover and at the units of an enemy
-    for (const u of this.units) if (Math.hypot(u.x - x, u.y - y) < r + unit(u.kind).radius && (hurts || this.shootable(u, owner))) hurtUnit(this, u, dmg);
+    for (const u of this.units) if (Math.hypot(u.x - x, u.y - y) < r + unit(u.kind).radius && (hurts || this.shootable(u, owner))) hurtUnit(this, u, hurts ? dmg : dmg * this.wreck(u, owner));
     for (const p of this.players) {
       const d = Math.hypot(p.x - x, p.y - y);
       if (d >= r + 4) continue;
@@ -1462,8 +1509,9 @@ export class Sim {
       g.px = g.x; g.py = g.y;
       g.t -= TICK;
       const nx = g.x + g.vx * TICK, ny = g.y + g.vy * TICK;
-      if (this.map.isSolid(nx, g.y)) g.vx *= -0.5; else g.x = nx;
-      if (this.map.isSolid(g.x, ny)) g.vy *= -0.5; else g.y = ny;
+      const stops = (x: number, y: number) => this.map.isSolid(x, y) || this.map.isBlocked(x, y);
+      if (stops(nx, g.y)) g.vx *= -0.5; else g.x = nx;
+      if (stops(g.x, ny)) g.vy *= -0.5; else g.y = ny;
       g.vx *= THROW.drag; g.vy *= THROW.drag;
       if (g.t > 0) return true;
       this.explode(g.x, g.y, grenadeRadius(g.power), this.damageOf(this.players[g.owner]!, 70 * g.power, 'other'), g.owner, false, SOURCE.grenade);
@@ -1706,6 +1754,13 @@ function hitBarrel(b: Barrel, dmg: number, by: number): void {
 }
 
 /** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
+/** Abilities that wait for their key to be let go */
+const HELD: ReadonlySet<AbilityId> = new Set<AbilityId>(['grenade', 'wall']);
+/** Place of the ability that is being aimed while p.windup > 0, -1 for none */
+export function heldSlot(p: Player): number {
+  const down = p.abilities.findIndex((a, n) => HELD.has(a.id) && p.buttons & (n ? BTN_ABILITY2 : BTN_ABILITY1));
+  return down >= 0 ? down : p.abilities.findIndex((a) => HELD.has(a.id));
+}
 export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
 
 /** The buttons whose place holds a shield: they raise it instead of attacking */
