@@ -3,7 +3,7 @@
  * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
  */
 import {
-  BASE_STATS, boltTargets, byTier, raiseMost, raiseReach, raiseWindow, reviveCooldown, reviveHealth, reviveSeconds, stockOf, DEFIB, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
+  BASE_STATS, lifelineHealth, rushRadius, rushRate, byTier, raiseMost, raiseReach, raiseWindow, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, buildSeconds, hopping, unit, weaponAt,
   type AbilityId, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
@@ -44,12 +44,14 @@ export interface Effect {
   count: number; health: number;
   /** Share of the damage of the own weapons, and of the maximum health that comes back at most */
   weapons: number; heal: number;
-  /** Reviving: seconds it takes, and the share of health to go on with. Health points that a pack gives back. */
-  revive: number; revived: number; mends: number;
-  /** Seconds between two revivals, and how many zombies a bolt hits at most */
-  again: number; targets: number;
+  /** Health points that a pack gives back */
+  mends: number;
+  /** Reloading faster by this share, and the health somebody goes on with after a killing blow that was blocked */
+  reload: number; lifeline: number;
   /** Uses that can be saved up, if more than one */
   stock: number;
+  /** Seconds until one piece of a wall stands */
+  builds: number;
   /** Raising: seconds that the dead may have been dead */
   window: number;
 }
@@ -73,19 +75,19 @@ function tryMotion(id: AbilityId, tier: number) {
   sim.bn = 0;
   step(button);
   if (id === 'wall') step(); // built when the key is released
-  const states = () => Math.max(p.rage, p.vanish, p.form, p.storm);
+  const states = () => Math.max(p.rage, p.vanish, hopping(p) ? 0 : p.form, p.storm, p.rush);
   const lasts = states() && states() + TICK, thrown = p.storm ? 0 : sim.bn, units = sim.units.map((u) => ({ ...u }));
   let time = 0, invulnerable = Math.max(0, p.invuln), range = 0;
   // Everything on the ground as fresh as it was laid
   const zones = new Map<Zone, Zone>(), look = () => { for (const z of sim.zones) if (!zones.has(z)) zones.set(z, { ...z, life: z.life + TICK }); };
   look();
-  for (; moving(p) && time < 5; time += TICK) { step(); look(); }
+  for (; moving(p) && time < 5; time += TICK) { step(); look(); if (hopping(p)) invulnerable = time + TICK + p.invuln; }
   const distance = lasts ? 0 : Math.abs(p.x - from);
   for (; thrown && sim.bn; step()) range = Math.max(range, Math.hypot(sim.bx[0]! - from, sim.by[0]! - p.y));
-  const speed = lasts && !p.storm ? walk() / pace - 1 : 0, attackSpeed = p.rage > 0 ? pause / attack() - 1 : 0;
+  const speed = lasts && !p.storm ? walk() / pace - 1 : 0, attackSpeed = p.rage > 0 || p.rush > 0 ? pause / attack() - 1 : 0, reload = rushRate(p) - 1;
   // Forms renew their protection until they end
   for (; (p.form > 0) && time < 10; time += TICK) { step(); invulnerable = Math.max(invulnerable, time + p.invuln); }
-  return { lasts, distance, invulnerable, speed, attackSpeed, zones: [...zones.values()], units, thrown, range };
+  return { lasts, distance, invulnerable, speed, attackSpeed, reload, zones: [...zones.values()], units, thrown, range };
 }
 
 /** What happens to a dense row of zombies that starts right at the player, so that everything hits something */
@@ -126,13 +128,13 @@ function tryAbility(id: AbilityId, tier: number): Effect {
   const most = (all: readonly number[]) => Math.max(0, ...all);
   const fighter = first && unit(first.kind);
   const effect: Effect = {
-    distance: m.distance, invulnerable: m.invulnerable, speed: m.speed, attackSpeed: m.attackSpeed,
+    distance: m.distance, invulnerable: m.invulnerable, speed: m.speed, attackSpeed: m.attackSpeed, reload: m.reload, lifeline: 0,
     seconds: m.lasts || most(lying.map((z) => (z.def.stays ? 0 : z.life))) || (first && fighter?.drains ? first.life : fighter?.becomes ? 0 : (fighter?.life ?? 0)),
     armor: most(zones.map((z) => z.def.armor ?? 0)), slow: most(zones.map((z) => z.def.slow)),
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
     count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
-    revive: 0, revived: 0, mends: 0, again: 0, targets: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, window: 0,
+    mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, builds: fighter?.becomes ? buildSeconds(tier) : 0, window: 0,
   };
   return { ...effect, ...SPECIAL[id]?.(tier, power) };
 }
@@ -143,9 +145,8 @@ const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partia
   raise: (tier) => ({ radius: raiseReach(tier), window: raiseWindow(tier), range: 0 }),
   storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
   bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
+  adrenaline: (tier) => ({ radius: rushRadius(tier), lifeline: lifelineHealth(tier) }),
   medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),
-  // The bolt jumps on by itself, so its reach is that of the first jump
-  defib: (tier) => ({ revive: reviveSeconds(tier), revived: reviveHealth(tier), again: reviveCooldown(tier, 0), targets: boltTargets(tier), radius: 0, range: byTier(DEFIB.reach, DEFIB.reachPerTier, tier) }),
   sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
 };
 

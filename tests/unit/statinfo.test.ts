@@ -100,7 +100,7 @@ describe('Explained stats', () => {
   });
 
   it('the damage of a weapon is the one a zombie takes', () => {
-    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => WEAPONS[id].kind !== 'shield')) {
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => !['shield', 'tool'].includes(WEAPONS[id].kind))) {
       const s = new Sim(1, 1), p = s.players[0]!;
       s.map.solid.fill(0);
       s.barrels = [];

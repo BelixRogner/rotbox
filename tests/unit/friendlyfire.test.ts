@@ -30,9 +30,9 @@ const lost = (s: Sim, pid = 1) => s.players[pid]!.stats.maxHp - s.players[pid]!.
 
 /** Ticks to hold the key for a grenade that lands 250 away */
 const HOLD = Math.round((throwStrength(250) * THROW.full) / TICK) + 1;
-/** Every way a player can cause damage. Each starts the attack and runs long enough for it to arrive. */
+/** Every way a player can cause damage to friends: spike traps never do. Each starts the attack and runs long enough for it to arrive. */
 const ATTACKS: [string, number, (s: Sim) => void][] = [
-  ...(Object.keys(WEAPONS) as WeaponId[]).filter((id) => WEAPONS[id].kind !== 'shield').map((id): [string, number, (s: Sim) => void] =>
+  ...(Object.keys(WEAPONS) as WeaponId[]).filter((id) => !['shield', 'tool'].includes(WEAPONS[id].kind)).map((id): [string, number, (s: Sim) => void] =>
     [id, 60, (s) => { giveWeapon(s, 0, 0, id, 1); run(s, 30, { ...idle, buttons: BTN_PRIMARY }); run(s, 40); }]),
   ...([['grenade', 250, 70], ['shockwave', 90, 5], ['turret', 160, 90]] as [AbilityId, number, number][]).map(([id, distance, ticks]): [string, number, (s: Sim) => void] =>
     [id, distance, (s) => {

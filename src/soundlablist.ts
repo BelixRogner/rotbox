@@ -56,7 +56,7 @@ function weapons(): Sample[] {
   return ids.flatMap((id) => {
     const sound = WEAPON_SOUNDS[id]!;
     const one = (part: 'shot' | 'swing' | 'strike', event: (at: At) => GameEvent) => (sound[part] ? [sample({
-      group: 'weapon', id: `${part}:${id}`, head: () => t.categories[weapon(id).cat], icon: icon('weapon', id), name: () => t.weapons[id].name, what: () => t.soundlab.parts[part], every: rate(id), play: { event },
+      group: 'weapon', id: `${part}:${id}`, head: () => t.categories[weapon(id).cat], icon: icon('weapon', id), name: () => t.weapons[id].name, what: () => t.soundlab.parts[weapon(id).kind === 'tool' ? 'used' : part], every: weapon(id).kind === 'tool' ? undefined : rate(id), play: { event },
     })] : []);
     return [
       ...one('shot', (at) => ({ t: 'shot', ...at, a: 0, weapon: id })),
@@ -71,7 +71,7 @@ function reloading(): Sample[] {
     const id = idsOf(WEAPONS).find((w) => weapon(w).feed === feed)!;
     return (['reload', 'insert', 'reloaded'] as const).filter((step) => FEED_SOUNDS[feed][step]).map((step) => sample({
       group: 'weapon', id: `${step}:${feed}`, head: () => t.actions.reload, icon: icon('ammo', feed), name: () => t.feeds[feed].reloading, what: () => t.soundlab.parts[step],
-      every: weapon(id).reload! * 1000, play: { event: ({ player }) => ({ t: step, player, weapon: id }) },
+      every: weapon(id).kind === 'tool' ? undefined : weapon(id).reload! * 1000, play: { event: ({ player }) => ({ t: step, player, weapon: id }) },
     }));
   });
 }
@@ -132,7 +132,7 @@ interface Example { group: Group; id: Name; head?: Sample['head']; icon: string;
 const EXAMPLES: Record<GameEvent['t'], readonly Example[] | null> = (() => {
   const waves = () => t.arena.modes.waves, fire = () => t.soundlab.heads.blasts;
   const blast = (id: Name, picture: string, r: number): Example => ({ group: 'weapon', id, head: fire, icon: picture, event: ({ x, y }) => ({ t: 'explosion', x, y, r, acid: false }) });
-  const own = (id: 'down' | 'dodge' | 'saved' | 'appear' | 'revived' | 'drawn', picture: string): Example => ({ group: 'player', id, icon: picture, event: ({ player }) => ({ t: id, player }) });
+  const own = (id: 'down' | 'dodge' | 'saved' | 'appear' | 'revived' | 'drawn' | 'touchdown' | 'spared', picture: string): Example => ({ group: 'player', id, icon: picture, event: ({ player }) => ({ t: id, player }) });
   const block = (id: Name, picture: string, how: 0 | 1 | 2): Example => ({ group: 'player', id, icon: picture, event: ({ player }) => ({ t: 'block', player, how }) });
   return {
     hit: [
@@ -153,8 +153,10 @@ const EXAMPLES: Record<GameEvent['t'], readonly Example[] | null> = (() => {
     chip: [{ group: 'ability', id: 'chip', head: () => t.soundlab.heads.broken, icon: icon('ability', 'wall'), every: 300, event: ({ x, y }) => ({ t: 'chip', x, y }) }],
     hurt: [{ group: 'player', id: 'hurt', icon: icon('enemy', 'walker'), every: 500, event: ({ player }) => ({ t: 'hurt', player, dmg: 10 }) }],
     down: [own('down', icon('ui', 'dead'))],
-    revived: [own('revived', icon('ability', 'defib'))],
+    revived: [own('revived', icon('weapon', 'defib'))],
     healed: [{ group: 'player', id: 'healed', icon: icon('thing', 'medkit'), event: ({ player }) => ({ t: 'healed', player, hp: 20 }) }],
+    spared: [own('spared', icon('ability', 'adrenaline'))],
+    touchdown: [own('touchdown', icon('ability', 'hop'))],
     saved: [own('saved', icon('item', 'phoenix'))],
     dodge: [own('dodge', icon('item', 'feather'))],
     appear: [own('appear', icon('ability', 'vanish'))],
@@ -166,9 +168,9 @@ const EXAMPLES: Record<GameEvent['t'], readonly Example[] | null> = (() => {
     cleared: [{ group: 'arena', id: 'cleared', head: waves, icon: icon('ui', 'check'), event: () => ({ t: 'cleared', n: 1 }) }],
     over: [{ group: 'arena', id: 'over', head: waves, icon: icon('ui', 'dead'), event: () => ({ t: 'over' }) }],
     // From the tables
-    shot: null, swing: null, reload: null, insert: null, reloaded: null, ability: null, dash: null, broken: null, kill: null,
+    shot: null, swing: null, reload: null, insert: null, reloaded: null, tool: null, ability: null, dash: null, broken: null, kill: null,
     // Silent, or a sound of the screen
-    landed: null, spark: null, drop: null, bolt: null, spawn: null, shop: null, buy: null, frag: null,
+    landed: null, spark: null, drop: null, bolt: null, spawn: null, shop: null, buy: null, frag: null, surge: null,
   };
 })();
 const examples = (): Sample[] => Object.values(EXAMPLES).flatMap((all) => all ?? []).map(({ id, event, ...rest }) => sample({ ...rest, id, name: () => t.soundlab.effects[id], play: { event } }));

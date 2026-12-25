@@ -64,6 +64,8 @@
 .touchplay .pl.far.dead { opacity: .8; filter: none; } .touchplay .pl.far.dead .top b { color: #b9bec8; }
 .touchplay .pl.far.dead .bar i { visibility: hidden; }
 .touchplay .pl.far.low .bar i { background: #ffcf63; }
+/* Adrenaline: next to the own bar, as a picture behind the names of the others */
+.touchplay .pl .rush { --icon: 15px; left: 100%; right: auto; top: -1px; margin-left: 6px; padding: 1px 6px; font-size: 12px; white-space: nowrap; } .touchplay .pl.far .rush { display: none; }
 /* Whoever is down reads there what happens next */
 .touchplay .pl.dead u { display: none; } .touchplay .pl.dead:not(.far) { opacity: .85; } .touchplay .pl.dead:not(.far) .bar { flex-basis: 100%; } .touchplay .pl.dead:not(.far) .bar span { font-size: 11px; }
 .touchplay .cells { margin-top: 3px; gap: 3px; }

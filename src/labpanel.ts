@@ -90,10 +90,12 @@ export class LabPanel {
     // Which weapons are offered depends on the character and on what is in the hands
     const p = sim.players[this.pid]!;
     const key = `${t.locale} ${this.pid} ${locals.map((l) => l.pid + playerName(l.pid, true))} ${foes} ${this.itemsOpen} ${this.allWeapons} ${p.char} ${p.weapons.map((w) => w.id)}`;
-    if (key !== this.built) {
+    const rebuild = key !== this.built;
+    if (!rebuild && now - this.updated < 100) return;
+    if (rebuild) {
       this.built = key;
       this.root.innerHTML = this.html(sim, locals);
-    } else if (now - this.updated < 100) return;
+    }
     this.updated = now;
     this.show(sim, sim.players[this.pid]!);
   }

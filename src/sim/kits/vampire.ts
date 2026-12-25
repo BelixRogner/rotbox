@@ -81,6 +81,8 @@ function nova(sim: Sim, p: Player, tier: number, power: number): void {
 }
 
 export const vampire: Kit = {
+  // Only blood from close by keeps the thirst away
+  bite: 220,
   abilities: {
     bats(_sim, p, tier) {
       p.form = batSeconds(tier);

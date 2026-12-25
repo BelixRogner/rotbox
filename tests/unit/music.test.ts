@@ -96,7 +96,8 @@ function setup(get: Get = async () => new ArrayBuffer(8), first = 0) {
     for (let i = 0; i < 400; i++) {
       await step(scene);
       const now = Object.keys(music.state.playing).join();
-      if (!now) quiet += 0.05; else if (now !== before || quiet) return [quiet, now];
+      if (now && (now !== before || quiet)) return [quiet, now];
+      if (!now) quiet += 0.05;
     }
     return [quiet, ''];
   };
@@ -145,7 +146,11 @@ describe('The player', () => {
   it('is silent if a file is missing, and waits with the old track for a slow one', async () => {
     let arrive = () => {};
     const { run } = setup((t) => new Promise((done, fail) => {
-      if (t === 'boss') fail(new Error('gone')); else if (t === 'wave') arrive = () => done(new ArrayBuffer(8)); else done(new ArrayBuffer(8));
+      switch (t) {
+        case 'boss': fail(new Error('gone')); break;
+        case 'wave': arrive = () => done(new ArrayBuffer(8)); break;
+        default: done(new ArrayBuffer(8));
+      }
     }));
     await run(MENU, 3);
     expect((await run(FIGHT, 3)).playing).toMatchObject({ [A]: { fade: 1 } });

@@ -1,13 +1,15 @@
-import { ARENA, byTier, MEDKIT_HEAL, medkitShare, raiseMost,
-  BLINK, DEFIB, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
-  type AbilityId, type BotLimits, type ItemId, type WeaponId,
+import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rescuer, rushRadius, shockOf,
+  BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  type AbilityId, type BotLimits, type ItemId, type WeaponDef, type WeaponId,
 } from './content';
 import { helps } from './benefit';
 import { beyondRing, ringRadius } from './arena';
 import { foes } from './duel';
 import { KITS } from './kits';
+import { planHop, trapsFull, underfoot } from './kits/builder';
+import { isTool, toolReady, toolSlot } from './tools';
 import { isClone } from './kits/ninja';
-import { fallen, patient } from './kits/medic';
+import { fallen, dares } from './kits/medic';
 import { rising } from './corpses';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
@@ -67,19 +69,25 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
       if ((escape && flee && near < 60) || (!escape && !flee && crowd >= 3)) buttons |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
   }
+  if (sim.tick % 12 === 0) buttons |= toolKey({ sim, p, crowd, target: null });
   const l = Math.hypot(mx, my) || 1;
   return { mx: mx / l, my: my / l, buttons };
 }
 
+/** Below this share of the health a bot buys first aid. For whom it does little, only in need: otherwise all the money goes there. */
+const medkitBelow = (p: Player, usual: number) => (medkitShare(p.char) < MEDKIT_HEAL / 2 ? usual / 2 : usual);
+
 export function botShop(sim: Sim, pid: number): void {
   const p = sim.players[pid]!;
   for (let guard = 0; guard < 40; guard++) {
-    if (p.hp < p.stats.maxHp * 0.7 && sim.buy(pid, 0)) continue;
-    const i = p.offers.findIndex((o) => {
+    if (p.hp < p.stats.maxHp * medkitBelow(p, 0.7) && sim.buy(pid, 0)) continue;
+    const wanted = (o: Offer) => {
       if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
-      if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (weapon(w.id).kind === weapon(o.id).kind && weapon(w.id).price < weapon(o.id).price));
-      return true;
-    });
+      return o.kind !== 'weapon' || better(p, o.id);
+    };
+    // Whoever has a tool has only one weapon, and that comes first
+    const arm = toolSlot(p) === undefined ? -1 : p.offers.findIndex((o) => o.kind === 'weapon' && weapon(o.id).kind !== 'tool' && wanted(o));
+    const i = arm < 0 ? p.offers.findIndex(wanted) : arm;
     if (i < 0) {
       if (p.money > sim.rerollPrice(p) * 6 && sim.reroll(pid)) continue;
       break;
@@ -186,17 +194,52 @@ interface Scene {
 /** Drawn as far as it is worth: all the way, with somebody close only a little */
 const drawnEnough = (p: Player, slot: 0 | 1, dist: number) => !!weapon(p.weapons[slot].id).draw && p.active === slot && p.charge >= (dist < 110 ? 0.3 : 1);
 
-const escape = (s: Scene) => s.danger || s.near < 45;
-/** Whether a medic would live to see the end of it: the more zombies stand around the fallen, the more health it takes */
-function dares(sim: Sim, p: Player, o: Player): boolean {
-  let there = 0;
-  sim.forNear(o.x, o.y, 110, () => { there++; });
-  return !there || p.hp > p.stats.maxHp * Math.min(0.9, 0.3 + 0.1 * there);
+/** When tapping a tool makes sense, once it is ready. Holding one is up to Kit.bot, like everything else that is held. */
+const TOOLS: Partial<Record<WeaponId, (s: Pick<Scene, 'sim' | 'p' | 'crowd' | 'target'>) => boolean>> = {
+  // Where it will be walked over, under a bot that is being followed, and where no good one lies already.
+  // With a full supply already when somebody comes, because no further one is made until then.
+  trap(s) {
+    const old = underfoot(s.sim, s.p), foe = s.target;
+    if (trapsFull(s.sim, s.p) || (old && old.life > ZONES.spikes.life * 0.4)) return false;
+    if (!s.sim.arena && foe && foe.d < 330 && s.p.ammo[toolSlot(s.p)!] >= capacity('trap')) return true;
+    return s.crowd >= 2 || (!!foe && foe.d < 200 && (foe.player || foe.type === Z_BRUTE || foe.type === Z_BOSS));
+  },
+  // Often: as soon as the bolt has a few to jump to, or somebody gets too close. Reviving is up to Kit.bot.
+  defib({ sim, p, crowd, target }) {
+    const { reach } = shockOf(rescuer(p));
+    if (target?.player) {
+      // A stun is wasted on somebody who has just had one
+      const o = sim.players.find((q) => q.x === target.x && q.y === target.y);
+      return target.d < reach && (!o || (o.invuln <= 0 && o.stun >= 0));
+    }
+    if (crowd >= 2 || (!!target && target.d < reach && (target.type === Z_BRUTE || target.type === Z_BOSS))) return true;
+    let n = 0;
+    sim.forNear(p.x, p.y, reach, () => { n++; });
+    return n >= 3;
+  },
+};
+/** The button of the own tool if it should be used now, otherwise 0 */
+function toolKey(s: Parameters<NonNullable<(typeof TOOLS)[WeaponId]>>[0]): number {
+  const slot = toolSlot(s.p);
+  if (slot === undefined || !toolReady(s.p, slot) || !TOOLS[s.p.weapons[slot].id]?.(s)) return 0;
+  return slot ? BTN_SECONDARY : BTN_PRIMARY;
 }
-/** A medic next to somebody who is down, and ready for them */
-function revives({ sim, p }: Scene): boolean {
-  const o = p.mendCd <= 0 ? patient(sim, p) : null;
-  return !!o && dares(sim, p, o);
+/** Own walls and building sites around a place */
+const built = ({ sim, p }: Scene, r: number) => sim.units.filter((u) => u.owner === p.id && (u.kind === 'wall' || u.kind === 'site') && Math.hypot(u.x - p.x, u.y - p.y) < r);
+
+const escape = (s: Scene) => s.danger || s.near < 45;
+/** Enough going on for adrenaline: around the medic, or around a friend it would reach */
+function heated({ sim, p, crowd, around, boss, near, danger, health }: Scene): boolean {
+  if (around >= 7 || crowd >= 4 || (boss && near < 400) || (danger && crowd >= 3)) return true;
+  // From level IV on it is a second life for whoever is about to need one
+  const { tier } = p.abilities[1], life = lifelineHealth(tier) > 0;
+  if (life && health < 0.35 && crowd >= 1) return true;
+  return mates(sim, p).some((o) => {
+    if (Math.hypot(o.x - p.x, o.y - p.y) > rushRadius(tier) || o.rush !== 0) return false;
+    let n = 0;
+    sim.forNear(o.x, o.y, 170, () => { n++; });
+    return n >= 4 || (life && n >= 1 && o.hp < o.stats.maxHp * 0.35);
+  });
 }
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
@@ -216,8 +259,9 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   turret: (s) => s.around >= 5 || s.boss,
   // It goes where the bot looks: into whoever stands in front
   bash: (s) => !!s.target && s.target.d < 150 && (s.crowd >= 2 || s.danger || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player),
-  // Between itself and what is coming, when it gets tight. Against the boss walls only block the own shots.
-  wall: (s) => s.health < 0.6 && s.crowd >= 2 && !s.boss,
+  // Before they are here, because it takes a while. Never more than a few around, so that there is always a way out.
+  wall: (s) => !s.boss && s.near > 90 && s.around >= 2 && built(s, 1e9).every((u) => u.kind === 'wall') && built(s, 140).length < 3,
+  hop: (s) => escape(s) || s.crowd >= 4 || (s.crowd >= 2 && s.health < 0.5),
   wraith: escape,
   // It jumps away from where the bot aims, so there has to be somebody in front
   leap: (s) => escape(s) && !!s.target && s.target.d < 130,
@@ -231,7 +275,6 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
     return n >= 3;
   }),
   clone: (s) => s.crowd >= 3 || (s.danger && s.crowd >= 1),
-  trap: (s) => s.crowd >= 3,
   // Worth it with enough of the dead around, earlier when it gets tight
   raise: (s) => { const n = rising(s.sim, s.p).length; return n > 0 && s.around >= 2 && (n >= Math.min(4, raiseMost(s.p.abilities[1].tier)) || s.crowd >= 3 || s.boss || s.health < 0.5); },
   sic: (s) => !!s.target && s.target.d < DOG.range - 40,
@@ -239,8 +282,7 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
   medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
-  // Next to somebody who is down it revives. Otherwise against a group in front or all around.
-  defib: (s) => revives(s) || s.crowd >= 3 || (s.danger && s.crowd >= 2) || (!!s.target && s.target.d < 180 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player)),
+  adrenaline: heated,
 };
 
 /** Too far away for the weapon at hand, but a dash would get there */
@@ -248,9 +290,9 @@ const closing = (s: Scene) => { const w = s.p.weapons[s.slot]; return s.target!.
 const facing = (reach: number) => (s: Scene) => s.target!.d < reach;
 /** The same against a single player in the arena, where there never is a crowd. The others stay as they are. */
 const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
-  dash: (s) => (s.danger && s.health < 0.8) || closing(s),
+  dash: (s) => (s.danger && s.health < 0.8) || closing(s) || s.p.burn > 0.5,
   // Also to load the guns
-  roll: (s) => s.danger || (s.dry && s.p.stats.endless <= 0),
+  roll: (s) => s.danger || s.p.burn > 0.5 || (s.dry && s.p.stats.endless <= 0),
   blink: (s) => s.danger && (s.health < 0.6 || s.dry),
   vanish: (s) => s.target!.d < 420 && (s.danger || s.target!.d > 130),
   ram: facing(210),
@@ -264,17 +306,16 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   bats: (s) => (s.danger && s.health < 0.4) || closing(s),
   taunt: facing(280),
   clone: facing(260),
-  trap: facing(150),
+  hop: (s) => s.danger && (s.health < 0.7 || s.target!.d < 90),
   raise: (s) => s.target!.d < 380 && rising(s.sim, s.p).length > 0,
   inferno: facing(190),
   bloodnova: (s) => s.target!.d < 150 && s.health < 0.9,
-  // The bolt never misses, and a stun is wasted on somebody who has just had one
-  defib: (s) => { const o = s.sim.players.find((q) => q.x === s.target!.x && q.y === s.target!.y); return s.target!.d < byTier(DEFIB.reach, DEFIB.reachPerTier, s.p.abilities[1].tier) && (!o || (o.invuln <= 0 && o.stun >= 0)); },
+  // As soon as the shooting begins
+  adrenaline: facing(330),
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
 const RECAST: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
-  defib: revives,
   // Swap places with the clone to get out of a bite, if there is less going on over there
   clone: (s) => {
     const u = s.sim.units.find((o) => o.owner === s.p.id && o.kind === 'decoy');
@@ -308,6 +349,15 @@ const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy
       let d = far;
       while (d > 0 && sim.map.isSolid(p.x + dx * d, p.y + dy * d)) d -= 10;
       return landing(seen, p.x + dx * d, p.y + dy * d);
+    });
+  },
+  // To the emptiest place it reaches. Whoever stays behind a wall has to go around it and counts for less.
+  hop(sim, p, seen, rng, noise) {
+    return bestWay(rng, noise, pressure(seen, p.x, p.y) * 0.8, (dx, dy) => {
+      const to = planHop(sim, p, Math.atan2(dy, dx));
+      if (!to) return 1e9;
+      const free = seen.filter((e) => !sim.map.walled(to.x, to.y, e.x, e.y));
+      return landing(free, to.x, to.y) + (pressure(seen, to.x, to.y) - pressure(free, to.x, to.y)) * 0.4;
     });
   },
   // Out of the crowd, over as many as possible
@@ -449,7 +499,7 @@ class SkillBot implements Bot {
       target = e;
     }
     // Nothing in sight: walk towards the nearest one anyway
-    const goal = sim.arena ? this.search(sim, p, target) : target ?? seen.find((e) => e.player) ?? seen[0] ?? null;
+    const goal = sim.arena ? this.search(sim, p, target) : target ?? seen.find((e) => e.player) ?? (sim.fury > 0 ? this.leftover(sim, p) : seen[0]) ?? null;
 
     const slot = this.pickSlot(p, target);
     const threats = seen.filter((e) => e.d < 330).slice(0, 40);
@@ -475,6 +525,8 @@ class SkillBot implements Bot {
       if (way) move = { ...move, ...way };
       press |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
+    const tool = toolKey(scene);
+    if (tool && this.rng.next() < l.abilities) press |= tool;
     // The button of two guns reloads both and stops both, so only when there is time
     const reload = akimbo(p) ? near > 400 && ([0, 1] as const).some((n) => this.wantsReload(p, n, near)) : this.wantsReload(p, slot, near);
     if (reload) press |= BTN_RELOAD;
@@ -497,7 +549,17 @@ class SkillBot implements Bot {
       sim.map.collide(inside(arena.x + Math.cos(a) * d, WORLD_W), inside(arena.y + Math.sin(a) * d, WORLD_H), 20);
       this.clue = { x: sim.map.ox, y: sim.map.oy, until: now + 9 };
     }
-    let { x, y } = this.clue!;
+    return this.route(sim, p, this.clue!);
+  }
+
+  /** The wave takes too long: the closest zombie, however far away. It may hang on something and never come by itself. */
+  private leftover(sim: Sim, p: Player): Enemy | null {
+    const last = closest(Array.from({ length: sim.zn }, (_, i) => ({ x: sim.zx[i]!, y: sim.zy[i]! })), p, 1e9);
+    return last && this.route(sim, p, last);
+  }
+
+  /** The next step on the way to a place that is out of sight */
+  private route(sim: Sim, p: Player, { x, y }: Point): Enemy {
     if (!sim.map.lineOfSight(p.x, p.y, x, y)) {
       sim.map.updateFlow([{ x, y }], this.flow);
       sim.map.steer(p.x, p.y, this.flow);
@@ -534,28 +596,33 @@ class SkillBot implements Bot {
 
   /** Which of the two weapons fits the situation */
   private pickSlot(p: Player, target: Enemy | null): 0 | 1 {
+    if (toolSlot(p) !== undefined) return isTool(p, 0) ? 1 : 0;
     const slot = (kind: 'ranged' | 'melee') => p.weapons.findIndex((w) => weapon(w.id).kind === kind);
     const ranged = slot('ranged'), melee = slot('melee');
     if (melee < 0) return isEmpty(p, 0) && !isEmpty(p, 1) ? 1 : 0; // two guns: one is ready while the other is empty
     if (ranged < 0) return melee as 0 | 1;
     const r = p.weapons[ranged as 0 | 1], m = p.weapons[melee as 0 | 1];
     // Melee only when it is about to be bitten anyway. Never a swing at a bloater, which explodes.
-    const close = !!target && target.d - target.r < (target.player ? 75 : 45) && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
+    const big = target?.type === Z_BRUTE || target?.type === Z_BOSS, bite = target?.player ? 75 : (!big && KITS[p.char]?.bite) || 45;
+    const close = !!target && target.d - target.r < bite && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || might(p, m.id, m.tier) >= might(p, r.id, r.tier));
     return (close ? melee : ranged) as 0 | 1;
   }
 
   /** Tries out directions and takes the one that looks best in a moment from now. away: more room than usual. */
   private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
-    const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
-    const w = p.weapons[slot], def = weapon(w.id);
-    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.range! * 0.7, l.keep + 130);
+    const l = this.limits, w = p.weapons[slot], def = weapon(w.id), ahead = 0.35, map = sim.map;
+    // Nobody gets far with a sledgehammer in hands
+    const speed = 208 * (1 + p.stats.speed / 100) * (sim.arena ? 1 : def.move);
+    // A blade is best used from as far away as it reaches, people in the arena move too much for that
+    const blade = def.kind !== 'melee' ? 0 : sim.arena ? 30 : Math.max(30, def.range! * 0.65);
+    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + blade : Math.min(def.range! * 0.7, l.keep + 130);
     // Without a loaded gun, more room
     const keep = l.keep + (def.kind === 'ranged' && unready(p, slot) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
     // A first aid pack for the hurt, and whoever a medic can bring back
     const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
-    const down = p.abilities[1].id === 'defib' && p.mendCd < 3 ? closest(fallen(sim, p).filter((o) => dares(sim, p, o)), p, 1e9) : null;
+    const down = rescuer(p) && p.mendCd < 3 ? closest(fallen(sim, p).filter((o) => dares(sim, p, o)), p, 1e9) : null;
     const { arena } = sim, weave = arena && goal?.player ? this.weave(sim) : 0;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
@@ -567,7 +634,7 @@ class SkillBot implements Bot {
       const edge = Math.min(x, y, WORLD_W - x, WORLD_H - y);
       if (edge < 220) score -= ((220 - edge) / 220) ** 2 * 6;
       for (const e of threats) {
-        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = !away && (e.player || def.kind === 'melee') ? 35 : keep;
+        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = !away && (e.player || def.kind === 'melee') ? Math.max(35, blade * 0.85) : keep;
         if (d < room) score -= ((room - d) / room) ** 2 * (e.type === Z_BRUTE || e.type === Z_BOSS ? 7 : e.type === Z_BLOATER ? 5 : 3);
         // A charge comes in a straight line: step aside
         if (e.charge === null || !l.dodge) continue;
@@ -580,6 +647,11 @@ class SkillBot implements Bot {
         if (Math.hypot(rx + vx * at, ry + vy * at) >= 30) continue;
         score -= l.dodge * 7 * (1 - at);
         if (k === 16 && at < 0.3) danger = true;
+      }
+      // What is about to explode can be seen by everybody
+      if (l.dodge && !arena) for (const f of sim.fuses) {
+        const inside = 1 - (Math.hypot(f.x - x, f.y - y) - 14) / f.r;
+        if (inside > 0) score -= l.dodge * 8 * (0.5 + inside);
       }
       if (goal?.way) score += towards(p, goal, dx, dy) * 2;
       if (goal && !goal.way) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
@@ -626,8 +698,33 @@ function towards(p: Point, o: Point, dx: number, dy: number): number {
 function power(id: WeaponId, tier: number): number {
   const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
   if (d.kind === 'shield') return d.block!;
+  if (d.kind === 'tool') return 1;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
   return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.range! < 250 ? 0.75 : 1);
+}
+
+/** The same in the hands of this player */
+function might(p: Player, id: WeaponId, tier: number): number {
+  const { kind } = weapon(id);
+  return power(id, tier) * (1 + (kind === 'melee' ? p.stats.melee : p.stats.ranged) / 100);
+}
+
+/** Next to a tool there is only one weapon. Then a blade counts for less, because it can never keep anybody away. */
+const alone = (id: WeaponId) => (weapon(id).kind === 'melee' ? 0.45 : 1);
+/** How many times as good a new weapon is as the one it would replace */
+const gain = (p: Player, own: Player['weapons'][number], id: WeaponId): number =>
+  toolSlot(p) === undefined ? power(id, 1) / power(own.id, own.tier) : (might(p, id, 1) * alone(id)) / (might(p, own.id, own.tier) * alone(own.id));
+
+/** Two blades and nothing to shoot with: only the first one is ever used, see pickSlot */
+const idle = (p: Player, slot: number) => slot === 1 && p.weapons.every((w) => weapon(w.id).kind === 'melee');
+
+/** An upgrade, or a better weapon than the one it takes the place of. Whoever has only one does not trade a good one for a mere expensive one. */
+function better(p: Player, id: WeaponId): boolean {
+  const own = p.weapons.findIndex((w) => w.id === id);
+  if (own >= 0) return !idle(p, own);
+  const cur = p.weapons[replaced(p, id)];
+  if (!rivals(p, cur.id, id)) return false;
+  return toolSlot(p) === undefined ? weapon(cur.id).price < weapon(id).price : gain(p, cur, id) > 1;
 }
 
 /** What the items are worth to a good player, who mainly shoots */
@@ -637,16 +734,26 @@ const ITEM_WORTH: Record<ItemId, number> = {
   cactus: 12, feather: 24, pouch: 22, mask: 8, battery: 24, phoenix: 90,
 };
 
+/** How much a kind of weapon matters. A blade does when there is nothing to shoot with. */
+function weaponShare(p: Player, kind: WeaponDef['kind']): number {
+  if (kind === 'tool') return 70;
+  const main = kind === 'ranged' || (kind === 'melee' && !p.weapons.some((w) => weapon(w.id).kind === 'ranged'));
+  return main ? 110 : 20;
+}
+
 function worth(p: Player, o: Offer): number {
-  if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
+  if (o.kind === 'medkit') return Math.max(0, medkitBelow(p, 0.75) - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
   if (o.kind === 'item') return ITEM_WORTH[o.id];
   if (o.kind === 'ability') return 30;
-  const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : 20;
-  const own = p.weapons.find((w) => w.id === o.id);
-  if (own) return own.tier < MAX_WEAPON_TIER ? share * 0.45 : 0;
-  const cur = akimbo(p) ? p.weapons[replaced(p, o.id)] : p.weapons.find((w) => weapon(w.id).kind === kind);
-  return cur ? Math.min(1.5, power(o.id, 1) / power(cur.id, cur.tier) - 1.1) * share : 0;
+  const share = weaponShare(p, WEAPONS[o.id].kind), own = p.weapons.findIndex((w) => w.id === o.id);
+  if (own >= 0) return p.weapons[own]!.tier < MAX_WEAPON_TIER && !idle(p, own) ? share * 0.45 : 0;
+  const cur = akimbo(p) ? p.weapons[replaced(p, o.id)] : p.weapons.find((w) => rivals(p, w.id, o.id));
+  return cur ? Math.min(1.5, gain(p, cur, o.id) - 1.1) * share : 0;
 }
+
+/** A new weapon would take the place of this one. Whoever has a tool has only one place left for everything else. */
+const rivals = (p: Player, own: WeaponId, other: WeaponId): boolean =>
+  weapon(own).kind === weapon(other).kind || (weapon(own).kind !== 'tool' && weapon(other).kind !== 'tool' && p.weapons.some((w) => weapon(w.id).kind === 'tool'));
 
 /** Puts a weapon where the weapon of the same kind is */
 function slotFor(p: Player, o: Offer): 0 | 1 {
@@ -658,7 +765,7 @@ function replaced(p: Player, id: WeaponId): 0 | 1 {
   const own = p.weapons.findIndex((w) => w.id === id);
   if (own >= 0) return own as 0 | 1;
   if (akimbo(p)) return weapon(p.weapons[1].id).price < weapon(p.weapons[0].id).price ? 1 : 0;
-  const i = p.weapons.findIndex((w) => weapon(w.id).kind === weapon(id).kind);
+  const i = p.weapons.findIndex((w) => rivals(p, w.id, id));
   return i < 0 ? 1 : (i as 0 | 1);
 }
 

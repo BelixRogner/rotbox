@@ -212,7 +212,7 @@ export class NetGame {
     if (!prev) this.play = s.frame * TICK - this.delay;
     // How irregular do snapshots arrive? The shakier the line, the further we stay in the past.
     // Not measured in a pause, because the shots on screen would move with it.
-    else if (!s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
+    if (prev && !s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
     this.arrived = now;
     this.buffer.push(s);
     // The tab was in the background: skip old states, but keep the coins right
@@ -357,6 +357,7 @@ export class NetGame {
       const q = sim.players[i]!, n = b?.players[i];      applyFast(q, p);
       // Keeps the tumble of others smooth between two snapshots
       if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
+      if (n && n.form <= p.form) q.form = mix(p.form, n.form);
       if (n && n.alive && !jumped.has(i) && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
       q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
     });
@@ -379,7 +380,7 @@ export class NetGame {
 }
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
-  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.charge = f.charge; p.souls = f.souls; p.mend = f.mend; p.mendCd = f.mendCd; p.invuln = f.invuln;
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.charge = f.charge; p.souls = f.souls; p.mend = f.mend; p.mendCd = f.mendCd; p.rush = f.rush; p.rushTier = f.rushTier; p.lifeline = f.lifeline; p.invuln = f.invuln;
   p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.reload2 = f.reload2; p.storm = f.storm; p.raise = f.raise; p.stun = f.stun; p.slow = f.slow; p.burn = f.burn; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
   p.ammo = [...f.ammo]; p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }

@@ -260,12 +260,22 @@ export function buildAtlas(): Atlas {
   canvas.width = canvas.height = SIZE;
   const g = canvas.getContext('2d')!;
   const tex = Texture.from(canvas);
-  let cx = 2, cy = 2, row = 0;
+  /** Rows of pictures. Each goes into the row that fits its height best, so that small ones fill what is left next to big ones. */
+  const rows: { x: number; y: number; h: number }[] = [];
+  let bottom = 2;
   /** Reserves w×h world units with the origin at (ox, oy) and draws into them. */
   const add = (w: number, h: number, draw: (g: Ctx) => void, ox = w / 2, oy = h / 2): Texture => {
     const pw = Math.ceil(w * S), ph = Math.ceil(h * S);
-    if (cx + pw + 2 > SIZE) { cx = 2; cy += row + 3; row = 0; }
-    if (cy + ph > SIZE) throw new Error('Graphics atlas is full');
+    const fits = rows.filter((r) => r.h >= ph && r.x + pw + 2 <= SIZE).sort((a, b) => a.h - b.h)[0], room = bottom + ph <= SIZE;
+    // A new row rather than one more than twice as high, as long as there is room for it
+    let row = fits && (fits.h <= ph * 2 || !room) ? fits : undefined;
+    if (!row) {
+      if (!room) throw new Error('Graphics atlas is full');
+      row = { x: 2, y: bottom, h: ph };
+      rows.push(row);
+      bottom += ph + 3;
+    }
+    const { x: cx, y: cy } = row;
     g.save();
     g.beginPath(); g.rect(cx, cy, pw, ph); g.clip();
     g.translate(cx + ox * S, cy + oy * S);
@@ -273,8 +283,7 @@ export function buildAtlas(): Atlas {
     draw(g);
     g.restore();
     const t = new Texture({ source: tex.source, frame: new Rectangle(cx, cy, pw, ph) });
-    cx += pw + 3;
-    row = Math.max(row, ph);
+    row.x += pw + 3;
     return t;
   };
 

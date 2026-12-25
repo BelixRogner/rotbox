@@ -87,10 +87,12 @@ export class GameMap {
         } else {
           // Center is inside the obstacle: take the shortest way out
           const l = x - left, ri = left + TILE - x, t = y - top, b = top + TILE - y, m = Math.min(l, ri, t, b);
-          if (m === l) x = left - rad;
-          else if (m === ri) x = left + TILE + rad;
-          else if (m === t) y = top - rad;
-          else y = top + TILE + rad;
+          switch (m) {
+            case l: x = left - rad; break;
+            case ri: x = left + TILE + rad; break;
+            case t: y = top - rad; break;
+            default: y = top + TILE + rad;
+          }
         }
       }
     this.ox = x;

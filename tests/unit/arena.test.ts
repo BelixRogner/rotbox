@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { COUNTDOWN_SECONDS, FORFEIT_SECONDS, PAUSE_SECONDS, Room, type Link } from '../../server/room';
+import { en } from '../../src/i18n/en';
 import { DEFAULT_SETTINGS, decodeSnapshot, encodeInput, readSettings, type Snapshot } from '../../src/net/protocol';
 import { arenaStep, forfeit, isDecided, isExtra, leaders, ringRadius, sideOf, standing } from '../../src/sim/arena';
 import { Bots } from '../../src/sim/bot';
-import { ARENA, CHARACTERS, DUEL, arenaGold, type AbilityId, type CharacterId } from '../../src/sim/content';
+import { ARENA, CHARACTERS, DUEL, abilitySlot, arenaGold, arenaShare, armorFactor, heated, type AbilityId, type CharacterId } from '../../src/sim/content';
 import { daze } from '../../src/sim/duel';
 import { WORLD_H, WORLD_W } from '../../src/sim/map';
 import { loadSim, saveSim } from '../../src/sim/save';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, TICK, type Player, type PlayerInput } from '../../src/sim/sim';
 import { SOURCE } from '../../src/sim/tally';
 import { addUnit } from '../../src/sim/units';
+import { shareOf } from '../../src/statinfo';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 const arena = (characters: CharacterId[], rounds = 3, seed = 11) => new Sim(seed, characters.length, { mode: 'arena', rounds, characters });
@@ -121,14 +123,13 @@ describe('Gold of the arena', () => {
     steps(s, ARENA.ending + 0.1);
     const { round, kill, win: bonus, behind } = ARENA.gold;
     expect(values(s)).toEqual([round + kill + bonus, round + behind]);
-    expect(kill).toBeGreaterThan(behind * 2);
+    expect(kill).toBeGreaterThan(behind);
   });
 
-  it('grows with the rounds, and whoever is behind gets a bit more, but losing never pays', () => {
+  it('grows with the rounds, and whoever is behind gets a bit more, but never more than for a won round', () => {
     expect(arenaGold(ARENA.gold.kill, 5)).toBeGreaterThan(ARENA.gold.kill * 1.5);
-    const { kill, win: bonus, behind } = ARENA.gold;
-    // A won round costs one step of the extra gold and brings a good deal more
-    expect(kill + bonus).toBeGreaterThan(behind * 3);
+    const { kill, win: bonus, behind, behindMost } = ARENA.gold;
+    expect(kill + bonus).toBeGreaterThanOrEqual(behind * behindMost);
   });
 
   it('a kill by the ring counts for whoever hit last, but not for long', () => {
@@ -252,13 +253,13 @@ const press: Record<string, { by: CharacterId; distance?: number; wait?: number;
   storm: { by: 'gunner', distance: 120, wait: 1.5, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   turret: { by: 'engineer', distance: 200, wait: 2, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   clone: { by: 'ninja', wait: 6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
-  taunt: { by: 'knight', distance: 200, wait: 0.3, check: (_, p, q) => { expect(q.slow).toBeGreaterThan(0.3); expect(p.slow).toBe(0); } },
-  trap: { by: 'builder', distance: 50, wait: 1, check: (_, p, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.slow).toBeGreaterThan(0.2); expect(p.slow).toBe(0); } },
+  taunt: { by: 'knight', distance: 200, wait: 0.3, check: (_, p, q) => { expect(q.slow).toBeCloseTo(DUEL.challenge, 5); expect(p.slow).toBe(0); } },
+  hop: { by: 'builder', distance: 60, wait: 0.6, check: (_, p, q, b) => { expect(p.x).toBeGreaterThan(b.x); expect(q.hp).toBe(b.hp); } },
   raise: { by: 'necromancer', distance: 150, wait: 6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   sic: { by: 'hunter', distance: 200, wait: 1.6, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.stun).not.toBe(0); } },
   inferno: { by: 'pyro', distance: 100, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   bloodnova: { by: 'vampire', distance: 90, wait: 0.2, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.x).toBeLessThan(b.x); } },
-  defib: { by: 'medic', distance: 70, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
+  adrenaline: { by: 'medic', check: (s, p, q) => { expect(p.rush).toBeGreaterThan(0); expect(q.rush).toBe(0); expect(s.events.some((e) => e.t === 'surge')).toBe(false); } },
 };
 describe('Abilities against another player', () => {
   it('are all covered', () => {
@@ -267,7 +268,8 @@ describe('Abilities against another player', () => {
   });
   for (const [id, { by, distance = 60, wait = 0.05, check }] of Object.entries(press))
     it(`${id} of the ${by}`, () => {
-      const [s, p, q] = duel(by, 'tank', distance), slot = p.abilities.findIndex((a) => a.id === id), button = slot ? BTN_ABILITY2 : BTN_ABILITY1;
+      const [s, p, q] = duel(by, 'tank', distance);
+      const slot = p.abilities.findIndex((a) => a.id === id), button = slot ? BTN_ABILITY2 : BTN_ABILITY1;
       q.stats.armor = q.stats.dodge = q.stats.thorns = 0;
       steps(s, 2 * TICK);
       if (id === 'medpack') p.hp = p.stats.maxHp * 0.5;
@@ -281,6 +283,16 @@ describe('Abilities against another player', () => {
     });
 });
 
+it('A spike trap hurts and slows down an opponent, but not whoever laid it', () => {
+  const [s, p, q] = duel('builder', 'tank', 50);
+  q.stats.armor = q.stats.dodge = q.stats.thorns = 0;
+  steps(s, 2 * TICK);
+  steps(s, 0.03, [{ mx: 0, my: 0, buttons: BTN_SECONDARY }]);
+  const hp = q.hp;
+  steps(s, 1);
+  expect([q.hp < hp, q.slow > 0.2, p.slow]).toEqual([true, true, 0]);
+});
+
 describe('Defibrillator in the arena', () => {
   /** A medic, one opponent in front of them and one behind that one, out of reach for the first bolt */
   function three(): [Sim, Player, Player, Player] {
@@ -292,7 +304,7 @@ describe('Defibrillator in the arena', () => {
     for (const e of s.players) { e.px = e.x; e.py = e.y; e.stats.dodge = e.stats.thorns = 0; }
     return [s, p, q, o];
   }
-  const shock = (s: Sim) => { s.events = []; s.step([{ mx: 0, my: 0, buttons: BTN_ABILITY2 }, idle, idle]); return s.events.filter((e) => e.t === 'bolt').length; };
+  const shock = (s: Sim) => { s.events = []; s.step([{ mx: 0, my: 0, buttons: BTN_SECONDARY }, idle, idle]); return s.events.filter((e) => e.t === 'bolt').length; };
   const block = (s: Sim, x: number) => { for (let r = 0; r < 32; r++) s.map.solid[r * 48 + Math.floor(x / 50)] = 1; };
 
   it('hits, stuns and jumps on without friendly fire, and counts in the statistics', () => {
@@ -322,15 +334,33 @@ describe('Defibrillator in the arena', () => {
     const [s, p, q] = three();
     q.x = q.px = p.x + 30;
     forfeit(s, q);
-    steps(s, 4, [{ mx: 0, my: 0, buttons: BTN_ABILITY2 }]);
+    steps(s, 4, [{ mx: 0, my: 0, buttons: BTN_SECONDARY }]);
     expect([q.alive, p.mend, p.round.revived]).toEqual([false, 0, 0]);
+  });
+  it('never stuns somebody for good, however often it is pressed', () => {
+    const [s, p, q, o] = three();
+    p.weapons[1].tier = 4;
+    p.stats.cooldown = 100;
+    o.x = o.px = WORLD_W / 2 + 900;
+    let stunned = 0, longest = 0, now = 0;
+    for (let i = 0; i < 30 * 60; i++) {
+      q.hp = q.stats.maxHp;
+      Object.assign(q, { x: p.x + 80, y: p.y, invuln: 0 });
+      s.step([{ mx: 0, my: 0, buttons: i % 6 ? 0 : BTN_SECONDARY }, idle, idle]);
+      now = q.stun > 0 ? now + 1 : 0;
+      stunned += q.stun > 0 ? 1 : 0;
+      longest = Math.max(longest, now);
+    }
+    expect(longest * TICK).toBeLessThanOrEqual(DUEL.stunMost + 0.05);
+    expect(stunned / 1800).toBeGreaterThan(0.05);
+    expect(stunned / 1800).toBeLessThan(0.3);
   });
   it('bots use it on somebody they see, not on somebody who has just been stunned', () => {
     const presses = (stun: number) => {
       const [s, p, q, o] = three(), bots = new Bots(4);
       p.cpu = 'hard'; o.x = 100;
       let n = 0;
-      for (let i = 0; i < 60; i++) { q.stun = stun; q.hp = q.stats.maxHp; p.abilityCd = [0, 0]; if (bots.drive(s, [idle, idle, idle])[0]!.buttons & BTN_ABILITY2) n++; s.step([idle, idle, idle]); }
+      for (let i = 0; i < 60; i++) { q.stun = stun; q.hp = q.stats.maxHp; p.abilityCd = [0, 0]; if (bots.drive(s, [idle, idle, idle])[0]!.buttons & BTN_SECONDARY) n++; s.step([idle, idle, idle]); }
       return n;
     };
     expect(presses(0)).toBeGreaterThan(0);
@@ -339,12 +369,38 @@ describe('Defibrillator in the arena', () => {
 });
 
 describe('Hits between players', () => {
-  it('armour helps less against fire and more against arrows than usual, but only the first few points of it', () => {
-    const hurt = (source: 'sprayer' | 'bow' | 'pistol', armor: number) => { const [s, p, q] = duel('survivor', 'tank', 60); q.stats.armor = armor; s.strike(q, p.id, 40, p.x, p.y, { source: SOURCE[source] }); return q.stats.maxHp - q.hp; };
-    expect(hurt('sprayer', 4)).toBeGreaterThan(hurt('pistol', 4));
-    expect(hurt('bow', 4)).toBeLessThan(hurt('pistol', 4));
-    expect(hurt('sprayer', 0)).toBeCloseTo(hurt('pistol', 0), 5);
-    expect(hurt('sprayer', 20)).toBeLessThan(hurt('sprayer', ARENA.plate));
+  it('get hot armour burning: it helps against everything but fire, and that hurts more', () => {
+    const hurt = (source: 'sprayer' | 'inferno' | 'bow' | 'pistol', armor: number) => { const [s, p, q] = duel('survivor', 'knight', 60); q.stats.armor = armor; s.strike(q, p.id, 40, p.x, p.y, { source: SOURCE[source] }); return q.stats.maxHp - q.hp; };
+    const plain = hurt('pistol', 0);
+    for (const fire of ['sprayer', 'inferno'] as const) {
+      expect(hurt(fire, 0)).toBeCloseTo(plain, 5);
+      for (const armor of [2, 6, 40]) expect(hurt(fire, armor)).toBeCloseTo(plain * heated(armor), 5);
+    }
+    expect(hurt('bow', 6)).toBeCloseTo(plain * armorFactor(6), 5);
+    expect(hurt('bow', 6)).toBeCloseTo(hurt('pistol', 6), 5);
+  });
+  it('are put out by whoever dashes, rolls, rams or leaps, as the texts say', () => {
+    for (const id of ['dash', 'roll', 'ram', 'bash', 'leap', 'hop'] as const) {
+      const [s, , q] = duel('pyro', 'survivor', 300);
+      Object.assign(q, { burn: 3, burnDps: 1, burnBy: 0, burnSource: SOURCE.torch });
+      q.abilities[abilitySlot(id)] = { id, tier: 1 };
+      steps(s, 0.1);
+      expect(q.burn, id).toBeGreaterThan(2);
+      steps(s, 0.1, [idle, { mx: 1, my: 0, ax: 1, ay: 0, buttons: abilitySlot(id) ? BTN_ABILITY2 : BTN_ABILITY1 }]);
+      expect(q.burn, id).toBe(0);
+      expect(en.arena.words.abilities[id]!.desc).toContain('the flames on you');
+    }
+  });
+  it('do as much damage as the info box says, with any number of players', () => {
+    for (const n of [2, 3, 4]) {
+      const s = arena(['knight', 'survivor', 'gunner', 'ninja'].slice(0, n) as CharacterId[]), [p, q] = s.players as [Player, Player];
+      steps(s, 0.1);
+      Object.assign(q, { invuln: 0 });
+      s.strike(q, p.id, 40, p.x, p.y, { source: SOURCE.sword });
+      expect(q.stats.maxHp - q.hp).toBeCloseTo(40 * shareOf(s, p)!, 5);
+      expect(shareOf(s, p)).toBeCloseTo(arenaShare('knight', 2, 1) * ARENA.crowd.knight! ** ((n - 2) / 2), 5);
+    }
+    expect(shareOf(new Sim(1, 1), new Sim(1, 1).players[0]!)).toBeUndefined();
   });
   it('stun only briefly, and not again and again', () => {
     const [s, , q] = duel('tank');

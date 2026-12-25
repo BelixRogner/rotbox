@@ -6,11 +6,12 @@ import { icon } from './icons';
 import type { MenuInput } from './input';
 import { byId, fill, supply, text } from './markup';
 import { FEEDS, LOW_AMMO, capacity, weapon } from './sim/content';
+import { isTool, toolWait } from './sim/tools';
 import { abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 import type { Touch } from './touch';
 import { STICK, type Finger } from './touchfingers';
 import { PARTS, THUMBS, circleOf, isWalkArea, placeAt, resized, thumbRoom, unitOf, type Circle, type Frame, type PartId, type ThumbId, type TouchSettings } from './touchlayout';
-import { abilityNote, abilityShare, reviving } from './ui';
+import { abilityNote, abilityShare, reviveLeft, reviving, toolShare } from './ui';
 
 const LABELS = { fire: 'primary', fire2: 'primary', weapon2: 'secondary', ability1: 'ability1', ability2: 'ability2', reload: 'reload' } as const;
 const nameOf = (part: PartId): string => (part === 'stick' ? t.touch.stick : part === 'fire2' ? t.touch.secondShort : t.actions[LABELS[part]]);
@@ -48,7 +49,7 @@ export class TouchView {
 
   constructor(private readonly touch: Touch, private readonly settings: () => TouchSettings) {
     const stick = (what: string) => `<div class="stick ${what}"><i></i></div>`;
-    const thumb = (id: ThumbId) => `<div class="thumb ${id}" data-b="${id}"><em></em><i class="cd"></i><i class="dir"></i><b class="secs"></b><b class="count"></b>${id === 'ability2' ? `<b class="mend" hidden>${icon('item', 'heart')}<i></i></b>` : ''}</div>`;
+    const thumb = (id: ThumbId) => `<div class="thumb ${id}" data-b="${id}"><em></em><i class="cd"></i><i class="dir"></i><b class="secs"></b><b class="count"></b>${id === 'weapon2' ? `<b class="mend" hidden>${icon('ui', 'heart')}<i></i></b>` : ''}</div>`;
     this.root.innerHTML = `${stick('walk')}${stick('aiming')}${THUMBS.map(thumb).join('')}<p class="turn"></p>
       <div class="tools"><button tabindex="-1" data-do="panels" data-pad="page">${icon('ui', 'sparkle')}</button><button tabindex="-1" data-do="menu" data-pad="start">${icon('ui', 'pause')}</button></div>`;
     this.buttons = Object.fromEntries(THUMBS.map((id) => [id, this.root.querySelector<HTMLElement>(`[data-b=${id}]`)!])) as Record<ThumbId, HTMLElement>;
@@ -137,7 +138,7 @@ export class TouchView {
       e.classList.toggle('aims', !!f?.dir);
       if (f?.dir) e.style.setProperty('--turn', `${Math.atan2(f.dir.y, f.dir.x).toFixed(2)}rad`);
       switch (kind) {
-        case 'weapon': this.weapon(e, p, n); break;
+        case 'weapon': this.weapon(e, p, n); if (id === 'weapon2') reviving(sim, p, p.weapons[1].id, e); break;
         case 'ability': this.ability(e, sim, p, n); break;
         case 'reload': this.reload(e, p); break;
       }
@@ -147,7 +148,8 @@ export class TouchView {
     e.hidden = !f && !rest;
     e.classList.toggle('down', !!f);
     const r = STICK.radius * this.touch.fingers.unit;
-    if (f) put(e, { ...f.from, r }); else if (rest) put(e, rest);
+    const at = f ? { ...f.from, r } : rest;
+    if (at) put(e, at);
     (e.firstElementChild as HTMLElement).style.transform = f ? `translate(${f.at.x - f.from.x}px, ${f.at.y - f.from.y}px)` : '';
   }
   /** left: how much of the button is still dark, 1 to 0 */
@@ -159,6 +161,7 @@ export class TouchView {
     text(e.querySelector('.count')!, count);
   }
   private weapon(e: HTMLElement, p: Player, n: 0 | 1): void {
+    if (isTool(p, n)) { this.tool(e, p, n); return; }
     const { id } = p.weapons[n], d = weapon(id), left = p.ammo[n]!, guns = !!d.feed && p.stats.endless <= 0, reload = d.feed ? reloadOf(p, n) : 0;
     fill(e.querySelector('em')!, icon('weapon', id));
     // Single rounds fill the button in steps, everything else in one long go
@@ -167,15 +170,24 @@ export class TouchView {
     e.classList.toggle('act', n === p.active || akimbo(p));
     e.classList.toggle('scarce', guns && left <= d.capacity! * LOW_AMMO);
   }
+  /** With a supply it can be used until nothing is left, without one it recharges like an ability */
+  private tool(e: HTMLElement, p: Player, n: 0 | 1): void {
+    const { id, tier } = p.weapons[n], d = weapon(id), left = p.ammo[n]!, endless = p.stats.endless > 0, empty = !!d.feed && !endless && left <= 0;
+    const seconds = empty ? reloadOf(p, n) : d.feed ? 0 : p.weaponCd[n]!, share = empty ? Math.min(1, seconds / toolWait(id, tier, p.stats.cooldown)) : toolShare(p, n);
+    fill(e.querySelector('em')!, icon('weapon', id));
+    const supplied = d.feed && !endless ? supply(d, left) : '';
+    this.state(e, share, seconds > 0 ? String(Math.ceil(seconds)) : '', id === 'defib' ? reviveLeft(p) : supplied);
+    e.classList.toggle('act', n === p.active);
+    e.classList.toggle('scarce', empty);
+  }
   private ability(e: HTMLElement, sim: Sim, p: Player, n: 0 | 1): void {
     const a = p.abilities[n], wait = abilityWait(p, n);
     fill(e.querySelector('em')!, icon('ability', a.id));
     this.state(e, abilityShare(p, n), wait > 0 ? String(Math.ceil(wait)) : '', abilityNote(sim, p, n));
-    if (n) reviving(sim, p, a.id, e);
   }
   /** Only for whoever has something to reload */
   private reload(e: HTMLElement, p: Player): void {
-    const guns = ([0, 1] as const).filter((n) => capacity(p.weapons[n].id) > 0 && p.stats.endless <= 0);
+    const guns = ([0, 1] as const).filter((n) => capacity(p.weapons[n].id) > 0 && !isTool(p, n) && p.stats.endless <= 0);
     e.hidden = !guns.length;
     fill(e.querySelector('em')!, icon('ui', 'reset'));
     e.classList.toggle('idle', guns.every((n) => p.ammo[n]! >= capacity(p.weapons[n].id)));

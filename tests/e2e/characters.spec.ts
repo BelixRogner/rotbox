@@ -42,6 +42,34 @@ test('the ninja vanishes and shows up again', async ({ page }) => {
   await shot(page, 'appeared');
 });
 
+test('adrenaline shows on the panel of everybody it reaches, a friend played by the computer as well', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('rotbox.setup', JSON.stringify({ mode: 'waves', rounds: 3, bots: [{ char: 'tank', skill: 'easy' }] })));
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  const name = page.locator('#slots .slot.on:not(.bot) strong');
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect(name).toHaveText('All-Rounder');
+  await frames(page);
+  await page.keyboard.press('KeyA', { delay: 60 });
+  await expect(name).toHaveText('Medic');
+  await frames(page);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await expect.poll(async () => (await state(page)).mode).toBe('game');
+  const chips = page.locator('#players .pl .rush');
+  await expect(chips).toHaveCount(2);
+  for (const i of [0, 1]) await expect(chips.nth(i)).toBeHidden();
+  await page.evaluate(() => { const [p, o] = (window as unknown as { __ROTBOX__: { sim: { players: { x: number; y: number; px: number; py: number; abilities: { tier: number }[] }[] } } }).__ROTBOX__.sim.players; p!.abilities[1]!.tier = 4; o!.x = o!.px = p!.x + 60; o!.y = o!.py = p!.y; });
+  await page.keyboard.press('KeyE', { delay: 60 });
+  for (const i of [0, 1]) {
+    await expect(chips.nth(i)).toBeVisible();
+    await expect(chips.nth(i)).toHaveText(/^\d\.\d s$/);
+    // It still blocks a killing blow
+    await expect(chips.nth(i).locator('.sign')).toBeVisible();
+  }
+  await shot(page, 'adrenaline');
+  for (const i of [0, 1]) await expect(chips.nth(i)).toBeHidden({ timeout: 9000 });
+});
+
 test('choose a character with keys and mouse, play it, and find it again after a reload', async ({ page }) => {
   const slot = page.locator('#slots .slot.on'), name = slot.locator('strong');
   await page.keyboard.press('Space', { delay: 60 });

@@ -125,6 +125,51 @@ test('a bow draws while held and shoots where it aimed on release, a grenade fli
   await page.context().close();
 });
 
+/** As this character, on a phone that has played it before */
+async function playAs(browser: Browser, char: string): Promise<{ page: Page; hand: Hand }> {
+  const { page, hand } = await phone(browser);
+  await page.evaluate((c) => localStorage.setItem('rotbox.char0', c), char);
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await play(page); await listen(page);
+  return { page, hand };
+}
+
+test('the medic shocks with the second button, which darkens until it can be used again', async ({ browser }) => {
+  const { page, hand } = await playAs(browser, 'medic'), button = page.locator('#thumbs .weapon2');
+  await enemy(page, 60, 0);
+  await hand.on(1, '#thumbs .weapon2');
+  await hand.up(1);
+  await expect.poll(async () => (await log(page, 'tool')).map((e) => e.weapon)).toEqual(['defib']);
+  await expect(button).toHaveClass(/waits/);
+  await expect(button.locator('.secs')).toHaveText(/^\d+$/);
+  await expect(button.locator('.mend')).toBeHidden(); // nobody there to revive
+  await shot(page, 'touch-medic');
+  await page.context().close();
+});
+
+test('the builder lays all spike traps and builds a wall when the button is let go', async ({ browser }) => {
+  const { page, hand } = await playAs(browser, 'builder'), button = page.locator('#thumbs .weapon2');
+  await expect(page.locator('#thumbs .reload')).toBeHidden(); // a hammer and traps, nothing to reload
+  const own = (what: 'ammo' | 'weaponCd') => page.evaluate((k) => (window as any).__ROTBOX__.sim.players[0][k][1] as number, what), full = await own('ammo');
+  for (let n = 1; n <= full; n++) {
+    await hand.on(1, '#thumbs .weapon2');
+    await hand.up(1);
+    await expect.poll(async () => (await log(page, 'tool')).length).toBe(n);
+    // Half a second between two of them
+    if (n < full) { await expect(button).not.toHaveClass(/waits/); await expect.poll(() => own('weaponCd')).toBeLessThanOrEqual(0); }
+  }
+  await expect(button).toHaveClass(/waits/);
+  await expect(button.locator('.secs')).toHaveText(/^\d+$/);
+  const blocks = () => page.evaluate(() => (window as any).__ROTBOX__.sim.units.filter((u: any) => u.kind === 'site' || u.kind === 'wall').length);
+  await hand.on(1, '#thumbs .ability2');
+  expect(await blocks()).toBe(0); // only shown where it would go
+  await hand.up(1);
+  await expect.poll(blocks).toBe(1);
+  await shot(page, 'touch-builder');
+  await page.context().close();
+});
+
 test('the aiming help turns whoever only holds fire, until it is switched off', async ({ browser }) => {
   const { page, hand } = await phone(browser);
   await play(page); await enemy(page, -300, 0);

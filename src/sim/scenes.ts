@@ -14,6 +14,8 @@ export interface Scene {
   opponent?: BotSkill;
   /** A friend lies there and needs a medic */
   patient?: boolean;
+  /** A friend, played by the computer, fights along */
+  friend?: boolean;
   /** Like spawn, but they lie there dead, and new ones follow */
   graves?: readonly (readonly [number, number])[];
   /** Enemies stand still and do not attack */
@@ -28,6 +30,7 @@ export const SCENES = {
   targets: { spawn: [[Z_WALKER, 12]], frozen: true },
   rescue: { spawn: [[Z_WALKER, 9]], patient: true },
   graveyard: { spawn: [[Z_WALKER, 14], [Z_RUNNER, 4], [Z_BRUTE, 1]], graves: [[Z_WALKER, 4], [Z_RUNNER, 3], [Z_SPITTER, 2], [Z_BLOATER, 1], [Z_BRUTE, 1]] },
+  together: { spawn: [[Z_WALKER, 22], [Z_RUNNER, 5], [Z_BRUTE, 1]], friend: true },
   duel: { spawn: [], opponent: 'normal' },
 } as const satisfies Record<string, Scene>;
 export type SceneId = keyof typeof SCENES;
@@ -50,12 +53,15 @@ export function playScene(sim: Sim, pid: number, id: SceneId): void {
   sim.lab!.endless = true;
   if (scene.opponent) addOpponent(sim, scene.opponent);
   if (scene.patient) addPatient(sim);
+  if (scene.friend) { const o = addPatient(sim); Object.assign(o, { alive: true, hp: o.stats.maxHp }); }
 }
 
 /** What shows best what a weapon does */
 export function weaponScene(id: WeaponId): SceneId {
   const d = weapon(id);
   if (d.kind === 'shield') return 'spitters';
+  if (id === 'defib') return 'rescue';
+  if (d.kind === 'tool') return 'crowd';
   if (d.blast || d.flame || d.trail || (d.arc ?? 0) >= 2 || (d.pellets ?? 1) > 2) return 'crowd';
   if ((d.pierce ?? 0) >= 2) return 'targets';
   if (d.damage >= 60) return 'brute';
@@ -63,7 +69,7 @@ export function weaponScene(id: WeaponId): SceneId {
 }
 
 /** Abilities that show best in another scene than the rest of their kind. The shield of a bash is up during the rush and stops spit. */
-const OWN_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue', raise: 'graveyard' };
+const OWN_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', raise: 'graveyard', adrenaline: 'together' };
 
 /** Utilities are for getting away, so something has to be after the player */
 export function abilityScene(id: AbilityId): SceneId {

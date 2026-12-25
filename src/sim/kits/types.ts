@@ -1,9 +1,20 @@
-import type { AbilityId, UnitKind, WeaponDef } from '../content';
+import type { AbilityId, UnitKind, WeaponDef, WeaponId } from '../content';
 import type { Unit } from '../units';
 import type { Player, PlayerInput, Sim } from '../sim';
 
 /** Somebody a blade is about to hit. factor: of a stab from behind */
 export interface Target { x: number; y: number; face: number; r: number; factor: number }
+
+/** What a tool does, see tools.ts. Both also run as prediction. A tool may have one of the two or both. */
+export interface Tool {
+  /** The button went down, and there is something left or the cooldown is over. False: nothing to do here, then it costs nothing. */
+  tap?: (sim: Sim, p: Player, tier: number) => boolean;
+  /**
+   * Every tick, held or not, ready or not: for what takes a while. True: this is what the button does at the moment, so
+   * there is no tap. It keeps its progress and a cooldown of its own in the player. It also runs while p.mend > 0.
+   */
+  hold?: (sim: Sim, p: Player, tier: number, held: boolean) => boolean;
+}
 
 /**
  * What makes a character special beyond numbers. Each has its own file next to this one.
@@ -15,6 +26,8 @@ export interface Target { x: number; y: number; face: number; r: number; factor:
 export interface Kit {
   /** Runs when the key is pressed and the ability is ready. The cooldown and the event are done by the caller. */
   abilities: Partial<Record<AbilityId, (sim: Sim, p: Player, tier: number, power: number) => void>>;
+  /** The fixed tool on a weapon key. Belongs to whoever has it. */
+  tools?: Partial<Record<WeaponId, Tool>>;
   /** Whether an ability has anything to do right now. Without that a press does nothing and costs nothing. Runs as prediction too. */
   usable?: Partial<Record<AbilityId, (sim: Sim, p: Player) => boolean>>;
   /**
@@ -39,6 +52,8 @@ export interface Kit {
   speed?: (sim: Sim, p: Player) => number;
   /** Buttons a computer player holds besides the attack. face: where it is looking */
   bot?: (sim: Sim, p: Player, face: number) => number;
+  /** A computer player goes for zombies this close with the blade, and does not wait until they are about to bite */
+  bite?: number;
   /** Both weapons at once, one button each, each with its own reload (reload and reload2 of the player) */
   akimbo?: boolean;
   /** An ability has just been used, whichever it was */

@@ -21,7 +21,7 @@ function restore(s: Sim): Sim {
 
 /** Several waves of bot play, then everything that can be in flight at once. god keeps the bots alive. */
 function busy(): Sim {
-  const s = new Sim(7, 2);
+  const s = new Sim(8, 2);
   s.god = true;
   for (let t = 0; t < 60000 && s.wave < 4; t++) advance(s, 1);
   advance(s, 300);
