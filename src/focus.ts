@@ -54,9 +54,9 @@ export function step(from: Stop, stops: readonly Stop[], dir: Direction, wrap = 
   if (here) return here.index;
   if (!wrap) return -1;
   // Seen from far outside of the opposite edge, the first one in the way is the last one of the row
-  const far = 1e5, r = from.rect;
+  const far = 1e5, r = from.rect, { left, right, top, bottom } = r; // named, because spreading what the browser measures copies nothing
   const shift: Record<Direction, Rect> = {
-    up: { ...r, top: far, bottom: far }, down: { ...r, top: -far, bottom: -far }, left: { ...r, left: far, right: far }, right: { ...r, left: -far, right: -far },
+    up: { left, right, top: far, bottom: far }, down: { left, right, top: -far, bottom: -far }, left: { top, bottom, left: far, right: far }, right: { top, bottom, left: -far, right: -far },
   };
   return nearest(shift[dir], stops, dir, (s) => s.rect !== r && s.seen)?.index ?? -1;
 }

@@ -7,6 +7,7 @@ import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type
 import { BackGesture } from './back';
 import { applyStatic, nextLang, t } from './i18n';
 import { DEFAULT_GRAPHICS, EFFECTS, FPS_LIMITS, FrameLimiter, HANDHELD_GRAPHICS, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
+import { keepEscape } from './fullscreen';
 import { describe, starter, type Owner } from './info';
 import { Focus, canScroll, direction, isShown } from './focus';
 import { InfoBox } from './infobox';
@@ -1297,6 +1298,7 @@ async function boot(): Promise<void> {
     if (mode === 'game' && !demo && target?.closest('#stage')) takeSeatByTouch();
   });
   addEventListener('keydown', () => sound.unlock());
+  keepEscape();
   addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
   // Online a bot takes over while the tab is hidden, a local game has to wait
   document.addEventListener('visibilitychange', () => {
