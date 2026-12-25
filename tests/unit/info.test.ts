@@ -4,6 +4,8 @@ import { en } from '../../src/i18n/en';
 import { place, type Box } from '../../src/infobox';
 import { ABILITIES, BASE_STATS, CHARACTERS, ITEMS, PASSIVES, WEAPONS, ZOMBIES, type ItemId, type Stats } from '../../src/sim/content';
 import { SCENES } from '../../src/sim/scenes';
+import { Sim } from '../../src/sim/sim';
+import { statRow } from '../../src/statinfo';
 
 vi.stubGlobal('location', { search: '' });
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
@@ -53,6 +55,33 @@ describe('Info box', () => {
     setLang('en');
     const gear = { ...info.starter('acrobat'), items: { steak: 2 } };
     expect(info.describe(ref('stat', 'maxHp', 0), () => ({ gear, wave: 1 }))).toMatch(new RegExp(`Everybody</dt><dd>${BASE_STATS.maxHp}<.*Acrobat</dt><dd>-30<.*Old Steak ×2</span></dt><dd>\\+${ITEMS.steak.mods.maxHp * 2}<`, 's'));
+  });
+
+  it('says the same numbers as the table of all stats', () => {
+    setLang('en');
+    const gear = { ...info.starter('knight'), items: { boots: 2, supply: 1, feather: 9 } as Partial<Record<ItemId, number>> };
+    for (const [id, n] of Object.entries(gear.items) as [ItemId, number][]) for (const [k, v] of Object.entries(ITEMS[id].mods) as [keyof Stats, number][]) gear.stats[k] += v * n;
+    const say = (k: keyof Stats) => info.describe(ref('stat', k, 0), () => ({ gear, wave: 1 })).replace(/<img[^>]*>/g, '');
+    expect(say('speed')).toMatch(/Everybody<\/dt><dd>100%<.*Knight<\/dt><dd>-10%<.*Running Shoes ×2<\/span><\/dt><dd>\+10%<.*Total<\/dt><dd><b>100%</s);
+    expect(info.statTotal('speed', gear.stats.speed)).toBe('100%');
+    expect(say('dodge')).toMatch(/\+54%<.*Total<\/dt><dd><b><small>max\.<\/small> 50%</s);
+    expect(say('endless')).toMatch(/never run empty.*Total<\/dt><dd><b><svg/s);
+    expect(info.describe(ref('stat', 'endless', 0), () => ({ gear: info.starter('knight'), wave: 1 }))).toContain('have to be reloaded');
+  });
+
+  it('the total health has its percent in it, and what ends with the wave says so', () => {
+    setLang('en');
+    const s = new Sim(3, 1), p = s.players[0]!, box = (k: keyof Stats) => info.describe(ref('stat', k, 0), () => ({ gear: p, wave: s.wave })).replace(/<img[^>]*>/g, '');
+    for (const id of ['target', 'steak', 'oath', 'bell', 'timer'] as const) s.giveItem(p, id);
+    expect(statRow('maxHp', p)).toMatchObject({ base: 100, total: 168 });
+    expect(p.stats.maxHp).toBe(168);
+    expect(box('maxHp')).toMatch(/Bullseye<\/span><\/dt><dd>\+50%<.*Total<\/dt><dd><b>168</s);
+    expect(statRow('taken', p)).toMatchObject({ base: 0, change: 60, total: 60 });
+    expect(box('taken')).toMatch(/Everybody<\/dt><dd>100%<.*Bullseye<\/span><\/dt><dd>\+20%<.*Blood Oath<\/span> <i class="brief">for one wave<\/i><\/dt><dd>\+40%<.*<b>160%/s);
+    s.openShop();
+    expect(box('taken')).not.toContain('for one wave');
+    // What a bet has won stays
+    expect(box('maxHp')).toMatch(/Blood Oath<\/span><\/dt><dd>\+20</);
   });
 
   it('stays inside of the window and off what it is about, wherever that is', () => {

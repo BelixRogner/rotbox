@@ -314,7 +314,11 @@ export class Pad extends Device {
   private knownFor = '';
   get profile(): Profile { return this.known; }
   get name(): string { return t.devices.padNumber(this.index + 1); }
-  get labels(): Labels { return BUTTONS.map(([a]) => this.cap(this.layouts.pad[a]![0]!)) as unknown as Labels; }
+  /** The first button of each action that is there: a single Joy-Con has only one trigger */
+  get labels(): Labels {
+    const { missing } = this.known;
+    return BUTTONS.map(([a]) => { const all = this.layouts.pad[a]!; return this.cap(all.find((k) => !missing.includes(k as PadKey)) ?? all[0]!); }) as unknown as Labels;
+  }
   override get menuLabels(): Labels { return (['confirm', 'alt', 'back', 'extra'] as const).map((b) => this.sign(b)) as unknown as Labels; }
   get pageLabel(): string { return this.sign('page'); }
   protected override get menuButtons(): number { return this.menuBits; }

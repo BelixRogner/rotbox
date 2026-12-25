@@ -82,8 +82,11 @@ function grow(sim: Sim, p: Player, id: ItemId, mods: Partial<Stats>, n: number):
   p.grown[id] = (p.grown[id] ?? 0) + n;
 }
 
-/** What an item has added to the stats of its owner so far, all of the same kind together */
-export function given(p: Pick<Player, 'items' | 'fresh' | 'grown'>, id: ItemId, k: keyof Stats): number {
+/** What an item has added to the stats of its owner for good so far, all of the same kind together */
+type Carried = Pick<Player, 'items' | 'fresh' | 'grown'>;
+export function given(p: Carried, id: ItemId, k: keyof Stats): number {
   const d = item(id);
-  return (d.mods[k] ?? 0) * (p.items[id] ?? 0) + (d.next?.[k] ?? 0) * (p.fresh[id] ?? 0) + (d.grows?.[k] ?? d.wins?.mods?.[k] ?? 0) * (p.grown[id] ?? 0);
+  return (d.mods[k] ?? 0) * (p.items[id] ?? 0) + (d.grows?.[k] ?? d.wins?.mods?.[k] ?? 0) * (p.grown[id] ?? 0);
 }
+/** What it adds until the wave is over */
+export const brief = (p: Carried, id: ItemId, k: keyof Stats): number => (item(id).next?.[k] ?? 0) * (p.fresh[id] ?? 0);

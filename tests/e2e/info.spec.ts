@@ -98,7 +98,7 @@ test('shop: items, stats and own abilities, and the box survives a rebuilt colum
   await expect(box(page)).not.toContainText('Level 1 of 5');
   await pointAt(page, '.items [data-info^="item:clover"]');
   await expect(box(page)).toContainText('The shop has rare things more often.');
-  await pointAt(page, '.line [data-info^="stat:luck"]');
+  await pointAt(page, '.sheet [data-info^="stat:luck"]');
   await expect(box(page)).toContainText('Clover ×2');
 });
 

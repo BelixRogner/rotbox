@@ -36,8 +36,8 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await b.keyboard.press('Enter');
   await expect(a.locator('#lobbySeats .slot').nth(2).locator('b').first()).toHaveText('<i>Bo</i>');
   // Everybody sees what the others play with
-  await expect(a.locator('#lobbySeats .slot').nth(2).locator('small')).toHaveText('Keyboard');
-  await expect(b.locator('#lobbySeats .slot').first().locator('small')).toHaveText('Controller');
+  await expect(a.locator('#lobbySeats .slot').nth(2).locator('.device')).toHaveText('Keyboard');
+  await expect(b.locator('#lobbySeats .slot').first().locator('.device')).toHaveText('Controller');
   await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(3);
   await shot(a, 'lobby');
 

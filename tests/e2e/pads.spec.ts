@@ -46,12 +46,12 @@ async function openTest(page: Page): Promise<void> {
 const card = (page: Page, i = 0) => page.locator('.pad-card').nth(i);
 const lit = (page: Page, i = 0) => card(page, i).locator('.pad-art [data-b].on').evaluateAll((all) => all.map((e) => (e as SVGElement).dataset.b));
 
-/** right, lower: the buttons that confirm and go back. top: what is printed on the upper one, and its number */
+/** right, lower: the buttons that confirm and go back. top: what is printed on the upper one, and its number. panel: what the player panel names for both weapons and both abilities */
 const SHOPPERS = [
-  { name: 'Switch Pro Controller', kind: { id: PRO }, confirm: 1, back: 0, start: 9, top: 3, label: 'X', leave: 'B' },
-  { name: 'Switch Pro Controller in Firefox on Linux without mapping', kind: { id: PRO_LINUX, raw: { buttons: 14, axes: 6 } }, confirm: 1, back: 0, start: 10, top: 2, label: 'X', leave: 'B' },
-  { name: 'Xbox controller', kind: { id: XBOX }, confirm: 0, back: 1, start: 9, top: 3, label: 'Y', leave: 'B' },
-  { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, back: 1, start: 9, top: 3, label: 'Triangle', leave: 'Circle' },
+  { name: 'Switch Pro Controller', kind: { id: PRO }, confirm: 1, back: 0, start: 9, top: 3, label: 'X', leave: 'B', panel: ['ZR', 'ZL', 'L', 'R'] },
+  { name: 'Switch Pro Controller in Firefox on Linux without mapping', kind: { id: PRO_LINUX, raw: { buttons: 14, axes: 6 } }, confirm: 1, back: 0, start: 10, top: 2, label: 'X', leave: 'B', panel: ['ZR', 'ZL', 'L', 'R'] },
+  { name: 'Xbox controller', kind: { id: XBOX }, confirm: 0, back: 1, start: 9, top: 3, label: 'Y', leave: 'B', panel: ['RT', 'LT', 'LB', 'RB'] },
+  { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, back: 1, start: 9, top: 3, label: 'Triangle', leave: 'Circle', panel: ['R2', 'L2', 'L1', 'R1'] },
 ] as const;
 for (const s of SHOPPERS)
   test(`the hints fit the buttons: ${s.name}`, async ({ page }) => {
@@ -67,11 +67,15 @@ for (const s of SHOPPERS)
     await press(page, 0, s.confirm);
     await press(page, 0, s.confirm);
     await mode(page).toBe('game');
-    // By position: the lower button fires the primary weapon on all of them
+    await expect(page.locator('#players .cell kbd')).toHaveText([...s.panel]);
+    // By position: the right trigger fires the primary weapon on all of them, and so does the lower button
     const bullets = async () => (await state(page)).bullets;
-    await hold(page, 0, 0, true);
-    await expect.poll(bullets).toBeGreaterThan(0);
-    await hold(page, 0, 0, false);
+    for (const button of [7, 0]) {
+      await expect.poll(bullets).toBe(0);
+      await hold(page, 0, button, true);
+      await expect.poll(bullets).toBeGreaterThan(0);
+      await hold(page, 0, button, false);
+    }
 
     await page.evaluate(() => { const g = (window as any).__ROTBOX__.sim; g.openShop(); g.players[0].money = 500; });
     await mode(page).toBe('shop');
@@ -83,6 +87,15 @@ for (const s of SHOPPERS)
     await press(page, 0, s.start);
     await mode(page).toBe('pause');
   });
+
+test('a single Joy-Con has one trigger only: the panel names the button for the other weapon', async ({ page }) => {
+  await open(page, [{ id: JOYCON }]);
+  await press(page, 0, 1);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await press(page, 0, 1);
+  await mode(page).toBe('game');
+  await expect(page.locator('#players .cell kbd')).toHaveText(['ZR', 'B', 'SL', 'SR']);
+});
 
 test('the test screen lights up what is pressed and leaves when back is held', async ({ page }) => {
   await open(page, [{ id: PRO }, { id: PS5 }, { id: XBOX }, { id: JOYCON }]);

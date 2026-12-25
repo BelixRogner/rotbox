@@ -40,4 +40,8 @@ export const catches = (id: ItemId, wave: number): string => {
 };
 
 /** What is different in the coming wave, or in the one that begins, and who has done it. HTML, empty if it is a usual one. */
-export const notice = (sim: Sim): string => blame(sim).map(({ what, n, who }) => `<span>${omen(what, n)} (${who.map((pid) => playerName(pid)).join(', ')})</span>`).join(', ');
+export function notice(sim: Sim): string {
+  const by = new Map<string, string[]>();
+  for (const { what, n, who } of blame(sim)) { const names = who.map((pid) => playerName(pid)).join(', '); by.set(names, [...(by.get(names) ?? []), omen(what, n)]); }
+  return [...by].map(([names, all]) => `<span>${all.join(', ')} (${names})</span>`).join(' · ');
+}
