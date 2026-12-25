@@ -754,14 +754,63 @@ export interface ZombieDef {
 export const ZOMBIES: readonly ZombieDef[] = [
   { hp: 22, speed: 74, damage: 8, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
   { hp: 15, speed: 158, damage: 6, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 26, speed: 72, damage: 9, radius: 14, coins: 2, push: 1, from: 4, weight: 1.6 }, // spitter
-  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 3, weight: 1.3 }, // bloater
-  { hp: 190, speed: 56, damage: 20, radius: 25, coins: 6, push: 0.25, from: 6, weight: 0.7 }, // brute
-  { hp: 1500, speed: 66, damage: 28, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
+  { hp: 26, speed: 72, damage: 9, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
+  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 1.3 }, // bloater
+  { hp: 190, speed: 56, damage: 20, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
+  { hp: 1500, speed: 66, damage: 16, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
+/**
+ * How many zombies a wave has: base + perWave * w + square * w².
+ * For every further player there are perPlayer times as many on top, and the boss has bossPerPlayer times its health on top.
+ */
+export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1.3 };
+export const BOSS_EVERY = 5;
+export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
+/**
+ * A new kind is met gently: in its first wave only a few come, one at a time, and the whole wave is smaller.
+ * After that it needs some waves to become as common as its weight says.
+ */
+export const DEBUT = {
+  /** Size of the wave compared to a usual one, with a new kind and with the first bosses */
+  size: 0.65, bossSize: [0.65, 0.75, 0.85],
+  /** Share of the new kind in its first wave, and at least so many */
+  share: 0.15, least: 3,
+  /** Share of its weight in the waves after that, then all of it */
+  ramp: [0.4, 0.7],
+  /** Share of the health that the first bosses have, all later ones have all of it */
+  boss: [0.3, 0.4, 0.7],
+};
+/** The kind that is new in this wave, 0 = none: walkers are there from the start */
+export const newKind = (w: number): number => Math.max(0, ZOMBIES.findIndex((z) => z.from === w && z.from > 1));
+/** Entry for the boss of this wave in a list for the first bosses, 1 for later ones and without a boss */
+const bossShare = (list: readonly number[], w: number): number => (isBossWave(w) ? (list[w / BOSS_EVERY - 1] ?? 1) : 1);
+export const bossHealth = (w: number): number => bossShare(DEBUT.boss, w);
+
+const usualCount = (w: number) => WAVE.base + WAVE.perWave * w + WAVE.square * w * w;
+const debutSize = (w: number): number => (newKind(w) ? DEBUT.size : bossShare(DEBUT.bossSize, w));
+/** So many times the zombies of a single player */
+const teamSize = (players: number): number => 1 + WAVE.perPlayer * Math.max(0, players - 1);
 export const waveCount = (w: number, players: number) =>
-  Math.round((14 + 6 * w + 1.15 * w * w) * (1 + 0.6 * (players - 1)));
+  Math.round(usualCount(w) * debutSize(w) * teamSize(players));
+/**
+ * What a coin is worth. Every coin counts for everybody in the team and a team meets more zombies, so without this
+ * everybody in it would be much richer than somebody alone.
+ */
+export const coinShare = (players: number): number => 1 / teamSize(players);
+/** How often a kind comes in a wave compared to the others. The new one is not drawn, see newcomer. */
+export const spawnWeight = (kind: number, w: number): number => {
+  const { from, weight } = ZOMBIES[kind]!;
+  if (from === 1) return weight;
+  return w <= from ? 0 : weight * (DEBUT.ramp[w - from - 1] ?? 1);
+};
+/** The new kind when it is its turn as zombie n of the wave, spread evenly over all of them, otherwise 0 */
+export const newcomer = (w: number, n: number, total: number): number => {
+  const share = Math.max(DEBUT.share, DEBUT.least / total), turn = (at: number) => Math.floor(at * share + 0.5);
+  return turn(n) > turn(n - 1) ? newKind(w) : 0;
+};
+/** The ring of acid at the end of every charge of the boss */
+export const BOSS_RING = { shots: 14, speed: 210, damage: 7 };
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
@@ -816,18 +865,22 @@ export const BOT_SKILLS = {
 
 /**
  * Income grows with the number of zombies, and items add up: without this, a run that got past wave 10 could not be lost any more.
- * After the first boss, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
+ * After wave `from`, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
  */
-export const LATE = { from: 5, hp: 0.06, damage: 0.012, price: 0.08 };
+export const LATE = { from: 10, hp: 0.025, damage: 0.011, price: 0.04 };
+/** What every wave adds, from the first one on */
+export const GROWTH = { hp: 0.05, damage: 0.015, price: 0.06 };
+/** Coins for surviving a wave: base + perWave * w */
+export const BONUS = { base: 10, perWave: 3 };
 const late = (w: number) => Math.max(0, w - LATE.from) ** 2;
-export const zombieHpScale = (w: number) => 1 + 0.09 * (w - 1) + 0.011 * (w - 1) ** 2 + LATE.hp * late(w);
-export const zombieDamageScale = (w: number) => 1 + 0.05 * (w - 1) + LATE.damage * late(w);
+export const zombieHpScale = (w: number) => 1 + GROWTH.hp * (w - 1) + LATE.hp * late(w);
+export const zombieDamageScale = (w: number) => 1 + GROWTH.damage * (w - 1) + LATE.damage * late(w);
 /** Whoever only runs away does not get to stay: when a wave takes too long, the zombies become faster than any player. */
 export const FURY = {
   /** Seconds after the last zombie should have appeared until they start to speed up, how much longer per wave and with a boss */
-  after: 120,
-  perWave: 5,
-  boss: 90,
+  after: 45,
+  perWave: 1,
+  boss: 45,
   /** Seconds from then until they are at full speed */
   rise: 45,
   speed: 270,
@@ -836,6 +889,5 @@ export const FURY = {
 export const furyStart = (w: number) => waveSpawnSeconds(w) + FURY.after + FURY.perWave * w + (isBossWave(w) ? FURY.boss : 0);
 /** 0 = calm, 1 = full speed */
 export const waveFury = (w: number, seconds: number) => Math.min(1, Math.max(0, seconds - furyStart(w)) / FURY.rise);
-export const isBossWave = (w: number) => w % 5 === 0;
-export const waveBonus = (w: number) => 10 + 3 * w;
-export const priceScale = (w: number) => 1 + 0.075 * (w - 1) + LATE.price * late(w);
+export const waveBonus = (w: number) => BONUS.base + BONUS.perWave * w;
+export const priceScale = (w: number) => 1 + GROWTH.price * (w - 1) + LATE.price * late(w);

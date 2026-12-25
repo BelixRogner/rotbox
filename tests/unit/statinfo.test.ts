@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
-import { BASE_STATS, ITEMS, WEAPONS, weapon, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
+import { BASE_STATS, ITEMS, WEAPONS, ZOMBIES, Z_WALKER, weapon, zombieDamageScale, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
 import { Sim } from '../../src/sim/sim';
 import { explain, statValue, statsWith, weaponPower } from '../../src/statinfo';
 
@@ -43,7 +43,7 @@ describe('Explained stats', () => {
     const bites = Number(/\d+/.exec(explain(en, 'maxHp', p, 1))![0]);
     p.hp = 100;
     let n = 0;
-    while (p.alive) { p.invuln = 0; (s as any).hurtPlayer(p, 8 * 1.05, 0, 0); n++; }
+    while (p.alive) { p.invuln = 0; (s as any).hurtPlayer(p, ZOMBIES[Z_WALKER]!.damage * zombieDamageScale(2), 0, 0); n++; }
     expect(n).toBe(bites);
   });
 

@@ -1,0 +1,116 @@
+/**
+ * Measures how far computer players get and what happens in every wave, over all characters. Usage, from the root of the repository:
+ *   npx vite build --ssr tools/strategies/waves.ts --outDir dist-waves --logLevel error && node dist-waves/server.mjs --runs 100
+ * Options:
+ *   --skills normal      only these bots: easy, normal, hard
+ *   --team 2             so many bots play together, 1 to 4
+ *   --runs 100           runs per skill, --first 1000 is the first seed. The characters take turns.
+ *   --set LATE.hp=0.02   try out other numbers from content.ts without changing the file
+ *   --waves              a line for every wave as well
+ *   --json               one line per run, for further calculations
+ */
+import { Bots, type BotSkill } from '../../src/sim/bot';
+import { BOT_SKILLS, CHARACTERS, ZOMBIES, type CharacterId } from '../../src/sim/content';
+import { Sim, TICK, type Player } from '../../src/sim/sim';
+import { applyChanges, arg, listed } from './options';
+
+const MAX_WAVE = 40;
+/** A wave that takes this long will never end, the run stops there */
+const MAX_WAVE_SECONDS = 1200;
+/** Nobody is close when no zombie is within this distance, about half the screen */
+const CLOSE = 500;
+const KINDS = ['walker', 'runner', 'spitter', 'bloater', 'brute', 'boss'] as const;
+
+interface Round {
+  wave: number;
+  seconds: number;
+  /** Seconds without anybody close, and the longest stretch of them */
+  quiet: number;
+  gap: number;
+  /** Share of the full health lost, per player */
+  lost: number;
+  coins: number;
+  medkit: number;
+  /** Damage by what did it, acid and explosions are 'other' */
+  by: Record<string, number>;
+  kinds: number[];
+}
+interface Run { seed: number; chars: CharacterId[]; wave: number; minutes: number; rounds: Round[]; killer: string }
+
+const cast = Object.keys(CHARACTERS) as CharacterId[];
+
+/** The kind that stands next to a hurt player, where the hit came from */
+function culprit(sim: Sim, x: number, y: number): string {
+  for (let i = 0; i < sim.zn; i++) if (sim.zx[i] === x && sim.zy[i] === y) return KINDS[sim.ztype[i]!]!;
+  return 'other';
+}
+
+function play(chars: CharacterId[], skill: BotSkill, seed: number): Run {
+  const sim = new Sim(seed, chars.length, { characters: chars }), bots = new Bots(seed), rounds: Round[] = [];
+  for (const p of sim.players) p.cpu = skill;
+  let now!: Round, still = 0, killer = '';
+  const begin = () => { now = { wave: sim.wave, seconds: 0, quiet: 0, gap: 0, lost: 0, coins: 0, medkit: 0, by: {}, kinds: ZOMBIES.map(() => 0) }; still = 0; rounds.push(now); };
+  const hurt = sim.hurtPlayer.bind(sim);
+  sim.hurtPlayer = (p: Player, dmg, x, y, by) => {
+    const hp = p.hp, who = culprit(sim, x, y);
+    hurt(p, dmg, x, y, by);
+    if (p.hp < hp) now.by[who] = (now.by[who] ?? 0) + (hp - p.hp) / p.stats.maxHp / chars.length;
+    if (!p.alive) killer = who;
+  };
+  begin();
+  while (sim.phase !== 'over' && sim.wave <= MAX_WAVE) {
+    if (sim.phase === 'shop') {
+      now.lost = sim.players.reduce((n, p) => n + p.last.taken / p.stats.maxHp, 0) / chars.length;
+      now.coins = sim.players.reduce((n, p) => n + p.last.coins, 0) / chars.length;
+      now.medkit = sim.medkitPrice(sim.players[0]!);
+      bots.shop(sim);
+      begin();
+      continue;
+    }
+    sim.step(bots.drive(sim, sim.players.map(() => ({ mx: 0, my: 0, buttons: 0 }))));
+    for (const e of sim.events) if (e.t === 'spawn') now.kinds[e.type]!++;
+    sim.events = [];
+    if (sim.phase !== 'wave') continue;
+    now.seconds += TICK;
+    still = close(sim) ? 0 : still + TICK;
+    if (still > 0) now.quiet += TICK;
+    now.gap = Math.max(now.gap, still);
+    if (now.seconds > MAX_WAVE_SECONDS) { killer = 'nobody, stalled'; break; }
+  }
+  return { seed, chars, wave: sim.wave, minutes: sim.time / 60, rounds, killer };
+}
+
+function close(sim: Sim): boolean {
+  for (let i = 0; i < sim.zn; i++) if (sim.players.some((p) => p.alive && Math.hypot(sim.zx[i]! - p.x, sim.zy[i]! - p.y) < CLOSE)) return true;
+  return false;
+}
+
+const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / Math.max(1, list.length);
+
+function report(skill: string, runs: Run[]): void {
+  const w = runs.map((r) => r.wave).sort((a, b) => a - b), n = w.length, m = mean(w);
+  const error = Math.sqrt(mean(w.map((x) => (x - m) ** 2)) / Math.max(1, n - 1));
+  const reach = (wave: number) => `${Math.round((100 * w.filter((x) => x >= wave).length) / n)}%`;
+  const killers = [...new Set(runs.map((r) => r.killer))].map((k) => [k, runs.filter((r) => r.killer === k).length] as const).sort((a, b) => b[1] - a[1]);
+  console.log([`team ${runs[0]!.chars.length} ${skill.padEnd(7)}`, `n ${n}`, `mean ${m.toFixed(1)} ±${error.toFixed(1)}`, `median ${w[n >> 1]}`, `p25 ${w[n >> 2]}`, `p75 ${w[Math.floor(n * 0.75)]}`, `max ${w[n - 1]}`,
+    `reach 5: ${reach(5)}`, `10: ${reach(10)}`, `15: ${reach(15)}`, `20: ${reach(20)}`, `30: ${reach(30)}`, `${mean(runs.map((r) => r.minutes)).toFixed(0)} min`, `killed by ${killers.map(([k, c]) => `${k} ${c}`).join(', ')}`].join('  '));
+  console.log(`  per character: ${cast.map((c) => [c, mean(runs.filter((r) => r.chars.includes(c)).map((r) => r.wave))] as const).sort((a, b) => b[1] - a[1]).map(([c, x]) => `${c} ${x.toFixed(1)}`).join(', ')}`);
+  if (!process.argv.includes('--waves')) return;
+  for (let wave = 1; wave <= w[n - 1]!; wave++) {
+    // Only waves that were survived
+    const all = runs.flatMap((r) => r.rounds.filter((x) => x.wave === wave && x.wave < r.wave)), died = runs.filter((r) => r.wave === wave).length;
+    if (!all.length) continue;
+    const col = (f: (r: Round) => number, digits = 0) => mean(all.map(f)).toFixed(digits);
+    const by = ['walker', 'runner', 'spitter', 'bloater', 'brute', 'boss', 'other'].map((k) => `${k} ${col((r) => 100 * (r.by[k] ?? 0))}`).join(' ');
+    console.log(`  wave ${String(wave).padStart(2)}  died ${died}/${died + all.length}  ${col((r) => r.seconds)} s, quiet ${col((r) => r.quiet)} s, longest ${col((r) => r.gap, 1)} s  lost ${col((r) => 100 * r.lost)}% (${by})  coins ${col((r) => r.coins)}, first aid costs ${col((r) => r.medkit)}  kinds ${ZOMBIES.map((_, k) => col((r) => r.kinds[k]!, 1)).join(' ')}`);
+  }
+}
+
+applyChanges();
+const runs = Number(arg('runs', '48')), first = Number(arg('first', '1000')), team = Number(arg('team', '1'));
+for (const skill of listed('skills', Object.keys(BOT_SKILLS) as BotSkill[])) {
+  // Different neighbours every time around, so that not the same characters always play together
+  const all = Array.from({ length: runs }, (_, i) => play(Array.from({ length: team }, (_, s) => cast[(i + s * (1 + Math.floor(i / cast.length))) % cast.length]!), skill, first + i * 7919));
+  if (process.argv.includes('--json')) for (const r of all) console.log(JSON.stringify({ skill, ...r }));
+  else report(skill, all);
+}
