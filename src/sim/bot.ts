@@ -3,6 +3,7 @@ import {
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
+import { KITS } from './kits';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
@@ -183,13 +184,20 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // Stands still and fires all around: when they come from everywhere
   storm: (s) => s.around >= 8 || s.crowd >= 4 || (s.boss && s.near < 300),
   turret: (s) => s.around >= 5 || s.boss,
-  bash: escape,
+  // It goes where the bot looks: into whoever stands in front
+  bash: (s) => !!s.target && s.target.d < 150 && (s.crowd >= 2 || s.danger || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player),
   wall: escape,
   wraith: escape,
   leap: escape,
   firedash: (s) => escape(s) || s.crowd >= 4,
   bats: escape,
-  taunt: (s) => s.around >= 5,
+  // Also to get zombies off a friend, or to get the shield back
+  taunt: (s) => s.around >= 5 || (s.around >= 3 && s.p.guard < 10) || mates(s.sim, s.p).some((o) => {
+    if (Math.hypot(o.x - s.p.x, o.y - s.p.y) > 320) return false;
+    let n = 0;
+    s.sim.forNear(o.x, o.y, 90, () => n++);
+    return n >= 3;
+  }),
   clone: (s) => s.crowd >= 3 || (s.danger && s.crowd >= 1),
   trap: (s) => s.around >= 4,
   raise: (s) => s.around >= 3 && (s.p.souls >= 3 || s.crowd >= 2 || s.boss || s.health < 0.5),
@@ -333,6 +341,7 @@ class SkillBot implements Bot {
       const again = akimbo(p) && reloadOf(p, slot) > 0 && !!d.feed && FEEDS[d.feed].single && !!(p.buttons & button);
       if (t && p.vanish <= 0 && dist < far && lined && !unsafe && !busy && !again && !isEmpty(p, slot)) buttons |= button;
     }
+    buttons |= KITS[p.char]?.bot?.(sim, p, face) ?? 0;
     return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
   }
 

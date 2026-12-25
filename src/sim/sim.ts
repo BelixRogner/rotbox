@@ -16,7 +16,7 @@ import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, SOURCES, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
 import { KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS } from './kits';
-import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
+import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, lurer, zoneArmor, type Unit, type Zone } from './units';
 import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
 
 export const TICK = 1 / 60;
@@ -79,6 +79,8 @@ export interface Player {
   reload2: number;
   /** Seconds left of a bullet storm */
   storm: number;
+  /** Shield: above 0 for so many seconds raised, otherwise counting up to the refill, see kits/knight.ts */
+  raise: number;
   using: number;
   swing: number;
   swingDir: number;
@@ -158,6 +160,8 @@ export type GameEvent =
   | { t: 'dash'; player: number }
   /** Something of a player was destroyed or is over */
   | { t: 'broken'; kind: UnitKind; x: number; y: number }
+  /** A shield took a hit. how: 0 = blocked, 1 = perfectly, 2 = it broke */
+  | { t: 'block'; player: number; how: 0 | 1 | 2 }
   /** A blade from behind. Clients work this out themselves, like 'hit'. */
   | { t: 'stab'; x: number; y: number; a: number; dmg: number }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
@@ -321,7 +325,7 @@ export class Sim {
     return {
       id, char, x, y, px: x, py: y, kx: 0, ky: 0, moving: false, face, hp: stats.maxHp, alive: true, invuln: 0,
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
-      ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0,
+      ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0, raise: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
       dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
@@ -490,6 +494,7 @@ export class Sim {
 
     let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1);
     if (p.using > 0) sp *= handling(p, inp.buttons);
+    sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
     sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
     // A storm is fired standing firm: no walking, and nothing pushes
     if (p.storm > 0) sp = p.kx = p.ky = 0;
@@ -873,7 +878,7 @@ export class Sim {
     }
     const rest = KITS[p.char]?.hurt?.(this, p, dmg, fx, fy, by) ?? dmg;
     if (rest <= 0) return;
-    const real = Math.max(1, rest * armorFactor(p.stats.armor) * (p.storm > 0 ? STORM.damage : 1));
+    const real = Math.max(1, rest * armorFactor(p.stats.armor + zoneArmor(this, p)) * (p.storm > 0 ? STORM.damage : 1));
     if (this.lab && by >= 0) labDuel(this, p, by, Math.min(real, p.hp));
     p.round.taken += Math.min(real, p.hp);
     p.round.hurt++;
@@ -1035,6 +1040,9 @@ export class Sim {
         const d = Math.hypot(u.x - x, u.y - y);
         if (d < td) { td = d; tp = u; }
       }
+      // A challenge beats everything closer by
+      const challenger = lurer(this, x, y);
+      if (challenger) { tp = challenger; td = Math.hypot(challenger.x - x, challenger.y - y); }
       let vx = 0, vy = 0;
       if (zstun[i]! > 0) zstun[i]! -= TICK;
       else if (tp) {
@@ -1632,12 +1640,18 @@ function hitBarrel(b: Barrel, dmg: number, by: number): void {
 /** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
 
+/** The buttons whose place holds a shield: they raise it instead of attacking */
+const shieldButtons = (p: Player): number =>
+  (weapon(p.weapons[0].id).kind === 'shield' ? BTN_PRIMARY : 0) | (weapon(p.weapons[1].id).kind === 'shield' ? BTN_SECONDARY : 0);
+
 /** In the middle of a dash, dive roll or ram: no attacks, no reloading */
 export const moving = (p: Player): boolean => p.dash > 0 || p.roll > 0 || p.ram > 0;
 /** Zombies and computer opponents can see this player */
 const canFire = (p: Player): boolean => !moving(p) && p.vanish <= 0 && p.storm <= 0 && !ghost(p);
 /** The weapon whose button counts: the one pressed last, then the one in hand. -1 if none is held. */
-function wantedSlot(p: Player, buttons: number, pressed: number): 0 | 1 | -1 {
+function wantedSlot(p: Player, all: number, fresh: number): 0 | 1 | -1 {
+  // A shield never takes the place of the weapon in hand
+  const shields = shieldButtons(p), buttons = all & ~shields, pressed = fresh & ~shields;
   if (pressed & BTN_PRIMARY) return 0;
   if (pressed & BTN_SECONDARY) return 1;
   if (buttons & (p.active ? BTN_SECONDARY : BTN_PRIMARY)) return p.active;

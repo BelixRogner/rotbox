@@ -168,7 +168,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'ignite'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'ignite', 'block'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -189,6 +189,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
     case 'ignite': w.coord(e.x); w.coord(e.y); w.u8(e.r); w.u8(e.big ? 1 : 0); break;
     case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
+    case 'block': w.u8(e.player); w.u8(e.how); break;
     case 'broken': w.u8(UNIT_KINDS.indexOf(e.kind)); w.coord(e.x); w.coord(e.y); break;
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
     case 'cleared': w.u16(e.n); break;
@@ -214,6 +215,7 @@ function readEvent(r: Reader): GameEvent {
     case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
     case 'ignite': return { t, x: r.coord(), y: r.coord(), r: r.u8(), big: r.u8() === 1 };
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
+    case 'block': return { t, player: r.u8(), how: r.u8() as 0 | 1 | 2 };
     case 'broken': return { t, kind: UNIT_KINDS[r.u8()]!, x: r.coord(), y: r.coord() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
     case 'cleared': return { t, n: r.u16() };
@@ -226,7 +228,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'raise', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;

@@ -23,6 +23,10 @@ export interface Kit {
   melee?: (sim: Sim, p: Player, def: WeaponDef, i: number, damage: number) => number;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
+  /** Factor on the walking speed. Part of the prediction. */
+  speed?: (sim: Sim, p: Player) => number;
+  /** Buttons a computer player holds besides the attack. face: where it is looking */
+  bot?: (sim: Sim, p: Player, face: number) => number;
   /** Both weapons at once, one button each, each with its own reload (reload and reload2 of the player) */
   akimbo?: boolean;
   /** An ability has just been used, whichever it was */

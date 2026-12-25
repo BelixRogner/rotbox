@@ -129,8 +129,10 @@ export interface WeaponDef {
   /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
   returns?: number;
   // Shield
-  /** Damage it takes before it breaks for a while */
+  /** Damage it takes before it breaks for a while, more with every tier. arc is how much of the front it covers. */
   block?: number;
+  /** Whoever bites into it gets hurt: damage of the weapon */
+  spikes?: boolean;
   // Melee
   range?: number;
   arc?: number;
@@ -163,9 +165,11 @@ export const WEAPONS = {
   katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 1.08, range: 92, arc: 2.5 },
   // Knight
   sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 1, range: 80, arc: 2.2 },
-  buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 10, cooldown: 0.5, knock: 260, move: 0.8, block: 60 },
-  kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 14, cooldown: 0.6, knock: 320, move: 0.7, block: 110 },
-  tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 22, cooldown: 0.8, knock: 480, move: 0.5, block: 220 },
+  // Shields: damage counts for the bash and for spikes, knock pushes biters back
+  buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 6, cooldown: 0.5, knock: 260, move: 0.82, block: 60, arc: 2.0 },
+  kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 10, cooldown: 0.6, knock: 320, move: 0.72, block: 115, arc: 2.6 },
+  spiked: { cat: 'shield', kind: 'shield', rarity: 2, price: 58, damage: 16, cooldown: 0.6, knock: 200, move: 0.76, block: 100, arc: 2.2, spikes: true },
+  tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 14, cooldown: 0.8, knock: 480, move: 0.56, block: 230, arc: 3.4 },
   // Ninja
   shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230 },
   kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
@@ -406,6 +410,10 @@ export interface ZoneDef {
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
   source: AbilityId | 'flaregun' | 'molotov' | 'dragon';
+  /** It moves with its owner, and every zombie in it goes for them */
+  lure?: boolean;
+  /** Extra armor of the owner while it lasts */
+  armor?: number;
   /** Fire: instead of biting it sets alight, so that overlapping patches do not add up. damage is then what the burning does. */
   burns?: boolean;
   /** A ring that runs outwards this fast and hits whatever it passes once */
@@ -423,9 +431,34 @@ export const ZONES = {
   nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
   spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
   caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
+  challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
 
+/** Holding the button of a shield raises it, see src/sim/kits/knight.ts */
+export const SHIELD = {
+  /** A hit this soon after raising costs nothing and strikes back */
+  perfect: 0.15,
+  /** Lowered for less than this and raised again: no perfect block, so tapping does not pay */
+  retap: 0.4,
+  /** Seconds after lowering until it refills, and from empty to full */
+  pause: 1,
+  refill: 3,
+  /** Seconds it is gone after breaking, and the share it comes back with */
+  broken: 4,
+  back: 0.35,
+  /** Speed at which the other weapon gets ready while the shield is up */
+  cadence: 0.65,
+  /** Stun of a biter after a perfect block */
+  stun: 1.2,
+  /** Damage and speed of acid thrown back, the damage grows with the health of the zombies */
+  acid: 30,
+  acidSpeed: 560,
+};
+/** A short rush behind the shield */
+export const BASH = { seconds: 0.18, perTier: 0.025, damage: 16, knock: 640, stun: 0.9, width: 30, arc: 3.4 };
+/** How much bigger and longer the challenge gets with every tier, the rest is ZONES.challenge */
+export const TAUNT = { radiusPerTier: 40, secondsPerTier: 1 };
 /** Shadow clone: how it bursts at its end, damage and stun grow with the tier. invuln: after swapping places with it */
 export const CLONE = { radius: 130, damage: 45, stun: 1.1, knock: 430, invuln: 0.25 };
 /**
