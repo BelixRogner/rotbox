@@ -63,9 +63,15 @@ describe('Words of the arena', () => {
   });
 
   it('come with the values that are true there', () => {
-    const say = (id: string, through?: number) => info.describe(ref('ability', id, 0), () => ({ gear: info.starter('medic'), wave: 1, through }));
+    const say = (id: string, through?: number) => info.describe(ref(id in ABILITIES ? 'ability' : 'weapon', id, 0, 4), () => ({ gear: info.starter('medic'), wave: 1, through }));
     expect(say('defib')).toContain(en.catalogue.values.revive);
     expect(say('defib', 1)).not.toContain(en.catalogue.values.revive);
+    expect(say('defib')).toContain('1 s');
+    expect(say('defib', 1)).toContain(`${ARENA.shock * DUEL.stun} s`);
+    expect(say('adrenaline')).toContain('15%');
+    expect(say('adrenaline')).toContain(en.catalogue.values.radius);
+    expect(say('adrenaline', 1)).toContain(`${ARENA.lifeline.health * 100}%`);
+    expect(say('adrenaline', 1)).not.toContain(en.catalogue.values.radius);
     expect(say('raise', 1)).not.toContain(en.catalogue.values.window);
     expect(say('grenade', 0.5)).not.toBe(say('grenade'));
   });

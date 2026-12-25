@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ABILITIES, PACK, Z_WALKER, ZONES, abilityPower, boltTargets, reviveCooldown, reviveHealth, reviveSeconds } from '../../../src/sim/content';
+import { PACK, WEAPONS, Z_WALKER, ZONES, abilityPower, reviveCooldown, reviveHealth, reviveSeconds, shockOf } from '../../../src/sim/content';
 import { Bots } from '../../../src/sim/bot';
 import { openLab } from '../../../src/sim/lab';
 import { playScene } from '../../../src/sim/scenes';
 import { loadSim, saveSim } from '../../../src/sim/save';
 import { Writer, decodeSnapshot, encodeSnapshot } from '../../../src/net/protocol';
 import { addUnit, walls } from '../../../src/sim/units';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, type PlayerInput } from '../../../src/sim/sim';
+import { BTN_ABILITY1, BTN_PRIMARY, BTN_SECONDARY, Sim, type PlayerInput } from '../../../src/sim/sim';
 
-const IDLE: PlayerInput = { mx: 0, my: 0, buttons: 0 }, HOLD: PlayerInput = { mx: 0, my: 0, buttons: BTN_ABILITY2 };
+const IDLE: PlayerInput = { mx: 0, my: 0, buttons: 0 }, HOLD: PlayerInput = { mx: 0, my: 0, buttons: BTN_SECONDARY };
 /** A medic and a friend who is down right next to them, in a wave in which nothing spawns */
 function arena(tier = 3): Sim {
   const s = new Sim(3, 2, { characters: ['medic', 'tank'] }), [p, o] = s.players as [Sim['players'][0], Sim['players'][0]];
@@ -16,7 +16,8 @@ function arena(tier = 3): Sim {
   s.toSpawn = 0;
   s.barrels = [];
   s.map.solid.fill(0);
-  p.abilities[0].tier = p.abilities[1].tier = tier;
+  p.weapons[1].tier = Math.min(4, tier);
+  p.abilities[0].tier = tier;
   p.x = p.px = 900; p.y = p.py = 700; p.face = 0;
   o.x = o.px = 930; o.y = o.py = 700; o.alive = false; o.hp = 0;
   s.spawnZombie(0, 1e5, 1e5, 0); // keeps the wave going
@@ -31,21 +32,22 @@ const events = (s: Sim, t: string) => s.events.filter((e) => e.t === t).length;
 describe('reviving', () => {
   it('takes its time standing still, then the friend is back in the wave', () => {
     const s = arena(), [p, o] = s.players;
-    run(s, reviveSeconds(3) - 0.1, { mx: 1, my: 0, buttons: BTN_ABILITY2 | BTN_PRIMARY });
+    run(s, reviveSeconds(3) - 0.1, { mx: 1, my: 0, buttons: BTN_SECONDARY | BTN_PRIMARY });
     expect([o!.alive, p!.x, s.bn, p!.ammo[0]]).toEqual([false, 900, 0, 12]);
     run(s, 0.2, HOLD);
     expect([o!.alive, s.phase, p!.mend]).toEqual([true, 'wave', 0]);
     expect(o!.hp / o!.stats.maxHp).toBeCloseTo(reviveHealth(3), 2);
-    expect([p!.mendCd > 5, p!.abilityCd[1]]).toEqual([true, 0]);
+    expect([p!.mendCd > 5, p!.weaponCd[1] <= 0]).toEqual([true, true]);
     expect([events(s, 'revived'), p!.round.revived]).toEqual([1, 1]);
   });
   it('gets faster and stronger with every level', () => {
-    for (let n = 2; n <= 5; n++) {
+    for (let n = 2; n <= 4; n++) {
+      expect(reviveCooldown(n, 0)).toBeLessThan(reviveCooldown(n - 1, 0));
       expect(reviveSeconds(n)).toBeLessThan(reviveSeconds(n - 1));
       expect(reviveHealth(n)).toBeGreaterThan(reviveHealth(n - 1));
     }
     expect(reviveSeconds(1)).toBeLessThan(4);
-    expect(reviveHealth(1)).toBeLessThan(0.2);
+    expect(reviveHealth(1)).toBeLessThanOrEqual(0.2);
   });
   it('letting go starts all over', () => {
     const s = arena(), [p, o] = s.players;
@@ -76,15 +78,15 @@ describe('reviving', () => {
   });
   it('and the shock recharge separately', () => {
     const s = arena(), [p, o] = s.players;
-    p!.abilityCd[1] = ABILITIES.defib.cooldown;
+    p!.weaponCd[1] = WEAPONS.defib.cooldown;
     run(s, reviveSeconds(3) + 0.1, HOLD);
     expect(o!.alive, 'after a shock').toBe(true);
     // The next friend has to wait, so the key gives a shock meanwhile
     Object.assign(o!, { alive: false, hp: 0 });
-    p!.abilityCd[1] = 0;
+    p!.weaponCd[1] = 0;
     run(s, 0.1);
     run(s, 1 / 60, HOLD);
-    expect([p!.mend, p!.abilityCd[1] > 5, events(s, 'ability')]).toEqual([0, true, 1]);
+    expect([p!.mend, p!.weaponCd[1] > 4, events(s, 'tool')]).toEqual([0, true, 1]);
     // Holding on is enough, it begins as soon as it can
     run(s, reviveCooldown(3, 0) + reviveSeconds(3), HOLD);
     expect(o!.alive).toBe(true);
@@ -94,7 +96,7 @@ describe('reviving', () => {
   it('is never replaced by the shock when it is ready', () => {
     const s = arena(), near = zombie(s, 960);
     run(s, 1, HOLD);
-    expect([s.zhp[near], s.players[0]!.abilityCd[1]]).toEqual([1e6, 0]);
+    expect([s.zhp[near], s.players[0]!.weaponCd[1] <= 0]).toEqual([1e6, true]);
   });
   it('old saves load without its cooldown', () => {
     const data = JSON.parse(JSON.stringify(saveSim(arena())));
@@ -111,7 +113,7 @@ describe('reviving', () => {
   });
   it('reaches the clients: progress, the pack on the ground and what happened', () => {
     const s = arena();
-    run(s, 1, { ...HOLD, buttons: BTN_ABILITY1 | BTN_ABILITY2 });
+    run(s, 1, { ...HOLD, buttons: BTN_ABILITY1 | BTN_SECONDARY });
     s.players[0]!.mendCd = 3.5;
     s.events = [{ t: 'bolt', x: 900, y: 700, tx: 960, ty: 710, n: 2 }, { t: 'revived', player: 1 }, { t: 'healed', player: 1, hp: 30 }];
     const got = decodeSnapshot(encodeSnapshot(new Writer(), s, { frame: 1, ack: 0, shopLeft: 0, area: { l: 0, r: 4000, t: 0, b: 4000 }, bots: new Set(), events: s.events, own: new Set() }));
@@ -147,7 +149,7 @@ describe('the shock', () => {
     const { s, ids } = crowd(3, [[1040, 700], [1120, 730], [1200, 700], [1500, 700], [860, 700]]);
     const bolts = shock(s);
     expect(struck(s, ids)).toEqual([true, true, true, false, true]);
-    expect(ids.slice(0, 3).every((i) => s.zstun[i]! > 0.9)).toBe(true);
+    expect(ids.slice(0, 3).every((i) => s.zstun[i]! > shockOf(3).stun - 0.05)).toBe(true);
     expect(bolts[0]).toMatchObject({ x: 900, y: 700, n: 0 });
     expect(bolts[0]!.tx).toBeCloseTo(1040, -1);
     expect(bolts.map((e) => e.n)).toEqual([0, 1, 2, 3]);
@@ -163,17 +165,30 @@ describe('the shock', () => {
       const n = shock(s).length;
       return { n, damage: 1e6 - Math.min(...ids.map((i) => s.zhp[i]!)), stun: Math.max(...ids.map((i) => s.zstun[i]!)) };
     };
-    const all = [1, 2, 3, 4, 5].map(at);
-    expect(all.map((a) => a.n)).toEqual([1, 2, 3, 4, 5].map(boltTargets));
-    for (let n = 1; n < 5; n++) for (const k of ['n', 'damage', 'stun'] as const) expect(all[n]![k], `${k} ${n + 1}`).toBeGreaterThan(all[n - 1]![k]);
-    expect(all[0]!.n).toBeGreaterThan(4);
+    const all = [1, 2, 3, 4].map(at);
+    expect(all.map((a) => a.n)).toEqual([1, 2, 3, 4].map((n) => shockOf(n).targets));
+    for (let n = 1; n < 4; n++) for (const k of ['n', 'damage', 'stun'] as const) expect(all[n]![k], `${k} ${n + 1}`).toBeGreaterThan(all[n - 1]![k]);
   });
-  it('kills walkers of the first wave at level I', () => {
-    const { s, ids } = crowd(1, [[950, 700], [980, 700], [1010, 700]]);
-    s.wave = 1;
+  it('at tier I a shock and one shot are enough for walkers of the first wave', () => {
+    const { s, ids } = crowd(1, [[950, 700], [980, 700], [1010, 700]]), shot = WEAPONS.pistol.damage;
     for (const i of ids) s.zhp[i] = 22;
     shock(s);
-    expect(s.players[0]!.kills).toBe(3);
+    for (const i of ids) expect(s.zhp[i]! - shot).toBeLessThanOrEqual(0);
+  });
+  it('is ready again soon, and a press during the wait does nothing', () => {
+    const { s, ids } = crowd(1, [[960, 700]]);
+    s.zstun[ids[0]!] = 1e9;
+    for (let n = 0; n < 5; n++) { run(s, 0.1, HOLD); run(s, 0.1); }
+    expect(events(s, 'tool')).toBe(1);
+    run(s, WEAPONS.defib.cooldown);
+    run(s, 0.1, HOLD);
+    expect(events(s, 'tool')).toBe(2);
+  });
+  it('comes on top of shooting, the pistol stays in the hand', () => {
+    const { s } = crowd(1, [[960, 700]]), p = s.players[0]!;
+    run(s, 0.1, { ...IDLE, buttons: BTN_PRIMARY });
+    run(s, 0.4, { ...IDLE, buttons: BTN_PRIMARY | BTN_SECONDARY });
+    expect([p.active, events(s, 'tool'), events(s, 'shot') > 1]).toEqual([0, 1, true]);
   });
   it('does not go through walls that were built', () => {
     const { s, ids } = crowd(3, [[1000, 700], [1000, 740]]);
@@ -195,7 +210,7 @@ describe('the shock', () => {
     const { s, ids } = crowd(3, [[960, 700]]);
     s.replica = true;
     s.predict(0, HOLD, false);
-    expect([s.players[0]!.abilityCd[1] > 0, events(s, 'bolt'), ...struck(s, ids)]).toEqual([true, 0, false]);
+    expect([s.players[0]!.weaponCd[1] > 0, events(s, 'bolt'), ...struck(s, ids)]).toEqual([true, 0, false]);
   });
 });
 
@@ -263,7 +278,7 @@ describe('computer players', () => {
       p!.cpu = 'hard';
       if (!down) Object.assign(o!, { alive: true, hp: 100, x: 300, px: 300 });
       for (const y of [640, 680, 720, 760]) s.zstun[zombie(s, 1010, y)] = 1e9;
-      const bots = new Bots(3), done = () => (p!.mend > 0 ? 'revive' : events(s, 'ability') ? 'shock' : '');
+      const bots = new Bots(3), done = () => (p!.mend > 0 ? 'revive' : events(s, 'tool') ? 'shock' : '');
       for (let t = 0; t < 180 && !done(); t++) s.step(bots.drive(s, [IDLE, IDLE]));
       expect(done()).toBe(down ? 'revive' : 'shock');
     }

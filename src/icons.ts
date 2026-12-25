@@ -6,7 +6,7 @@ import type { AbilityId, Category, CharacterId, EnemyId, Feed, ItemId, PassiveId
 
 /** Signs have one colour, that of the text around them */
 export const SIGNS = [
-  'check', 'closed', 'controller', 'copy', 'cross', 'crown', 'dead', 'demo', 'down', 'erase', 'keyboard', 'left', 'mouse', 'online', 'open', 'pause', 'play',
+  'check', 'closed', 'controller', 'copy', 'cross', 'crown', 'dead', 'demo', 'down', 'erase', 'heart', 'keyboard', 'left', 'mouse', 'online', 'open', 'pause', 'play',
   'ps-circle', 'ps-cross', 'ps-square', 'ps-triangle', 'reset', 'right', 'shield', 'shift', 'space', 'sparkle', 'swords', 'thumb-down', 'thumb-up', 'up',
 ] as const;
 export type SignId = (typeof SIGNS)[number];

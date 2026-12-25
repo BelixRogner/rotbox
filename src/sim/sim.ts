@@ -8,7 +8,7 @@ import {
   byTier, levelPrice, upgradePrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, newcomer, priceScale, spawnWeight, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, ARENA, BACKSTAB, DUEL, BLINK, BOSS_RING, SEEK, WAVE, WRAITH, bossHealth, coinShare, fits, ghost, hopping, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
-  medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
+  ADRENALINE, rushPace, rushRate, medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
@@ -19,6 +19,7 @@ import { SOURCE, SOURCES, addTally, countHit, from, newTally, type Tally } from 
 import { helps } from './benefit';
 import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS, KIT_USABLE } from './kits';
 import { plan } from './kits/builder';
+import { spare } from './kits/medic';
 import { bury, stepCorpses, type Corpse } from './corpses';
 import { addUnit, baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, lurer, zoneArmor, type Unit, type Zone } from './units';
 import { hastenTools, isTool, stepTools } from './tools';
@@ -121,6 +122,10 @@ export interface Player {
   mend: number;
   /** Seconds until this player can revive somebody again */
   mendCd: number;
+  /** Seconds of adrenaline left, below 0: until it works on this player again. The level it came with, and 1 while it still blocks a killing blow */
+  rush: number;
+  rushTier: number;
+  lifeline: number;
   /** What players of other sides have done to them, see duel.ts. stun: seconds left, below 0 until it can happen again. slow: share of the speed that is missing on this ground */
   stun: number;
   slow: number;
@@ -206,6 +211,9 @@ export type GameEvent =
   | { t: 'tool'; player: number; weapon: WeaponId; x: number; y: number }
   /** A fallen player is back in the middle of a wave */
   | { t: 'revived'; player: number }
+  /** Adrenaline reaches a friend of the medic who gave it. It has just blocked a killing blow. */
+  | { t: 'surge'; player: number; by: number }
+  | { t: 'spared'; player: number }
   /** Lightning jumps from here to there. n: how many jumps came before it */
   | { t: 'bolt'; x: number; y: number; tx: number; ty: number; n: number }
   /** Somebody picked up a first aid pack */
@@ -377,7 +385,7 @@ export class Sim {
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0, raise: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
-      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, mend: 0, mendCd: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, mend: 0, mendCd: 0, rush: 0, rushTier: 0, lifeline: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
@@ -434,7 +442,7 @@ export class Sim {
       p.rage = p.storm = 0;
       p.roll = 0;
       p.windup = 0;
-      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = p.mend = p.mendCd = 0;
+      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = p.mend = p.mendCd = p.rush = p.lifeline = 0;
       // The buy button from the shop must not shoot or throw right away
       p.buttons = BTN_ALL;
     }
@@ -577,7 +585,7 @@ export class Sim {
     else this.fireOne(p, attack, pressed, rage);
     p.buttons = inp.buttons;
 
-    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1);
+    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1) * rushPace(p);
     sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
     sp *= 1 - p.slow;
     const usual = sp;
@@ -656,7 +664,7 @@ export class Sim {
     if (trigger && pulled && p.ammo[p.active] > 0) stopReload(p);
     this.stepReload(p, size, p.active);
     const draw = weapon(p.weapons[p.active].id).draw;
-    if (draw) { this.stepDraw(p, buttons, pressed, draw / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage))); return; }
+    if (draw) { this.stepDraw(p, buttons, pressed, draw / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * rushRate(p))); return; }
     if (trigger) this.pullTrigger(p, p.active, size, pulled, rage);
   }
 
@@ -707,7 +715,7 @@ export class Sim {
     }
     if (!p.charge || !ready) return;
     const w = p.weapons[p.active];
-    p.weaponCd[p.active] = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / attackRate(p.stats.attackSpeed));
+    p.weaponCd[p.active] = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * rushRate(p)));
     this.attack(p);
     p.charge = 0;
     p.using = 0.12;
@@ -718,9 +726,10 @@ export class Sim {
     const timer = timerOf(p, slot);
     if (p[timer] <= 0) return;
     if (!size) { p[timer] = 0; return; }
-    p[timer] -= TICK;
-    // Half a tick of slack, so that the rounded numbers of a snapshot end in the same tick
-    if (p[timer] > TICK / 2) return;
+    p[timer] -= TICK * rushRate(p);
+    // Almost half a tick of slack, so that the rounded numbers of a snapshot end in the same tick. Not exactly half: adrenaline
+    // takes away one and a half at a time, and what is left would then be right on the edge
+    if (p[timer] > TICK * 0.47) return;
     const id = p.weapons[slot].id, def = weapon(id);
     p.ammo[slot] = FEEDS[def.feed!].single ? p.ammo[slot] + 1 : size;
     const full = p.ammo[slot] >= size;
@@ -1058,6 +1067,8 @@ export class Sim {
         const away = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
         this.hurtZombie(i, (THORNS.damage * zombieHpScale(this.wave) * p.stats.thorns) / 100, Math.cos(away) * 60, Math.sin(away) * 60, p.id, false, false, SOURCE.thorns);
       });
+    // Before the second wind: that one lasts for the whole wave
+    if (p.hp <= 0 && spare(this, p)) return real;
     if (p.hp <= 0 && p.winds < p.stats.secondWind) {
       p.winds++;
       p.hp = p.stats.maxHp * SECOND_WIND.health;
@@ -1069,7 +1080,7 @@ export class Sim {
       p.hp = 0;
       p.alive = false;
       p.round.downs++;
-      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = p.mend = 0;
+      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = p.mend = p.rush = p.lifeline = 0;
       p.roll = 0;
       p.windup = 0;
       this.events.push({ t: 'down', player: p.id });
@@ -1893,7 +1904,9 @@ const STILL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 export function abilityWait(p: Player, slot: 0 | 1): number {
   const { id, tier } = p.abilities[slot];
   const wait = p.abilityCd[slot] - (stockOf(id, tier) - 1) * abilityCooldown(id, tier, p.stats.cooldown);
-  return wait > 1e-6 ? wait : 0;
+  // Nobody gets adrenaline twice in a row, so its key has to wait as well
+  const calm = id !== 'adrenaline' ? 0 : p.rush > 0 ? p.rush + ADRENALINE.rest : -p.rush;
+  return Math.max(calm, wait) > 1e-6 ? Math.max(calm, wait) : 0;
 }
 /** How many uses are ready */
 export function abilityStock(p: Player, slot: 0 | 1): number {
@@ -1957,7 +1970,7 @@ function handling(p: Player, buttons: number): number {
 /** Seconds between two attacks with the weapon in this slot */
 const cooldownOf = (p: Player, slot: 0 | 1, rage: number): number => {
   const w = p.weapons[slot];
-  return Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * (KITS[p.char]?.haste?.(p) ?? 1)));
+  return Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * rushRate(p) * (KITS[p.char]?.haste?.(p) ?? 1)));
 };
 /** How fast the guns push their owner backwards right now. Read off the running cooldowns, so there is nothing to save or send. */
 function recoil(p: Player, buttons: number, rage: number): number {

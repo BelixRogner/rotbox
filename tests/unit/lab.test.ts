@@ -75,7 +75,7 @@ describe('Lab', () => {
         const s = arena(), p = s.players[0]!, x = p.x;
         const slot = abilitySlot(id);
         giveAbility(s, 0, id, tier);
-        target(s, Z_BRUTE, ({ grenade: 200, defib: 60 } as Partial<Record<AbilityId, number>>)[id] ?? 100);
+        target(s, Z_BRUTE, ({ grenade: 200 } as Partial<Record<AbilityId, number>>)[id] ?? 100);
         run(s, 1, { ...idle, buttons: slot ? BTN_ABILITY2 : BTN_ABILITY1 });
         if (id === 'grenade') run(s, 1); // thrown when the key is released
         expect(p.abilityCd[slot], id).toBeGreaterThan(0);
@@ -84,6 +84,7 @@ describe('Lab', () => {
           case 'dash': case 'roll': case 'blink': expect(p.x, id).toBeGreaterThan(x + 50); break;
           case 'vanish': expect(p.vanish).toBeGreaterThan(0); break;
           case 'rage': expect(p.rage).toBeGreaterThan(0); break;
+          case 'adrenaline': expect(p.rush).toBeGreaterThan(0); break;
           case 'mine': expect(s.barrels).toHaveLength(1); break;
           default: expect(s.lab!.damage, id).toBeGreaterThan(0);
         }

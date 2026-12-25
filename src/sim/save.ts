@@ -139,7 +139,7 @@ function player(v: unknown, fresh: Player, more: number): Player {
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats: stats(characterStats(char)), items, offers: list(offer),
-    team: int(0, MAX_SIDES),
+    team: int(0, MAX_SIDES), rushTier: int(0, MAX_ABILITY_TIER), lifeline: int(0, 1),
     cpu: (c) => (c === null ? null : id(BOT_SKILLS)(c)),
   };
   const p = Object.fromEntries(Object.entries(fresh).map(([k, value]) => {

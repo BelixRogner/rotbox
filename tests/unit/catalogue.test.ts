@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DEFIB, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, reviveHealth, reviveCooldown, reviveSeconds, stockOf,
-  abilityCooldown, abilityPower, boltTargets, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
+  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, stockOf,
+  abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
 import { openLab } from '../../src/sim/lab';
@@ -67,9 +67,6 @@ describe('Values of the catalogue', () => {
       expect(at('raise', tier)).toMatchObject({ count: raiseMost(tier), radius: raiseReach(tier), window: raiseWindow(tier), range: 0 });
       expect(at('raise', tier).health).toBeCloseTo(UNITS.risenWalker.hp * pow);
       expect(at('raise', tier).seconds).toBeCloseTo(raiseSeconds(tier));
-      expect(at('defib', tier)).toMatchObject({ revive: reviveSeconds(tier), revived: reviveHealth(tier), again: reviveCooldown(tier, 0), targets: boltTargets(tier), radius: 0 });
-      expect(at('defib', tier).damage).toBeCloseTo(DEFIB.damage * pow);
-      expect(at('defib', tier).stun).toBeCloseTo(byTier(DEFIB.stun, DEFIB.stunPerTier, tier), 1);
       expect(at('medpack', tier).mends).toBeCloseTo(ZONES.medpack.heals * pow);
       expect(at('firedash', tier).seconds).toBeCloseTo(byTier(ZONES.trail.life, FIRE.trailPerTier, tier), 1);
       expect(at('wraith', tier).seconds).toBeCloseTo(wraithSeconds(tier), 1);

@@ -355,6 +355,13 @@ const REVIVED = effect('alarm', 1.3, (s) => {
   s.burst(0.4, 0.14, 'bandpass', 500, 1900, 1, 0.22, 0.25);
   for (const [i, f] of [392, 523, 784].entries()) { bar(s, f, 0.7, 0.4, 0.36 + i * 0.09); s.tone('sine', f, f, 0.7, 0.1, 0.36 + i * 0.09, { attack: 0.08, fm: [1, 0.8] }); }
 }, { room: 'far', trim: -1 });
+// A long tone from the monitor, cut off by a heart that will not have it
+const SPARED = effect('alarm', 1.2, (s) => {
+  s.tone('sine', 880, 880, 0.3, 0.2, 0, { attack: 0.004 });
+  s.driven(2.5, 0.8, (d) => { d.thump(150, 50, 0.32, 1.2, 0.27, 0.08); d.thump(150, 55, 0.3, 1, 0.45, 0.08); });
+  for (const [i, f] of [587, 880, 1175].entries()) bar(s, f, 0.5, 0.35, 0.47 + i * 0.06);
+  s.burst(0.4, 0.14, 'bandpass', 700, 3000, 0.9, 0.27, 0.2);
+}, { room: 'near' });
 const APPEAR = effect('skill', 0.4, (s) => { s.burst(0.3, 0.5, 'bandpass', 450, 1900, 1.1, 0, 0.13); s.tone('sine', 220, 440, 0.24, 0.2, 0.05, { attack: 0.08, fm: [1.41, 0.5] }); }, { trim: -5 });
 // The bow creaks tight, then a small tock: it does not get any tighter
 const DRAWN = effect('load', 0.16, (s) => { s.grains(4, 0.05, 0.35, 700, 1200, 0, 9, 0.02); s.knock([1150, 2100], 0.05, 0.6, 0.06); }, { trim: 2 });
@@ -481,6 +488,7 @@ export const EVENT_SOUNDS: Heard = {
   saved: (_, say) => say(SAVED),
   appear: (_, say) => say(APPEAR),
   revived: (_, say) => say(REVIVED),
+  spared: (_, say) => say(SPARED),
   healed: (_, say) => say(HEALED),
   chip: (_, say) => say(CHIP),
   fury: (_, say) => say(FURY),
@@ -497,6 +505,8 @@ export const EVENT_SOUNDS: Heard = {
   over: (_, say) => say(OVER),
   // The lightning crackles in the sound of the defibrillator
   bolt: null,
+  // The heartbeat of the medic is heard for everybody it reaches
+  surge: null,
   landed: null, spark: null, drop: null, spawn: null, shop: null,
   // Only for whoever sits at this screen, see main.ts
   buy: null, frag: null,

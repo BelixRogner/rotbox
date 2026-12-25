@@ -381,7 +381,7 @@ function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
   // Nothing else fits into its place, so it is always compared with itself
   if (weapon(id).kind === 'tool') {
     const from = own?.tier ?? 1, to = nextTier(own, MAX_WEAPON_TIER);
-    return weaponValues(id, p.stats, through).filter((v) => v.at(from) !== v.at(to)).map((v) => changeLine(v.label, v.at(from), v.at(to), true)).join('');
+    return weaponValues(id, p.stats, through).filter((v) => v.at(from) !== v.at(to) && !v.minor).map((v) => changeLine(v.label, v.at(from), v.at(to), true)).join('');
   }
   const now = weaponPower(old.id, old.tier, p.stats, through).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats, through).dps;
   const from = rangeOf(old.id, old.tier), to = rangeOf(id, nextTier(own, MAX_WEAPON_TIER));
@@ -396,7 +396,8 @@ function abilityChange(sim: Sim, id: AbilityId, p: Player): string {
   const show = (s: number) => t.shop.seconds(num(s));
   const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
   // Two different abilities have little to compare, a better one of the same has
-  return own ? cooldown + growing(id, shareOf(sim, p)).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
+  const to = nextTier(own, MAX_ABILITY_TIER);
+  return own ? cooldown + growing(id, shareOf(sim, p)).filter((v) => v.at(own.tier) !== v.at(to)).map((v) => changeLine(v.label, v.at(own.tier), v.at(to), true)).join('') : cooldown;
 }
 
 // ── Own stats ──────────────────────────────────────────────────────

@@ -212,6 +212,8 @@ export const WEAPONS = {
   // Tools. With a feed they have a supply and cooldown is the pause between two uses, without one cooldown is the wait.
   // Builder: what a trap does is in ZONES.spikes and trapPower, reload is the time until one more is ready
   trap: { cat: 'tool', kind: 'tool', rarity: 0, price: 26, damage: 0, cooldown: 0.45, knock: 0, move: 1, feed: 'traps', capacity: 3, reload: 9, tiers: [{ reload: 7.5 }, { reload: 6 }, { reload: 5 }] },
+  // Medic: what the shock does is in DEFIB, cooldown is the time until the next one. Reviving has its own, see REVIVE.
+  defib: { cat: 'tool', kind: 'tool', rarity: 1, price: 34, damage: 0, cooldown: 6.5, knock: 90, move: 1, tiers: [{ cooldown: 5.6 }, { cooldown: 4.8 }, { cooldown: 4 }] },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 /** What is left of a bow's values after a mere tap, a full draw gives all of them */
@@ -281,7 +283,7 @@ export const ABILITIES = {
   inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12 },
   bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10 },
   medpack: { kind: 'utility', rarity: 1, price: 34, cooldown: 10 },
-  defib: { kind: 'special', rarity: 2, price: 54, cooldown: 13 },
+  adrenaline: { kind: 'special', rarity: 2, price: 54, cooldown: 22 },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -719,7 +721,7 @@ export const CHARACTERS = {
   hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
-  medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'machete'], slots: [['gun'], ['blade']], abilities: ['medpack', 'defib'], passive: 'bedside' },
+  medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'defib'], slots: [['gun'], ['tool']], abilities: ['medpack', 'adrenaline'], passive: 'bedside' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 /** Share of the maximum health that the first aid kit of the shop restores for this character */
@@ -730,18 +732,38 @@ export const PACK = { throw: 60, self: 0.5, full: 0.95 };
 /**
  * Reviving a fallen friend: the medic stands still within reach until it is done. Bites hurt as always, but do not
  * break it off. Letting go does, then it begins from the start.
- * health: share the friend comes back with. cooldown: seconds until the next one, at level III. The shock has its own.
+ * By tier of the defibrillator: seconds it takes, share of their health the friend comes back with, and cooldown until the
+ * next one. The shock has its own.
  */
-export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, cooldown: 15 };
-export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
-export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
-export const reviveCooldown = (tier: number, cdr: number) => recharge(REVIVE.cooldown, tier, cdr);
+export const REVIVE = { seconds: [3.75, 3, 2.3, 1.75], reach: 46, health: [0.2, 0.3, 0.42, 0.55], invuln: 1.5, cooldown: [22, 18, 14, 10.5] };
+export const reviveSeconds = (tier: number) => nth(REVIVE.seconds, tier);
+export const reviveHealth = (tier: number) => nth(REVIVE.health, tier);
+export const reviveCooldown = (tier: number, cdr: number) => nth(REVIVE.cooldown, tier) * cooldownFactor(cdr);
 /**
- * The defibrillator with nobody to revive: a bolt at the first one in front (up to angle off the aim) or else at the
- * closest around, which goes on to the closest one within jump, until it has hit as many as targets says.
+ * The defibrillator tapped: a bolt at the first one in front (up to angle off the aim) or else at the closest around,
+ * which goes on to the closest one within jump, until it has hit as many as targets says. By tier: reach of the first
+ * jump, targets, damage to each and the seconds they are stunned.
  */
-export const DEFIB = { reach: 200, reachPerTier: 20, angle: 0.7, jump: 110, targets: 10, targetsPerTier: 1, damage: 64, stun: 1, stunPerTier: 0.25, knock: 90 };
-export const boltTargets = (tier: number) => Math.round(byTier(DEFIB.targets, DEFIB.targetsPerTier, tier));
+export const DEFIB = { angle: 0.7, jump: 110, reach: [200, 215, 230, 245], targets: [4, 5, 6, 8], damage: [20, 29, 40, 52], stun: [0.45, 0.6, 0.8, 1] };
+export const shockOf = (tier: number) => ({ reach: nth(DEFIB.reach, tier), targets: nth(DEFIB.targets, tier), damage: nth(DEFIB.damage, tier), stun: nth(DEFIB.stun, tier) });
+/** The tier of the defibrillator somebody has, 0: none, so they cannot bring back the fallen */
+export const rescuer = (p: { weapons: readonly { id: WeaponId; tier: number }[] }): number => p.weapons.find((w) => w.id === 'defib')?.tier ?? 0;
+/**
+ * Adrenaline for the medic and every friend within radius: they walk (speed), attack and reload (attack) faster by these shares.
+ * rest: seconds after it has worn off during which nobody can get it again, whoever has it to give. So it is never always on
+ * and several medics do not add up. lifeline: by level, the health somebody goes on with after a killing blow, 0: it is deadly.
+ */
+export const ADRENALINE = {
+  seconds: 6, perTier: 0.5, radius: 200, radiusPerTier: 40, speed: 0.3, speedPerTier: 0.025, attack: 0.5, attackPerTier: 0.05,
+  rest: 8, lifeline: [0, 0, 0, 0.15, 0.25], invuln: 1,
+};
+export const rushSeconds = (tier: number, arena = false) => arena ? ARENA.rush : byTier(ADRENALINE.seconds, ADRENALINE.perTier, tier);
+export const rushRadius = (tier: number) => byTier(ADRENALINE.radius, ADRENALINE.radiusPerTier, tier);
+export const lifelineHealth = (tier: number) => nth(ADRENALINE.lifeline, tier);
+/** Part of the prediction: how many times as fast somebody walks, and attacks and reloads, with adrenaline in their blood */
+interface Rushed { rush: number; rushTier: number }
+export const rushPace = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALINE.speed, ADRENALINE.speedPerTier, p.rushTier) : 1);
+export const rushRate = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALINE.attack, ADRENALINE.attackPerTier, p.rushTier) : 1);
 /** Friends this close to the medic get back so much health per second */
 export const BEDSIDE = { range: 150, heal: 1 };
 
@@ -907,9 +929,9 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.59, knight: 0.9, gunner: 0.74, tank: 1.15, medic: 1.03, survivor: 0.99, engineer: 1.51, ninja: 1.77, vampire: 1.63, necromancer: 1.35, builder: 1.24, pyro: 1.05, acrobat: 1.06 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.59, knight: 0.9, gunner: 0.74, tank: 1.15, medic: 0.8, survivor: 0.99, engineer: 1.51, ninja: 1.77, vampire: 1.63, necromancer: 1.35, builder: 1.24, pyro: 1.05, acrobat: 1.06 } as Partial<Record<CharacterId, number>>,
   /** On top of that with four players, half of it with three: most of the time somebody else gets shot at, and there is always a third one around */
-  crowd: { hunter: 1.1, knight: 1.6, gunner: 0.93, tank: 0.97, medic: 1.15, survivor: 0.93, ninja: 0.78, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.95 } as Partial<Record<CharacterId, number>>,
+  crowd: { hunter: 1.1, knight: 1.6, gunner: 0.93, tank: 0.97, medic: 1.03, survivor: 0.93, ninja: 0.78, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.95 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
   /** Metal gets hot: every point of armour adds this share to the damage of fire instead of taking some away, up to most in all */
@@ -924,6 +946,12 @@ export const ARENA = {
   goldGrowth: 0.2,
   /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
   credit: 5,
+  /** Adrenaline: seconds it lasts on every level. The rest of a fight between two is not much longer. */
+  rush: 3,
+  /** Stun of the defibrillator before DUEL.stun, on every level: a better one hurts more instead */
+  shock: 0.45,
+  /** What is left after a killing blow that adrenaline has blocked, and the seconds without damage then: another moment, not another fight */
+  lifeline: { health: 0.08, invuln: 0.35 },
   /** A player counts like so many zombies for what a kill gives: recharging, refilling, healing */
   prey: 8,
   /** Share of the thirst of a vampire, who has nobody to bite most of the time */

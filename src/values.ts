@@ -4,7 +4,7 @@ import { icon } from './icons';
 import { coins, feedText, num } from './markup';
 import { abilityEffect, meleeRange, shotRange, walkingSpeed, weaponDps, type Effect } from './measure';
 import {
-  ARENA, BASE_STATS, BURN, DUEL, MAX_ABILITY_TIER, PACK, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, raiseMost, throwDistance, trapPower, weapon, weaponAt, weaponTierFactor,
+  ARENA, BASE_STATS, BURN, DUEL, MAX_ABILITY_TIER, PACK, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, raiseMost, reviveCooldown, reviveHealth, reviveSeconds, shockOf, throwDistance, trapPower, weapon, weaponAt, weaponTierFactor,
   damageBoost, type AbilityId, type Stats, type WeaponDef, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { shieldStrength } from './sim/kits/shield';
@@ -52,13 +52,30 @@ const TOOL_VALUES: Partial<Record<WeaponId, (stats: Stats, through?: number) => 
       { label: v.radius, at: () => num(spikes.radius), minor: true },
     ];
   },
+  // Nobody has friends to revive in the arena
+  defib: (stats, through) => {
+    const v = t.catalogue.values, part = through === undefined ? 1 : through * (ARENA.share.defib ?? 1);
+    const stun = (n: number) => (through === undefined ? shockOf(n).stun : ARENA.shock * DUEL.stun);
+    return [
+      { label: t.stats.damage, at: (n) => num(shockOf(n).damage * damageBoost(stats.damage) * part, 0) },
+      { label: v.targets, at: (n) => num(shockOf(n).targets) },
+      { label: v.stun, at: (n) => seconds(stun(n)) },
+      { label: v.range, at: (n) => num(shockOf(n).reach), minor: true },
+      ...(through === undefined ? [
+        { label: v.revive, at: (n: number) => seconds(reviveSeconds(n)) },
+        { label: v.revived, at: (n: number) => share(reviveHealth(n)) },
+        { label: v.again, at: (n: number) => seconds(reviveCooldown(n, stats.cooldown)) },
+      ] : []),
+    ];
+  },
 };
 function toolValues(id: WeaponId, d: WeaponDef, stats: Stats, through?: number): Value[] {
   const v = t.catalogue.values, wait = (n: number) => seconds(toolWait(id, n, stats.cooldown));
   return list([
+    !d.feed && { label: t.shop.cooldownName, at: wait },
     ...(TOOL_VALUES[id]?.(stats, through) ?? []),
     d.feed && { label: v.hoard, at: () => `${icon('ammo', d.feed!)}&nbsp;${t.feeds[d.feed!].amount(num(d.capacity!))}` },
-    { label: d.feed ? v.another : t.stats.cooldown, at: wait },
+    d.feed && { label: v.another, at: wait },
   ]);
 }
 
@@ -98,16 +115,17 @@ export const cooldownText = (id: AbilityId, tier: number, recharge = 0) => secon
 
 /** The same effect on other players. through: see shareOf */
 function amongPlayers(id: AbilityId, tier: number, through: number): Effect {
-  const e = abilityEffect(id, tier), part = through * (ARENA.share[id] ?? 1), nothing = { revive: 0, revived: 0, again: 0, window: 0 };
+  const e = abilityEffect(id, tier), part = through * (ARENA.share[id] ?? 1);
   const own: Partial<Effect> = {
     raise: { radius: 0, count: Math.min(raiseMost(tier), ARENA.graves[tier - 1]!.reduce((n, [, many]) => n + many, 0)) },
     taunt: { slow: DUEL.challenge },
     medpack: { mends: e.mends * PACK.self },
     sic: { seconds: Math.min(e.seconds, DUEL.hold), stun: DUEL.pounce },
+    adrenaline: { radius: 0, seconds: ARENA.rush, lifeline: e.lifeline && ARENA.lifeline.health },
     // What the barrel does is the same for everybody
     mine: { damage: 0 },
   }[id as string] ?? {};
-  return { ...e, damage: e.damage * part, dps: e.dps * part, weapons: e.weapons * (ARENA.share[id] ?? 1), stun: Math.min(DUEL.stunMost, e.stun * DUEL.stun), slow: e.slow * DUEL.slow, ...nothing, ...own };
+  return { ...e, damage: e.damage * part, dps: e.dps * part, weapons: e.weapons * (ARENA.share[id] ?? 1), stun: Math.min(DUEL.stunMost, e.stun * DUEL.stun), slow: e.slow * DUEL.slow, window: 0, ...own };
 }
 
 /** Measured, without items and without the cooldown. The most important ones first. through: in the arena, see shareOf */
@@ -120,7 +138,6 @@ export function abilityValues(id: AbilityId, through?: number): Value[] {
     shown('stock', v.stock, whole),
     shown('builds', v.builds, seconds),
     first.damage > 0 && { label: t.stats.damage, at: (n) => `${amount(first.damage)(effect(n).damage)}${times(first.health ? 1 : first.count)}` },
-    shown('targets', v.targets, whole),
     shown('weapons', v.weapons, share),
     shown('dps', v.dps, whole),
     first.health > 0 && effect(MAX_ABILITY_TIER).count > 1 && { label: v.count, at: (n) => whole(effect(n).count) },
@@ -128,24 +145,24 @@ export function abilityValues(id: AbilityId, through?: number): Value[] {
     shown('seconds', v.duration, seconds),
     shown('window', v.window, seconds),
     shown('heal', v.heal, share),
+    // The upper levels of adrenaline
+    effect(MAX_ABILITY_TIER).lifeline > 0 && { label: v.lifeline, at: (n) => { const left = effect(n).lifeline; return left ? share(left) : t.catalogue.never; } },
     shown('stun', v.stun, seconds),
-    shown('revive', v.revive, seconds),
-    shown('revived', v.revived, share),
-    shown('again', v.again, seconds),
     shown('radius', v.radius, whole),
     shown('distance', v.distance, whole),
     shown('range', v.range, whole),
     shown('slow', v.slow, share),
     shown('speed', t.stats.speed, more),
     shown('attackSpeed', t.stats.attackSpeed, more),
+    shown('reload', v.reload, more),
     shown('armor', t.stats.armor, (x) => `+${whole(x)}`),
     shown('invulnerable', v.invulnerable, seconds),
     id === 'grenade' && { label: v.throwing, at: () => `${whole(throwDistance(0))}–${whole(throwDistance(1))}` },
   ]);
 }
 
-/** Of the defibrillator both of its uses, of the wall also how long it takes */
-const MOST: Partial<Record<AbilityId, number>> = { defib: 5, wall: 3 };
+/** How many values say the most important: of adrenaline both what it does and the saved life, of the wall also how long it takes */
+const MOST: Partial<Record<AbilityId, number>> = { adrenaline: 5, wall: 3 };
 /** What a better tier improves besides the cooldown, just the most important */
 export const growing = (id: AbilityId, through?: number, most = MOST[id] ?? 2): Value[] => abilityValues(id, through).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);
 

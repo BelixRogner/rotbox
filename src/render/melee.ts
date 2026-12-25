@@ -6,7 +6,7 @@
  *
  * Everything is in the frame of the player: x ahead, y to their right, angles clockwise.
  */
-import { MIN_COOLDOWN, WEAPONS, attackRate, weaponAt, type WeaponId } from '../sim/content';
+import { MIN_COOLDOWN, rushRate, WEAPONS, attackRate, weaponAt, type WeaponId } from '../sim/content';
 import { PLAYER_RADIUS, type Player } from '../sim/sim';
 import { KITS } from '../sim/kits';
 
@@ -281,7 +281,7 @@ export const restPose = (id: MeleeId): Readonly<Pose> => (id === 'chainsaw' ? SA
 /** Seconds between two attacks of a player with this weapon, like in the simulation */
 export function attackInterval(p: Player, id: WeaponId): number {
   const tier = p.weapons.find((w) => w.id === id)?.tier ?? 1;
-  return Math.max(MIN_COOLDOWN, weaponAt(id, tier).cooldown / (attackRate(p.stats.attackSpeed) * (p.rage > 0 ? 1.4 : 1) * (KITS[p.char]?.haste?.(p) ?? 1)));
+  return Math.max(MIN_COOLDOWN, weaponAt(id, tier).cooldown / (attackRate(p.stats.attackSpeed) * (p.rage > 0 ? 1.4 : 1) * rushRate(p) * (KITS[p.char]?.haste?.(p) ?? 1)));
 }
 
 // ── The animation of one player ────────────────────────────────────

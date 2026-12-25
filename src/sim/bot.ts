@@ -1,5 +1,5 @@
-import { ARENA, byTier, MEDKIT_HEAL, medkitShare, raiseMost,
-  BLINK, DEFIB, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rescuer, rushRadius, shockOf,
+  BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
@@ -9,7 +9,7 @@ import { KITS } from './kits';
 import { planHop, trapsFull, underfoot } from './kits/builder';
 import { isTool, toolReady, toolSlot } from './tools';
 import { isClone } from './kits/ninja';
-import { fallen, patient } from './kits/medic';
+import { fallen, dares } from './kits/medic';
 import { rising } from './corpses';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
@@ -200,6 +200,19 @@ const TOOLS: Partial<Record<WeaponId, (s: Pick<Scene, 'sim' | 'p' | 'crowd' | 't
     if (trapsFull(s.sim, s.p) || (old && old.life > ZONES.spikes.life * 0.4)) return false;
     return s.crowd >= 2 || (!!foe && foe.d < 200 && (foe.player || foe.type === Z_BRUTE || foe.type === Z_BOSS));
   },
+  // Often: as soon as the bolt has a few to jump to, or somebody gets too close. Reviving is up to Kit.bot.
+  defib({ sim, p, crowd, target }) {
+    const { reach } = shockOf(rescuer(p));
+    if (target?.player) {
+      // A stun is wasted on somebody who has just had one
+      const o = sim.players.find((q) => q.x === target.x && q.y === target.y);
+      return target.d < reach && (!o || (o.invuln <= 0 && o.stun >= 0));
+    }
+    if (crowd >= 2 || (!!target && target.d < reach && (target.type === Z_BRUTE || target.type === Z_BOSS))) return true;
+    let n = 0;
+    sim.forNear(p.x, p.y, reach, () => { n++; });
+    return n >= 3;
+  },
 };
 /** The button of the own tool if it should be used now, otherwise 0 */
 function toolKey(s: Parameters<NonNullable<(typeof TOOLS)[WeaponId]>>[0]): number {
@@ -211,16 +224,18 @@ function toolKey(s: Parameters<NonNullable<(typeof TOOLS)[WeaponId]>>[0]): numbe
 const built = ({ sim, p }: Scene, r: number) => sim.units.filter((u) => u.owner === p.id && (u.kind === 'wall' || u.kind === 'site') && Math.hypot(u.x - p.x, u.y - p.y) < r);
 
 const escape = (s: Scene) => s.danger || s.near < 45;
-/** Whether a medic would live to see the end of it: the more zombies stand around the fallen, the more health it takes */
-function dares(sim: Sim, p: Player, o: Player): boolean {
-  let there = 0;
-  sim.forNear(o.x, o.y, 110, () => { there++; });
-  return !there || p.hp > p.stats.maxHp * Math.min(0.9, 0.3 + 0.1 * there);
-}
-/** A medic next to somebody who is down, and ready for them */
-function revives({ sim, p }: Scene): boolean {
-  const o = p.mendCd <= 0 ? patient(sim, p) : null;
-  return !!o && dares(sim, p, o);
+/** Enough going on for adrenaline: around the medic, or around a friend it would reach */
+function heated({ sim, p, crowd, around, boss, near, danger, health }: Scene): boolean {
+  if (around >= 7 || crowd >= 4 || (boss && near < 400) || (danger && crowd >= 3)) return true;
+  // From level IV on it is a second life for whoever is about to need one
+  const { tier } = p.abilities[1], life = lifelineHealth(tier) > 0;
+  if (life && health < 0.35 && crowd >= 1) return true;
+  return mates(sim, p).some((o) => {
+    if (Math.hypot(o.x - p.x, o.y - p.y) > rushRadius(tier) || o.rush !== 0) return false;
+    let n = 0;
+    sim.forNear(o.x, o.y, 170, () => { n++; });
+    return n >= 4 || (life && n >= 1 && o.hp < o.stats.maxHp * 0.35);
+  });
 }
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
@@ -263,8 +278,7 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
   medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
-  // Next to somebody who is down it revives. Otherwise against a group in front or all around.
-  defib: (s) => revives(s) || s.crowd >= 3 || (s.danger && s.crowd >= 2) || (!!s.target && s.target.d < 180 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player)),
+  adrenaline: heated,
 };
 
 /** Too far away for the weapon at hand, but a dash would get there */
@@ -292,13 +306,12 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   raise: (s) => s.target!.d < 380 && rising(s.sim, s.p).length > 0,
   inferno: facing(190),
   bloodnova: (s) => s.target!.d < 150 && s.health < 0.9,
-  // The bolt never misses, and a stun is wasted on somebody who has just had one
-  defib: (s) => { const o = s.sim.players.find((q) => q.x === s.target!.x && q.y === s.target!.y); return s.target!.d < byTier(DEFIB.reach, DEFIB.reachPerTier, s.p.abilities[1].tier) && (!o || (o.invuln <= 0 && o.stun >= 0)); },
+  // As soon as the shooting begins
+  adrenaline: facing(330),
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
 const RECAST: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
-  defib: revives,
   // Swap places with the clone to get out of a bite, if there is less going on over there
   clone: (s) => {
     const u = s.sim.units.find((o) => o.owner === s.p.id && o.kind === 'decoy');
@@ -591,7 +604,7 @@ class SkillBot implements Bot {
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
     // A first aid pack for the hurt, and whoever a medic can bring back
     const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
-    const down = p.abilities[1].id === 'defib' && p.mendCd < 3 ? closest(fallen(sim, p).filter((o) => dares(sim, p, o)), p, 1e9) : null;
+    const down = rescuer(p) && p.mendCd < 3 ? closest(fallen(sim, p).filter((o) => dares(sim, p, o)), p, 1e9) : null;
     const { arena } = sim, weave = arena && goal?.player ? this.weave(sim) : 0;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
