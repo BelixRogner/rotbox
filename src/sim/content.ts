@@ -418,7 +418,8 @@ export interface UnitDef {
   source: AbilityId;
 }
 export const UNITS = {
-  turret: { hp: 110, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
+  // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
+  turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
   wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 12, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once

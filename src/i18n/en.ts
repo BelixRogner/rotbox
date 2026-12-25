@@ -75,7 +75,7 @@ const abilities: Record<AbilityId, Described> = {
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
   rage: { name: 'Adrenaline', desc: 'Move and attack faster for 5 seconds.' },
   storm: { name: 'Bullet Storm', desc: 'Stand firm and fire all around for a few seconds, without using ammunition. Half damage meanwhile, and both weapons come out full.' },
-  turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. You can have two.' },
+  turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush forward and stun whoever is in the way. Behind a shield nothing hurts you from the front.' },
   wall: { name: 'Wall', desc: 'Build a row of three tough blocks in front of you. Zombies have to break through or walk around. Shots can bring it down, yours too.' },
   wraith: { name: 'Wraith Walk', desc: 'Become a ghost: faster and untouchable, heals your skeletons. Press again to end it.' },

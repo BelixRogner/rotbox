@@ -53,7 +53,7 @@ export const de: Messages = {
     mine: { name: 'Sprengfass', desc: 'Stellt ein Fass ab. Schieß drauf.' },
     rage: { name: 'Adrenalin', desc: '5 Sekunden schneller laufen und angreifen.' },
     storm: { name: 'Kugelhagel', desc: 'Du stehst fest und schießt ein paar Sekunden rundum, ohne Munition zu verbrauchen. Solange halber Schaden, und beide Waffen sind danach voll.' },
-    turret: { name: 'Geschütz', desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Du kannst zwei haben.' },
+    turret: { name: 'Geschütz', desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Zombies greifen es an, und auch eigene Schüsse treffen es. Du kannst zwei haben.' },
     bash: { name: 'Schildstoß', desc: 'Stürmt nach vorn und betäubt, wer im Weg steht. Hinter einem Schild trifft dich von vorn nichts.' },
     wall: { name: 'Mauer', desc: 'Baut drei zähe Blöcke in einer Reihe vor dir. Zombies müssen durchbrechen oder außen herum. Schüsse bringen sie zu Fall, auch deine.' },
     wraith: { name: 'Geistergang', desc: 'Als Geist bist du schneller, unverwundbar und heilst deine Skelette. Nochmal drücken beendet es.' },
