@@ -1,7 +1,7 @@
 """Items, first half"""
 import math
 
-from kit import Icon, blob, box, ell, icon, poly, tube
+from kit import Icon, blob, box, cross, ell, icon, poly, tube
 
 
 @icon('item-steak')
@@ -47,11 +47,6 @@ def clover():
         k.part(box(-16, -7, 32, 14, 5), 'skin', lo=4, line=3)
         k.on(box(-5, -8, 10, 16, 0), 'skin+').line('M-10.5,-2L-10.5,-2M-10.5,2.5L-10.5,2.5M10.5,-2L10.5,-2M10.5,2.5L10.5,2.5', '-', 2)
     return k
-
-
-def bubble_cross(x, y, r, w):
-    """Fat cross for medical things"""
-    return poly([(x - w, y - r), (x + w, y - r), (x + w, y - w), (x + r, y - w), (x + r, y + w), (x + w, y + w), (x + w, y + r), (x - w, y + r), (x - w, y + w), (x - r, y + w), (x - r, y - w), (x - w, y - w)], 2)
 
 
 def strip(k, x, y, rot, length=52, wide=27):
@@ -205,7 +200,7 @@ def plaster():
         strip(k, -18, -42, -13, 70, 30)
         k.part(box(-44, -16, 88, 66, 6), 'green', lo=9)
         k.hi(box(-38, -11, 40, 5, 2))
-        k.part(bubble_cross(0, 19, 23, 8.5), 'bone', lo=4, line=3)
+        k.part(cross(0, 19, 23, 8.5), 'bone', lo=4, line=3)
     return k
 
 

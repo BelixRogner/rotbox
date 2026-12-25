@@ -1,11 +1,11 @@
 import { DEFIB, REVIVE, byTier, reviveSeconds } from '../../sim/content';
 import { fallen, patient } from '../../sim/kits/medic';
 import { t } from '../../i18n';
-import { circle, eyes, face, rr, type Ctx } from '../draw';
+import { ARM, circle, eyes, face, rr, type Ctx } from '../draw';
 import type { Renderer } from '../renderer';
 import type { Look } from './types';
 
-const HEAL = 0x5dff9a, SPARK = 0x9fe4ff, ALARM = 0xff4a3a, RED = '#d8222e';
+const HEAL = 0x5dff9a, SPARK = 0x9fe4ff, ALARM = 0xff4a3a, RED = '#d8222e', LIMP = 0x8a8f9a;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 function cross(g: Ctx, x: number, y: number, r: number, fill = RED): void {
@@ -20,6 +20,16 @@ function head(g: Ctx): void {
   eyes(g);
   circle(g, -1.5, 0, 8.6, '#f4f6f9', 1.5);
   cross(g, -1.5, 0, 5);
+}
+
+/** The arm of somebody on the ground, stretched out and a little bent. side: 1 = right, -1 = left */
+function stretched(r: Renderer, x: number, y: number, face: number, side: number, shoulder: number): void {
+  const A = r.atlas, upper = face + side * 1.15, fore = face + side * 0.45, ax = 4 / (ARM + 8);
+  const sx = x - Math.sin(face) * shoulder * side, sy = y + Math.cos(face) * shoulder * side;
+  const ex = sx + Math.cos(upper) * ARM, ey = sy + Math.sin(upper) * ARM;
+  r.things.put(A.arm, sx, sy, upper, 1, 1, LIMP, 1, ax);
+  r.things.put(A.arm, ex, ey, fore, 1, 1, LIMP, 1, ax);
+  r.things.put(A.hand, ex + Math.cos(fore) * ARM, ey + Math.sin(fore) * ARM, 0, 1, 1, 0x9aa0aa);
 }
 
 /** Jagged sparks between two places */
@@ -90,8 +100,9 @@ export const medic: Look = {
     const first = sim.players.find((o) => o.alive && o.char === 'medic' && o.team === p.team) === p;
     for (const o of down) {
       if (first) {
-        const { body, head: top } = A.characters[o.char];
-        r.things.put(body, o.x, o.y, o.face, 1, 1, 0x8a8f9a);
+        const { body, head: top, shoulder } = A.characters[o.char];
+        for (const side of [1, -1]) stretched(r, o.x, o.y, o.face, side, shoulder);
+        r.things.put(body, o.x, o.y, o.face, 1, 1, LIMP);
         r.things.put(top, o.x + Math.cos(o.face) * 4, o.y + Math.sin(o.face) * 4, o.face + 0.7, 1, 1, 0x9aa0aa);
         r.glow.put(A.glow, o.x, o.y, 0, 0.9, 0.9, ALARM, 0.18 + 0.12 * Math.sin(r.time * 4));
         r.lights.put(A.glow, o.x, o.y, 0, 3, 3, 0xffc0b0, 0.6);

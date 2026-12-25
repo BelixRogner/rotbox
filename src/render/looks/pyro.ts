@@ -190,10 +190,12 @@ export const pyro: Look = {
     // Pressure gauges on the tanks
     const c = Math.cos(p.face), s = Math.sin(p.face);
     r.glow.put(A.glow, x - c * 14, y - s * 14, 0, 0.2, 0.2, 0xff6a20, 0.35 + 0.2 * Math.sin(r.time * 5 + p.id));
-    if (p.charge <= 0) return;
-    // Wrapped in fire while dashing
-    r.glow.put(A.glow, x, y, 0, 1.15, 1.15, 0xff5a0a, 0.75);
-    r.lights.put(A.glow, x, y, 0, 6, 6, 0xff8a30, 0.9);
+  },
+  // Whoever has the fire dash is wrapped in fire while dashing
+  every(r, _sim, p, _v, x, y) {
+    if (p.dash <= 0 || p.abilities[0].id !== 'firedash') return;
+    r.glow.put(r.atlas.glow, x, y, 0, 1.15, 1.15, 0xff5a0a, 0.75);
+    r.lights.put(r.atlas.glow, x, y, 0, 6, 6, 0xff8a30, 0.9);
     for (let i = 0; i < 5; i++) tongue(r, x - Math.cos(p.dashA) * i * 9 + Math.sin(i * 2.6) * 9, y - Math.sin(p.dashA) * i * 9 + 10, 1.15 - i * 0.12, i * 5, 0.95);
   },
 };

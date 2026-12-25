@@ -64,6 +64,9 @@ describe('Scenes of the lab', () => {
     for (const id of Object.keys(CHARACTERS) as CharacterId[]) expect(SCENES[characterScene(id)]).toBeDefined();
     for (const id of Object.keys(WEAPONS) as WeaponId[]) expect(SCENES[weaponScene(id)]).toBeDefined();
     for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(SCENES[abilityScene(id)]).toBeDefined();
+    // Specials against a crowd, utilities against a mix, the shield against those who spit, the defibrillator needs a patient and raising the dead
+    const own: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue', raise: 'graveyard' };
+    for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(abilityScene(id), id).toBe(own[id] ?? (ABILITIES[id].kind === 'special' ? 'crowd' : 'mixed'));
     expect(characterScene('knight')).toBe('spitters');
     expect(weaponScene('buckler')).toBe('spitters');
   });
@@ -114,6 +117,6 @@ describe('Verdicts', () => {
     let all = write(vote({}, key, 1), key, 'love the\nhelmet');
     all = vote(all, judgeKey('item', 'scope'), -1);
     const text = report(all, 'Verdicts', { character: 'Characters', weapon: 'Weapons', ability: 'Abilities', item: 'Items' }, (_, id) => id.toUpperCase());
-    expect(text).toBe('Verdicts\n\nCharacters:\n👍 KNIGHT [knight]: love the helmet\n\nItems:\n👎 SCOPE [scope]');
+    expect(text).toBe('Verdicts\n\nCharacters:\n+ KNIGHT [knight]: love the helmet\n\nItems:\n− SCOPE [scope]');
   });
 });

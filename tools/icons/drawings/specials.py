@@ -363,3 +363,20 @@ def bloodnova():
     for a, r in ((-64, 68), (54, 70), (174, 68)):
         k.part(ell(*polar(r, a), 6.5), 'red', lo=3, line=3)
     return k
+
+
+@icon('ability-defib')
+def defib():
+    k = Icon('ability-defib')
+    with k.at(64, 64, -38):
+        # The spark that brings them back
+        k.part(poly([(-24, -40, 2), (-4, -22, 1), (4, -50, 2), (12, -24, 1), (24, -36, 2), (24, 36, 2), (6, 22, 1), (-4, 50, 2), (-10, 22, 1), (-24, 40, 2)]), 'glass')
+        k.on(poly([(-26, -14), (-8, -20), (0, 0), (12, -18), (26, -8), (26, 12), (12, 2), (0, 24), (-10, 0), (-26, 12)], 1), 'bone+')
+        # Two paddles, plates towards each other
+        for s in (-1, 1):
+            with k.at(sx=s, sy=1):
+                k.limb('M40,-20L58,-20C66,-20 68,-16 68,-10L68,10C68,16 66,20 58,20L40,20', 16, 'red', lo=4, hi=3)
+                k.part(box(30, -42, 20, 84, 7), 'red', lo=6, hi=4)
+                k.part(box(16, -47, 16, 94, 5), 'steel+')
+                k.on('M24,-60L60,-60L60,60L24,60Z' if s > 0 else 'M24,-60L0,-60L0,60L24,60Z', 'steel')
+    return k

@@ -159,8 +159,7 @@ export class Renderer {
   setGraphics(g: GraphicsSettings): void {
     this.lowEffects = g.effects === 'low';
     this.shadows.view.visible = !this.lowEffects;
-    const { width, height } = this.app.screen;
-    this.app.renderer.resize(width, height, (nativeResolution() * g.resolution) / 100);
+    this.app.renderer.resize(window.innerWidth, window.innerHeight, (nativeResolution() * g.resolution) / 100);
   }
   /** Pixels that are drawn */
   get pixels(): string {

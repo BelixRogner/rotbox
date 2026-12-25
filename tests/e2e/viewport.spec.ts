@@ -1,0 +1,273 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fakePads, frames, press, shot, state } from './helpers';
+
+/**
+ * The game always fills the window and the browser never shows a scrollbar. Whatever is longer than the window scrolls
+ * inside of its menu, with what is selected in sight. Every screen has to be in here.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const SIZES = [[1920, 1080], [1366, 768], [1024, 640], [800, 600], [640, 360], [390, 844], [2560, 720]] as const;
+
+test.describe.configure({ mode: 'parallel' });
+let errors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await fakePads(page);
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
+const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 60 }); await frames(page); };
+const open = async (page: Page, path = '/') => { await page.goto(path); await expect(page.locator('body')).toHaveClass(/loaded/); await frames(page); };
+const entry = (page: Page, list: string, text: string) => page.locator(`#${list} button`, { hasText: text });
+/** One player per device: the keyboard, then controllers */
+async function join(page: Page, players: number): Promise<void> {
+  await page.evaluate((n) => { (window as any).padCount = n; }, players - 1);
+  await tap(page, 'Space');
+  for (let i = 0; i < players - 1; i++) await press(page, i, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(players);
+}
+async function start(page: Page): Promise<void> {
+  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
+}
+/** A shop with long texts, and numbers of a whole run */
+async function openShop(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const s = (window as any).__ROTBOX__.sim;
+    for (const p of s.players) {
+      p.items = { plaster: 1, clover: 2, vest: 3, steak: 1 };
+      p.round.by = Object.fromEntries(['pistol', 'bat', 'grenade', 'dash', 'knives', 'turret', 'smg'].map((id, i) => [id, { damage: 900 - i * 90, kills: 21, uses: 142, tries: 142, hits: 87 }]));
+    }
+    s.openShop();
+    for (const p of s.players) {
+      p.money = 500;
+      p.offers = [
+        { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'exo', rarity: 3, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
+        { kind: 'item', id: 'brain', rarity: 3, price: 50, sold: false }, { kind: 'ability', id: 'blink', rarity: 2, price: 48, sold: false },
+      ];
+    }
+  });
+  await mode(page).toBe('shop');
+}
+
+/** Everything that is wrong with the window as it is now. Tries to scroll it as well. */
+const problems = (page: Page): Promise<string[]> => page.evaluate(() => {
+  const found: string[] = [], w = innerWidth, h = innerHeight, root = document.documentElement, { body } = document;
+  const name = (e: Element) => `${e.tagName.toLowerCase()}${e.id && `#${e.id}`}${typeof e.className === 'string' && e.className ? `.${e.className.trim().replace(/\s+/g, '.')}` : ''}`;
+  const shown = [...body.querySelectorAll<HTMLElement>('*')].filter((e) => !(e instanceof SVGElement) && e.checkVisibility({ visibilityProperty: true }));
+
+  // The page: nothing to scroll in either direction, whoever asks for it
+  if (root.scrollHeight > root.clientHeight || root.scrollWidth > root.clientWidth) found.push(`the page is ${root.scrollWidth} x ${root.scrollHeight}`);
+  if (root.clientWidth !== w || root.clientHeight !== h) found.push('the window has a scrollbar');
+  scrollTo(300, 300);
+  for (const e of [root, body, ...document.querySelectorAll('.screen')]) { e.scrollTop = 300; e.scrollLeft = 300; }
+  for (const e of shown.filter((x) => x.matches('button, input, .row, .line, .card.sel, .slot, .pl')).slice(-3)) e.scrollIntoView();
+  document.querySelector('#debug')!.scrollIntoView({ block: 'end' });
+  const moved = [root, body, ...document.querySelectorAll('.screen')].filter((e) => e.scrollTop || e.scrollLeft);
+  if (scrollX || scrollY || moved.length) found.push(`scrolled: ${moved.map(name)}`);
+
+  const c = document.querySelector('#stage canvas')!.getBoundingClientRect();
+  if ([c.left, c.top, c.right - w, c.bottom - h].some((v) => Math.abs(v) > 0.01)) found.push(`the canvas covers ${c.left} ${c.top} ${c.right} ${c.bottom}`);
+
+  for (const e of shown) {
+    const s = getComputedStyle(e), r = e.getBoundingClientRect(), px = (v: string) => parseFloat(v) || 0;
+    if (s.display === 'inline' || e instanceof HTMLCanvasElement) continue;
+    const upright = e.offsetWidth - e.clientWidth - px(s.borderLeftWidth) - px(s.borderRightWidth) > 1;
+    const lying = e.offsetHeight - e.clientHeight - px(s.borderTopWidth) - px(s.borderBottomWidth) > 1;
+    if (lying) found.push(`${name(e)} scrolls sideways`);
+    // At the edge it would look like the scrollbar of the browser
+    if (upright && r.right > w - 4) found.push(`${name(e)} has a scrollbar at the edge of the window`);
+    if (upright && r.width > w - 4 && r.height > h - 4) found.push(`${name(e)} has a scrollbar and covers the window`);
+  }
+  // Nothing is cut off at the edge
+  const parts = shown.filter((e) => e.parentElement!.matches('.screen, #hold, #fail, #hud, #players, #shopCols, #catalogue > header') || e.matches('#lab, #showcase, #toasts > div, #netStatus'));
+  for (const e of parts) {
+    const r = e.getBoundingClientRect();
+    if (r.height && (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1)) found.push(`${name(e)} is cut off: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+  }
+  // The buttons of the shop stay inside of their column
+  for (const e of shown.filter((x) => x.parentElement!.matches('.col'))) {
+    const r = e.getBoundingClientRect(), col = e.parentElement!.getBoundingClientRect();
+    if (r.bottom > col.bottom + 1 || r.right > col.right + 1) found.push(`${name(e)} sticks out of its column`);
+  }
+  return found;
+});
+
+/** Selected buttons and lines that cannot be seen, because the window or their list ends before them */
+const hidden = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.list .cur, .col:first-child .cur, .entries .cur, .card.sel')].filter((e) => e.checkVisibility()).flatMap((e) => {
+  const r = e.getBoundingClientRect(), box = e.closest('.list, .page, .entries, .cards')?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+  const top = Math.max(0, box.top), bottom = Math.min(innerHeight, box.bottom), room = Math.min(r.height, bottom - top);
+  const seen = Math.min(r.bottom, bottom) - Math.max(r.top, top);
+  return room > 12 && seen >= room - 2 ? [] : [`${e.textContent!.slice(0, 30)}: ${Math.round(seen)} of ${Math.round(r.height)}`];
+}));
+
+/** Looks at the screen in every size. The same page is used all the time, so the game has to follow. */
+async function everySize(page: Page, screen: string, also: () => Promise<void> = async () => {}): Promise<void> {
+  for (const [width, height] of SIZES) {
+    const at = `${screen} at ${width} x ${height}`;
+    await page.setViewportSize({ width, height });
+    await frames(page, 3);
+    await expect.soft.poll(() => hidden(page), { message: `selected in ${at}` }).toEqual([]);
+    await page.mouse.move(width / 2, height / 2);
+    await page.mouse.wheel(0, 40);
+    expect.soft(await problems(page), at).toEqual([]);
+    // The wheel and the check have moved the lists, a key brings the selection back
+    await also();
+    await shot(page, `vp-${screen}-${width}x${height}`);
+  }
+}
+/** Goes through a menu: every entry can be reached and seen */
+async function walk(page: Page, key = 'ArrowDown', steps = 3): Promise<void> {
+  for (let i = 0; i < steps; i++) {
+    await tap(page, key);
+    await expect.soft.poll(() => hidden(page), { message: `${(await state(page)).mode} ${JSON.stringify(page.viewportSize())}` }).toEqual([]);
+  }
+}
+const seen = (page: Page) => () => walk(page);
+
+test('title, setup, code, connecting, settings, graphics and keys', async ({ page }) => {
+  await page.routeWebSocket('**/ws', () => {}); // never answers
+  await open(page);
+  await everySize(page, 'title', seen(page));
+  await join(page, 4);
+  await everySize(page, 'title4', seen(page));
+  await page.locator('#slots .name').first().focus();
+  await everySize(page, 'names');
+
+  await entry(page, 'titleList', 'Play on this screen').click();
+  await everySize(page, 'setup', seen(page));
+  await entry(page, 'setupList', 'Back').click();
+  await entry(page, 'titleList', 'Settings').click();
+  await everySize(page, 'settings', seen(page));
+  await entry(page, 'settingsList', 'Graphics').click();
+  await everySize(page, 'graphics', seen(page));
+  await entry(page, 'graphicsList', 'Back').click();
+  await entry(page, 'settingsList', 'Change keys').click();
+  await everySize(page, 'controls', () => walk(page, 'ArrowDown', 14));
+  await page.locator('#controlsList button').nth(2).click();
+  await everySize(page, 'controls-asking');
+  await tap(page, 'Escape'); await tap(page, 'Escape'); await tap(page, 'Escape');
+  await mode(page).toBe('title');
+
+  await page.locator('#titleList [data-i="2"]').click();
+  await everySize(page, 'code');
+  await page.locator('#codeBack').click();
+  await page.locator('#titleList [data-i="1"]').click();
+  await mode(page).toBe('connecting');
+  await everySize(page, 'connecting');
+});
+
+test('all sections of the catalogue', async ({ page }) => {
+  await open(page);
+  await page.locator('#titleList [data-i="5"]').click();
+  await mode(page).toBe('catalogue');
+  for (let i = 0; i < 5; i++) {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.locator('#catalogue nav button').nth(i).click();
+    await everySize(page, `catalogue${i}`, () => walk(page, 'ArrowDown', 1));
+  }
+  for (const key of ['PageDown', 'End', 'Space', 'Home']) await tap(page, key);
+  expect(await problems(page)).toEqual([]);
+});
+
+for (const players of [1, 4])
+  test(`game, shop, pause and game over with ${players}`, async ({ page }) => {
+    await open(page);
+    await join(page, players);
+    await start(page);
+    await everySize(page, `game${players}`);
+    for (const key of ['ArrowDown', 'ArrowRight', 'Space', 'PageDown', 'End']) await tap(page, key);
+    expect(await problems(page)).toEqual([]);
+
+    await tap(page, 'Escape');
+    await everySize(page, `pause${players}`, seen(page));
+    await tap(page, 'Escape');
+    await openShop(page);
+    for (const name of ['offers', 'stats', 'round']) {
+      await everySize(page, `shop${players}-${name}`, () => walk(page, 'ArrowDown', 7));
+      await tap(page, 'Tab');
+      for (let i = 0; i < players - 1; i++) await press(page, i, 4);
+    }
+    // The wheel moves the page of the shop and nothing else
+    await page.setViewportSize({ width: 800, height: 600 });
+    await tap(page, 'Tab');
+    const list = page.locator('.page').first();
+    await list.evaluate((e) => { e.scrollTop = 0; });
+    await list.hover();
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => list.evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
+    expect(await problems(page)).toEqual([]);
+
+    await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.startWave(); s.god = false; s.players.forEach((p: any) => s.hurtPlayer(p, 9999, 0, 0)); });
+    await mode(page).toBe('over');
+    await everySize(page, `over${players}`, seen(page));
+  });
+
+test('lab with panel and showcase', async ({ page }) => {
+  await open(page, '/?lab=hunter');
+  await everySize(page, 'lab-character');
+  for (const tab of ['weapon', 'ability', 'item']) {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.locator(`#showcase [data-a="tab"][data-v="${tab}"]`).click();
+    await everySize(page, `lab-${tab}`, async () => { await tap(page, 'PageDown'); expect.soft(await hidden(page), tab).toEqual([]); });
+  }
+  await tap(page, 'KeyB');
+  await everySize(page, 'lab-closed');
+});
+
+test('online lobby, an online pause and messages', async ({ page, browser }) => {
+  await open(page);
+  await join(page, 2);
+  await page.locator('#titleList [data-i="1"]').click();
+  await mode(page).toBe('lobby');
+  await everySize(page, 'lobby', seen(page));
+  const guest = await (await browser.newContext()).newPage();
+  await open(guest, `/#${(await state(page)).code}`);
+  await guest.locator('#titleList [data-i="2"]').click();
+  await mode(guest).toBe('lobby');
+  await everySize(guest, 'lobby-guest', seen(guest));
+  await page.locator('#lobbyList [data-i="0"]').click();
+  await mode(guest).toBe('game');
+  await everySize(guest, 'online');
+  await tap(page, 'Escape');
+  await expect(guest.locator('#hold')).toBeVisible();
+  await everySize(guest, 'hold');
+  await tap(guest, 'Escape');
+  await everySize(guest, 'pause-online', seen(guest));
+  await guest.context().close();
+
+  // Messages and the last resort if nothing works
+  await page.evaluate(() => {
+    const status = document.getElementById('netStatus')!, fail = document.getElementById('fail')!;
+    status.hidden = false;
+    status.textContent = 'Connection lost, trying again';
+    document.getElementById('toasts')!.innerHTML = '<div class="bad">There is no game with this code any more. Has somebody closed it?</div>'.repeat(3);
+    fail.querySelector('pre')!.textContent = 'Error: something went wrong\n'.repeat(80);
+  });
+  await everySize(page, 'messages');
+  await page.evaluate(() => { document.getElementById('fail')!.hidden = false; });
+  await everySize(page, 'fail');
+});
+
+test('the canvas covers the window with a fractional device scale and in fullscreen', async ({ browser }) => {
+  for (const deviceScaleFactor of [1.25, 1.5, 3]) {
+    const page = await (await browser.newContext({ deviceScaleFactor, viewport: { width: 1366, height: 768 } })).newPage();
+    await open(page);
+    for (const [width, height] of [[1366, 768], [1093, 615], [391, 843]] as const) {
+      await page.setViewportSize({ width, height });
+      await frames(page);
+      expect(await problems(page), `${deviceScaleFactor} ${width}`).toEqual([]);
+      // Drawn for this size, not stretched
+      const [w, h] = await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#stage canvas')!; return [c.width, c.height]; });
+      expect(Math.abs(w! / h! - width / height)).toBeLessThan(0.01);
+    }
+    await page.evaluate(() => document.documentElement.requestFullscreen().catch(() => {}));
+    await frames(page);
+    expect(await problems(page), `${deviceScaleFactor} fullscreen`).toEqual([]);
+    await page.context().close();
+  }
+});

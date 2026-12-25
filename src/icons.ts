@@ -1,27 +1,71 @@
-/** The one place that knows what a thing looks like in the interface. */
-import { ABILITIES, CATEGORIES, CHARACTERS, ITEMS, PASSIVES, weapon, type AbilityId, type CharacterId, type ItemId, type PassiveId, type WeaponId } from './sim/content';
+/**
+ * The one place that knows what things look like in the interface. Every picture is an SVG of our own in src/icons,
+ * drawn after docs/icon-style.md. Emojis and symbol characters are not used anywhere, a test looks for them.
+ */
+import type { AbilityId, Category, CharacterId, EnemyId, Feed, ItemId, PassiveId, WeaponId } from './sim/content';
 
-/** What each kind of thing is identified by. Enemies have no id, only their place in ZOMBIES. */
-interface Ids { character: CharacterId; weapon: WeaponId; ability: AbilityId; passive: PassiveId; item: ItemId; enemy: number }
+/** Signs have one colour, that of the text around them */
+export const SIGNS = [
+  'check', 'closed', 'controller', 'copy', 'cross', 'dead', 'demo', 'down', 'keyboard', 'left', 'mouse', 'online', 'open', 'pause', 'play',
+  'ps-circle', 'ps-cross', 'ps-square', 'ps-triangle', 'reset', 'right', 'shield', 'sparkle', 'thumb-down', 'thumb-up', 'up',
+] as const;
+export type SignId = (typeof SIGNS)[number];
+export const THINGS = ['barrel', 'coin', 'medkit'] as const;
+
+/** What each kind of picture is identified by. The file is called <kind>-<id>.svg. */
+interface Ids {
+  character: CharacterId; weapon: WeaponId; ability: AbilityId; passive: PassiveId; item: ItemId; enemy: EnemyId; ammo: Feed;
+  thing: (typeof THINGS)[number]; ui: SignId;
+}
 export type IconKind = keyof Ids;
 
-/** Same order as ZOMBIES in src/sim/content.ts */
-const ENEMIES = ['🧟', '🏃', '🤮', '🎈', '🦍', '📦'];
-
-const PICTURES: { [K in IconKind]: (id: Ids[K]) => string } = {
-  character: (id) => CHARACTERS[id].icon,
-  // Weapons have no picture of their own yet, only their category has
-  weapon: (id) => CATEGORIES[weapon(id).cat],
-  ability: (id) => ABILITIES[id].icon,
-  passive: (id) => PASSIVES[id].icon,
-  item: (id) => ITEMS[id].icon,
-  enemy: (id) => ENEMIES[id] ?? '❔',
-};
+const nameOf = (file: string) => file.replace(/^.*\/|\.svg$/g, '');
+const byName = (files: Record<string, string>) => new Map(Object.entries(files).map(([file, content]) => [nameOf(file), content]));
 
 /**
- * The icon of a thing as HTML, because all menus are built from strings. It is as high as the font around it, so the
- * place it is used in decides about the size. Once there are real pictures, only this file and .icon have to change.
+ * Colourful pictures are files of their own: more than a hundred would nearly double the code, and as part of the page each one
+ * would be a hundred elements. The browser keeps the loaded picture and shows it again at once when a menu is rebuilt.
+ */
+const PICTURES = byName(import.meta.glob<string>(['./icons/*.svg', '!./icons/ui-*.svg'], { eager: true, query: '?url&no-inline', import: 'default' }));
+/** Signs are part of the page, only there they can take on the colour of the text. All together they are 8 KB. */
+const DRAWN = byName(import.meta.glob<string>('./icons/ui-*.svg', { eager: true, query: '?raw', import: 'default' }));
+
+function find(files: ReadonlyMap<string, string>, name: string): string {
+  const found = files.get(name);
+  if (!found) throw new Error(`src/icons/${name}.svg is missing. Draw it as described in docs/icon-style.md.`);
+  return found;
+}
+
+const picture = (name: string) => `<img class="icon" src="${find(PICTURES, name)}" alt="" draggable="false" decoding="sync">`;
+const sign = (name: string) => find(DRAWN, name).replace('<svg ', '<svg class="icon sign" aria-hidden="true" ').trim();
+const made = new Map<string, string>();
+
+/**
+ * The icon of a thing as HTML, because all menus are built from strings. The style decides about the size: --icon, see
+ * style.css. It is decoration for screen readers, so its name has to stand next to it.
  */
 export function icon<K extends IconKind>(kind: K, id: Ids[K]): string {
-  return `<i class="icon" aria-hidden="true">${PICTURES[kind](id)}</i>`;
+  const name = `${kind}-${id}`;
+  let html = made.get(name);
+  if (!html) made.set(name, html = kind === 'ui' ? sign(name) : picture(name));
+  return html;
 }
+
+/** Keeps the pictures in memory as long as the page is open */
+const loaded: HTMLImageElement[] = [];
+/** Loads all pictures, so that none of them pops in later. A picture that fails or takes too long does not hold up the game. */
+export async function loadIcons(patience = 4000): Promise<void> {
+  const all = [...PICTURES.values()].map((src) => {
+    const img = new Image();
+    loaded.push(img);
+    img.src = src;
+    return img.decode().catch(() => {});
+  });
+  await Promise.race([Promise.all(all), new Promise((done) => setTimeout(done, patience))]);
+}
+
+/** A weapon that stands for its whole category */
+const TYPICAL: Record<Category, WeaponId> = {
+  gun: 'pistol', fire: 'flamer', bow: 'bow', magic: 'wand', thrown: 'shuriken', blade: 'sword', heavy: 'hammer', shield: 'kite',
+};
+export const categoryIcon = (c: Category): string => icon('weapon', TYPICAL[c]);

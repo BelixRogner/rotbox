@@ -98,7 +98,7 @@ test('verdicts are kept and copied, typing a note steers nobody', async ({ page,
   expect([after.x, after.y]).toEqual([before.x, before.y]);
   await expect(page.locator('#showcase')).toBeVisible(); // the b did not close it
   await page.locator('#showcase [data-a="copy"]').click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('👍 Knight [knight]: wasd: big shield');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('+ Knight [knight]: wasd: big shield');
   await page.reload();
   await expect(page.locator('#showcase .card.sel input')).toHaveValue('wasd: big shield');
   await expect(page.locator('#showcase .card.sel [data-a="up"]')).toHaveClass('on');
