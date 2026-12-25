@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
+import { COUNTDOWN_SECONDS, Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
 import { NetGame, type SocketHandlers } from '../../src/net/client';
-import { Writer, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage } from '../../src/net/protocol';
+import {
+  Writer, cleanName, cleanProfile, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage, type Pause, type Profile,
+} from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
 import { weapon } from '../../src/sim/content';
 import { BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
@@ -47,7 +49,8 @@ class Client {
   member: Member | null = null;
   frozen = false;
   private handlers: SocketHandlers | null = null;
-  private online = true;
+  online = true;
+  alpha = 0;
   constructor(readonly w: World, private readonly input: (c: Client) => PlayerInput[]) {
     this.net = new NetGame((h) => this.connect(h), 'test', {
       seats: () => {}, run: () => this.log.push('run'), notice: (k, p) => this.log.push(`${k} ${p}`), status: (s) => this.log.push(s), end: (c) => this.log.push(`end ${c}`),
@@ -67,17 +70,18 @@ class Client {
         w.at(up, () => {
           if (typeof d !== 'string') { if (this.member) w.room.input(this.member, d); return; }
           const m = JSON.parse(d) as ClientMessage;
-          if (m.t === 'create' || m.t === 'join') { const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players, m.chars); if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r; }
+          if (m.t === 'create' || m.t === 'join') { const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players, m.chars, m.profiles); if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r; }
           else if (m.t === 'resume') { this.member = w.room.resume(link, m.token); if (!this.member) link.send(JSON.stringify({ t: 'error', code: 'lost' })); }
           else if (this.member) w.room.message(this.member, m);
         });
       },
     };
   }
-  cut(back = true): void { this.online = back; if (this.member) this.w.room.disconnect(this.member); this.member = null; this.handlers?.close(); }
+  /** noticed = false: the server still takes the old connection for a good one */
+  cut(back = true, noticed = true): void { this.online = back; if (this.member && noticed) this.w.room.disconnect(this.member); this.member = null; this.handlers?.close(); }
   frame(): void {
     if (this.frozen) return;
-    this.net.update(TICK, () => this.input(this));
+    this.alpha = this.net.update(TICK, () => this.input(this));
     this.events.push(...this.net.takeEvents());
   }
   get me() { return this.net.sim!.players[this.net.own[0]!]!; }
@@ -97,9 +101,12 @@ describe('Protocol', () => {
     const s = new Sim(3, 2);
     for (let i = 0; i < 900; i++) s.step(s.players.map((p) => botInput(s, p.id)));
     s.players[0]!.dashA = 1.25;
-    const all = { l: -9e3, r: 9e3, t: -9e3, b: 9e3 }, info = { frame: 900, ack: 12, shopLeft: 0, bots: new Set([1]), own: new Set([0]), area: all };
+    const all = { l: -9e3, r: 9e3, t: -9e3, b: 9e3 }, info = { frame: 900, ack: 12, shopLeft: 0, pause: null, asked: 7, bots: new Set([1]), own: new Set([0]), area: all };
     const d = decodeSnapshot(encodeSnapshot(new Writer(), s, { ...info, events: s.events }));
     expect([d.frame, d.ack, d.zn, d.wave, d.remaining]).toEqual([900, 12, s.zn, 1, s.remaining]);
+    expect([d.pause, d.asked]).toEqual([null, 7]);
+    const pause = { by: 0, countdown: 3 };
+    expect(decodeSnapshot(encodeSnapshot(new Writer(), s, { ...info, pause, events: [] })).pause).toEqual(pause);
     for (let i = 0; i < s.zn; i++) { expect(d.zx[i]).toBeCloseTo(s.zx[i]!, 1); expect(d.zflags[i]! & 7).toBe(s.ztype[i]); }
     expect(d.players[0]!.x).toBeCloseTo(s.players[0]!.x, 3);
     expect(d.players[0]!.dashA).toBe(1.25);
@@ -111,6 +118,38 @@ describe('Protocol', () => {
 
   it('codes ignore case, spaces and unknown characters', () => {
     expect(normalizeCode(' ab-c 1dz')).toBe('ABCD');
+  });
+});
+
+describe('Names and devices', () => {
+  const as = (name: string, device: Profile['device'] = 'pad'): Profile => ({ name, device });
+  const names = (c: Client) => c.net.profiles.map((p) => p.name);
+  it('are short, on one line and without invisible characters', () => {
+    expect(cleanName('  Max \n  K\u202e\u200b ')).toBe('Max K');
+    expect([...cleanName('🧟'.repeat(30))]).toHaveLength(12);
+    for (const bad of [undefined, null, 5, {}, '\u0000 \t']) expect(cleanName(bad)).toBe('');
+  });
+
+  it('reach everybody, follow their player and only the owner can change them', () => {
+    const w = new World(40), a = w.client(), b = w.client();
+    a.net.create(2, undefined, [as('Ann'), as('Bob')]); w.run(0.2);
+    b.net.join('TEST', 1, ['tank'], [as('Cid')]); w.run(0.2);
+    expect(names(b)).toEqual(['Ann', 'Bob', 'Cid', '']);
+    expect(a.net.chars[2]).toBe('tank');
+    b.net.send({ t: 'profile', pid: 0, profile: as('Nope', 'keyboard') });
+    b.net.send({ t: 'profile', pid: 2, profile: as('Cleo', 'keyboard') });
+    b.net.send({ t: 'add', profile: as('Dan') });
+    a.net.send({ t: 'drop', pid: 0 }); w.run(0.3);
+    expect(names(a)).toEqual(['', 'Bob', 'Cleo', 'Dan']);
+    expect(a.net.profiles.map((p) => p.device)).toEqual([null, 'pad', 'keyboard', 'pad']);
+    expect(cleanProfile({ name: 1, device: '<b>' })).toEqual({ name: '', device: null });
+    a.net.send({ t: 'start' }); w.run(0.5); // closes the gap
+    expect(names(a)).toEqual(['Bob', 'Cleo', 'Dan', '']);
+    // A bot keeps the name, whoever takes over brings a new one
+    b.cut(false); w.run(0.3);
+    expect(names(a)).toEqual(['Bob', 'Cleo', 'Dan', '']);
+    const c = w.client(); c.net.join('TEST', 1, undefined, [as('Eve')]); w.run(0.3);
+    expect(names(a)).toEqual(['Bob', 'Eve', 'Dan', '']);
   });
 });
 
@@ -355,5 +394,301 @@ describe('Online game', () => {
     const mbit = ((a.net.received - before) * 8) / 3 / 1e6;
     console.log(`Download with 300 zombies: ${mbit.toFixed(2)} Mbit/s`);
     expect(mbit).toBeLessThan(0.7);
+  });
+});
+
+describe('Online pause', () => {
+  const start = (w: World, ...inputs: ((c: Client) => PlayerInput[])[]): Client[] => {
+    const all = inputs.map((f) => w.client(f));
+    all[0]!.net.create(1); w.run(0.4);
+    for (const c of all.slice(1)) { c.net.join('TEST', 1); w.run(0.4); }
+    all[0]!.net.send({ t: 'start' }); w.run(2);
+    w.room.sim!.god = true;
+    return all;
+  };
+  const still = () => [idle];
+  /** All that is drawn, apart from the fading corrections of own players */
+  const picture = (c: Client): string => {
+    const s = c.net.sim!, z = (a: ArrayLike<number>, n: number) => Array.from(a).slice(0, n);
+    return JSON.stringify([c.alpha, s.time, s.tick, s.phase, s.shots, s.grenades, s.coins, s.turrets, s.barrels, s.zn, s.bn,
+      ...[s.zx, s.zy, s.zpx, s.zpy, s.zrot, s.zrise, s.zflash].map((a) => z(a, s.zn)), ...[s.bx, s.by, s.bpx, s.bpy].map((a) => z(a, s.bn)),
+      s.players.map((p) => [p.x, p.y, p.px, p.py, p.face, p.hp, p.roll, p.swing, p.windup, p.reload, p.ammo])]);
+  };
+  const by = (pid: number, countdown = 0): Pause => ({ by: pid, countdown });
+
+  it.each([[120, 60], [50, 30], [160, 0]])('stops the world for everybody, and only whoever paused continues after 3, 2, 1 (ping %i, jitter %i)', (ping, jitter) => {
+    const w = new World(ping, jitter), walk = (c: Client) => [{ mx: Math.sin(c.w.ms / 300), my: Math.cos(c.w.ms / 470), buttons: 1 }];
+    const [a, b] = start(w, walk, asBot) as [Client, Client], s = w.room.sim!;
+    s.players[0]!.weapons[0] = { id: 'smg', tier: 1 }; s.fillWeapons(s.players[0]!);
+    for (let i = 0; i < 12; i++) s.spawnZombie(0, s.players[0]!.x + 200 + i * 9, s.players[0]!.y - 150 + i * 25, 0.8);
+    for (let i = 0; i < 4; i++) s.shots.push({ id: 900 + i, x: s.players[0]!.x - 200 + 40 * i, y: s.players[0]!.y - 300, px: 0, py: 0, vx: 40 * i - 60, vy: -50, life: 9, damage: 1 });
+    w.run(0.3);
+    a.net.setMenu(0);
+    a.net.setMenu(0); // repeating changes nothing
+    const seen = [a, b].map(() => ({ steps: [] as (string | null)[], ticks: {} as Record<string, number>, shot: '' }));
+    const watch = () => [a, b].forEach((c, i) => {
+      s.players[0]!.kx = 500; // being pushed: must stop as well and not start again before the others
+      const { steps, ticks } = seen[i]!, p = c.net.pause, now = p && `${p.by}:${p.countdown}`;
+      if (steps.at(-1) !== now || !steps.length) steps.push(now);
+      if (!p) return;
+      ticks[now!] = (ticks[now!] ?? 0) + 1;
+      // From the first to the last frame of the pause, also while its end is already on the way
+      if (!seen[i]!.shot) { seen[i]!.shot = picture(c); expect(c.net.sim!.shots.length).toBeGreaterThan(0); expect(c.net.sim!.zn).toBeGreaterThan(5); }
+      expect(picture(c)).toBe(seen[i]!.shot);
+      expect([a.net.menuOver, b.net.menuOver]).toEqual([false, false]);
+    });
+    w.run(1, watch);
+    const time = s.time, { x, y } = s.players[0]!;
+    w.run(4, watch);
+    expect(s.time).toBe(time);
+    expect([a.net.pause, b.net.pause]).toEqual([by(0), by(0)]);
+    expect([a.me.x, a.me.y]).toEqual([expect.closeTo(x, 2), expect.closeTo(y, 2)]);
+    expect(Math.hypot(a.me.ex, a.me.ey)).toBeLessThan(0.01);
+    b.net.send({ t: 'pause', pid: 1, on: false }); b.net.send({ t: 'pause', pid: 0, on: false }); // neither the owner nor allowed to speak for them
+    w.run(1, watch);
+    expect(b.net.pause).toEqual(by(0));
+
+    a.net.setMenu(null);
+    let ticks = 0;
+    w.run(5, () => { if (s.time === time && w.room.sim) ticks++; watch(); });
+    expect(ticks / 60).toBeGreaterThan(COUNTDOWN_SECONDS);
+    expect(ticks / 60).toBeLessThan(COUNTDOWN_SECONDS + 0.15); // plus the way to the server
+    for (const { steps, ticks: t } of seen) {
+      expect(steps).toEqual([null, '0:0', '0:3', '0:2', '0:1', null]);
+      for (const n of [3, 2, 1]) expect(Math.abs(t[`0:${n}`]! - 60), `${n}`).toBeLessThan(9);
+    }
+    expect([a.net.menuOver, b.net.menuOver]).toEqual([false, false]);
+    expect(s.time - time).toBeGreaterThan(1.5);
+  });
+
+  it('after a long pause nobody is a bot, nobody walks by themselves and the prediction is right again', () => {
+    const w = new World(120, 60);
+    let input: PlayerInput = { mx: 1, my: 0.3, buttons: 0 };
+    const [a, b] = start(w, () => [input], still) as [Client, Client], s = w.room.sim!;
+    s.barrels = [];
+    b.net.setMenu(1); w.run(1);
+    const { x, y } = s.players[0]!;
+    input = idle;
+    w.run(35);
+    expect([a.net.bots.size, b.net.bots.size]).toEqual([0, 0]);
+    b.net.setMenu(null); w.run(COUNTDOWN_SECONDS + 1);
+    expect([a.net.pause, a.net.bots.size, b.net.bots.size]).toEqual([null, 0, 0]);
+    expect([s.players[0]!.x, s.players[0]!.y]).toEqual([x, y]); // the old direction is forgotten
+
+    // Now with the stick held all the time, so that it moves again as soon as possible
+    let angle = 0;
+    input = { mx: -1, my: 0, buttons: 0 };
+    w.run(0.3); b.net.setMenu(1); w.run(20); b.net.setMenu(null);
+    let worst = 0, bots = 0;
+    w.run(COUNTDOWN_SECONDS + 4, () => {
+      if (a.net.pause) return;
+      angle += 0.03; input = { mx: Math.cos(angle), my: Math.sin(angle), buttons: 0 };
+      worst = Math.max(worst, Math.hypot(a.me.ex, a.me.ey)); bots += a.net.bots.size;
+    });
+    expect(bots).toBe(0);
+    expect(worst).toBeLessThan(45); // like on this line without a pause
+    expect(a.net.correction).toBeLessThan(6);
+    input = idle; w.run(1);
+    expect([a.me.x, a.me.y]).toEqual([expect.closeTo(s.players[0]!.x, 1), expect.closeTo(s.players[0]!.y, 1)]);
+  });
+
+  it('on a steady line the first steps after a pause are predicted exactly', () => {
+    const w = new World(160);
+    let input: PlayerInput = idle;
+    const [a, b] = start(w, () => [input], still) as [Client, Client], s = w.room.sim!;
+    s.barrels = [];
+    b.net.setMenu(1); w.run(1); b.net.setMenu(null);
+    let worst = 0, first = Infinity;
+    const x = a.me.x;
+    input = { mx: 1, my: 0, buttons: 0 };
+    w.run(COUNTDOWN_SECONDS + 1.5, () => {
+      worst = Math.max(worst, Math.hypot(a.me.ex, a.me.ey));
+      if (a.me.x !== x && first === Infinity) { first = w.ms; expect(a.net.pause).toBeNull(); }
+    });
+    expect(a.me.x - x).toBeGreaterThan(100);
+    expect(worst).toBeLessThan(3);
+  });
+
+  it('a second menu is ignored and closes when the game goes on', () => {
+    const w = new World(80, 30), [a, b] = start(w, asBot, asBot) as [Client, Client];
+    a.net.setMenu(0); w.run(0.5);
+    b.net.setMenu(1); w.run(1);
+    expect([a.net.pause, b.net.pause]).toEqual([by(0), by(0)]);
+    b.net.setMenu(null); w.run(0.5);
+    expect(b.net.pause).toEqual(by(0)); // closing it does not continue
+    b.net.setMenu(1); w.run(0.5);
+    a.net.setMenu(null);
+    let early = 0;
+    w.run(2.5, () => { early += Number(b.net.menuOver); });
+    expect(early).toBe(0);
+    w.run(1);
+    expect([b.net.pause, b.net.menuOver, a.net.menuOver]).toEqual([null, true, false]);
+    b.net.setMenu(null); w.run(0.5);
+    expect([a.net.pause, b.net.pause, b.net.menuOver]).toEqual([null, null, false]);
+  });
+
+  it('a menu opened during the countdown takes the pause over', () => {
+    const w = new World(80, 30), [a, b] = start(w, asBot, asBot) as [Client, Client], s = w.room.sim!;
+    a.net.setMenu(0); w.run(1); a.net.setMenu(null); w.run(1.5);
+    expect(b.net.pause).toEqual(by(0, 2));
+    b.net.setMenu(1); w.run(5);
+    const time = s.time;
+    expect([a.net.pause, b.net.pause, b.net.menuOver]).toEqual([by(1), by(1), false]);
+    a.net.setMenu(0); w.run(0.5); a.net.setMenu(null); w.run(4); // no longer theirs
+    expect([a.net.pause, s.time]).toEqual([by(1), time]);
+    b.net.setMenu(null); w.run(1);
+    expect(a.net.pause).toEqual(by(1, 3));
+    b.net.setMenu(1); w.run(5); // back into their own countdown
+    expect([a.net.pause, s.time]).toEqual([by(1), time]);
+    b.net.setMenu(null); w.run(4);
+    expect([a.net.pause, b.net.pause]).toEqual([null, null]);
+  });
+
+  it('a menu opened at the very end of a countdown never closes by itself', () => {
+    let running = 0;
+    for (let ms = -200; ms <= 500; ms += 25) {
+      const w = new World(160, 60), [a, b] = start(w, asBot, asBot) as [Client, Client], s = w.room.sim!;
+      a.net.setMenu(0); w.run(0.7);
+      const time = s.time;
+      a.net.setMenu(null); w.run(COUNTDOWN_SECONDS + 0.1 + ms / 1000);
+      b.net.setMenu(1);
+      if (!b.net.pause) running++;
+      w.run(1.5, () => expect(b.net.menuOver, `${ms}`).toBe(false));
+      expect([a.net.pause, b.net.pause], `${ms}`).toEqual([by(1), by(1)]);
+      expect(s.time - time, `${ms}`).toBeLessThan(0.9);
+    }
+    expect(running).toBeGreaterThan(3); // both kinds were there: countdown still on screen, game already running
+    expect(running).toBeLessThan(26);
+  });
+
+  it('two menus at the same moment: one pauses, the other one closes later', () => {
+    for (const gap of [0, 1, 3, 6]) {
+      const w = new World(100, 60), pair = start(w, asBot, asBot);
+      pair[0]!.net.setMenu(0); w.run(gap / 60); pair[1]!.net.setMenu(1);
+      w.run(1.5, () => expect(pair.map((c) => c.net.menuOver)).toEqual([false, false]));
+      const owner = pair[0]!.net.pause!.by, other = 1 - owner;
+      expect(pair.map((c) => c.net.pause)).toEqual([by(owner), by(owner)]);
+      pair[owner]!.net.setMenu(null); w.run(COUNTDOWN_SECONDS + 1);
+      expect(pair.map((c) => c.net.menuOver)[other]).toBe(true);
+      expect(pair.map((c) => c.net.menuOver)[owner]).toBe(false);
+    }
+  });
+
+  it('opening and closing within one snapshot still ends in a countdown', () => {
+    const w = new World(60, 20), [a, b] = start(w, asBot, asBot) as [Client, Client], s = w.room.sim!;
+    a.net.setMenu(0); a.net.setMenu(null); w.run(0.4);
+    const time = s.time;
+    expect(b.net.pause).toEqual(by(0, 3));
+    w.run(4, () => expect(a.net.menuOver).toBe(false));
+    expect([a.net.pause, b.net.pause]).toEqual([null, null]);
+    expect(s.time).toBeGreaterThan(time);
+    // The other way round it stays open
+    a.net.setMenu(0); w.run(0.5); a.net.setMenu(null); a.net.setMenu(0); w.run(4);
+    expect([a.net.pause, b.net.pause, a.net.menuOver]).toEqual([by(0), by(0), false]);
+  });
+
+  it('goes on when whoever paused leaves or loses the connection', () => {
+    for (const go of [(c: Client) => c.net.leave(), (c: Client) => c.cut(false)]) {
+      const w = new World(60), [a, b] = start(w, asBot, asBot) as [Client, Client], s = w.room.sim!;
+      a.net.setMenu(0); w.run(2);
+      go(a);
+      const time = s.time;
+      w.run(1.5);
+      expect(b.net.pause).toEqual(by(0, 2));
+      expect(s.time).toBe(time);
+      w.run(2.5);
+      expect(b.net.pause).toBeNull();
+      expect(s.time).toBeGreaterThan(time);
+      expect(b.net.bots.has(1)).toBe(false);
+    }
+  });
+
+  it('somebody else leaving does not end the pause, and newcomers land in it', () => {
+    const w = new World(60), [a, b] = start(w, asBot, asBot, asBot) as [Client, Client], s = w.room.sim!;
+    a.net.setMenu(0); w.run(0.5);
+    const time = s.time;
+    b.net.leave(); w.run(1);
+    const c = w.client(asBot); c.net.join('TEST', 1); w.run(1);
+    expect([c.net.own, c.net.pause, a.net.pause, s.time]).toEqual([[1], by(0), by(0), time]);
+    const shot = picture(c);
+    w.run(1, () => expect(picture(c)).toBe(shot));
+    a.net.leave(); w.run(COUNTDOWN_SECONDS + 1.5);
+    expect([c.net.pause, c.net.bots.size, w.clients[2]!.net.pause]).toEqual([null, 0, null]);
+    expect(Math.hypot(c.me.x - s.players[1]!.x, c.me.y - s.players[1]!.y)).toBeLessThan(60);
+  });
+
+  it('after a short interruption the open menu holds the game again, a closed one does not', () => {
+    for (const noticed of [true, false]) for (const open of [true, false]) {
+      const w = new World(60), [a, b] = start(w, asBot, asBot) as [Client, Client], s = w.room.sim!, label = `${noticed} ${open}`;
+      a.net.setMenu(0); w.run(2);
+      a.cut(true, noticed);
+      const time = s.time;
+      w.run(0.5);
+      if (!open) a.net.setMenu(null);
+      w.run(5.5, () => expect(a.net.menuOver, label).toBe(false));
+      expect(a.log, label).toContain('connected');
+      expect([a.net.pause, b.net.pause], label).toEqual(open ? [by(0), by(0)] : [null, null]);
+      if (open) expect(s.time, label).toBe(time); else expect(s.time, label).toBeGreaterThan(time);
+    }
+  });
+
+  it('coming back with an open menu to a running game closes the menu', () => {
+    const w = new World(60), [a, b] = start(w, asBot, asBot) as [Client, Client];
+    a.net.setMenu(0); w.run(1);
+    a.cut(false); w.run(6, () => expect(a.net.menuOver).toBe(false)); // offline the menu may stay, it has the way out
+    w.room.sim!.players[0]!.money = 77;
+    a.online = true; w.run(2, () => { if (!a.net.pause) expect(a.me.money).toBeGreaterThanOrEqual(77); }); // the right state from the first frame
+    expect([a.net.menuOver, a.net.pause, b.net.pause]).toEqual([true, null, null]);
+    a.net.setMenu(null); w.run(0.3);
+    a.net.setMenu(0); w.run(0.5); // and the next one works as usual
+    expect([a.net.menuOver, b.net.pause]).toEqual([false, by(0)]);
+    // Opened while offline
+    a.net.setMenu(null); w.run(4);
+    a.cut(); a.net.setMenu(0); w.run(3);
+    expect([a.net.menuOver, b.net.pause]).toEqual([true, null]);
+  });
+
+  it('shop: timer, purchases and bots wait', () => {
+    const w = new World(40), [a, b] = start(w, still, still) as [Client, Client], s = w.room.sim!;
+    (s as unknown as { openShop(): void }).openShop();
+    for (const p of s.players) p.money = 100;
+    w.run(2);
+    b.net.setMenu(1); w.run(0.5);
+    const left = a.net.shopLeft;
+    a.net.send({ t: 'buy', pid: 0, index: 1, slot: 0 }); a.net.send({ t: 'reroll', pid: 0 }); a.net.send({ t: 'ready', pid: 0, on: true });
+    w.run(SHOP_SECONDS + 5);
+    expect([s.phase, a.net.shopLeft, a.net.pause]).toEqual(['shop', left, by(1)]);
+    expect([s.players[0]!.money, s.players[0]!.rerolls, s.players[0]!.ready]).toEqual([100, 0, false]);
+    b.net.setMenu(null); w.run(COUNTDOWN_SECONDS + 0.5);
+    a.net.send({ t: 'buy', pid: 0, index: 1, slot: 0 }); w.run(0.5);
+    expect(s.players[0]!.money).toBeLessThan(100);
+    expect(a.net.shopLeft).toBeGreaterThan(left - 3);
+    // Whoever is left has been waiting: the next wave begins, but only after the countdown
+    a.net.send({ t: 'ready', pid: 0, on: true }); w.run(0.2);
+    b.net.setMenu(1); w.run(0.5);
+    b.net.leave(); w.run(1);
+    const time = s.time;
+    expect([s.phase, a.net.sim!.phase, a.net.pause]).toEqual(['wave', 'wave', by(1, 3)]);
+    w.run(3);
+    expect(a.net.pause).toBeNull();
+    expect(s.time).toBeGreaterThan(time);
+  });
+
+  it('there is no pause without a run or after its end, and a new run starts without one', () => {
+    const w = new World(40), a = w.client(asBot);
+    a.net.create(1); w.run(0.3);
+    a.net.setMenu(0); w.run(0.3); a.net.setMenu(null); w.run(0.3);
+    a.net.send({ t: 'start' }); w.run(1);
+    expect(a.net.pause).toBeNull();
+    const s = w.room.sim!;
+    s.players[0]!.alive = false; w.run(0.5);
+    expect(s.phase).toBe('over');
+    a.net.setMenu(0); w.run(0.5);
+    expect([a.net.pause, a.net.menuOver]).toEqual([null, true]);
+    a.net.setMenu(null); a.net.send({ t: 'start' }); w.run(1);
+    expect([w.room.sim === s, a.net.pause, w.room.sim!.time > 0.5]).toEqual([false, null, true]);
+    a.net.setMenu(0); w.run(0.5);
+    a.net.leave(); w.run(0.3); // leaving works from inside the menu
+    expect(w.room.dead).toBe(true);
   });
 });

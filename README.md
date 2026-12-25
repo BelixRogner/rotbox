@@ -10,7 +10,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
-- Moving and aiming are separate: you can walk backwards and keep shooting, but you are slower then. If you do not aim, you face where you walk.
+- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. If you do not aim, you face where you walk.
 - Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
 - You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear: All-Rounder, Acrobat, Bulldozer, Gunner and Tinkerer.
@@ -20,28 +20,36 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 
-| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Pause |
+| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Menu |
 |---|---|---|---|---|---|---|---|---|
 | Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
-| Keyboard + mouse | WASD | mouse | left button | right button | Q | E | R | Esc |
-| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | R | Esc |
-| Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num 0 | Num Enter |
+| Keyboard | WASD | mouse or arrow keys | left mouse button / Space | right mouse button / V | Q | E | R | Esc |
 
-Everyone joins on the title screen with their primary weapon button; for keyboard + mouse, click on one of the player slots. It uses the same keys as keyboard 1, so only one of the two can play: joining with the other one takes over the seat. Starting a game with a click and without joining also means keyboard + mouse. In menus the mouse clicks, and Space and V work as on keyboard 1.
+Join with `A` on a controller or `Space` on the keyboard. Keyboard and mouse belong together, so one player per computer can use them, everybody else needs a controller. Starting a game without joining means playing with the keyboard.
 
-Keyboard 1 can also use J, K, L and I. These are the defaults: every key and button can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. There, players can also switch to another device in the middle of a game. In menus the default keys always work. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
+Mouse and arrow keys both aim all the time, whatever was used last counts. Letting go of the arrow keys gives the aim back to the walking direction or to automatic aiming, the mouse keeps it. Every run starts with the keys until the mouse is moved or clicked, and a small bump does not count. The labels at the bottom show the mouse buttons while the mouse aims.
+
+The keyboard can also use J, K, L and I. These are the defaults: every key and button except the one for the menu can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. A new key leaves the mouse button of the same action alone and the other way round. In menus the mouse clicks and the default keys always work. In the online lobby everybody sees what the others play with.
+
+The pause menu belongs to the player who opened it, nobody else at the screen can operate it. Its first entry switches to another device in the middle of a game. If a controller is missing, the keyboard and free controllers can step in for it.
+
+Everyone can enter a name in their player slot, on the title screen or in the online lobby. It is remembered in the browser and online everybody sees it. Typing needs a keyboard, also for players with a controller.
 
 `M` toggles sound, `F` fullscreen, `F3` shows performance data. The settings have an FPS counter. The interface is available in English and German.
 
-The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
+The catalog in the title menu lists every character, weapon, ability, item and enemy with its description and values, also per tier. Up and down scroll, left and right change the section, the mouse wheel works as well.
+
+The lab in the title menu is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
 
 ## Playing online
 
-1. Everyone sitting at your screen joins with their controller, keyboard or mouse.
+1. Everyone sitting at your screen joins, one with the keyboard and the others with controllers.
 2. Choose "Create online game" and share the four-letter code or the link.
 3. Others join with the code, also with several players at their screen and also while the game is running.
 
 The game lives on the server. If somebody drops out, a bot plays their character for 90 seconds. The browser reconnects by itself, and joining again with the same code brings the character back. The shop closes after 60 seconds so that nobody blocks the others.
+
+Opening the menu pauses the game for everybody. The others see who it was and can use their own menu meanwhile, but only that player can continue. Then a countdown from 3 runs for everybody.
 
 ## Development
 
@@ -69,6 +77,8 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/input.ts` | Controllers, keyboard and mouse |
 | `src/audio.ts` | Sounds and music, synthesized live |
 | `src/ui.ts` | Lobby, HUD, shop, menus |
+| `src/catalogue.ts` | The catalog. It takes everything from `content.ts` and tries out in a small simulation what is not written down there. |
+| `src/icons.ts` | What every thing looks like in the interface. Only the catalog uses it so far. |
 
 ### How online games work
 

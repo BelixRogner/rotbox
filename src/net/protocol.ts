@@ -33,6 +33,20 @@ export function readSettings(v: unknown): MatchSettings {
   };
 }
 
+export const NAME_LENGTH = 12;
+/** Names come from other people: only visible characters, short, on one line. Empty means no name. Not safe as HTML. */
+export const cleanName = (s: unknown): string =>
+  typeof s !== 'string' ? '' : [...s.slice(0, 200).normalize('NFC').replace(/\s+/gu, ' ').replace(/\p{C}/gu, '').trim()].slice(0, NAME_LENGTH).join('').trim();
+
+/** What somebody plays with */
+export type DeviceKind = 'keyboard' | 'pad';
+/** What the others see of a player */
+export interface Profile { name: string; device: DeviceKind | null }
+export function cleanProfile(p: unknown): Profile {
+  const { name, device } = (typeof p === 'object' && p ? p : {}) as Record<string, unknown>;
+  return { name: cleanName(name), device: device === 'keyboard' || device === 'pad' ? device : null };
+}
+
 export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';
 
 /** Player data that changes rarely. Sent as JSON only when it differs from the last version. */
@@ -48,10 +62,11 @@ export function slowState(p: Player, withScore: boolean): SlowState {
 export type Seat = 'here' | 'remote' | 'away' | 'bot' | 'empty';
 
 export type ClientMessage =
-  | { t: 'create'; players: number; chars?: CharacterId[]; build: string }
-  | { t: 'join'; code: string; players: number; chars?: CharacterId[]; build: string }
+  | { t: 'create'; players: number; chars?: CharacterId[]; profiles?: Profile[]; build: string }
+  | { t: 'join'; code: string; players: number; chars?: CharacterId[]; profiles?: Profile[]; build: string }
   | { t: 'resume'; token: string; build: string }
-  | { t: 'add'; char?: CharacterId }
+  | { t: 'add'; char?: CharacterId; profile?: Profile }
+  | { t: 'profile'; pid: number; profile: Profile }
   | { t: 'drop'; pid: number }
   | { t: 'char'; pid: number; char: CharacterId }
   | { t: 'settings'; settings: MatchSettings }
@@ -59,12 +74,14 @@ export type ClientMessage =
   | { t: 'buy'; pid: number; index: number; slot: 0 | 1 }
   | { t: 'reroll'; pid: number }
   | { t: 'ready'; pid: number; on: boolean }
+  /** This player has opened or closed their menu */
+  | { t: 'pause'; pid: number; on: boolean }
   | { t: 'leave' };
 
 export type ServerMessage =
   | { t: 'room'; code: string; token: string }
-  /** seats[pid], own lists the player ids that belong to the receiver in the order of its devices */
-  | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; own: number[]; running: boolean; settings: MatchSettings; host: boolean }
+  /** seats, chars and profiles by player id. own lists the player ids that belong to the receiver in the order of its devices */
+  | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; profiles: Profile[]; own: number[]; running: boolean; settings: MatchSettings; host: boolean }
   | { t: 'run'; seed: number; count: number; friendlyFire: boolean; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
   | { t: 'player'; pid: number; s: SlowState }
   | { t: 'notice'; kind: 'joined' | 'left' | 'dropped' | 'returned'; pid: number }
@@ -234,6 +251,11 @@ export interface FastState extends Record<(typeof FAST)[number], number> {
   active: 0 | 1;
 }
 
+/** by: player id of whoever has paused the game. countdown: 0 while their menu is open, then 3, 2, 1 */
+export interface Pause { by: number; countdown: number }
+/** Instead of a player id: the game runs */
+const RUNNING = 255;
+
 export interface Snapshot {
   /** Server time in ticks. Keeps running in the shop. */
   frame: number;
@@ -244,6 +266,9 @@ export interface Snapshot {
   remaining: number;
   time: number;
   shopLeft: number;
+  pause: Pause | null;
+  /** Pause messages of the receiver that the server has dealt with on this connection, modulo 256 */
+  asked: number;
   players: FastState[];
   zn: number;
   zid: Uint16Array; zx: Float32Array; zy: Float32Array; zrot: Float32Array;
@@ -263,6 +288,8 @@ export interface SnapshotInfo {
   frame: number;
   ack: number;
   shopLeft: number;
+  pause: Pause | null;
+  asked: number;
   /** Only zombies and effects inside this area are sent */
   area: { l: number; r: number; t: number; b: number };
   bots: ReadonlySet<number>;
@@ -277,6 +304,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   w.pos = 0;
   w.u32(info.frame); w.u32(info.ack);
   w.u8(PHASES.indexOf(sim.phase)); w.u16(sim.wave); w.u16(Math.min(65535, sim.remaining)); w.f32(sim.time); w.u8(info.shopLeft);
+  w.u8(info.pause ? info.pause.by : RUNNING); w.u8(info.pause ? info.pause.countdown : 0); w.u8(info.asked);
 
   w.u8(sim.players.length);
   for (const p of sim.players) {
@@ -330,6 +358,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
 export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   const r = new Reader(data);
   const frame = r.u32(), ack = r.u32(), phase = PHASES[r.u8()]!, wave = r.u16(), remaining = r.u16(), time = r.f32(), shopLeft = r.u8();
+  const by = r.u8(), countdown = r.u8(), asked = r.u8();
   const players: FastState[] = [];
   for (let n = r.u8(); n > 0; n--) {
     const f = {} as FastState;
@@ -344,7 +373,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   }
   const zn = r.u16();
   const s: Snapshot = {
-    frame, ack, phase, wave, remaining, time, shopLeft, players, zn,
+    frame, ack, phase, wave, remaining, time, shopLeft, pause: by === RUNNING ? null : { by, countdown }, asked, players, zn,
     zid: new Uint16Array(zn), zx: new Float32Array(zn), zy: new Float32Array(zn), zrot: new Float32Array(zn), zflags: new Uint8Array(zn), zanim: new Uint8Array(zn),
     index: new Map(), boss: new Map(), shots: [], barrels: [], turrets: [], events: [],
   };

@@ -267,8 +267,8 @@ export const ZOMBIES: readonly ZombieDef[] = [
 export const waveCount = (w: number, players: number) =>
   Math.round((14 + 6 * w + 1.15 * w * w) * (1 + 0.6 * (players - 1)));
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
-/** Walking backwards is slower, otherwise shooting on the run would be too strong. Sideways stays at full speed. */
-export const BACKWARD_SLOW = 0.3;
+/** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
+export const STRAFE_SLOW = 0.3;
 /** Automatic aiming is sluggish on purpose, so that aiming by hand pays off. */
 export const AUTO_AIM = {
   range: 560,

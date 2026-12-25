@@ -65,7 +65,7 @@ export class LabPanel {
   private built = '';
   private updated = 0;
 
-  constructor(private readonly root: HTMLElement, private readonly clicked: () => void) {
+  constructor(private readonly root: HTMLElement, private readonly clicked: () => void, private readonly name: (pid: number) => string) {
     // Without this a click would move the focus to the button
     root.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button')) e.preventDefault(); });
     root.addEventListener('click', (e) => this.click(e.target as Element));
@@ -78,7 +78,7 @@ export class LabPanel {
     if (!sim?.lab) return;
     const foes = opponents(sim).map((p) => p.id);
     if (!locals.some((l) => l.pid === this.pid) && !foes.includes(this.pid)) this.pid = locals[0]?.pid ?? 0;
-    const key = `${t.locale} ${locals.map((l) => l.pid)} ${foes} ${this.itemsOpen}`;
+    const key = `${t.locale} ${locals.map((l) => l.pid + this.name(l.pid))} ${foes} ${this.itemsOpen}`;
     if (key !== this.built) {
       this.built = key;
       this.root.innerHTML = this.html(sim, locals);
@@ -89,7 +89,7 @@ export class LabPanel {
 
   private html(sim: Sim, locals: readonly LocalPlayer[]): string {
     const foes = opponents(sim).map((p, i) => button('player', t.lab.opponent(i + 1), p.id));
-    const players = [...locals.map((l) => button('player', t.hud.short(l.pid + 1), l.pid)), ...foes];
+    const players = [...locals.map((l) => button('player', this.name(l.pid), l.pid)), ...foes];
     const tiers = (action: string, max: number, slot: number) =>
       `<div class="tiers">${Array.from({ length: max }, (_, i) => button(action, roman(i + 1), i + 1, slot)).join('')}</div>`;
     const stat = (id: string, label: string) => `<span>${label}</span><b data-n="${id}"></b>`;

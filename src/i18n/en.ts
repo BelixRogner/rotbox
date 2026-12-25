@@ -65,6 +65,35 @@ const items: Record<ItemId, string> = {
   heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar', supply: 'Endless Supply',
 };
 
+/** Shown in the catalogue */
+const itemDescs: Record<ItemId, string> = {
+  steak: 'Past its date, but filling. The extra health is there at once.',
+  boots: 'You walk faster. Mostly away.',
+  scope: 'Guns and turrets hit harder.',
+  gloves: 'Everything you swing hits harder.',
+  coffee: 'You attack faster, but slowly lose health.',
+  magnet: 'Coins come to you from further away.',
+  plate: 'Softens every hit. Weighs a bit.',
+  plaster: 'Heals you slowly, all the time.',
+  clover: 'The shop has rare things more often.',
+  dice: 'More weapon hits deal double damage.',
+  watch: 'Abilities are ready again sooner.',
+  leech: 'A little of the damage you deal comes back as health.',
+  piggy: 'Coins and wave bonuses are worth more to you.',
+  gunpowder: 'Weapons and abilities hit harder, except for the Powder Keg.',
+  spring: 'Your weapons push zombies back further, and melee hits harder.',
+  vest: 'Less damage from every hit, and more health.',
+  apbullets: 'Bullets go through one more zombie. Does nothing for explosives.',
+  energy: 'You walk and attack faster. Costs some health.',
+  heart: 'A lot more health, and it slowly grows back.',
+  berserk: 'For those who like it close. Guns get weaker.',
+  sniper: 'Keep your distance. Melee gets weaker.',
+  glass: 'Hits very hard, breaks very easily.',
+  exo: 'Tougher, faster, stronger. No catch.',
+  brain: 'Thinks along: abilities recharge much faster, attacks are quicker, the shop gets better.',
+  supply: 'Your guns never run empty again. One is enough.',
+};
+
 const stats: Record<keyof Stats, string> = {
   maxHp: 'Max health', regen: 'Regeneration', armor: 'Armor', speed: 'Speed', damage: 'Damage', ranged: 'Ranged', melee: 'Melee',
   attackSpeed: 'Attack speed', crit: 'Crit chance', cooldown: 'Cooldown', lifesteal: 'Lifesteal', pickup: 'Pickup radius', greed: 'Loot',
@@ -74,15 +103,14 @@ const stats: Record<keyof Stats, string> = {
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, characters, items, stats, feeds,
+  weapons, abilities, characters, items, itemDescs, stats, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 
   title: {
     lead: 'Move. Aim. Clean up. Go shopping. And then there are more of them.',
     free: 'Free',
-    joinHint: (pad: string, kb1: string, kb2: string) => `${pad} on a controller<br>${kb1} or ${kb2} on the keyboard`,
-    joinMouse: 'Click here for keyboard + mouse',
+    name: 'Your name',
     leave: 'leave',
     pads: (n: number) => (n === 1 ? '1 controller detected' : `${n} controllers detected`),
     noPads: 'Controller? Press any button once so the browser can see it.',
@@ -105,14 +133,14 @@ export const en = {
     summary: (friendlyFire: string, bots: number, skill: string) => `Friendly fire ${friendlyFire} · Bots: ${bots}${bots ? ` (${skill})` : ''}`,
   },
   keys: {
-    move: 'Move', aim: 'Aim', pause: 'Pause', controller: 'Controller', leftStick: 'Left stick', rightStick: 'Right stick', facing: 'Where you walk', mouse: 'Mouse',
+    move: 'Move', aim: 'Aim', menu: 'Menu', leftStick: 'Left stick', rightStick: 'Right stick', mouse: 'Mouse',
   },
   /** Keys that carry a word instead of a letter, by their name in the browser */
   keyNames: {
     Space: 'Space', MouseLeft: 'Mouse L', MouseMiddle: 'Mouse wheel', MouseRight: 'Mouse R', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', Tab: 'Tab', CapsLock: 'Caps Lock', Backspace: 'Backspace',
     Insert: 'Ins', Delete: 'Del', Home: 'Home', End: 'End', PageUp: 'Page up', PageDown: 'Page down',
   },
-  devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', kbm: 'Keyboard + mouse', pad: (n: number) => `Controller ${n}` },
+  devices: { pad: 'Controller', keyboard: 'Keyboard', padNumber: (n: number) => `Controller ${n}` },
 
   online: {
     enterCode: 'Enter the game code',
@@ -128,14 +156,18 @@ export const en = {
     here: 'at this screen',
     remote: 'online',
     away: 'disconnected',
-    addHint: (key: string) => `${key} adds another player at this screen`,
+    addHint: 'Another player at this screen:',
     connecting: 'Connecting …',
     reconnecting: 'Connection lost. Reconnecting …',
-    joined: (n: number) => `Player ${n} joined`,
-    left: (n: number) => `Player ${n} left`,
-    dropped: (n: number) => `Player ${n} lost connection, a bot takes over`,
-    returned: (n: number) => `Player ${n} is back`,
-    keepsRunning: 'The online game keeps running.',
+    joined: (who: string) => `${who} joined`,
+    left: (who: string) => `${who} left`,
+    dropped: (who: string) => `${who} lost connection, a bot takes over`,
+    returned: (who: string) => `${who} is back`,
+    pausedForAll: 'Paused for everybody. The game goes on when you continue.',
+    pausedBy: (who: string) => `Paused by ${who}`,
+    hasToContinue: (who: string) => `The game goes on as soon as ${who} continues.`,
+    closeAndWait: 'Close your menu and wait.',
+    goesOn: 'Get ready',
     errors: {
       notFound: 'There is no game with this code.',
       full: 'This game is full.',
@@ -190,15 +222,15 @@ export const en = {
     keysTitle: 'Keys',
     keysFor: 'Keys for',
     hint: 'Pick a line, then press the new key or button. Esc or Start cancels. In menus the usual keys keep working.',
-    press: 'press a key …',
+    press: 'press a key or mouse button …',
     pressPad: 'press a button …',
     reset: 'Reset these keys',
     refused: 'The menus or the browser need this key.',
-    rival: (key: string, device: string) => `${key} already belongs to: ${device}`,
+    openMenu: 'Open the menu',
   },
 
   menu: {
-    pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', aim: 'Aiming', aimManual: 'manual', aimAuto: 'automatic', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
+    pause: 'Paused', whose: (who: string) => `Menu of ${who}`, device: 'Play with', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', aim: 'Aiming', aimManual: 'manual', aimAuto: 'automatic', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
   },
 
@@ -211,6 +243,37 @@ export const en = {
 
   /** Same order as ZOMBIES in src/sim/content.ts */
   enemies: ['Walker', 'Runner', 'Spitter', 'Bloater', 'Brute', 'The Box'],
+  enemyDescs: [
+    'Slow and simple, but never alone.',
+    'Fast. Zigzags as soon as it sees you.',
+    'Keeps its distance and spits acid. Melee weapons swat it away.',
+    'Bursts when it dies and hurts everybody close by, zombies too.',
+    'Stops, takes aim and charges. Hard to push back.',
+    'Charges like a Brute, then sprays acid all around.',
+  ],
+
+  catalogue: {
+    title: 'Catalog',
+    back: 'Back',
+    hint: 'Up and down scroll, left and right change the section.',
+    sections: { characters: 'Characters', weapons: 'Weapons', abilities: 'Abilities', items: 'Items', enemies: 'Enemies' },
+    notes: {
+      characters: (health: string, crit: string) => `Everybody starts with ${health} health and a crit chance of ${crit}%. The values show what is different.`,
+      weapons: (width: string) => `Against one target with every pellet hitting, without items and critical hits. Explosions do half the damage at their edge. Distances are measured from the character, who is ${width} wide. Prices are those of the first shop, they go up with the waves.`,
+      abilities: 'Without items, in the first wave. Explosions do half the damage at their edge. Prices are those of the first shop, they go up with the waves.',
+      items: 'Whoever buys something several times gets the values several times. Prices are those of the first shop, they go up with the waves.',
+      enemies: 'Values of the first wave. Health and damage grow with every wave.',
+    },
+    tier: 'Tier',
+    plain: 'All values normal',
+    all: 'everything',
+    ofYours: (share: string) => `${share} of yours`,
+    values: {
+      dps: 'Damage/s', dpsReloading: 'with reloading', rate: 'Attacks/s', supply: 'Ammunition', range: 'Range', spread: 'Spread', arc: 'Swing angle', blast: 'Blast radius', move: 'Speed while attacking',
+      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance',
+      health: 'Health', coins: 'Coins', knocked: 'Knockback taken', from: 'From wave', waves: 'Waves',
+    },
+  },
 
   lab: {
     player: 'Player',

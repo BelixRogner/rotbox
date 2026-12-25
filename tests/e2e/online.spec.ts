@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fakePads, press, shot, state, stick } from './helpers';
+import { fakePads, frames, press, shot, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -31,12 +31,21 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await b.keyboard.press('Enter');
   await mode(b).toBe('lobby');
   await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(3);
+  // Names reach the others right away and are never treated as HTML
+  await b.locator('#lobbySeats .name').fill('<i>Bo</i>');
+  await b.keyboard.press('Enter');
+  await expect(a.locator('#lobbySeats .slot').nth(2).locator('b')).toHaveText('<i>Bo</i>');
+  // Everybody sees what the others play with
+  await expect(a.locator('#lobbySeats .slot').nth(2).locator('small')).toHaveText('Keyboard');
+  await expect(b.locator('#lobbySeats .slot').first().locator('small')).toHaveText('Controller');
+  await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(3);
   await shot(a, 'lobby');
 
   await a.locator('#lobbyList [data-i="0"]').click();
   for (const p of [a, b]) await mode(p).toBe('game');
   expect((await state(a)).own).toEqual([0, 1]);
   expect((await state(b)).own).toEqual([2]);
+  await expect(a.locator('#players .pl.far b')).toHaveText('<i>Bo</i>');
 
   // Everybody sees everybody move
   const before = await state(b);
@@ -79,6 +88,72 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await mode(d).toBe('game');
   expect((await state(d)).own).toEqual([0]);
   await expect.poll(async () => (await state(b)).bots).toEqual([1]);
+});
+
+test('a menu pauses the game for everybody, only that player continues it, after a countdown', async ({ browser }) => {
+  const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 60 }); await frames(page); };
+  const hold = (page: Page) => page.locator('#hold'), time = async (page: Page) => (await state(page)).time;
+  const runs = async (page: Page) => { const t = await time(page); await expect.poll(() => time(page)).toBeGreaterThan(t + 0.3); };
+  const stands = async (page: Page) => { await frames(page, 15); const t = await time(page); await page.waitForTimeout(500); expect(await time(page)).toBe(t); };
+
+  const a = await open(browser);
+  await a.locator('#slots .slot').first().click();
+  await a.locator('#slots .name').fill('<i>Ann</i>');
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  const b = await open(browser, `/#${(await state(a)).code}`);
+  await b.locator('#titleList [data-i="2"]').click();
+  await mode(b).toBe('lobby');
+  await a.locator('#lobbyList [data-i="0"]').click();
+  for (const p of [a, b]) { await mode(p).toBe('game'); await runs(p); }
+
+  await tap(a, 'Escape');
+  await expect(a.locator('#pause .whose')).toHaveText('Paused for everybody. The game goes on when you continue.');
+  await expect(hold(b).locator('h2')).toHaveText('Paused by <i>Ann</i>');
+  await expect(hold(a)).toBeHidden();
+  await mode(b).toBe('game');
+  await stands(b);
+  await shot(a, 'online-pause-own');
+  await shot(b, 'online-pause-others');
+
+  // The own menu can be used meanwhile, closing it does not continue the game
+  await tap(b, 'Escape');
+  await mode(b).toBe('pause');
+  await expect(b.locator('#pause .whose')).toHaveText('Paused by <i>Ann</i>. Close your menu and wait.');
+  await expect(hold(b)).toBeHidden();
+  await shot(b, 'online-pause-menu');
+  await tap(b, 'Escape');
+  await mode(b).toBe('game');
+  await expect(hold(b)).toContainText('Paused by');
+  await stands(b);
+
+  // A menu that is still open after the countdown closes by itself
+  await tap(b, 'Escape');
+  await b.locator('#pauseList button', { hasText: 'Settings' }).click();
+  await mode(b).toBe('settings');
+  await tap(a, 'Escape');
+  await mode(a).toBe('game');
+  for (const p of [a, b]) await expect(hold(p).locator('b')).toHaveText(/[123]/);
+  await shot(a, 'online-countdown');
+  await shot(b, 'online-countdown-menu');
+  await mode(b).toBe('settings');
+  await mode(b).toBe('game');
+  for (const p of [a, b]) { await expect(hold(p)).toBeHidden(); await runs(p); }
+
+  // Opening a menu during the countdown takes over the pause
+  await tap(a, 'Escape');
+  await expect(hold(b)).toContainText('Paused by');
+  await tap(a, 'Escape');
+  await expect(hold(b).locator('b')).toHaveText(/[123]/);
+  await tap(b, 'Escape');
+  await expect(hold(a)).toContainText('Paused by Player 2');
+  await expect(b.locator('#pause .whose')).toContainText('Paused for everybody');
+  await stands(a);
+  // Leaving instead of continuing does not leave the others waiting
+  await b.locator('#pauseList button', { hasText: 'Leave game' }).click();
+  await mode(b).toBe('title');
+  await expect(hold(b)).toBeHidden();
+  await runs(a);
 });
 
 test('unknown code shows an error and returns to the menu', async ({ browser }) => {

@@ -31,6 +31,14 @@ export async function press(page: Page, pad: number, button: number): Promise<vo
   await page.evaluate(([p, b]) => { (window as any).pads[p!].buttons[b!].pressed = false; }, [pad, button]);
   await frames(page);
 }
+/** Pulls the plug. The others keep their numbers. */
+export async function unplug(page: Page, pad: number): Promise<void> {
+  await page.evaluate((i) => {
+    (window as any).pads[i].connected = false;
+    dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: { index: i } }));
+  }, pad);
+  await frames(page);
+}
 export const stick = (page: Page, pad: number, x: number, y: number) =>
   page.evaluate(([p, a, b]) => { (window as any).pads[p!].axes[0] = a; (window as any).pads[p!].axes[1] = b; }, [pad, x, y]);
 export const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };

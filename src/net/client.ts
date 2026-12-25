@@ -6,7 +6,8 @@
 import type { CharacterId } from '../sim/content';
 import { Sim, TICK, angleDiff, type GameEvent, type PlayerInput } from '../sim/sim';
 import {
-  DEFAULT_SETTINGS, decodeSnapshot, encodeInput, quantizeInput, type ClientMessage, type ErrorCode, type FastState, type MatchSettings, type Seat, type ServerMessage, type Snapshot,
+  DEFAULT_SETTINGS, decodeSnapshot, encodeInput, quantizeInput,
+  type ClientMessage, type ErrorCode, type FastState, type MatchSettings, type Pause, type Profile, type Seat, type ServerMessage, type Snapshot,
 } from './protocol';
 
 export interface Socket {
@@ -39,6 +40,8 @@ export class NetGame {
   seats: Seat[] = [];
   /** Character per seat */
   chars: CharacterId[] = [];
+  /** Name and device of every player id */
+  profiles: Profile[] = [];
   own: number[] = [];
   /** Settings of the room. Only the host may change them. */
   settings: MatchSettings = DEFAULT_SETTINGS;
@@ -47,6 +50,8 @@ export class NetGame {
   running = false;
   sim: Sim | null = null;
   shopLeft = 0;
+  /** The pause as it is on screen, null while the game runs. by: player id of whoever paused. countdown: 0 while their menu is open, then 3, 2, 1 */
+  pause: Pause | null = null;
   /** Round trip time in seconds, smoothed */
   rtt = 0.05;
   /** Size of the last corrections in world units, for the debug display and tests */
@@ -67,22 +72,48 @@ export class NetGame {
   private acc = 0;
   private started = false;
   private ownSet: ReadonlySet<number> = new Set();
+  /** Our player with an open menu */
+  private menu: number | null = null;
+  /** Pause messages sent on this connection. Every snapshot says how many of them the server has dealt with. */
+  private asked = 0;
+  /** Connected again, but without a snapshot so far */
+  private back = false;
 
   constructor(
     private readonly connect: Connect, private readonly build: string, private readonly cb: NetCallbacks,
     private readonly now: () => number = () => performance.now(), private readonly later: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms); },
   ) {}
 
-  create(players: number, chars?: CharacterId[]): void {
-    this.open({ t: 'create', players, chars, build: this.build });
+  create(players: number, chars?: CharacterId[], profiles?: Profile[]): void {
+    this.open({ t: 'create', players, chars, profiles, build: this.build });
   }
-  join(code: string, players: number, chars?: CharacterId[]): void {
-    this.open({ t: 'join', code, players, chars, build: this.build });
+  join(code: string, players: number, chars?: CharacterId[], profiles?: Profile[]): void {
+    this.open({ t: 'join', code, players, chars, profiles, build: this.build });
   }
   /** Lobby only. Shown right away, the server confirms it with the next list of seats. */
   choose(pid: number, char: CharacterId): void {
     this.chars[pid] = char;
     this.send({ t: 'char', pid, char });
+  }
+  /** Tells the server that this player opened their menu, null when it is closed. Safe to call repeatedly. */
+  setMenu(pid: number | null): void {
+    const was = this.menu;
+    if (pid === was) return;
+    this.menu = pid;
+    // Offline nobody would hear it, snapshot() sorts that out after coming back
+    if (this.online) this.ask(pid ?? was!, pid !== null);
+  }
+  private ask(pid: number, on: boolean): void {
+    this.asked = (this.asked + 1) & 255;
+    this.send({ t: 'pause', pid, on });
+  }
+  /** Our menu is open although the game is running again, so it is time to close it */
+  get menuOver(): boolean {
+    // Snapshots from before the server's answer to our last request say nothing about this menu
+    return this.menu !== null && !this.pause && this.online && this.started && this.buffer[0]?.asked === this.asked;
+  }
+  private get online(): boolean {
+    return !!this.token && !this.lostAt;
   }
   send(msg: ClientMessage): void {
     this.socket?.send(JSON.stringify(msg));
@@ -121,11 +152,12 @@ export class NetGame {
       case 'room':
         this.code = m.code;
         this.token = m.token;
-        if (this.lostAt) { this.lostAt = 0; this.cb.status('connected'); }
+        if (this.lostAt) { this.lostAt = 0; this.asked = 0; this.back = true; this.buffer = []; this.cb.status('connected'); }
         break;
       case 'seats':
         this.seats = m.seats;
         this.chars = m.chars;
+        this.profiles = m.profiles;
         this.own = m.own;
         this.ownSet = new Set(m.own);
         this.running = m.running;
@@ -171,9 +203,15 @@ export class NetGame {
     this.received += data.byteLength;
     const s = decodeSnapshot(data), now = this.now() / 1000, prev = this.buffer.at(-1);
     this.grow(s.players.length);
+    if (this.back) {
+      this.back = false;
+      // Our pause is about to end because the connection was gone, but the menu is still open
+      if (this.menu !== null && s.pause?.countdown && this.own.includes(s.pause.by)) this.ask(this.menu, true);
+    }
+    if (!prev) this.play = s.frame * TICK - this.delay;
     // How irregular do snapshots arrive? The shakier the line, the further we stay in the past.
-    if (prev) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
-    else this.play = s.frame * TICK - this.delay;
+    // Not measured in a pause, because the shots on screen would move with it.
+    else if (!s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
     this.arrived = now;
     this.buffer.push(s);
     // The tab was in the background: skip old states, but keep the coins right
@@ -189,9 +227,11 @@ export class NetGame {
   private reconcile(s: Snapshot, sim: Sim): void {
     const done = this.pending.findIndex((p) => p.seq === s.ack);
     if (done >= 0) {
-      this.rtt += (Math.min(1, this.now() / 1000 - this.pending[done]!.at) - this.rtt) * 0.1;
+      if (!s.pause && !this.pause) this.rtt += (Math.min(1, this.now() / 1000 - this.pending[done]!.at) - this.rtt) * 0.1;
       this.pending.splice(0, done + 1);
     } else this.pending = this.pending.filter((p) => p.seq > s.ack);
+    // The screen still shows the pause: update() comes back here as soon as it is over
+    if (this.pause && !s.pause) return;
     this.own.forEach((pid, i) => {
       const p = sim.players[pid], f = s.players[pid];
       if (!p || !f) return;
@@ -199,7 +239,8 @@ export class NetGame {
       applyFast(p, f);
       p.px = p.x; p.py = p.y;
       if (!f.alive) return;
-      if (!bot && (s.phase === 'wave' || s.phase === 'cleared')) for (const q of this.pending) sim.predict(pid, q.inputs[i] ?? { mx: 0, my: 0, buttons: 0 }, true);
+      // In a pause the server drops what it has not used yet
+      if (!bot && !s.pause && (s.phase === 'wave' || s.phase === 'cleared')) for (const q of this.pending) sim.predict(pid, q.inputs[i] ?? { mx: 0, my: 0, buttons: 0 }, true);
       const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
       this.correction += (d - this.correction) * 0.05;
       // Small differences are smoothed out, big ones (respawn, rejoin) jump
@@ -221,11 +262,23 @@ export class NetGame {
     if (!this.started) { this.started = true; this.dispatch(this.buffer[0]!, true); }
     while (this.buffer.length > 1 && this.buffer[1]!.frame * TICK <= reached) { this.buffer.shift(); this.dispatch(this.buffer[0]!, false); }
 
+    // The way from the last paused to the first running snapshot already belongs to the game
+    const resumed = this.pause !== null;
+    this.pause = this.buffer[1] && !this.buffer[1].pause ? null : this.buffer[0]!.pause;
+    if (resumed && !this.pause) this.reconcile(newest, sim);
+    if (this.pause) {
+      // Not even the fraction for drawing changes, otherwise everything would tremble. Only own players still settle.
+      this.settle(sim, dt / TICK);
+      this.show(sim, reached);
+      return this.acc / TICK;
+    }
+
     this.acc = Math.min(this.acc + dt, TICK * 5);
     while (this.acc >= TICK) {
       this.acc -= TICK;
       if (sim.phase === 'wave' || sim.phase === 'cleared') {
-        const inputs = read().map(quantizeInput);
+        // The pause has not reached the screen yet, but the server already takes no more inputs
+        const inputs = newest.pause ? [] : read().map(quantizeInput);
         if (inputs.length === this.own.length && !this.lostAt) {
           this.seq++;
           this.socket?.send(encodeInput(this.seq, inputs));
@@ -235,10 +288,16 @@ export class NetGame {
         }
         sim.stepReplica(this.ownSet);
       }
-      for (const pid of this.own) { const p = sim.players[pid]; if (p) { p.ex *= 0.86; p.ey *= 0.86; } }
+      this.settle(sim, 1);
     }
     this.show(sim, reached);
     return this.acc / TICK;
+  }
+
+  /** Lets the corrections of own players fade away */
+  private settle(sim: Sim, steps: number): void {
+    const k = 0.86 ** steps;
+    for (const pid of this.own) { const p = sim.players[pid]; if (p) { p.ex *= k; p.ey *= k; } }
   }
 
   private events: GameEvent[] = [];
@@ -274,6 +333,8 @@ export class NetGame {
     const a = this.buffer[0]!, b = this.buffer[1], span = b ? (b.frame - a.frame) * TICK : 1;
     const f = b ? Math.min(1, Math.max(0, (time - a.frame * TICK) / span)) : 0;
     const mix = (x: number, y: number) => x + (y - x) * f;
+    // Game time since a. Shorter than the real one if a pause lies in between.
+    const since = b ? (b.time - a.time) * f : 0;
 
     sim.zn = a.zn;
     // Only nearby zombies are known, the counter needs all of them
@@ -284,7 +345,7 @@ export class NetGame {
       if (b && j !== undefined) { x = mix(x, b.zx[j]!); y = mix(y, b.zy[j]!); rot += angleDiff(b.zrot[j]!, rot) * f; }
       sim.zx[i] = sim.zpx[i] = x; sim.zy[i] = sim.zpy[i] = y; sim.zrot[i] = rot; sim.zid[i] = id;
       sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0;
-      sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - f * span);
+      sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - since);
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }
     a.players.forEach((p, i) => {
@@ -298,7 +359,7 @@ export class NetGame {
     });
     // Acid flies in a straight line, so it can be shown where it will be when our own input reaches the server.
     // That makes dodging feel right in spite of the delay.
-    const lead = time - a.frame * TICK + Math.min(0.35, this.delay + this.rtt);
+    const lead = since + Math.min(0.35, this.delay + this.rtt);
     sim.shots = a.shots
       .map((s) => { const x = s.x + s.vx * lead, y = s.y + s.vy * lead; return { id: 0, x, y, px: x, py: y, vx: s.vx, vy: s.vy, life: 1, damage: 0 }; })
       .filter((s) => !sim.map.isSolid(s.x, s.y));
