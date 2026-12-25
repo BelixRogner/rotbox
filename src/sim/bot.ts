@@ -183,14 +183,14 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   wall: escape,
   wraith: escape,
   leap: escape,
-  firedash: escape,
+  firedash: (s) => escape(s) || s.crowd >= 4,
   bats: escape,
   taunt: (s) => s.around >= 5,
   clone: (s) => s.crowd >= 3,
   trap: (s) => s.around >= 4,
   raise: (s) => s.around >= 3,
   sic: (s) => !!s.target,
-  inferno: (s) => s.crowd >= 4,
+  inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   bloodnova: (s) => s.crowd >= 3,
 };
 

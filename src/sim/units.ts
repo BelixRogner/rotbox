@@ -1,6 +1,7 @@
 /** Allies, structures and effects on the ground. Only the server and local games run this, clients get the result. */
-import { UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
+import { BURN, UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
 import { SOURCE } from './tally';
+import { ignite } from './burn';
 import { TICK, visible, type Player, type Sim } from './sim';
 
 export interface Unit {
@@ -28,10 +29,11 @@ export function addUnit(sim: Sim, p: Player, kind: UnitKind, x: number, y: numbe
   return u;
 }
 
-export function addZone(sim: Sim, p: Player, kind: ZoneKind, x: number, y: number, power: number): void {
-  if (sim.replica) return;
-  const d: ZoneDef = ZONES[kind];
-  sim.zones.push({ kind, owner: p.id, x, y, r: d.radius, life: d.life, power });
+export function addZone(sim: Sim, p: Player, kind: ZoneKind, x: number, y: number, power: number): Zone | null {
+  if (sim.replica) return null;
+  const d: ZoneDef = ZONES[kind], z: Zone = { kind, owner: p.id, x, y, r: d.radius, life: d.life, power };
+  sim.zones.push(z);
+  return z;
 }
 
 function removeUnit(sim: Sim, u: Unit): void {
@@ -130,13 +132,27 @@ export function stepZones(sim: Sim): void {
   for (const z of sim.zones) {
     const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
     z.life -= TICK;
+    if (d.grow) { sweepRing(sim, z, p, d); continue; }
     const bite = (sim.tick & 7) === 0;
     sim.forNear(z.x, z.y, z.r, (i) => {
       sim.zslow[i] = Math.max(sim.zslow[i]!, sim.ztype[i] === Z_BOSS ? d.slow / 2 : d.slow);
-      if (bite) sim.hurtZombie(i, sim.damageOf(p, d.damage * z.power * zombieHpScale(sim.wave) * 8 * TICK, 'other'), 0, 0, z.owner, false, z.kind === 'fire', SOURCE[d.source]);
+      if (bite && d.burns) ignite(sim, i, BURN[d.source]!.seconds, sim.damageOf(p, d.damage * z.power * zombieHpScale(sim.wave), 'other'), z.owner, SOURCE[d.source], 1);
+      if (bite && !d.burns) sim.hurtZombie(i, sim.damageOf(p, d.damage * z.power * zombieHpScale(sim.wave) * 8 * TICK, 'other'), 0, 0, z.owner, false, false, SOURCE[d.source]);
     });
   }
   sim.zones = sim.zones.filter((z) => z.life > 0);
+}
+
+/** The ring grows and hits what it passes on this tick */
+function sweepRing(sim: Sim, z: Zone, p: Player, d: ZoneDef): void {
+  const from = z.r;
+  z.r += d.grow! * TICK;
+  sim.forNear(z.x, z.y, z.r, (i, dist) => {
+    // What it already reached on the last tick has had its share
+    if (dist - ZOMBIES[sim.ztype[i]!]!.radius <= from && from > d.radius) return;
+    const a = Math.atan2(sim.zy[i]! - z.y, sim.zx[i]! - z.x);
+    sim.hurtZombie(i, sim.damageOf(p, d.damage * z.power * zombieHpScale(sim.wave), 'other'), Math.cos(a) * 120, Math.sin(a) * 120, z.owner, false, true, SOURCE[d.source]);
+  });
 }
 
 export const UNIT_KINDS = Object.keys(UNITS) as UnitKind[];

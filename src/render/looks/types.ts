@@ -20,7 +20,7 @@ export interface Look {
   shots?: Partial<Record<WeaponId, (r: Renderer, e: { x: number; y: number; a: number }) => void>>;
   shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;
   /** How what a weapon or ability shoots looks in the air, instead of a glowing line */
-  bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number) => void>>;
+  bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number, k: number) => void>>;
   /** Every frame after the usual pose, for every player with this character. v.off is a second weapon, hidden unless this shows it. */
   frame?: (r: Renderer, sim: Sim, p: Player, v: PlayerView, x: number, y: number, dt: number) => void;
 }

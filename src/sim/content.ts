@@ -128,6 +128,14 @@ export interface WeaponDef {
   // Melee
   range?: number;
   arc?: number;
+  // Fire weapons, see sim/burn.ts
+  /** Thrown in an arc: flies over everything and comes down at the target */
+  lob?: boolean;
+  /** How wide the projectile is, when that is more than a bullet */
+  girth?: number;
+  /** Fire it leaves on the ground along the way, and where it ends. With `burst` it sets everything around on fire there instead of exploding. */
+  trail?: ZoneKind;
+  burst?: ZoneKind;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
   tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock'>>[];
 }
@@ -165,7 +173,10 @@ export const WEAPONS = {
   crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
   // Pyromaniac
   torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
-  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60 },
+  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers' },
+  sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, life: 0.38, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
+  molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, life: 0.75, pierce: 0, blast: 68, lob: true, burst: 'oil' },
+  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, pellets: 1, spread: 0.03, speed: 430, life: 0.8, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
   // Vampire
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
 } as const satisfies Record<string, WeaponDef>;
@@ -360,14 +371,58 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
-  source: AbilityId;
+  source: AbilityId | 'flaregun' | 'molotov' | 'dragon';
+  /** Fire: instead of biting it sets alight, so that overlapping patches do not add up. damage is then what the burning does. */
+  burns?: boolean;
+  /** A ring that runs outwards this fast and hits whatever it passes once */
+  grow?: number;
 }
 export const ZONES = {
-  fire: { radius: 46, life: 3, damage: 16, slow: 0, source: 'inferno' },
+  fire: { radius: 46, life: 3, damage: 12, slow: 0, source: 'inferno', burns: true },
+  // Left behind by the fire dash
+  trail: { radius: 30, life: 2.6, damage: 14, slow: 0, source: 'firedash', burns: true },
+  // Where a flare, a bottle or a ball of the dragon cannon came down
+  embers: { radius: 46, life: 2.4, damage: 9, slow: 0, source: 'flaregun', burns: true },
+  oil: { radius: 68, life: 4, damage: 13, slow: 0.25, source: 'molotov', burns: true },
+  napalm: { radius: 38, life: 2, damage: 18, slow: 0, source: 'dragon', burns: true },
+  // The ring of the inferno. damage: once to whatever it passes, per point of ability power
+  nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
   spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
   caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
+
+/**
+ * Zombies hit by these keep burning. seconds, and damage per second at wave 1 (grows with their health).
+ * Whoever touches a burning one catches fire as well, but only `spread` times down the line, so it does not run away.
+ */
+export const BURN: Partial<Record<WeaponId | AbilityId, { seconds: number; dps: number }>> = {
+  sprayer: { seconds: 2, dps: 5 },
+  flamer: { seconds: 2.5, dps: 9 },
+  torch: { seconds: 3, dps: 7 },
+  flaregun: { seconds: 3.5, dps: 9 },
+  molotov: { seconds: 3, dps: 9 },
+  dragon: { seconds: 3.5, dps: 14 },
+  inferno: { seconds: 3, dps: 12 },
+  firedash: { seconds: 2.5, dps: 10 },
+};
+export const FIRE = {
+  spread: 2,
+  /** Gap between two bodies that is still close enough to catch fire, and seconds between two tries */
+  reach: 5,
+  every: 0.4,
+  /** How much of the fire is left in whoever caught it from somebody else */
+  passed: 0.75,
+  /** The fire dash, and what every further tier adds to it and to the life of its trail */
+  dash: 0.21,
+  dashPerTier: 0.035,
+  trailPerTier: 0.6,
+  /** What every further tier adds to the reach of the inferno, in seconds of running */
+  novaPerTier: 0.09,
+  /** The fireproof do this much more damage to burning zombies, and take this share of a barrel or bloater */
+  bonus: 1.3,
+  proof: 0.3,
+};
 
 // ── Characters ─────────────────────────────────────────────────────
 /** What a character can do all the time, without a button. The effects are stats, so items can add to them. */
@@ -412,7 +467,7 @@ export const CHARACTERS = {
   builder: { icon: '👷', stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
   necromancer: { icon: '💀', stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
   hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
-  pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['flaregun', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
+  pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { icon: '🧛', stats: { regen: -0.4, speed: 6 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;

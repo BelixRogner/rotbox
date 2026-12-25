@@ -17,6 +17,10 @@ export interface Kit {
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */
   kill?: (sim: Sim, p: Player, x: number, y: number) => void;
+  /** Damage of an own attack on zombie i. Returns what it does, e.g. more against some */
+  deal?: (sim: Sim, p: Player, i: number, damage: number) => number;
+  /** Explosions and fire do not hurt. The number is the share of barrels and bloaters that still gets through. */
+  fireproof?: number;
   /** Damage about to be taken from this direction. Returns what is left of it, 0 = nothing happened. by: player, -1 = zombie */
   hurt?: (sim: Sim, p: Player, damage: number, fromX: number, fromY: number, by: number) => number;
 }

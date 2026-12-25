@@ -130,6 +130,7 @@ export class Sound {
           }
           break;
         case 'broken': if (this.gate('broken', 60)) { this.burst(0.3, 0.4, 'lowpass', 1200, 120); this.tone('triangle', 160, 50, 0.2, 0.2); } break;
+        case 'ignite': if (this.gate('ignite', 60)) { this.burst(e.big ? 0.6 : 0.35, e.big ? 0.45 : 0.3, 'lowpass', 500, 2600, 0.8); this.burst(0.5, 0.2, 'bandpass', 1400, 400, 0.6, 0.05); if (e.big) this.burst(0.08, 0.3, 'highpass', 3500, 5000, 1); } break;
         case 'windup': if (this.gate('wind', 200)) this.tone('sawtooth', 60, 125, 0.55, 0.26); break;
         case 'wave': this.tone('sawtooth', 55, 58, 1.3, e.boss ? 0.42 : 0.24); this.tone('sawtooth', 82, 87, 1.3, e.boss ? 0.36 : 0.18); break;
         case 'fury': this.tone('sawtooth', 70, 140, 1.1, 0.3); break;
