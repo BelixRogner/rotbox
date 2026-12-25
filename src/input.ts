@@ -1,7 +1,8 @@
-import { ARROWS, DEFAULTS, PAGE_KEYS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
+import { ARROWS, DEFAULTS, PAD_KEYS, PAGE_KEYS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
 import type { SignId } from './icons';
 import type { DeviceKind } from './net/protocol';
+import { PadPrefs, inMenus, profileOf, readPad, type PadButton, type PadKey, type PadState, type Profile, type RawPad } from './pads';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
 /** Labels of the four action buttons: primary weapon, secondary weapon, ability 1, ability 2 */
@@ -14,13 +15,32 @@ export interface MenuInput {
   enter: boolean;
   /** Turns the pages of the shop */
   page: boolean;
+  /** The shoulder buttons of a controller: the tab or page before and after */
+  prev: boolean; next: boolean;
+  /** Explains what is selected, controllers only: the mouse simply rests on it */
+  info: boolean;
+  /** Right stick, -1 to 1: moves long contents */
+  scroll: number;
   /** Asks for a seat on the title screen and in the lobby */
   join: boolean;
 }
 
-/** Only for menus, above the buttons of the simulation. SEAT is the press that joins: Space or A, whatever the keys have been changed to. */
-const START = 32, ENTER = 64, SEAT = 128, PAGE = 256;
+/**
+ * The buttons of a menu by what they do. Hints ask the device what is printed on them with sign(), no menu writes a
+ * letter itself: the same place has another letter on every kind of controller.
+ */
+export type MenuButton = 'confirm' | 'alt' | 'back' | 'extra' | 'prev' | 'next' | 'info' | 'start' | 'page';
 
+/** Nothing is pressed */
+export const IDLE: Readonly<MenuInput> = {
+  up: false, down: false, left: false, right: false, confirm: false, alt: false, back: false, extra: false, start: false, enter: false, page: false, prev: false, next: false, info: false, scroll: 0, join: false,
+};
+
+/** Only for menus, above the buttons of the simulation. SEAT is the press that joins: Space or A, whatever the keys have been changed to. */
+const START = 32, ENTER = 64, SEAT = 128, PAGE = 256, PREV = 512, NEXT = 1024, INFO = 2048;
+
+/** Pixels per frame that the right stick moves long contents when pushed all the way */
+export const SCROLL_SPEED = 22;
 /** Held directions repeat in menus: milliseconds until the second time and between the further ones, and how much of a frame counts at most */
 const REPEAT = { first: 380, next: 130, frame: 50 };
 
@@ -33,6 +53,8 @@ export abstract class Device {
   get menuLabels(): Labels { return this.labels; }
   /** Name of the key that turns the pages of the shop */
   abstract get pageLabel(): string;
+  /** What is printed on the button that does this in menus, as a label. Empty if there is none. */
+  abstract sign(b: MenuButton): string;
   /** Name of the enter key, null on controllers */
   readonly enterLabel: string | null = null;
   protected mx = 0;
@@ -54,17 +76,20 @@ export abstract class Device {
 
   poll(): void {
     this.read();
-    this.latch |= this.buttons;
+    this.muted &= this.buttons;
+    this.latch |= this.buttons & ~this.muted;
   }
 
-  /** Direction in menus. The right stick moves through them, too. */
-  protected get menuMove(): readonly [number, number] { return Math.hypot(this.mx, this.my) < 0.5 ? [this.ax, this.ay] : [this.mx, this.my]; }
+  /** Direction in menus */
+  protected get menuMove(): readonly [number, number] { return [this.mx, this.my]; }
+  /** How fast long contents move */
+  protected get menuScroll(): number { return 0; }
   /** Buttons that count in menus */
   protected get menuButtons(): number { return this.buttons; }
 
   consume(): PlayerInput {
     const b = this.latch;
-    this.latch = this.buttons;
+    this.latch = this.buttons & ~this.muted;
     const f: PlayerInput = { mx: this.mx, my: this.my, buttons: b & BTN_ALL };
     if (this.ax || this.ay) { f.ax = this.ax; f.ay = this.ay; }
     return f;
@@ -75,7 +100,7 @@ export abstract class Device {
     const hit = this.menuButtons & ~this.menuPrev;
     this.menuPrev = this.menuButtons;
     this.latch = this.buttons;
-    this.startPrev = !!(this.buttons & START);
+    this.gamePrev = this.buttons;
     const [x, y] = this.menuMove;
     const dir = Math.hypot(x, y) < 0.5 ? '' : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'r' : 'l') : y > 0 ? 'd' : 'u';
     let fire = '';
@@ -87,18 +112,27 @@ export abstract class Device {
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
       confirm: !!(hit & BTN_PRIMARY), alt: !!(hit & BTN_SECONDARY), back: !!(hit & BTN_ABILITY1), extra: !!(hit & BTN_ABILITY2), start: !!(hit & START), enter: !!(hit & ENTER), page: !!(hit & PAGE), join: !!(hit & SEAT),
+      prev: !!(hit & PREV), next: !!(hit & NEXT), info: !!(hit & INFO), scroll: this.menuScroll,
     };
   }
 
-  private startPrev = false;
-  /** New press of Start/Esc during the game */
-  startPressed(): boolean {
-    const on = !!(this.buttons & START), hit = on && !this.startPrev;
-    this.startPrev = on;
+  /** Buttons at the last look at Start and the page button during the game */
+  private gamePrev = 0;
+  private pressedInGame(bit: number): boolean {
+    const hit = !!(this.buttons & ~this.gamePrev & bit);
+    this.gamePrev = (this.gamePrev & ~bit) | (this.buttons & bit);
     // The menu must not see the same press again
     if (hit) this.menuPrev = this.menuButtons;
     return hit;
   }
+  /** New press of Start/Esc during the game */
+  startPressed(): boolean { return this.pressedInGame(START); }
+  /** New press of the button that turns pages in menus, during the game */
+  pagePressed(): boolean { return this.pressedInGame(PAGE); }
+
+  /** What is held down right now does nothing in the game until it is pressed again */
+  private muted = 0;
+  hush(): void { this.muted = this.buttons; this.latch = 0; }
 
   rumble(_strength: number, _ms: number): void {}
 }
@@ -167,6 +201,10 @@ export class Keyboard extends Device {
   get labels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.layout[a]!.find((k) => isMouse(k) === this.mouseAims) ?? this.layout[a]![0]!)) as unknown as Labels; }
   override get menuLabels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.inMenu(a)[0]!)) as unknown as Labels; }
   get pageLabel(): string { return keyLabel(PAGE_KEYS.keyboard); }
+  sign(b: MenuButton): string {
+    const [confirm, alt, back, extra] = this.menuLabels;
+    return { confirm, alt, back, extra, prev: '', next: '', info: '', start: 'Esc', page: this.pageLabel }[b];
+  }
   get name(): string { return t.devices.keyboard; }
   protected override get menuMove(): readonly [number, number] { return this.move; }
   protected override get menuButtons(): number { return this.menuBits; }
@@ -234,66 +272,82 @@ export class Keyboard extends Device {
   }
 }
 
-/** Names of the buttons by their number: the standard mapping, and what Linux reports without it */
-const PAD_ORDER = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3'];
-const PAD_ORDER_RAW = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'Back', 'Start', '', 'L3', 'R3'];
-const PLAYSTATION: Record<string, string> = { A: 'PsCross', X: 'PsSquare', B: 'PsCircle', Y: 'PsTriangle', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2' };
+/** What the buttons do in menus. Nobody can change it, so nobody locks themselves out, and the triggers do nothing by accident. Nintendo has two of them the other way round, see inMenus(). */
+const MENU_BUTTONS: Record<MenuButton, readonly [PadKey, number]> = {
+  confirm: ['A', BTN_PRIMARY | SEAT], alt: ['X', BTN_SECONDARY], back: ['B', BTN_ABILITY1], extra: ['Y', BTN_ABILITY2],
+  prev: ['LB', PREV], next: ['RB', NEXT], info: ['R3', INFO], start: ['Start', START], page: [PAGE_KEYS.pad as PadKey, PAGE],
+};
+
+/** Dead zones: up to here a stick does nothing, and from "full" on it walks at full speed. Aiming needs a clear direction. */
+export const DEAD = { walk: 0.22, full: 0.92, aim: 0.35 } as const;
+type Rumbling = Gamepad & { vibrationActuator?: { playEffect(t: string, o: object): Promise<unknown> } | null };
+/** Nobody has seen it yet */
+const NO_PAD: RawPad = { id: '', mapping: 'standard', buttons: [], axes: [] };
 
 export class Pad extends Device {
   readonly id: string;
   readonly kind = 'pad';
-  private symbols: Record<string, string> = {};
-  /** Buttons pressed now and at the time before, by name */
-  private down = new Set<string>();
-  private before = new Set<string>();
+  /** What the browser reports, null while it is not there. */
+  raw: Gamepad | null = null;
+  /** Everything that is pressed and pushed right now, by position */
+  state: PadState = readPad(NO_PAD, { buttons: {}, sticks: {} });
+  private before: PadState = this.state;
+  /** The kind of controller, worked out again when there is another one or somebody has changed something */
+  private known: Profile = profileOf(NO_PAD);
+  private knownFor = '';
+  get profile(): Profile { return this.known; }
   get name(): string { return t.devices.padNumber(this.index + 1); }
-  get labels(): Labels { return BUTTONS.map(([a]) => this.label(this.layouts.pad[a]![0]!)) as unknown as Labels; }
-  override get menuLabels(): Labels { return BUTTONS.map(([a]) => this.label(DEFAULTS.pad[a]![0]!)) as unknown as Labels; }
-  get pageLabel(): string { return this.label(PAGE_KEYS.pad); }
+  get labels(): Labels { return BUTTONS.map(([a]) => this.cap(this.layouts.pad[a]![0]!)) as unknown as Labels; }
+  override get menuLabels(): Labels { return (['confirm', 'alt', 'back', 'extra'] as const).map((b) => this.sign(b)) as unknown as Labels; }
+  get pageLabel(): string { return this.sign('page'); }
   protected override get menuButtons(): number { return this.menuBits; }
   private menuBits = 0;
-  private label(key: string): string { return this.symbols[key] ?? key; }
-  /** A button that was not pressed a moment ago */
-  get fresh(): string | null { return [...this.down].find((k) => !this.before.has(k)) ?? null; }
-  constructor(readonly index: number, private readonly layouts: Layouts) {
+  /** The button that does this in menus, by position */
+  button(b: MenuButton): PadKey { return inMenus(this.known.family, MENU_BUTTONS[b][0]); }
+  sign(b: MenuButton): string { return this.cap(this.button(b)); }
+  /** What is printed on a button that has this name in the layouts */
+  cap(key: string): string { return (this.known.labels as Partial<Record<string, string>>)[key] ?? key; }
+  private tilt = 0;
+  protected override get menuScroll(): number { return this.tilt; }
+  /** Something on it is pressed or moved */
+  get busy(): boolean { return this.state.down.size > 0 || !!(this.mx || this.my || this.ax || this.ay); }
+  /** A button that was not pressed a moment ago. Those that no layout knows do not count. */
+  get fresh(): string | null { return PAD_NAMES.find((k) => this.state.down.has(k) && !this.before.down.has(k)) ?? null; }
+  constructor(readonly index: number, private readonly layouts: Layouts, private readonly prefs = new PadPrefs()) {
     super();
     this.id = `pad${index}`;
   }
-  protected read(): void {
-    const p = navigator.getGamepads?.()[this.index];
-    this.connected = !!p?.connected;
-    this.buttons = this.menuBits = 0; this.mx = 0; this.my = 0; this.ax = 0; this.ay = 0;
-    this.before = this.down;
-    this.down = new Set();
-    if (!p) return;
-    if (/054c|playstation|dualshock|dualsense/i.test(p.id)) this.symbols = PLAYSTATION;
-    const x = p.axes[0] ?? 0, y = p.axes[1] ?? 0, len = Math.hypot(x, y), dead = 0.22;
-    if (len > dead) { const s = Math.min(1, (len - dead) / (0.92 - dead)) / len; this.mx = x * s; this.my = y * s; }
-    // Without the standard mapping, Linux reports the triggers as axes 2 and 5 and the right stick as 3 and 4
-    const std = p.mapping === 'standard', raw = !std && p.axes.length >= 8;
-    const rx = p.axes[std ? 2 : 3] ?? 0, ry = p.axes[std ? 3 : 4] ?? 0, rl = Math.hypot(rx, ry);
-    if ((std || raw) && rl > 0.35) { this.ax = rx / rl; this.ay = ry / rl; }
-    const on = (i: number) => !!p.buttons[i]?.pressed;
-    let dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
-    // Without the standard mapping, e.g. Firefox on Linux reports the d-pad as axes
-    if (raw) { dx = Math.round(p.axes[6]!); dy = Math.round(p.axes[7]!); }
-    if (dx || dy) { const l = Math.hypot(dx, dy); this.mx = dx / l; this.my = dy / l; }
-    (std ? PAD_ORDER : PAD_ORDER_RAW).forEach((k, i) => { if (k && on(i)) this.down.add(k); });
-    if (raw && p.axes[2]! > 0.2) this.down.add('LT');
-    if (raw && p.axes[5]! > 0.2) this.down.add('RT');
-    this.buttons = this.menuBits = (this.down.has('Start') ? START : 0) | (this.down.has(PAGE_KEYS.pad) ? PAGE : 0);
-    for (const [a, bit] of BUTTONS) {
-      if (this.layouts.pad[a]!.some((k) => this.down.has(k))) this.buttons |= bit;
-      if (DEFAULTS.pad[a]!.some((k) => this.down.has(k))) this.menuBits |= bit;
-    }
-    if (this.layouts.pad.reload!.some((k) => this.down.has(k))) this.buttons |= BTN_RELOAD;
-    if (this.down.has('A')) this.menuBits |= SEAT;
+  private recognise(p: Gamepad): void {
+    const key = `${this.prefs.version} ${p.mapping} ${p.buttons.length} ${p.axes.length} ${p.id}`;
+    if (key === this.knownFor) return;
+    this.knownFor = key;
+    this.known = profileOf(p, this.prefs.of(p.id));
   }
+  protected read(): void {
+    const p = this.raw = navigator.getGamepads?.()[this.index] ?? null;
+    this.connected = !!p?.connected;
+    this.buttons = this.menuBits = 0; this.tilt = 0; this.mx = 0; this.my = 0; this.ax = 0; this.ay = 0;
+    this.before = this.state;
+    if (p) this.recognise(p);
+    const s = this.state = readPad(p ?? NO_PAD, this.known.mapping), on = (k: PadButton) => (s.down.has(k) ? 1 : 0);
+    const len = Math.hypot(s.lx, s.ly), aim = Math.hypot(s.rx, s.ry);
+    if (len > DEAD.walk) { const by = Math.min(1, (len - DEAD.walk) / (DEAD.full - DEAD.walk)) / len; this.mx = s.lx * by; this.my = s.ly * by; }
+    if (aim > DEAD.aim) { this.ax = s.rx / aim; this.ay = s.ry / aim; this.tilt = s.ry; }
+    const dx = on('Right') - on('Left'), dy = on('Down') - on('Up');
+    if (dx || dy) { const l = Math.hypot(dx, dy); this.mx = dx / l; this.my = dy / l; }
+    if (on('Start')) this.buttons |= START;
+    if (on(PAGE_KEYS.pad as PadKey)) this.buttons |= PAGE;
+    for (const [a, bit] of BUTTONS) if (this.layouts.pad[a]!.some((k) => on(k as PadKey))) this.buttons |= bit;
+    if (this.layouts.pad.reload!.some((k) => on(k as PadKey))) this.buttons |= BTN_RELOAD;
+    for (const b of Object.keys(MENU_BUTTONS) as MenuButton[]) if (on(this.button(b))) this.menuBits |= MENU_BUTTONS[b][1];
+  }
+  get canRumble(): boolean { return !!(this.raw as Rumbling | null)?.vibrationActuator; }
   override rumble(strength: number, ms: number): void {
-    const p = navigator.getGamepads()[this.index] as (Gamepad & { vibrationActuator?: { playEffect(t: string, o: object): Promise<unknown> } }) | null;
+    const p = navigator.getGamepads()[this.index] as Rumbling | null;
     p?.vibrationActuator?.playEffect('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength * 0.7 }).catch(() => {});
   }
 }
+const PAD_NAMES: readonly PadKey[] = [...PAD_KEYS, 'Start'];
 
 const binds = (l: Layout, key: string) => Object.values(l).some((keys) => keys.includes(key));
 
@@ -313,7 +367,7 @@ export class Inputs {
   private answeredByMouse = -1e9;
 
   /** layouts is read all the time, so changes in there work right away */
-  constructor(private readonly layouts: Layouts) {
+  constructor(private readonly layouts: Layouts, private readonly prefs = new PadPrefs()) {
     this.keyboard = new Keyboard(layouts);
     this.devices = [this.keyboard];
     const board = (navigator as { keyboard?: { getLayoutMap?(): Promise<Iterable<[string, string]>> } }).keyboard;
@@ -419,7 +473,7 @@ export class Inputs {
     if (id.startsWith('kb')) return this.keyboard;
     let found = this.devices.find((d) => d.id === id);
     const pad = /^pad(\d+)$/.exec(id);
-    if (!found && pad) this.devices.push((found = new Pad(Number(pad[1]), this.layouts)));
+    if (!found && pad) this.devices.push((found = new Pad(Number(pad[1]), this.layouts, this.prefs)));
     return found ?? null;
   }
 
@@ -429,7 +483,7 @@ export class Inputs {
     this.keyboardPlays = joined.includes(this.keyboard);
     document.body.classList.toggle('mouse', this.keyboardPlays && this.keyboard.mouseAims);
     for (const p of navigator.getGamepads?.() ?? [])
-      if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index, this.layouts));
+      if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index, this.layouts, this.prefs));
     for (const d of this.devices) d.poll();
     tapped.clear();
     const q = this.question;

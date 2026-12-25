@@ -6,18 +6,25 @@ import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type
 import { applyStatic, nextLang, t } from './i18n';
 import { EFFECTS, FPS_LIMITS, FrameLimiter, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
 import { describe, starter, type Owner } from './info';
+import { Focus, canScroll, direction } from './focus';
 import { InfoBox } from './infobox';
-import { Inputs, Pad, type Device, type MenuInput } from './input';
+import { Inputs, Pad, type Device, type MenuButton, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { icon, loadIcons } from './icons';
 import { choice as chooser, named, names } from './markup';
+import { PadMenu } from './padmenu';
+import { PadPrefs } from './pads';
+import { PadTest } from './padtest';
+import { NOTE_LENGTH } from './showcase/judge';
 import { BROWSE_KEYS, SHOWCASE_KEY, Showcase } from './showcase/showcase';
+import { trackAfter, trackFor, type Scene, type Situation } from './music';
+import { stepVolume, VOLUME_STEPS, type Bus } from './mixer';
 import { NetGame, webSocketConnect } from './net/client';
-import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, cleanName, normalizeCode, readSettings, type MatchSettings, type Profile, type Seat } from './net/protocol';
-import { Renderer } from './render/renderer';
+import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, cleanName, normalizeCode, readSettings, type MatchSettings, type Profile, type Seat } from './net/protocol';
+import { PLAYER_CSS, Renderer } from './render/renderer';
 import { Bots, botInput, botShop } from './sim/bot';
 import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
-import { openLab } from './sim/lab';
+import { openLab, opponents } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import type { ShopActions } from './shop';
@@ -38,7 +45,7 @@ const SAVE_EVERY = 2000;
 const BOT_SHOP_MS = 1500;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 /** The menu of a running game and what lies below it. The settings can also be opened from the title screen. */
-const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'controls']);
+const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'sound', 'controls', 'pads']);
 const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
   get: (k: string) => localStorage.getItem(`rotbox.${k}`),
@@ -49,7 +56,7 @@ const store = {
 async function boot(): Promise<void> {
   applyStatic();
   const layouts = readLayouts(store.get('keys'));
-  const ui = new Ui(), sound = new Sound(), inputs = new Inputs(layouts);
+  const ui = new Ui(), sound = new Sound(), padPrefs = new PadPrefs(store.get('pads'), (all) => store.set('pads', all)), inputs = new Inputs(layouts, padPrefs);
   const pictures = loadIcons(); // while the graphics are being drawn
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
@@ -58,7 +65,8 @@ async function boot(): Promise<void> {
   ui.sound = (k) => sound.ui(k);
   const catalogue = new Catalogue(document.getElementById('catalogue')!, closeCatalogue);
   catalogue.sound = ui.sound;
-  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'));
+  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'), openPads);
+  const padTest = new PadTest(document.getElementById('pads')!, { layouts, prefs: padPrefs, sound: ui.sound, toast: (message) => ui.toast(message), close: closePads });
   const showcase = new Showcase(renderer, () => sound.ui('ok'), (message) => ui.toast(message));
 
   let mode: Screen = 'title';
@@ -94,6 +102,7 @@ async function boot(): Promise<void> {
   const setMode = (m: Screen) => {
     inputs.cancel();
     // A name being typed is kept, and the keys go back to the game
+    padMenu.close();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (!PAUSED.has(m)) { menuOf = null; lent = null; }
     mode = m;
@@ -143,7 +152,98 @@ async function boot(): Promise<void> {
     const gear = sim.players[pid];
     return gear ? { gear, labels, wave: sim.wave } : null;
   }
-  new InfoBox((ref) => describe(ref, owner));
+  const mouseInfo = new InfoBox((ref) => describe(ref, owner));
+
+  // ── Controllers in menus ─────────────────────────────────────────
+
+  /** The controller used last, the hints show what is printed on it */
+  let lastPad: Pad | null = null;
+  const pidOf = (d: Device) => locals().find((l) => l.device === d)?.pid ?? 0;
+  const padMenu = new PadMenu({
+    describe: (ref) => describe(ref, owner),
+    sound: (k) => sound.ui(k),
+    colour: (d) => PLAYER_CSS[pidOf(d)]!,
+    crowded: () => locals().length > 1,
+    scope: (d) => {
+      switch (mode) {
+        case 'title': case 'lobby': return joined.includes(d) ? `.slot:has([data-device="${d.id}"])` : '';
+        case 'shop': return joined.includes(d) ? `.col[data-p="${pidOf(d)}"]` : '';
+        case 'pause': case 'over': return '#players';
+        case 'catalogue': return '#catalogue .entries';
+        case 'game': return '#lab,#showcase';
+        default: return '';
+      }
+    },
+  });
+  ui.typing = (d) => padMenu.keyboardOf(d);
+  /** Nobody plays with the real keyboard, so it may help with typing */
+  const keysFree = () => !joined.includes(inputs.keyboard);
+  /** Into the field of the own card. Controllers get a keyboard on the screen there. */
+  function typeName(d: Device): void {
+    const field = () => document.querySelector<HTMLInputElement>(`#${mode === 'lobby' ? 'lobbySeats' : 'slots'} input[data-device="${d.id}"]`);
+    if (!isPad(d)) { field()?.select(); return; }
+    const text = deviceName(d);
+    padMenu.type(d, { field, text, max: NAME_LENGTH, keys: keysFree(), done: (name) => { rename(d, name ?? text); sendProfile(d); } });
+  }
+  /** The note of a card in the lab */
+  function typeNote(d: Device, input: HTMLInputElement): void {
+    const k = input.dataset.k!, text = input.value, write = (note: string) => showcase.note(k, note);
+    const field = () => document.querySelector<HTMLInputElement>(`#showcase input[data-k="${k}"]`);
+    document.getElementById('showcase')!.append(padMenu.type(d, { field, text, max: NOTE_LENGTH, preview: true, keys: keysFree(), change: write, done: (note) => write(note ?? text) }).root);
+  }
+  const codeKeys = document.getElementById('codeKeys')!, codeFocus = new Focus(() => [...document.querySelectorAll<HTMLElement>('#code button')], { wrap: true });
+  const CODE_ROW = 8; // as many columns as in style.css
+  codeKeys.innerHTML = Array.from({ length: Math.ceil(CODE_ALPHABET.length / CODE_ROW) }, (_, y) => `<div>${[...CODE_ALPHABET.slice(y * CODE_ROW, (y + 1) * CODE_ROW)].map((c) => `<button tabindex="-1" data-c="${c}">${c}</button>`).join('')}</div>`).join('');
+
+  /** The panels of the lab, while the game goes on */
+  function operatePanels(now: number): void {
+    if (demo || !sim.lab) return;
+    for (const d of joined) if (isPad(d) && d.pagePressed()) padMenu.operate(d);
+    const d = padMenu.operator;
+    if (d) padMenu.panel(padMenu.take(d, d.menu(now)), (step) => showcase.turn(step), (field) => typeNote(d, field));
+  }
+
+  type Hint = readonly [readonly string[], string];
+  /** What the buttons of this controller do right now. Only what works at the moment. */
+  function hints(d: Pad): Hint[] {
+    const h = t.hints, on = (b: MenuButton, what: string): Hint => [[d.sign(b)], what], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what];
+    const scrolls = (what: string): Hint[] => ([...document.querySelectorAll(what)].some(canScroll) ? [[[t.keys.rightStick], h.scroll]] : []);
+    const info = padMenu.canLook(d) ? [on('info', h.info)] : [];
+    if (padMenu.keyboardOf(d)) return [on('confirm', h.type)];
+    if (padMenu.isLooking(d)) return [[['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'], h.look], on('back', h.close)];
+    if (inputs.asking) return [on('start', h.cancel)];
+    const own = joined.includes(d), acts = PAUSED.has(mode) && !demo ? hands().includes(d) || (!menuOf && seatFor(d) >= 0) : own || (demo && mode !== 'setup');
+    switch (mode) {
+      case 'title': return own ? [on('confirm', h.select), sides(h.character), on('alt', h.name), on('back', t.title.leave), ...info] : joined.length < MAX_PLAYERS ? [on('confirm', h.join)] : [];
+      case 'lobby': return own ? [on('confirm', h.select), sides(h.character), on('alt', h.name), ...(joined.length > 1 ? [on('back', t.title.leave)] : []), ...info] : net?.seats.some(takeable) ? [on('confirm', h.join)] : [];
+      case 'connecting': return [on('back', h.cancel)];
+      case 'pads': return []; // says it itself
+      case 'code': return [on('confirm', h.select), ...(letters ? [on('alt', h.erase)] : []), ...(letters.length === CODE_LENGTH ? [on('start', t.online.join)] : []), on('back', h.back)];
+      case 'catalogue': return [[[d.sign('prev'), d.sign('next')], h.section], [[t.keys.rightStick], h.scroll], ...info, on('back', h.back)];
+      case 'shop': return own ? [[[d.sign('prev'), d.sign('next')], h.page], ...scrolls(`.col[data-p="${pidOf(d)}"] .page`), ...info, on('start', h.menu)] : [];
+      case 'game': {
+        if (!sim.lab || demo) return [];
+        if (padMenu.operator !== d) return own && !padMenu.operator ? [on('page', h.panels)] : [];
+        return [on('confirm', h.select), [[d.sign('prev'), d.sign('next')], h.section], ...scrolls('#lab, #showcase .cards'), ...info, on('back', h.toGame)];
+      }
+      case 'over': return own ? [on('confirm', h.select), ...info] : [];
+      default: {
+        if (!acts) return [];
+        const change = entries()[ui.menuIndex]?.[2];
+        return [change ? sides(h.change) : on('confirm', h.select), ...(mode === 'setup' ? [on('start', h.start)] : []), ...info, on('back', mode === 'pause' ? h.resume : h.back)];
+      }
+    }
+  }
+  /** Controllers and the mouse do not get in each other's way */
+  function followPads(): void {
+    const active = inputs.devices.find((d): d is Pad => d instanceof Pad && d.connected && d.busy);
+    if (active) lastPad = active;
+    if (active && keysFree()) mouseInfo.sleep();
+    if (lastPad && !lastPad.connected) lastPad = null;
+    ui.pad = lastPad ?? inputs.devices.find((d): d is Pad => d instanceof Pad && d.connected) ?? null;
+    padMenu.update();
+    ui.guide(lastPad && (joined.some(isPad) || !joined.length) ? hints(lastPad) : null);
+  }
 
   // ── Starting and leaving games ───────────────────────────────────
 
@@ -191,6 +291,7 @@ async function boot(): Promise<void> {
       }
     }
     sound.ui('start');
+    sound.tracks.rewind();
     shopWave = 0;
     setMode('game');
     saveRun();
@@ -225,9 +326,14 @@ async function boot(): Promise<void> {
         renderer.focus = new Set(game.own);
         shopWave = 0;
         sound.ui('start');
+        sound.tracks.rewind();
         if (!PAUSED.has(mode)) setMode('game');
       },
-      notice: (kind, pid) => ui.toast(t.online[kind](names.of(pid) || t.hud.player(pid + 1))),
+      notice: (kind, pid) => {
+        ui.toast(t.online[kind](names.of(pid) || t.hud.player(pid + 1)));
+        // Somebody has ended our pause: the menu goes with it, otherwise it would ask for the next one
+        if (kind === 'continued' && !demo && PAUSED.has(mode)) setMode('game');
+      },
       status: (s) => ui.status(s === 'reconnecting' ? t.online.reconnecting : null),
       end: (error) => {
         ui.toast(t.online.errors[error], true);
@@ -337,6 +443,18 @@ async function boot(): Promise<void> {
     codeInput.value = '';
     setMode('code');
     codeInput.focus();
+    codeFocus.set(codeKeys.querySelector('button'));
+  }
+  function codeLetters(next: string): void {
+    letters = codeInput.value = normalizeCode(next);
+    cursor = Math.min(letters.length, CODE_LENGTH - 1);
+  }
+  /** From the keys on the screen. After the last letter only joining is left to do. */
+  function addLetter(c: string): void {
+    if (letters.length >= CODE_LENGTH) { sound.ui('no'); return; }
+    codeLetters(letters + c);
+    sound.ui('move');
+    if (letters.length === CODE_LENGTH) codeFocus.set(document.getElementById('codeJoin'));
   }
   function submitCode(): void {
     if (letters.length < CODE_LENGTH) { sound.ui('no'); return; }
@@ -388,7 +506,7 @@ async function boot(): Promise<void> {
     store.set('fps', showFps ? '1' : '0');
   }
   const language: Entry = ['', () => { nextLang(); ui.refresh(); }];
-  const openSettings: Entry = ['', () => setMode('settings')], openKeys: Entry = ['', openControls], resume: Entry = ['', () => setMode('game')];
+  const openSettings: Entry = ['', () => setMode('settings')], openKeys: Entry = ['', openControls], openTest: Entry = ['', openPads], resume: Entry = ['', () => setMode('game')];
   const openCatalogue: Entry = ['', () => { setMode('catalogue'); catalogue.open(); }];
 
   /** Everything this player could switch to: what is there and not in use by somebody else */
@@ -418,10 +536,14 @@ async function boot(): Promise<void> {
     setMode('title');
     ui.menuIndex = entries().indexOf(openCatalogue);
   }
-  const openGraphics: Entry = ['', () => setMode('graphics')];
+  const openGraphics: Entry = ['', () => setMode('graphics')], openSound: Entry = ['', () => setMode('sound')];
   function closeGraphics(): void {
     setMode('settings');
     ui.menuIndex = entries().indexOf(openGraphics);
+  }
+  function closeSound(): void {
+    setMode('settings');
+    ui.menuIndex = entries().indexOf(openSound);
   }
   function changeGraphics(change: Partial<GraphicsSettings>): void {
     graphics = { ...graphics, ...change };
@@ -436,6 +558,18 @@ async function boot(): Promise<void> {
   function closeControls(): void {
     setMode('settings');
     ui.menuIndex = entries().indexOf(openKeys);
+  }
+  /** The controller test, also from the panel of the lab. It leads back to where it was opened. */
+  let padsFrom: Screen = 'settings';
+  function openPads(): void {
+    padsFrom = mode === 'game' ? 'game' : 'settings';
+    padTest.open();
+    setMode('pads');
+  }
+  function closePads(by: Pad | null): void {
+    setMode(padsFrom);
+    ui.menuIndex = Math.max(0, entries().indexOf(openTest));
+    by?.hush(); // the button that was held does nothing in the game
   }
   function keepLayout(next: typeof layouts[LayoutId]): void {
     layouts[editing] = next;
@@ -457,15 +591,17 @@ async function boot(): Promise<void> {
     asking = action;
   }
   /** What Escape or the back button does */
-  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), setup: () => setMode('title'), settings: closeSettings, graphics: closeGraphics, controls: closeControls };
+  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), setup: () => setMode('title'), settings: closeSettings, graphics: closeGraphics, sound: closeSound, controls: closeControls };
 
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
     openSettings[0] = t.settings.title;
     openCatalogue[0] = t.catalogue.title;
     openKeys[0] = t.settings.keys;
+    openTest[0] = t.pads.title;
     resume[0] = t.menu.resume;
     openGraphics[0] = t.graphics.title;
+    openSound[0] = t.sound.title;
     switch (mode) {
       case 'title': return [
         [t.title.playLocal, () => setMode('setup')],
@@ -498,7 +634,8 @@ async function boot(): Promise<void> {
         ...(demo ? locals().map(({ pid }, i) => deviceEntry(i, t.settings.plays(ui.name(pid)))) : []),
         openKeys,
         openGraphics,
-        [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
+        openSound,
+        openTest,
         language,
         [t.settings.back, closeSettings],
       ];
@@ -512,6 +649,18 @@ async function boot(): Promise<void> {
           [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
           [t.menu.fullscreen, fullscreen],
           [t.settings.back, closeGraphics],
+        ];
+      }
+      case 'sound': {
+        const volume = (bus: Bus): Entry => {
+          const now = sound.volumes[bus], change = (step: number, wrap = false) => sound.setVolume(bus, stepVolume(now, step, wrap));
+          return [`${t.sound[bus]}: ${chooser(`${(now * 100) / VOLUME_STEPS} %`)}`, () => change(1, true), change];
+        };
+        return [
+          volume('music'),
+          volume('effects'),
+          [`${t.sound.all}: ${onOff(!sound.muted)}`, () => sound.toggle()],
+          [t.settings.back, closeSound],
         ];
       }
       case 'controls': {
@@ -530,13 +679,15 @@ async function boot(): Promise<void> {
       default: return [];
     }
   }
-  function pick(i: number): void {
+  /** by: the device, if it was one. Its buttons do nothing in a game that starts or goes on, until they are pressed again. */
+  function pick(i: number, by?: Device): void {
     // Clicking without having joined means: play with the keyboard
     const entry = entries()[i];
     if (mode === 'title' && !joined.length && entry && entry !== language && entry !== openCatalogue && entry !== openSettings) joined = [inputs.keyboard];
     sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
     entry?.[1]();
+    if (by && isPad(by)) by.hush();
   }
   function leaveOnline(): void {
     invited = '';
@@ -549,7 +700,7 @@ async function boot(): Promise<void> {
   }
   function fullscreen(): void {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => ui.toast(t.menu.noFullscreen));
   }
   /** Whatever somebody holds down right now must not press anything in the menu that opens */
   function releaseKeys(): void {
@@ -568,9 +719,33 @@ async function boot(): Promise<void> {
     ui.menuIndex = entries().indexOf(resume);
   }
 
+  /** Players at this screen who could continue the online pause: not whoever has paused, nor those who operate the open menu */
+  function waitingHere(): LocalPlayer[] {
+    const busy = hands(), by = net?.pause?.by;
+    return by === undefined ? [] : locals().filter((l) => l.pid !== by && l.device.connected && !busy.includes(l.device));
+  }
+  /** The confirm button continues the pause of somebody else, as soon as the server allows it. */
+  function continueFor(pid: number | undefined): void {
+    const pause = net?.pause;
+    if (!pause || pause.countdown || pid === undefined || pid === pause.by) return;
+    if (!pause.wait) net!.send({ t: 'continue', pid });
+    sound.ui(pause.wait ? 'no' : 'ok');
+  }
+  /** What is pressed in a pause does nothing later. Only confirming counts, for every device in the list. */
+  function confirmPause(devices: readonly Device[], read: (d: Device) => MenuInput): void {
+    for (const d of devices) if (read(d).confirm) continueFor(net?.own[seatFor(d)]);
+  }
+
   const pressed = (m: MenuInput) => m.up || m.down || m.left || m.right || m.confirm || m.alt || m.back || m.extra || m.start;
   function menus(now: number): void {
-    const read = new Map<Device, MenuInput>(inputs.devices.map((d) => [d, d.menu(now)]));
+    if (mode === 'pads') {
+      // Every button is being tried out in there, so none of them does what it usually does
+      const read = inputs.devices.map((d) => [d, d.menu(now)] as const);
+      if (read.some(([d, m]) => !isPad(d) && m.start && !m.enter)) { padTest.escape(); return; }
+      padTest.update(inputs.devices.filter((d) => d instanceof Pad), now);
+      return;
+    }
+    const read = new Map<Device, MenuInput>(inputs.devices.map((d) => [d, inputs.asking ? d.menu(now) : padMenu.take(d, d.menu(now))]));
     if (inputs.asking) { draw(); return; }
     if (mode === 'title') {
       for (const [d, m] of read) {
@@ -579,39 +754,40 @@ async function boot(): Promise<void> {
           joined.push(d);
           m.confirm = false;
           sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
-        } else if (i >= 0 && (m.back || !d.connected)) { joined = joined.filter((x) => x !== d); sound.ui('no'); }
+        } else if (i >= 0 && (m.back || !d.connected)) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); }
         else if (i >= 0 && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
+        else if (i >= 0 && m.alt) typeName(d);
       }
     } else if (mode === 'lobby' && net) {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
         if (i < 0 && m.join && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length), profile: profile(d) }); waiting.push(d); m.confirm = false; }
-        else if (i >= 0 && joined.length > 1 && m.back) { net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
+        else if (i >= 0 && joined.length > 1 && m.back) { padMenu.drop(d); net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
         else if (i >= 0 && i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
+        else if (i >= 0 && m.alt) typeName(d);
+        else if (i >= 0 && m.back) ui.menuIndex = entries().length - 1; // alone it would end the game, so it only points there
       }
     } else if (mode === 'code') {
       // Letters come from the text field, only controllers are read here
       for (const [d, m] of read) {
         if (!(d instanceof Pad)) continue;
-        if (m.up || m.down) {
-          const old = letters[cursor] ? CODE_ALPHABET.indexOf(letters[cursor]) : -1, n = CODE_ALPHABET.length;
-          const next = CODE_ALPHABET[old < 0 ? 0 : (old + (m.up ? n - 1 : 1)) % n]!;
-          letters = letters.slice(0, cursor) + next + letters.slice(cursor + 1);
-          codeInput.value = letters;
-          sound.ui('move');
-        }
-        if (m.right) cursor = Math.min(letters.length, CODE_LENGTH - 1, cursor + 1);
-        if (m.left) cursor = Math.max(0, cursor - 1);
-        if (m.confirm || m.start) { submitCode(); return; }
+        const dir = direction(m);
+        if (dir && codeFocus.move(dir)) sound.ui('move');
+        if (m.alt) { codeLetters(letters.slice(0, -1)); sound.ui('move'); }
+        if (m.start) { submitCode(); return; }
         if (m.back) { setMode('title'); return; }
+        if (m.confirm) { codeFocus.current?.click(); return; }
       }
+      codeKeys.hidden = !inputs.devices.some((d) => isPad(d) && d.connected);
+      codeFocus.update();
       ui.code(letters, cursor);
       return;
     } else if (mode === 'catalogue') {
-      if (operators().some((d) => catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
+      if (operators().some((d) => !padMenu.isLooking(d) && catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
       return;
     } else if (mode === 'shop') {
       for (const [d, m] of read) if (m.start && !m.enter && seatFor(d) >= 0) { pause(d); return; }
+      if (net?.pause) confirmPause(inputs.devices, (d) => read.get(d)!);
       for (const { pid, device } of net?.pause ? [] : locals())
         if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, read.get(device)!, act);
       if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
@@ -620,22 +796,25 @@ async function boot(): Promise<void> {
       return;
     }
 
+    if (mode === 'connecting') { if ([...read.values()].some((m) => m.back || (m.start && !m.enter))) title(); return; }
     const exit = exits[mode], ingame = PAUSED.has(mode) && !demo;
     if (ingame && !menuOf) {
       const first = inputs.devices.find((d) => pressed(read.get(d)!) && seatFor(d) >= 0);
       if (first) claim(first); // and the press counts already
     }
+    if (ingame) { const own = hands(); confirmPause(inputs.devices.filter((d) => !own.includes(d)), (d) => read.get(d)!); }
     for (const d of ingame ? hands() : PAUSED.has(mode) ? operators() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
       // On a controller Start begins the game, everywhere else it goes back like Escape
-      const leaves = (m.start && !m.enter && !(mode === 'setup' && d instanceof Pad)) || (m.back && mode !== 'pause');
-      if (exit && leaves) { exit(); break; }
-      const change = entries()[ui.menuIndex]?.[2];
+      const leaves = (m.start && !m.enter && !(mode === 'setup' && d instanceof Pad)) || (m.back && (mode !== 'pause' || isPad(d)));
+      if (exit && leaves) { exit(); if (isPad(d)) d.hush(); break; }
+      // In the lobby left and right belong to the own card, confirming changes the setting
+      const change = mode === 'lobby' ? undefined : entries()[ui.menuIndex]?.[2];
       if (change && (m.left || m.right)) { change(m.right ? 1 : -1); sound.ui('move'); }
       // Short lock so that holding fire while dying does not restart right away
-      if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex); break; }
+      if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex, d); break; }
       if (m.up || m.down || m.left || m.right) break; // two devices can share a key
     }
     draw();
@@ -646,8 +825,7 @@ async function boot(): Promise<void> {
     const labels = entries().map((e) => e[0]);
     if (PAUSED.has(mode)) {
       // Online the others can have paused before us. Then closing this menu does not continue the game.
-      const by = net?.pause?.by, others = by !== undefined && !net!.own.includes(by);
-      ui.menuHead(menuOf && locals().length > 1 ? locals()[menuOf.seat]!.pid : null, !net || demo ? '' : others ? `${t.online.pausedBy(ui.name(by))}. ${t.online.closeAndWait}` : t.online.pausedForAll);
+      ui.menuHead(menuOf && locals().length > 1 ? locals()[menuOf.seat]!.pid : null, !net || demo ? '' : ui.pauseNote(net.pause, net.own, net.seats, waitingHere()));
     }
     switch (mode) {
       case 'title': ui.title(joined, inputs.devices, choices(), best, labels, layouts); break;
@@ -661,6 +839,7 @@ async function boot(): Promise<void> {
       case 'pause': ui.pause(labels); break;
       case 'settings': ui.settings(labels, inputs.devices.filter((d) => isPad(d) && d.connected).length); break;
       case 'graphics': ui.graphics(labels); break;
+      case 'sound': ui.soundMenu(labels); break;
       case 'controls': ui.controls(editing, layouts, asking, labels[0]!, labels.slice(-2)); break;
       case 'over': ui.over(sim, record, labels); break;
     }
@@ -689,7 +868,7 @@ async function boot(): Promise<void> {
     const open = PAUSED.has(mode), missing = joined.findIndex((d) => !d.connected), { own, pause } = net;
     // A menu without an owner stands for the player whose controller is missing
     net.setMenu(open ? own[menuOf?.seat ?? Math.max(0, missing)] ?? null : null);
-    ui.hold(pause && (pause.countdown || !(open || own.includes(pause.by))) ? pause : null);
+    ui.hold(pause && (pause.countdown || !(open || own.includes(pause.by))) ? pause : null, waitingHere());
   }
 
   /** Passes game events on to graphics, sound, rumble and banners. */
@@ -697,17 +876,30 @@ async function boot(): Promise<void> {
     if (!events.length) return;
     renderer.handle(events, sim);
     if (demo) return;
-    sound.play(events);
     const own = locals();
+    sound.play(events, sim.players, own.map((l) => l.pid));
     for (const e of events) {
       switch (e.t) {
         case 'wave': ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining)); break;
         case 'cleared': ui.banner(t.hud.cleared, t.hud.shopOpens); break;
         case 'fury': ui.banner(t.hud.fury, t.hud.furyHint); break;
-        case 'buy': if (own.some((l) => l.pid === e.player)) sound.ui(e.ok ? 'ok' : 'no'); break;
+        case 'buy': if (own.some((l) => l.pid === e.player)) sound.ui(e.ok ? 'buy' : 'no'); break;
         case 'hurt': own.find((l) => l.pid === e.player)?.device.rumble(0.7, 160); break;
       }
     }
+  }
+
+  // ── Music ────────────────────────────────────────────────────────
+
+  /** When there was last somebody to fight in the lab. The music does not change with every single enemy. */
+  let foughtAt = -Infinity;
+  function musicScene(now: number): Scene {
+    if (sim.lab && (sim.zn || opponents(sim).length)) foughtAt = now;
+    const s: Situation = { demo, phase: sim.phase, wave: sim.wave, fight: sim.lab && now - foughtAt < 4000, over: (now - overAt) / 1000 };
+    const own = locals().map((l) => sim.players[l.pid]);
+    const down = !demo && sim.phase === 'wave' && own.length > 0 && own.every((p) => p && !p.alive);
+    // Whoever changes the volume wants to hear the music as it is
+    return { track: trackFor(s), next: trackAfter(s), intensity: 0.15 + sim.remaining / 90, muffled: mode !== 'sound' && (held() || (!demo && PAUSED.has(mode)) || down) };
   }
 
   // ── Browser events ───────────────────────────────────────────────
@@ -725,6 +917,7 @@ async function boot(): Promise<void> {
   addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
   // Online a bot takes over while the tab is hidden, a local game has to wait
   document.addEventListener('visibilitychange', () => {
+    sound.sleep(document.hidden);
     if (!document.hidden) return;
     if (!stress && !net) pause(null);
     saveRun();
@@ -741,7 +934,7 @@ async function boot(): Promise<void> {
     if (code === BROWSE_KEYS[0]) showcase.browse(-1);
     if (code === BROWSE_KEYS[1]) showcase.browse(1);
   };
-  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'controlsList', 'overList'])
+  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'soundList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
@@ -776,13 +969,21 @@ async function boot(): Promise<void> {
       if (e.key === 'Escape' || e.key === 'Enter') input.blur();
     });
   }
+  document.getElementById('hold')!.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    b.blur();
+    continueFor((waitingHere().find((l) => !isPad(l.device)) ?? waitingHere()[0] ?? locals()[0])?.pid);
+  });
   document.getElementById('shopCols')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     target.closest('button')?.blur();
     if (!net?.pause) ui.shop.click(sim, target, act);
   });
   document.getElementById('shopCols')!.addEventListener('mousemove', (e) => { if (!net?.pause) ui.shop.hover(sim, e); });
-  codeInput.addEventListener('input', () => { letters = codeInput.value = normalizeCode(codeInput.value); cursor = Math.min(letters.length, CODE_LENGTH - 1); });
+  codeInput.addEventListener('input', () => codeLetters(codeInput.value));
+  codeKeys.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the real keys
+  codeKeys.addEventListener('click', (e) => { const c = (e.target as HTMLElement).dataset.c; if (c) addLetter(c); });
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCode(); else if (e.key === 'Escape') { codeInput.blur(); setMode('title'); } });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);
   document.getElementById('codeBack')!.addEventListener('click', () => setMode('title'));
@@ -793,6 +994,7 @@ async function boot(): Promise<void> {
   function readLocal(): PlayerInput[] {
     return locals().map(({ pid, device }, i) => {
       if (mode !== 'game' || net?.pause) return NEUTRAL;
+      if (device === padMenu.operator) return i === 0 ? showcase.drive(sim, NEUTRAL) : NEUTRAL;
       if (autoplay && i === 0) return botInput(sim, pid);
       // The demo of the lab plays for the first player
       return i === 0 ? showcase.drive(sim, device.consume()) : device.consume();
@@ -810,9 +1012,10 @@ async function boot(): Promise<void> {
     // The owner's controller is gone: somebody else has to be able to close the menu
     if (menuOf && !menuOf.by.connected && !joined[menuOf.seat]?.connected) { inputs.cancel(); setOwner(null); }
     if (!demo && !net) reclaimPads();
-    if (mode === 'game') { for (const d of inputs.devices) if (d.startPressed() && seatFor(d) >= 0) { pause(d); break; } }
+    if (mode === 'game') { for (const d of inputs.devices) if (!padMenu.isBusy(d) && d.startPressed() && seatFor(d) >= 0) { pause(d); break; } }
     if (mode !== 'game') menus(now);
-    else if (net?.pause) for (const d of inputs.devices) d.menu(now); // what is pressed in a pause does nothing later
+    else if (net?.pause) confirmPause(inputs.devices, (d) => d.menu(now));
+    else operatePanels(now);
     followPause();
 
     let alpha = 1;
@@ -839,8 +1042,8 @@ async function boot(): Promise<void> {
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);
     showcase.update(playing() && mode === 'game' ? sim : null, locals(), now);
-    sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && !held() && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
-    sound.music();
+    followPads();
+    sound.music(musicScene(now));
     if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }
     // Count real frames and update twice per second, so the number stays readable
     frames++;
@@ -860,6 +1063,7 @@ async function boot(): Promise<void> {
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {
     get sim() { return sim; }, get mode() { return mode; }, get net() { return net; }, get perf() { return { fps, simMs, drawMs, backend: renderer.backend }; },
+    get music() { return sound.tracks.state; },
   } });
   document.body.classList.add('loaded');
   requestAnimationFrame(frame);

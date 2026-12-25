@@ -252,7 +252,7 @@ export const en = {
 
   online: {
     enterCode: 'Enter the game code',
-    codeHint: 'Type it, or use the stick: up/down changes a letter, left/right moves on.',
+    codeHint: 'Type it, or pick the letters with a controller.',
     join: 'Join',
     back: 'Back',
     lobby: 'Online game',
@@ -275,6 +275,12 @@ export const en = {
     pausedBy: (who: string) => `Paused by ${who}`,
     hasToContinue: (who: string) => `The game goes on as soon as ${who} continues.`,
     closeAndWait: 'Close your menu and wait.',
+    closeToContinue: 'Close your menu, then you can continue.',
+    continueIn: (time: string) => `You can continue in ${time}.`,
+    continue: 'Continue',
+    othersIn: (time: string) => `The others can do so in ${time}.`,
+    othersNow: 'The others can do so now, too.',
+    continued: (who: string) => `${who} continued the game`,
     goesOn: 'Get ready',
     errors: {
       notFound: 'There is no game with this code.',
@@ -314,7 +320,7 @@ export const en = {
     ready: 'Ready',
     waiting: 'Waiting for the others …',
     sold: 'Sold',
-    buy: 'buy',
+    buy: 'buy', poor: 'Not enough coins',
     useless: 'No use to you',
     fullHealth: 'Health is full',
     shield: 'Shield',
@@ -381,6 +387,42 @@ export const en = {
     openMenu: 'Open the menu',
   },
 
+  /** The controller test */
+  pads: {
+    title: 'Test controllers',
+    hint: 'Press every button and move the sticks: whatever arrives lights up. Holding a button for a second does what is written next to it.',
+    none: 'No controller to be seen',
+    connect: 'Connect it with a cable or by Bluetooth, then press any button on it. Browsers only show a controller after that.',
+    press: 'Press a button to see what it does in menus and in the game.',
+    leaveHeld: (buttons: string) => `Back: hold ${buttons}, Esc or click`,
+    models: {
+      xbox: 'Xbox', playstation: 'PlayStation', dualsense: 'PlayStation 5', switchPro: 'Switch Pro Controller', joyconPair: 'Joy-Con, both', joyconLeft: 'Joy-Con, left', joyconRight: 'Joy-Con, right',
+      nintendo: 'Nintendo Switch', bitdo: '8BitDo', unknown: 'Unknown kind',
+    },
+    families: { xbox: 'Xbox', playstation: 'PlayStation', nintendo: 'Nintendo' },
+    /** What the buttons do in menus */
+    menu: { move: 'Move the selection', confirm: 'Confirm', back: 'Back', alt: 'Second place, type a name', extra: 'Reroll', prev: 'Previous page', next: 'Next page', info: 'Explain', start: 'Open or close the menu', page: 'Turn the page' },
+    nothing: 'nothing',
+    rumble: 'Vibrate', noRumble: 'This browser cannot make this controller vibrate.',
+    labels: 'Labels', auto: 'automatic',
+    teach: 'Teach', taught: 'taught', learned: 'Learned. From now on this controller works like this.', reset: 'Back to automatic', forgotten: 'The controller is recognised automatically again.',
+    step: (n: number, of: number) => `${n} of ${of}`,
+    firstLesson: 'Go by the place of the button, not by what is printed on it.',
+    skipHint: 'Not there? Press the lower button again. Holding it stops.',
+    skip: 'Skip', stop: 'Stop',
+    used: 'This one already stands for something else.',
+    lessons: {
+      A: 'Press the lower one of the four buttons', B: 'Press the right one of the four buttons', X: 'Press the left one of the four buttons', Y: 'Press the upper one of the four buttons',
+      LB: 'Press the shoulder button at the left', RB: 'Press the shoulder button at the right', LT: 'Pull the trigger at the left, below the shoulder button', RT: 'Pull the trigger at the right, below the shoulder button',
+      Back: 'Press the small button left of the middle', Start: 'Press the small button right of the middle', L3: 'Press the left stick down', R3: 'Press the right stick down',
+      Up: 'D-pad: press up', Down: 'D-pad: press down', Left: 'D-pad: press left', Right: 'D-pad: press right',
+      lx: 'Push the left stick to the right', ly: 'Pull the left stick towards you', rx: 'Push the right stick to the right', ry: 'Pull the right stick towards you',
+    },
+    raw: (id: string, mapping: string, buttons: number, axes: string, pressed: string) => `${id} | mapping: ${mapping} | buttons: ${buttons} | axes: ${axes} | pressed: ${pressed}`,
+    noMapping: 'none',
+    copy: 'Copy these data', copied: 'Data copied',
+  },
+
   graphics: {
     title: 'Graphics',
     limit: 'FPS limit', display: 'display',
@@ -389,8 +431,14 @@ export const en = {
     hint: 'Too slow? Lower the resolution first. A limit makes slow computers steadier and saves battery.',
   },
 
+  sound: {
+    title: 'Sound',
+    music: 'Music', effects: 'Effects', all: 'Sound',
+    credits: 'Music:',
+  },
+
   menu: {
-    pause: 'Paused', whose: (who: string) => `Menu of ${who}`, device: 'Play with', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
+    pause: 'Paused', whose: (who: string) => `Menu of ${who}`, device: 'Play with', resume: 'Resume', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', noFullscreen: 'The browser only allows this with a click or a key. F11 works, too.', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
   },
 
@@ -500,6 +548,7 @@ export const en = {
       note: 'Note: what do you think?',
       copy: (n: number) => `Copy verdicts (${n})`,
       copied: 'Verdicts copied',
+      notCopied: 'The browser does not allow this without a mouse or a keyboard.',
       heading: 'Rotbox lab verdicts',
     },
   },
@@ -526,6 +575,14 @@ export const en = {
       vote: 'Your verdict. It is only kept in this browser, the button at the bottom copies all of them as text.',
       copy: 'Copies all your thumbs and notes as text, ready to paste into a message.',
     },
+  },
+
+  /** The keyboard on the screen for controllers. letters: three rows of ten */
+  osk: { letters: ['qwertyuiop', 'asdfghjklß', 'zxcvbnmäöü'], shift: 'Capital letters', signs: 'Digits and signs', space: 'Space', erase: 'Delete', done: 'Done', cancel: 'Cancel' },
+  /** What the buttons of a controller do right now, one or two words each */
+  hints: {
+    join: 'Join', select: 'Select', change: 'Change', character: 'Character', name: 'Your name', back: 'Back', cancel: 'Cancel', erase: 'Delete', info: 'Info', close: 'Close', look: 'Look around', type: 'Type',
+    scroll: 'Scroll', section: 'Section', page: 'Page', start: 'Start', resume: 'Resume', menu: 'Menu', ready: 'To the ready button', panels: 'Use the panels', toGame: 'Back to the game',
   },
 
   fail: {

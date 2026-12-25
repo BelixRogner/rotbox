@@ -1,4 +1,5 @@
 /** Pyromaniac: gas mask with amber lenses and a red fuel tank on the back. Fire is drawn in render/fire.ts. */
+import { effect } from '../../voices';
 import { S, circle, rr, shade, type Ctx } from '../draw';
 import { rand } from '../renderer';
 import { tongue } from '../fire';
@@ -105,11 +106,15 @@ export const pyro: Look = {
     },
   },
   sounds: {
-    firedash: (s) => { s.burst(0.45, 0.42, 'bandpass', 350, 2600, 0.7); s.burst(0.7, 0.2, 'lowpass', 1800, 200, 1, 0.1); s.tone('sawtooth', 80, 260, 0.2, 0.14); },
-    inferno: (s) => {
-      s.tone('sine', 140, 26, 0.8, 0.8); s.burst(0.8, 0.6, 'lowpass', 200, 3200, 0.8); s.burst(1.1, 0.3, 'bandpass', 900, 250, 0.6, 0.15);
-      for (let i = 0; i < 6; i++) s.burst(0.03, 0.22, 'highpass', 2500, 4000, 1, 0.3 + i * 0.11 + (i % 2) * 0.04);
-    },
+    firedash: effect('skill', 0.9, (s) => {
+      s.driven(2.5, 0.8, (d) => { d.burst(0.5, 0.9, 'bandpass', 330, 1500, 0.7, 0, 0.09); d.thump(140, 72, 0.16, 0.6); });
+      s.burst(0.75, 0.25, 'lowpass', 1300, 250, 0.8, 0.12, 0.08); s.grains(9, 0.6, 0.22, 1100, 3400, 0.12, 3, 0.014);
+    }, { trim: 2 }),
+    // It takes a breath, then everything burns
+    inferno: effect('blast', 1.7, (s) => {
+      s.driven(3.5, 0.9, (d) => { d.thump(150, 42, 0.7, 1.1, 0, 0.14); d.burst(1, 1, 'lowpass', 260, 1900, 0.8, 0, 0.12); });
+      s.burst(1.4, 0.3, 'lowpass', 1400, 180, 0.7, 0.2, 0.15); s.grains(18, 1.2, 0.2, 1000, 3600, 0.2, 3, 0.016);
+    }, { room: 'far', deep: true, trim: -1 }),
   },
   strikes: {
     // Whoever is hit goes up in flames, embers fly on in the direction of the blow
@@ -137,10 +142,30 @@ export const pyro: Look = {
       for (let i = 0; i < 8; i++) { const a = e.a + rand(-0.6, 0.6), v = rand(80, 300); r.emit({ tex: r.atlas.extra.pyroFlame!, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.15, 0.35), size: rand(0.4, 0.8), grow: -1, glow: true, drag: 5 }); }
     },
   },
-  shotSounds: {
-    flaregun: (s) => { s.tone('triangle', 420, 90, 0.12, 0.34); s.burst(0.45, 0.22, 'highpass', 2200, 5000, 1, 0.03); },
-    molotov: (s) => { s.burst(0.2, 0.22, 'bandpass', 400, 1300, 1.2); s.tone('sine', 1900, 1500, 0.05, 0.08); },
-    dragon: (s) => { s.tone('sawtooth', 130, 45, 0.3, 0.26); s.burst(0.45, 0.45, 'lowpass', 2800, 200, 0.8); },
+  weaponSounds: {
+    // Half the pressure of a big flamer: higher, thinner, it hisses
+    sprayer: { shot: effect('flame', 0.36, (s) => {
+      s.burst(0.34, 0.6, 'bandpass', 850, 600, 0.8, 0, 0.1); s.burst(0.28, 0.16, 'highpass', 3200, 2600, 0.7, 0, 0.08); s.grains(2, 0.22, 0.2, 1300, 3000, 0.05);
+    }, { gate: 90, variants: 5 }) },
+    torch: {
+      swing: effect('swing', 0.4, (s) => { s.burst(0.34, 0.6, 'lowpass', 420, 1100, 0.9, 0, 0.11); s.grains(5, 0.28, 0.18, 1300, 3400, 0.05, 3, 0.012); }, { trim: 2 }),
+      strike: effect('strike', 0.42, (s) => {
+        s.knock([250, 560], 0.09, 0.5); s.driven(2, 0.75, (d) => { d.thump(180, 80, 0.12, 0.8); d.burst(0.3, 0.6, 'lowpass', 500, 1500, 0.8, 0.01, 0.05); });
+        s.burst(0.3, 0.16, 'bandpass', 3400, 2500, 0.9, 0.04, 0.03); s.grains(6, 0.3, 0.25, 1200, 3300, 0.05, 3, 0.014);
+      }),
+    },
+    // A cardboard cartridge pops, the flare hisses away
+    flaregun: { shot: effect('gun', 0.6, (s) => {
+      s.driven(2.5, 0.85, (d) => { d.thump(300, 92, 0.13, 1, 0, 0.06); d.burst(0.05, 0.6, 'lowpass', 2400, 350, 0.8); });
+      s.knock([390, 850], 0.07, 0.4); s.burst(0.55, 0.2, 'bandpass', 2300, 3600, 0.8, 0.02, 0.06);
+    }, { room: 'near' }) },
+    // A heavy bottle turns over in the air
+    molotov: { shot: effect('gun', 0.42, (s) => { for (let i = 0; i < 2; i++) s.burst(0.2, 0.55 - i * 0.2, 'bandpass', 340, 1050, 1.3, i * 0.15, 0.07); s.ring(1350, 0.12, 0.07, 0, [1, 2.32]); s.grains(4, 0.3, 0.12, 1200, 2800, 0.06, 3, 0.014); }, { trim: -7 }) },
+    // It coughs, it roars
+    dragon: { shot: effect('heavy', 0.95, (s) => {
+      s.driven(4, 0.9, (d) => { d.thump(170, 64, 0.28, 1, 0, 0.09); d.burst(0.55, 0.9, 'lowpass', 2400, 260, 0.8, 0, 0.015); d.growl(92, 64, 0.5, 0.5, [360, 820], 0, 0.03); });
+      s.burst(0.8, 0.2, 'bandpass', 900, 420, 0.6, 0.08, 0.1); s.grains(8, 0.6, 0.16, 1000, 3200, 0.12, 3, 0.015);
+    }, { room: 'near' }) },
   },
   bullets: {
     flaregun(r, x, y, a) {

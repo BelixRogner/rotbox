@@ -37,9 +37,10 @@
 
 <main id="code" class="screen">
   <h2 data-t="online.enterCode"></h2>
-  <label id="codeField"><span id="codeBoxes"></span><input id="codeInput" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <label id="codeField"><span id="codeBoxes"></span><input id="codeInput" data-pad="confirm" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <div id="codeKeys" class="osk" hidden></div>
   <p class="note" data-t="online.codeHint"></p>
-  <div class="list"><button id="codeJoin" class="cur" data-t="online.join"></button><button id="codeBack" data-t="online.back"></button></div>
+  <div class="list"><button id="codeJoin" data-t="online.join"></button><button id="codeBack" data-t="online.back"></button></div>
 </main>
 
 <main id="connecting" class="screen"><h2 data-t="online.connecting"></h2></main>
@@ -61,7 +62,9 @@
 <main id="pause" class="screen"><h2 data-t="menu.pause"></h2><div class="whose"></div><div id="pauseList" class="list"></div></main>
 <main id="settings" class="screen"><h2 data-t="settings.title"></h2><div class="whose"></div><div id="settingsList" class="list"></div><p id="settingsNote" class="note"></p></main>
 <main id="graphics" class="screen"><h2 data-t="graphics.title"></h2><div class="whose"></div><div id="graphicsList" class="list"></div><p class="note" data-t="graphics.hint"></p></main>
+<main id="sound" class="screen"><h2 data-t="sound.title"></h2><div class="whose"></div><div id="soundList" class="list"></div><p id="soundNote" class="note"></p></main>
 <main id="controls" class="screen"><h2 data-t="settings.keysTitle"></h2><div class="whose"></div><p class="note" data-t="settings.hint"></p><div id="controlsList" class="list"></div><p id="menuKey" class="note"></p></main>
+<main id="pads" class="screen"><h2 data-t="pads.title"></h2><p class="note" data-t="pads.hint"></p><div class="cards"></div><button tabindex="-1" class="back"></button></main>
 <main id="catalogue" class="screen"></main>
 <main id="over" class="screen"><div id="overText"></div><div id="overList" class="list"></div></main>
 
