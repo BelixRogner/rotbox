@@ -7,8 +7,7 @@ import { t } from './i18n';
 import { icon } from './icons';
 import { ABILITIES, CATEGORIES, ENEMIES, UNITS, WEAPONS, abilitySlot, weapon, weaponAt, type AbilityId, type Feed, type UnitKind, type WeaponId } from './sim/content';
 import { LEVELS } from './render/levels';
-import { formIcon, formName, soundName } from './levelwords';
-import { roman } from './markup';
+import { formIcon, levelName, soundName } from './levelwords';
 import type { GameEvent } from './sim/sim';
 import { ABILITY_SOUNDS, EVENT_SOUNDS, FEED_SOUNDS, UI_SOUNDS, WEAPON_SOUNDS, brokenSound, killSound, type Say, type UiSound } from './sounds';
 import type { WeaponSound } from './render/looks/types';
@@ -104,7 +103,7 @@ function levels(): Sample[] {
   return Object.entries(LEVELS).flatMap(([at, all]) => all!.flatMap((look, i) => {
     const id = at as WeaponId | AbilityId, tier = i + 1, armed = id in WEAPONS, wid = id as WeaponId, own = (key: string) => soundName(id, tier, key);
     const one = (key: string, what: () => string, event: (at: At) => GameEvent) => sample({
-      group: armed ? 'weapon' : 'ability', id: `${key}:${id}:${tier}`, head: () => t.soundlab.heads.levels, icon: formIcon(id, tier), name: () => `${formName(id, tier)} ${roman(tier)}`, what, level: { of: id, tier }, play: { event },
+      group: armed ? 'weapon' : 'ability', id: `${key}:${id}:${tier}`, head: () => t.soundlab.heads.levels, icon: formIcon(id, tier), name: () => levelName(id, tier), what, level: { of: id, tier }, play: { event },
     });
     const attacks = (sound: WeaponSound, mode: number) => (['shot', 'swing', 'strike'] as const).filter((part) => sound[part]).map((part) => one(
       mode ? `${part}${mode}` : part, () => [t.soundlab.parts[part], mode ? own(`mode${mode}`) : ''].filter(Boolean).join(', '),

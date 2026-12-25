@@ -6,8 +6,8 @@ The first three (turret, pistol, sword) are finished and serve as the model. How
 ## Principles
 
 1. **No level is only a number.** Every level up brings at least one thing one can see and one thing one can feel in the fight.
-2. **A rising line.** Level II teaches the item a habit, the middle level brings a new effect, the last level is a form of its own: a new name, a new shape, a new sound and an effect that nothing else in the game has.
-3. **Still the same thing.** The last form is held, aimed and timed like the first. Whoever liked the pistol likes the Judge. A slow weapon stays slow, a short one stays short.
+2. **A rising line.** Level II teaches the item a habit, the middle level brings a new effect, the last level is a form of its own: a new shape, a new sound and an effect that nothing else in the game has.
+3. **Still the same thing.** The last form is held, aimed and timed like the first. Whoever liked the pistol likes the Judge. And it keeps its name: it is "Pistol IV" everywhere, "The Judge" is only an addition where there is room (card, info box, level-up, catalogue). `src/levelwords.ts` takes care of that. A slow weapon stays slow, a short one stays short.
 4. **It fits whoever carries it.** An effect should give the character something to do: refill the shield of the knight, bring the dead to the necromancer, set alight what the pyromaniac then hits harder.
 5. **A rhythm beats a percentage.** "Every third cut" and "the last round" are things to play for. "15 % chance" is not. Chances are only used where nobody could plan anyway.
 6. **One idea per level.** One sentence has to be enough in the shop: what is new. If it needs two, it is two levels.
@@ -30,7 +30,7 @@ The first three (turret, pistol, sword) are finished and serve as the model. How
 
 ### The moment itself
 
-The shop says before buying what the next level brings: name, picture and one sentence. Buying it is a moment of about a second: the card flips over to the new picture, light runs over it, a chord sounds. The last level gets a longer chord, rays and its name in gold. It never blocks a button, and with `prefers-reduced-motion` only the picture changes.
+The shop says before buying what the next level brings: name with level, what the form is called, picture and one sentence. Buying it is a moment of about a second: the card flips over to the new picture, light runs over it, a chord sounds. The last level gets a longer chord, rays and its name in gold. It never blocks a button, and with `prefers-reduced-motion` only the picture changes.
 
 ## Weapons
 

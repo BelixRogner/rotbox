@@ -5,7 +5,7 @@
 import { t } from './i18n';
 import { categoryIcon, icon, type IconKind } from './icons';
 import type { Labels } from './input';
-import { formIcon, formName, rootName, whatIsNew } from './levelwords';
+import { formIcon, formName, nameOf, whatIsNew } from './levelwords';
 import { key, modifiers, named, num, sign } from './markup';
 import {
   BASE_STATS, CHARACTERS, ENEMIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, STAT_FACTOR, STAT_FLAG, abilitySlot, characterStats, stockOf, weapon,
@@ -45,13 +45,13 @@ const rows = (all: readonly Value[], tier: number) => all.map((v): [string, stri
 const mods = (m: Partial<Stats>, owner: Owner | null) => { const all = modifiers(m, say(owner)); return all.length ? `<p class="mods">${all.join('')}</p>` : ''; };
 const keyOf = (owner: Owner | null, button: number) => (button >= 0 && owner?.labels ? key(owner.labels[button]!) : '');
 
-/** Its first name, if it is called differently by now */
-const known = (id: WeaponId | AbilityId, tier: number) => (rootName(id, tier) ? [rootName(id, tier)] : []);
+/** What its form is called, an addition to the name */
+const form = (id: WeaponId | AbilityId, tier: number) => [formName(id, tier)].filter(Boolean);
 
 const weaponInfo: Describe = (at, owner, wanted) => {
   const id = at as WeaponId, d = weapon(id), hand = owner?.gear.weapons.findIndex((w) => w.id === id) ?? -1, tier = wanted ?? owner?.gear.weapons[hand]?.tier ?? 1;
   return {
-    picture: formIcon(id, tier), name: formName(id, tier), tags: [...known(id, tier), t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
+    picture: formIcon(id, tier), name: nameOf(id), tags: [...form(id, tier), t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
     desc: say(owner).weapons[id].desc, news: whatIsNew(id, tier, owner?.through !== undefined), rows: rows(weaponValues(id, owner?.gear.stats, owner?.through).filter((v) => !v.minor), tier),
   };
 };
@@ -60,7 +60,7 @@ const abilityInfo: Describe = (at, owner, wanted) => {
   const id = at as AbilityId, slot = abilitySlot(id), own = owner?.gear.abilities[slot], has = own?.id === id, tier = wanted ?? (has ? own.tier : 1);
   const wait = stockOf(id, tier) > 1 ? t.info.refill : t.shop.cooldownName;
   return {
-    picture: formIcon(id, tier), name: formName(id, tier), tags: [...known(id, tier), slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
+    picture: formIcon(id, tier), name: nameOf(id), tags: [...form(id, tier), slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
     key: keyOf(owner, has ? slot + 2 : -1), desc: say(owner).abilities[id].desc, news: whatIsNew(id, tier, owner?.through !== undefined),
     rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id, owner?.through).slice(0, MOST_VALUES), tier)],
     more: owner && Object.keys(owner.gear.items).length ? `<p class="dim">${t.info.plain}</p>` : '',
