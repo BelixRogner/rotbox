@@ -111,6 +111,8 @@ export class Sound {
         // A thin, quick swish past the ear
         case 'dodge': if (this.gate(`dodge${e.player}`, 90)) this.burst(0.11, 0.24, 'highpass', 1600, 5200, 0.8); break;
         case 'saved': [330, 494, 659, 988].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.5, 0.24, i * 0.07)); this.burst(0.6, 0.18, 'highpass', 900, 6000); break;
+        // The bow creaks tight: a short high tick
+        case 'drawn': this.tone('triangle', 1250, 1900, 0.07, 0.16); this.tone('sine', 2500, 2500, 0.09, 0.07, 0.04); break;
         case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
         case 'ability':
           if (ABILITY_SOUNDS[e.id]) { ABILITY_SOUNDS[e.id]!(this); break; }

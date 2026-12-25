@@ -21,6 +21,8 @@ export interface Look {
   shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;
   /** How what a weapon or ability shoots looks in the air, instead of a glowing line */
   bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number) => void>>;
+  /** Every frame for whoever holds this weapon, whichever the character. v.lastWeapon = '' after changing the texture. */
+  held?: Partial<Record<WeaponId, (r: Renderer, p: Player, v: PlayerView, x: number, y: number) => void>>;
   /** Every frame after the usual pose, for every player with this character. v.off is a second weapon, hidden unless this shows it. */
   frame?: (r: Renderer, sim: Sim, p: Player, v: PlayerView, x: number, y: number, dt: number) => void;
 }

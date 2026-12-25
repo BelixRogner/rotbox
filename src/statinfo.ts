@@ -70,6 +70,6 @@ export function statsWith(stats: Stats, id: ItemId): Stats {
 export function weaponPower(id: WeaponId, tier: number, stats: Stats): { hit: number; pellets: number; rate: number; dps: number } {
   const d = weaponAt(id, tier), pellets = d.pellets ?? 1;
   const hit = d.damage * weaponTierFactor(tier) * damageBoost(stats.damage) * damageBoost(d.kind === 'ranged' ? stats.ranged : stats.melee);
-  const rate = 1 / Math.max(MIN_COOLDOWN, d.cooldown / attackRate(stats.attackSpeed));
+  const rate = 1 / Math.max(MIN_COOLDOWN, (d.cooldown + (d.draw ?? 0)) / attackRate(stats.attackSpeed));
   return { hit, pellets, rate, dps: hit * pellets * rate * (1 + Math.min(1, plus(stats.crit) / 100)) };
 }

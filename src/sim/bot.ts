@@ -1,5 +1,5 @@
 import {
-  ABILITIES, BLINK, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
@@ -42,6 +42,8 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   // While the gun is being reloaded, keep walking away instead of turning back towards the enemies
   const flee = (near < 170 && sim.tick % 36 < 22) || (near < 200 && slot === ranged && (empty || p.reload > 0));
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
+  // A bow shoots on release
+  if (drawnEnough(p, slot === 1 ? 1 : 0, near)) buttons &= ~trigger;
   if (sim.tick % 6 === 0) {
     p.abilities.forEach((_, i) => {
       // The utility gets away, the special is for crowds
@@ -164,6 +166,9 @@ interface Scene {
   dry: boolean;
 }
 
+/** Drawn as far as it is worth: all the way, with somebody close only a little */
+const drawnEnough = (p: Player, slot: 0 | 1, dist: number) => !!weapon(p.weapons[slot].id).draw && p.active === slot && p.charge >= (dist < 110 ? 0.3 : 1);
+
 const escape = (s: Scene) => s.danger || s.near < 45;
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
@@ -182,14 +187,15 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   bash: escape,
   wall: escape,
   wraith: escape,
-  leap: escape,
+  // It jumps away from where the bot aims, so there has to be somebody in front
+  leap: (s) => escape(s) && !!s.target && s.target.d < 130,
   firedash: escape,
   bats: escape,
   taunt: (s) => s.around >= 5,
   clone: (s) => s.crowd >= 3,
   trap: (s) => s.around >= 4,
   raise: (s) => s.around >= 3,
-  sic: (s) => !!s.target,
+  sic: (s) => !!s.target && s.target.d < DOG.range - 40,
   inferno: (s) => s.crowd >= 4,
   bloodnova: (s) => s.crowd >= 3,
 };
@@ -309,6 +315,11 @@ class SkillBot implements Bot {
     // Pulling the trigger would cancel the reload: only worth it when somebody is close
     const busy = plan.slot === p.active && p.reload > 0 && (p.ammo[p.active] <= 0 || dist > INTERRUPT);
     if (t && p.vanish <= 0 && dist < reach && lined && !unsafe && !busy && !isEmpty(p, plan.slot)) buttons |= plan.slot ? BTN_SECONDARY : BTN_PRIMARY;
+    // A bow shoots on release: hold on until it is drawn far enough and there is something in the line
+    if (def.draw && p.active === plan.slot && p.charge > 0) {
+      const own = plan.slot ? BTN_SECONDARY : BTN_PRIMARY, loose = !t || (lined && !unsafe && drawnEnough(p, plan.slot, dist));
+      buttons = loose ? buttons & ~own : buttons | own;
+    }
     return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
   }
 
@@ -461,7 +472,7 @@ function towards(p: Point, o: Point, dx: number, dy: number): number {
 
 /** Rough worth of a weapon: damage per second, with a bonus for hitting several */
 function power(id: WeaponId, tier: number): number {
-  const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / d.cooldown;
+  const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
   if (d.kind === 'shield') return d.block!;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
   return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.speed! * d.life! < 250 ? 0.75 : 1);

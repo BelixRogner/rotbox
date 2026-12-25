@@ -8,7 +8,7 @@ import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
-import { ABILITY_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
+import { ABILITY_LOOKS, BULLET_LOOKS, HELD_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -367,6 +367,13 @@ export class Renderer {
           this.stamp(A.crater, e.x, e.y, 0, 0.45, 0x1a120c, 0.6);
           break;
         case 'wave': this.fadeDecals(); break;
+        case 'drawn': {
+          const p = sim.players[e.player]!, x = p.x + Math.cos(p.face) * 20, y = p.y + Math.sin(p.face) * 20;
+          this.emit({ tex: A.glow, x, y, life: 0.16, size: 0.55, tint: 0xfff0a0, glow: true });
+          this.emit({ tex: A.ring, x, y, life: 0.18, size: 0.55, grow: -2, tint: 0xffe060, glow: true });
+          break;
+        }
+        case 'landed': this.emit({ tex: A.extra.arrow!, x: e.x, y: e.y, rot: e.a, life: 1.6, drag: 0 }); break;
       }
     }
   }
@@ -649,6 +656,7 @@ export class Renderer {
       }
       v.off.visible = false;
       LOOKS[p.char]?.frame?.(this, sim, p, v, x, y, dt);
+      HELD_LOOKS[w.id]?.(this, p, v, x, y);
       this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air, 0.8 - 0.25 * air, 0xffffff, see);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, (0.35 + 0.15 * Math.sin(this.time * 20)) * see);
       // Red edge while the extra damage of an ambush lasts

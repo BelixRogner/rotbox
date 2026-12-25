@@ -121,6 +121,10 @@ export interface WeaponDef {
   life?: number;
   pierce?: number;
   blast?: number;
+  /** Bows: seconds of holding the button for a full draw, the shot goes off on release */
+  draw?: number;
+  /** Angle between the pellets, which then fly as a fan */
+  fan?: number;
   flame?: boolean;
   // Shield
   /** Damage it takes before it breaks for a while */
@@ -161,8 +165,9 @@ export const WEAPONS = {
   wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0 },
   skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3 },
   // Hunter
-  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 34, cooldown: 0.7, knock: 120, move: 0.85, pellets: 1, spread: 0.01, speed: 980, life: 0.8, pierce: 1 },
+  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 60, cooldown: 0.25, draw: 0.65, knock: 170, move: 0.72, pellets: 1, spread: 0.01, speed: 1150, life: 0.75, pierce: 3 },
   crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
+  tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, life: 0.75, pierce: 2 },
   // Pyromaniac
   torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
   flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60 },
@@ -170,6 +175,17 @@ export const WEAPONS = {
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
+/** What is left of a bow's values after a mere tap, a full draw gives all of them */
+export const BOW = { damage: 0.25, speed: 0.55, knock: 0.3, life: 0.6 };
+/** A weapon as it shoots with this much of a draw, 0..1. Weapons that are not drawn stay as they are. */
+export function drawnAt(def: WeaponDef, charge: number): WeaponDef {
+  if (!def.draw) return def;
+  const part = (tap: number, c: number) => tap + (1 - tap) * c;
+  return {
+    ...def, damage: def.damage * part(BOW.damage, charge ** 1.5), speed: def.speed! * part(BOW.speed, charge), life: def.life! * part(BOW.life, charge),
+    knock: def.knock * part(BOW.knock, charge), pierce: Math.floor(def.pierce! * charge + 1e-6),
+  };
+}
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
 /** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
 export const weaponAt = (id: WeaponId, tier: number): WeaponDef => ({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] });
@@ -347,10 +363,42 @@ export const UNITS = {
   turret: { hp: 90, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.28, range: 340, source: 'turret' },
   wall: { hp: 700, radius: 22, solid: true, cover: true, bait: false, life: 0, limit: 6, source: 'wall' },
   decoy: { hp: 60, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
-  dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
+  dog: { hp: 130, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
   skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
 export type UnitKind = keyof typeof UNITS;
+/** What the dog is up to. The renderer poses it after this, so it is part of the snapshot. */
+export const DOG_STATE = { run: 0, leap: 1, hold: 2, hurt: 3, bite: 4, sit: 5 } as const;
+/** The hunter's dog. Its bites, speed and health are in UNITS. */
+export const DOG = {
+  /** Seconds until a dead one comes back during a wave */
+  back: 12,
+  /** How far from its owner it goes after zombies, and when it stops following and sits down */
+  guard: 240,
+  heel: 55,
+  /** Below the first share of its health it comes back to its owner, and goes again above the second */
+  hurt: 0.35,
+  healed: 0.8,
+  /** Share of its health per second while coming back, and while nothing is going on */
+  nurse: 0.18,
+  rest: 0.03,
+  /** Fetch!: flight to the target, then holding it down. All damage is multiplied by the power of the tier. */
+  range: 480,
+  leapSpeed: 1100,
+  leapMax: 0.6,
+  pounce: 60,
+  splash: 24,
+  splashRadius: 65,
+  hold: 2.2,
+  holdPerPower: 1.2,
+  bite: 22,
+  biteEvery: 0.25,
+  /** Share of its health per second it wins back while holding, so that the pack does not tear it off at once */
+  grit: 0.2,
+  /** Share of the hold for which the big ones are stunned */
+  bruteStun: 0.5,
+  bossStun: 0.25,
+};
 export const unit = (kind: UnitKind): UnitDef => UNITS[kind];
 
 export interface ZoneDef {
@@ -365,7 +413,7 @@ export interface ZoneDef {
 export const ZONES = {
   fire: { radius: 46, life: 3, damage: 16, slow: 0, source: 'inferno' },
   spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
-  caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
+  caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
 

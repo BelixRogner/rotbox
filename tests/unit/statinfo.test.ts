@@ -68,7 +68,9 @@ describe('Explained stats', () => {
       p.buttons = 0;
       let first = 0;
       s.events = [];
-      for (let i = 0; i < 30 && !first; i++) { s.step([{ mx: 0, my: 0, buttons: 1 }]); first = (s.events.find((e) => e.t === 'hit') as any)?.dmg ?? 0; }
+      // A bow is drawn all the way first and shoots on release
+      const drawTicks = (weapon(id).draw ?? 0) * 60;
+      for (let i = 0; i < 100 && !first; i++) { s.step([{ mx: 0, my: 0, buttons: drawTicks && i > drawTicks + 1 ? 0 : 1 }]); first = (s.events.find((e) => e.t === 'hit') as any)?.dmg ?? 0; }
       const { hit } = weaponPower(id, 2, p.stats);
       // Explosions lose strength with the distance
       if (weapon(id).blast) { expect(first).toBeGreaterThan(hit * 0.5); expect(first).toBeLessThanOrEqual(hit); } else expect(first, id).toBeCloseTo(hit, 1);
