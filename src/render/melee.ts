@@ -371,7 +371,9 @@ function take(m: Motion, id: WeaponId, gun?: Readonly<Pose>): void {
   if (before === null) {
     m.since = Infinity;
     Object.assign(m.pose, gun ?? restPose(id as MeleeId));
-  } else if (isMelee(before) || !gun) leave(m, CHANGE, gun);
+    return;
+  }
+  if (isMelee(before) || !gun) leave(m, CHANGE, gun);
 }
 
 /** The player attacks. interval: seconds until they can do it again. busy: the left hand holds something else, a shield */

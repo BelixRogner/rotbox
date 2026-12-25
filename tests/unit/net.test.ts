@@ -71,9 +71,18 @@ class Client {
         w.at(up, () => {
           if (typeof d !== 'string') { if (this.member) w.room.input(this.member, d); return; }
           const m = JSON.parse(d) as ClientMessage;
-          if (m.t === 'create' || m.t === 'join') { const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players, m.chars, m.profiles); if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r; }
-          else if (m.t === 'resume') { this.member = w.room.resume(link, m.token); if (!this.member) link.send(JSON.stringify({ t: 'error', code: 'lost' })); }
-          else if (this.member) w.room.message(this.member, m);
+          switch (m.t) {
+            case 'create': case 'join': {
+              const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players, m.chars, m.profiles);
+              if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r;
+              break;
+            }
+            case 'resume':
+              this.member = w.room.resume(link, m.token);
+              if (!this.member) link.send(JSON.stringify({ t: 'error', code: 'lost' }));
+              break;
+            default: if (this.member) w.room.message(this.member, m);
+          }
         });
       },
     };

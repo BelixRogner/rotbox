@@ -188,11 +188,18 @@ describe('adrenaline online and in saves', () => {
     const copy = loadSim(JSON.parse(JSON.stringify(saveSim(s))))!;
     for (const i of [0, 1]) expect(copy.players[i]).toMatchObject({ rush: s.players[i]!.rush, rushTier: 4, lifeline: 1 });
   });
-  it('a medic from an older save gets it at the level of the defibrillator', () => {
+  it('in an older save the defibrillator was the special: it keeps its level, and adrenaline starts at level I', () => {
     const data = JSON.parse(JSON.stringify(saveSim(team(3, ['medic', 'tank']))));
     for (const p of data.players) { delete p.rush; delete p.rushTier; delete p.lifeline; }
-    Object.assign(data.players[0], { abilities: [{ id: 'medpack', tier: 2 }, { id: 'defib', tier: 4 }], offers: [{ kind: 'ability', id: 'defib', rarity: 2, price: 60, sold: false }], mend: 1, mendCd: 5 });
-    expect(loadSim(data)!.players[0]).toMatchObject({ abilities: [{ id: 'medpack', tier: 2 }, { id: 'adrenaline', tier: 4 }], offers: [{ id: 'adrenaline', price: 60 }], mend: 0, mendCd: 0, rush: 0 });
+    Object.assign(data.players[0], {
+      weapons: [{ id: 'smg', tier: 3 }, { id: 'machete', tier: 2 }], abilities: [{ id: 'medpack', tier: 2 }, { id: 'defib', tier: 3 }],
+      offers: [{ kind: 'ability', id: 'defib', rarity: 2, price: 60, sold: false }], mend: 1, mendCd: 5,
+    });
+    expect(loadSim(data)!.players[0]).toMatchObject({
+      weapons: [{ id: 'smg', tier: 3 }, { id: 'defib', tier: 3 }], abilities: [{ id: 'medpack', tier: 2 }, { id: 'adrenaline', tier: 1 }], offers: [{ kind: 'weapon', id: 'defib', price: 60 }], rush: 0,
+    });
+    data.players[0].abilities[1].tier = 5;
+    expect(loadSim(data)!.players[0]!.weapons[1]).toEqual({ id: 'defib', tier: 4 });
   });
   it('nonsense in a save is refused', () => {
     for (const bad of [{ rushTier: MAX_ABILITY_TIER + 1 }, { lifeline: 5 }, { rush: 'long' }]) {

@@ -80,7 +80,7 @@ export class PadTest {
     for (const [d, c] of this.cards) if (!here.includes(d)) { c.root.remove(); this.cards.delete(d); }
     this.list.classList.toggle('none', !here.length);
     if (!here.length) fill(this.list, `<div class="nobody">${icon('ui', 'controller')}<b>${t.pads.none}</b><p>${t.pads.connect}</p></div>`);
-    else if (!this.cards.size) { this.list.replaceChildren(); delete this.list.dataset.html; }
+    if (here.length && !this.cards.size) { this.list.replaceChildren(); delete this.list.dataset.html; }
     let leaving = 0;
     for (const d of here) {
       const c = this.cards.get(d) ?? this.add(d);

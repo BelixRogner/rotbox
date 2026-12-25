@@ -13,15 +13,18 @@ import { Shop } from './shop';
 import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, rescuer, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
 import { opposes } from './sim/lab';
+import { toolWait } from './sim/tools';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
-const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, adrenaline: (p) => p.rush, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
+const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, adrenaline: (p) => p.rush };
 /** The second use of the defibrillator recharges on its own: a heart that is lit while somebody can be revived, otherwise the seconds until then */
-function reviving(sim: Sim, p: Player, a: AbilityId, cell: HTMLElement): void {
+function reviving(sim: Sim, p: Player, w: WeaponId, cell: HTMLElement): void {
+  if (w !== 'defib') return;
   const mark = cell.querySelector<HTMLElement>('.mend')!, team = sim.players.some((o) => o !== p && !o.gone && o.team === p.team);
-  mark.hidden = a !== 'defib' || !team;
+  mark.hidden = !team;
+  text(cell.querySelector<HTMLElement>('.left')!, timeLeft(p.mend > 0 ? reviveSeconds(rescuer(p)) - p.mend : 0));
   mark.classList.toggle('ready', p.mendCd <= 0);
   text(mark.querySelector('i')!, p.mendCd > 0 ? String(Math.ceil(p.mendCd)) : '');
 }
@@ -293,8 +296,8 @@ export class Ui {
         if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
         return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
-          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
-          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, `<b class="mend" hidden>${icon('item', 'heart')}<i></i></b><b class="left"></b>`)).join('')}</div></div>`;
+          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>${w.id === 'defib' ? `<b class="mend" hidden>${icon('ui', 'heart')}<i></i></b><b class="left"></b>` : ''}`)).join('')}${
+          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -318,19 +321,21 @@ export class Ui {
       if (!h.money) continue;
       text(h.money, String(Math.floor(p.money)));
       p.abilities.forEach((a, n) => {
-        reviving(sim, p, a.id, h.cells[n + 2]!);
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
       });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
+        reviving(sim, p, w.id, h.cells[n]!);
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
-        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0;
+        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0, tool = d.kind === 'tool', wait = tool ? toolWait(w.id, w.tier, p.stats.cooldown) : d.reload ?? 0;
         text(h.ammo[n]!, !d.feed ? '' : endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d)));
-        text(h.names[n]!, busy ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
+        text(h.names[n]!, busy && !tool ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
-        // Single rounds fill the bar in steps, everything else in one long go
-        const done = !busy ? 0 : FEEDS[d.feed!].single ? left / d.capacity! : 1 - reload / d.reload!;
+        // Single rounds fill the bar in steps, everything else in one long go. One more for a tool takes so long that it has a bar of its own.
+        const done = !busy ? 0 : FEEDS[d.feed!].single && !tool ? left / d.capacity! : 1 - reload / wait;
+        // A tool without a supply recharges like an ability
+        h.cds[n]!.style.transform = `scaleY(${tool && !d.feed ? Math.min(1, Math.max(0, p.weaponCd[n]! / wait)) : 0})`;
         h.reloads[n]!.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
       });
     }

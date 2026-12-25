@@ -223,9 +223,9 @@ def clone():
     return k
 
 
-@icon('ability-trap')
+@icon('weapon-trap')
 def trap():
-    k = Icon('ability-trap')
+    k = Icon('weapon-trap')
 
     def spike(x, y, h, w, bloody=False, lean=0):
         with k.at(x, y, lean):
@@ -383,9 +383,9 @@ def adrenaline():
     return k
 
 
-@icon('ability-defib')
+@icon('weapon-defib')
 def defib():
-    k = Icon('ability-defib')
+    k = Icon('weapon-defib')
     with k.at(64, 64, -38):
         # The spark that brings them back
         k.part(poly([(-24, -40, 2), (-4, -22, 1), (4, -50, 2), (12, -24, 1), (24, -36, 2), (24, 36, 2), (6, 22, 1), (-4, 50, 2), (-10, 22, 1), (-24, 40, 2)]), 'glass')

@@ -50,7 +50,8 @@ export function drawPulses(r: Renderer, sim: Sim, p: Player, x: number, y: numbe
     const before = q.age;
     q.age += dt;
     const o = q.to === undefined ? undefined : sim.players[q.to];
-    if (o) reach(r, q.age, before, x, y, o); else if (q.radius) ring(r, q.age, x, y, q.radius);
+    if (o) reach(r, q.age, before, x, y, o);
+    if (!o && q.radius) ring(r, q.age, x, y, q.radius);
   }
   running.set(r, list.filter((q) => q.age < 1 && sim.players[q.by]?.alive));
 }

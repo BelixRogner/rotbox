@@ -24,7 +24,7 @@ import { shieldStrength } from '../sim/kits/shield';
 import type { Player, PlayerInput, Sim } from '../sim/sim';
 import { percent, weaponPower } from '../statinfo';
 import type { LocalPlayer } from '../ui';
-import { abilityValues, cooldownText, rangeOf } from '../values';
+import { abilityValues, cooldownText, rangeOf, weaponValues } from '../values';
 import { carriers, characterIds, hands, isNew, isReworked, itemOffer, slotFor, usefulFor, type Kind } from './catalog';
 import { judgeKey, readJudgements, report, vote, write, NOTE_LENGTH, type Judgements } from './judge';
 import { paintCharacter, paintCloseUp, paintWeapon } from './portrait';
@@ -365,11 +365,12 @@ export class Showcase {
     return this.card(v, 'weapon', id, `<canvas class="pic wide" data-weapon="${id}"></canvas>`, sub, () => {
       const def = weaponAt(id, tier), s = t.shop.seconds, rows: [string, string][] = [];
       if (def.kind === 'shield') rows.push([show.block, num(shieldStrength(id, tier), 0)], [show.damage, num(def.damage * weaponTierFactor(tier), 0)]);
-      else {
+      if (def.kind === 'tool') rows.push(...weaponValues(id, p.stats).map((x): [string, string] => [x.label, x.at(tier)]));
+      if (def.kind === 'ranged' || def.kind === 'melee') {
         const power = weaponPower(id, tier, p.stats);
         rows.push([show.damage, `${num(power.hit, 0)}${power.pellets > 1 ? ` × ${power.pellets}` : ''}`], [show.rate, num(power.rate)], [show.dps, num(power.dps, 0)]);
       }
-      if (def.feed) rows.push([show.ammo, t.feeds[def.feed].amount(supply(def, def.capacity!))], [show.reload, s(num(def.reload!, 2))]);
+      if (def.feed && def.kind !== 'tool') rows.push([show.ammo, t.feeds[def.feed].amount(supply(def, def.capacity!))], [show.reload, s(num(def.reload!, 2))]);
       if (def.kind === 'ranged') rows.push([show.range, num(rangeOf(id, tier), 0)]);
       if (def.kind === 'melee') rows.push([show.range, num(rangeOf(id, tier), 0)], [show.arc, `${num((def.arc! * 180) / Math.PI, 0)}°`]);
       if (def.blast) rows.push([show.blast, num(def.blast)]);

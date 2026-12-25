@@ -13,7 +13,7 @@ import {
 import { SCENES, type Scene, type SceneId } from './sim/scenes';
 import type { Player } from './sim/sim';
 import { explain, statValue } from './statinfo';
-import { abilityText, abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
+import { abilityText, abilityValues, cooldownText, enemyValues, weaponText, weaponValues, type Value } from './values';
 
 /** note: a button whose name alone does not say enough, scene: a scene of the showcase */
 export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'ui'> | 'stat' | 'note' | 'scene';
@@ -45,7 +45,7 @@ const weaponInfo: Describe = (at, owner, wanted) => {
   const id = at as WeaponId, d = weapon(id), hand = owner?.gear.weapons.findIndex((w) => w.id === id) ?? -1, tier = wanted ?? owner?.gear.weapons[hand]?.tier ?? 1;
   return {
     picture: icon('weapon', id), name: t.weapons[id].name, tags: [t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
-    desc: t.weapons[id].desc, rows: rows(weaponValues(id, owner?.gear.stats).filter((v) => !v.minor), tier),
+    desc: weaponText(id, owner?.arena), rows: rows(weaponValues(id, owner?.gear.stats).filter((v) => !v.minor && (!owner?.arena || !v.team)), tier),
   };
 };
 
@@ -63,7 +63,9 @@ const abilityInfo: Describe = (at, owner, wanted) => {
 const characterInfo: Describe = (at) => {
   const id = at as CharacterId, c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
-  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all) => all.map((k) => named(categoryIcon(k), t.categories[k])).join(', ')) as [string, string];
+  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all, n) =>
+    // A tool is the only thing that ever is in its place
+    all.map((k) => (k === 'tool' ? named(icon('weapon', c.weapons[n]!), t.weapons[c.weapons[n]!].name) : named(categoryIcon(k), t.categories[k]))).join(', ')) as [string, string];
   const carries: [string, string][] = first === second ? [[t.catalogue.carries, first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
   return {
     picture: icon('character', id), name: text.name, desc: text.desc, rows: carries,

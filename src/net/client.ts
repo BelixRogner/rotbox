@@ -212,7 +212,7 @@ export class NetGame {
     if (!prev) this.play = s.frame * TICK - this.delay;
     // How irregular do snapshots arrive? The shakier the line, the further we stay in the past.
     // Not measured in a pause, because the shots on screen would move with it.
-    else if (!s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
+    if (prev && !s.pause && !this.pause) this.late = Math.max(this.late * 0.985, Math.min(0.2, now - this.arrived - (s.frame - prev.frame) * TICK));
     this.arrived = now;
     this.buffer.push(s);
     // The tab was in the background: skip old states, but keep the coins right
@@ -357,6 +357,7 @@ export class NetGame {
       const q = sim.players[i]!, n = b?.players[i];      applyFast(q, p);
       // Keeps the tumble of others smooth between two snapshots
       if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
+      if (n && n.form <= p.form) q.form = mix(p.form, n.form);
       if (n && n.alive && !jumped.has(i) && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
       q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
     });

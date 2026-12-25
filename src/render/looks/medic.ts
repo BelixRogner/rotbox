@@ -1,6 +1,7 @@
 import { effect } from '../../voices';
 import { DEFIB, REVIVE, rescuer, reviveSeconds, rushRadius, rushSeconds } from '../../sim/content';
 import { fallen, patient } from '../../sim/kits/medic';
+import type { Player } from '../../sim/sim';
 import { t } from '../../i18n';
 import { ARM, circle, eyes, face, rr, type Ctx } from '../draw';
 import type { Renderer } from '../renderer';
@@ -42,6 +43,16 @@ function arc(r: Renderer, x0: number, y0: number, x1: number, y1: number, alpha:
   r.hud.lineTo(x1, y1).stroke({ width: 2, color: SPARK, alpha });
 }
 
+/** The pads are slammed together: a flash in front and sparks where the bolt goes */
+function slam(r: Renderer, e: { x: number; y: number }, p: Player): void {
+  const A = r.atlas, x = e.x + Math.cos(p.face) * 20, y = e.y + Math.sin(p.face) * 20;
+  if (r.isOwn(p)) r.shake = Math.min(12, r.shake + 4);
+  r.light(x, y, 700, SPARK, 0.3);
+  r.emit({ tex: A.glow, x, y, life: 0.12, size: 0.85, tint: SPARK, glow: true });
+  r.emit({ tex: A.ring, x, y, life: 0.16, size: 0.15, grow: 4, tint: SPARK, glow: true });
+  for (let i = 0; i < 22; i++) { const a = p.face + rand(-DEFIB.angle, DEFIB.angle), v = rand(200, 800); r.emit({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.28), size: rand(0.25, 0.5), tint: SPARK, glow: true, drag: 5 }); }
+}
+
 export const medic: Look = {
   character: { build: [13, 14, 0], head },
   textures: {
@@ -59,15 +70,6 @@ export const medic: Look = {
   abilities: {
     medpack(r, e) { for (let i = 0; i < 4; i++) r.dust(e.x, e.y); },
     adrenaline(r, _e, p) { pulse(r, { by: p.id, radius: rushRadius(p.abilities[1].tier) }); },
-    defib(r, e, p) {
-      // The pads are slammed together: a flash in front and sparks where the bolt goes
-      const A = r.atlas, x = e.x + Math.cos(p.face) * 20, y = e.y + Math.sin(p.face) * 20;
-      r.shake = Math.min(14, r.shake + 6);
-      r.light(x, y, 700, SPARK, 0.3);
-      r.emit({ tex: A.glow, x, y, life: 0.12, size: 0.85, tint: SPARK, glow: true });
-      r.emit({ tex: A.ring, x, y, life: 0.16, size: 0.15, grow: 4, tint: SPARK, glow: true });
-      for (let i = 0; i < 22; i++) { const a = p.face + rand(-DEFIB.angle, DEFIB.angle), v = rand(200, 800); r.emit({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.28), size: rand(0.25, 0.5), tint: SPARK, glow: true, drag: 5 }); }
-    },
   },
   sounds: {
     // A bag drops, its buckle clicks
@@ -81,12 +83,14 @@ export const medic: Look = {
       s.burst(0.7, 0.32, 'bandpass', 420, 2600, 1.1, 0.05, 0.5);
       for (const [i, f] of [294, 440, 587].entries()) s.tone('triangle', f, f * 1.01, 0.36, 0.16, 0.42 + i * 0.05, { attack: 0.02, fm: [2, 0.7] });
     }, { room: 'near' }),
+  },
+  weaponSounds: {
     // The charge whines up for a moment, then all of it at once, and the crackle of the bolt running on
-    defib: effect('special', 0.75, (s) => {
+    defib: { shot: effect('special', 0.75, (s) => {
       s.tone('sine', 900, 2300, 0.09, 0.12, 0, { attack: 0.05 });
       s.driven(5, 0.6, (d) => { d.tone('sawtooth', 110, 58, 0.26, 0.6, 0.08, { fm: [7.3, 3] }); d.burst(0.12, 0.6, 'bandpass', 3600, 1300, 0.8, 0.08); });
       s.thump(150, 62, 0.26, 1.1, 0.085); s.grains(9, 0.35, 0.3, 1700, 4200, 0.16, 3, 0.012);
-    }, { room: 'near' }),
+    }, { room: 'near', trim: -3 }) },
   },
   zones: {
     medpack(r, z) {
@@ -100,6 +104,7 @@ export const medic: Look = {
   events(r, sim, e) {
     const A = r.atlas;
     switch (e.t) {
+      case 'tool': if (e.weapon === 'defib') slam(r, e, sim.players[e.player]!); return;
       case 'surge': pulse(r, { by: e.by, to: e.player }); return;
       case 'spared': {
         const p = sim.players[e.player]!;
@@ -151,7 +156,7 @@ export const medic: Look = {
       r.hud.poly([...at(9, 0), ...at(8, 2.4), ...at(8, -2.4)]).fill({ color: ALARM, alpha: 0.9 });
     }
     if (!chosen) return;
-    const done = Math.min(0.9999, p.mend / reviveSeconds(p.abilities[1].tier)), from = -Math.PI / 2;
+    const done = Math.min(0.9999, p.mend / reviveSeconds(rescuer(p))), from = -Math.PI / 2;
     r.hud.circle(chosen.x, chosen.y, 26).stroke({ width: 6, color: 0x000000, alpha: 0.5 });
     r.hud.moveTo(chosen.x, chosen.y - 26).arc(chosen.x, chosen.y, 26, from, from + Math.PI * 2 * done).stroke({ width: 5, color: HEAL, alpha: 0.95 });
     // A jolt every now and then

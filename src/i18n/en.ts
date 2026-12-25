@@ -19,6 +19,7 @@ const feeds: Record<Feed, FeedText> = {
   blades: { reloading: 'Drawing blades', gauge, amount: (n) => `${n} throws` },
   bottles: { reloading: 'Getting bottles', gauge, amount: (n) => `${n} bottles` },
   mana: { reloading: 'Gathering magic', gauge, amount: (n) => `${n} spells` },
+  traps: { reloading: 'Making a trap', gauge, amount: (n) => `${n} traps` },
 };
 
 const actions: Record<Action, string> = {
@@ -64,6 +65,8 @@ const weapons: Record<WeaponId, Described> = {
   dragon: { name: 'Dragon Cannon', desc: 'Balls of fire that fly through everything and leave napalm.' },
   claws: { name: 'Claws', desc: 'Very fast, very close.' },
   scythe: { name: 'Scythe', desc: 'A wide sweep that drags enemies towards you.' },
+  trap: { name: 'Spike Trap', desc: 'Every press lays spikes at your feet that hurt and slow down whoever walks over them. They only wear out with use. Up to eight, and laying one onto another renews it.' },
+  defib: { name: 'Defibrillator', desc: 'Press: a bolt hits whoever is in front of you, jumps on from zombie to zombie and stuns them all. Hold next to a fallen friend: brings them back, even while you are bitten. Both recharge separately.' },
 };
 
 const abilities: Record<AbilityId, Described> = {
@@ -80,20 +83,19 @@ const abilities: Record<AbilityId, Described> = {
   storm: { name: 'Bullet Storm', desc: 'Stand still and fire all around for a few seconds, without using ammunition. You only take half the damage meanwhile, and both weapons come out full.' },
   turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush to where you are aiming and stun whoever is in the way. Nothing can hurt you from the front meanwhile.' },
-  wall: { name: 'Wall', desc: 'Hold to aim, let go to build one tough piece, any other button calls it off. Used pieces come back one at a time. Nobody shoots or hits through walls, and they stay until destroyed. Zombies tear them down if the way around is long, and so do your own attacks.' },
+  hop: { name: 'Wall Hop', desc: 'A leap where you are walking, over your own walls and building sites and over zombies. One piece of wall is always possible. Nothing can hurt you in the air, but trucks and the walls of others are too high.' },
   wraith: { name: 'Wraith Walk', desc: 'Become a ghost: faster and untouchable, but you cannot attack. Heals the dead you have raised close to you, so they last longer, but only up to half their health altogether. Press again to end it.' },
   leap: { name: 'Leap', desc: 'Jump backwards, away from your aim, and leave caltrops behind that hurt and slow down. You are invulnerable meanwhile.' },
   firedash: { name: 'Fire Dash', desc: 'A dash that leaves fire behind. You are invulnerable meanwhile.' },
   bats: { name: 'Bat Form', desc: 'Scatter into bats and fly over everything. Nothing can hurt you, but you cannot attack. Press again to land.' },
   taunt: { name: 'Challenge', desc: 'All zombies around come for you, even off your friends. You take less damage and your shield is whole again.' },
   clone: { name: 'Shadow Clone', desc: 'A copy of you draws the zombies, then bursts and stuns. Press again to swap places once.' },
-  trap: { name: 'Spike Trap', desc: 'Spikes on the ground hurt and slow down whoever walks over them. They only wear out with use. Up to eight, and laying one onto another renews it.' },
+  wall: { name: 'Wall', desc: 'Hold to aim, let go to build, any other button calls it off. An unfinished piece protects from nothing: zombies wreck it and shots fly over it. Nobody shoots or hits through a finished wall. It stays until zombies tear it down, because the way around is long, or your own attacks do.' },
   raise: { name: 'Raise Dead', desc: 'Whatever died close to you a moment ago glows, rises where it fell and fights for you, as what it was. Its health runs down by itself, and faster when it is attacked. At zero it crumbles. Runners are fast, brutes hit hard, bloaters burst. A boss returns as a bone colossus.' },
   sic: { name: 'Fetch!', desc: 'The dog leaps at whoever you are aiming at, holds them down and mauls them.' },
   inferno: { name: 'Inferno', desc: 'A ring of fire spreads outwards from you, and the ground at your feet keeps burning.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of the health you have left. Then it hurts everybody close by, pulls them closer and heals you for each.' },
   medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
-  defib: { name: 'Defibrillator', desc: 'A bolt that hits whoever is in front of you, jumps on from zombie to zombie and stuns them all. Next to a fallen friend: hold to bring them back, even while you are bitten. Both recharge separately.' },
   adrenaline: { name: 'Adrenaline', desc: 'You and all friends close by move, attack and reload faster for a few seconds. From level IV on it also blocks one killing blow for each of you. Several medics do not add up.' },
 };
 
@@ -105,11 +107,11 @@ const characters: Record<CharacterId, Profile> = {
   engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Teleporter and turret', 'Kills recharge abilities'], minus: ['Attacks slower', 'Weak in melee'] },
   ninja: { name: 'Ninja', desc: 'Now you see me.', plus: ['Fast, strong in melee', 'Strikes hard after vanishing'], minus: ['Little health', 'Only blades and throwing weapons'] },
   knight: { name: 'Knight', desc: 'Sword and shield, nothing else.', plus: ['Shield blocks from the front', 'Tough'], minus: ['Only blades and shields', 'Slow'] },
-  builder: { name: 'Builder', desc: 'Builds a way out.', plus: ['Tough walls', 'Spike traps'], minus: ['Only heavy weapons and guns', 'Weaker with guns'] },
+  builder: { name: 'Builder', desc: 'Builds a wall and hops over it.', plus: ['Tough walls only they can hop over', 'Spike traps at any time'], minus: ['Only one weapon, traps take the other place', 'Building takes time'] },
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Raises the fallen to fight along', 'Deaths nearby give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
-  medic: { name: 'Medic', desc: 'Nobody gets left behind.', plus: ['Speeds up itself and its friends', 'First aid for everybody'], minus: ['Less damage', 'Better with friends than alone'] },
+  medic: { name: 'Medic', desc: 'Nobody gets left behind.', plus: ['Revives friends during a wave', 'Speeds up itself and its friends'], minus: ['Less damage', 'Better with friends than alone'] },
   vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting and killing', 'The less health, the stronger'], minus: ['Loses health during a wave', 'First aid kits hardly work'] },
 };
 
@@ -212,7 +214,7 @@ export const en = {
   weapons, abilities, characters, passives, items, itemDescs, stats, effects, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
-  categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields' },
+  categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields', tool: 'Tools' },
 
   title: {
     lead: 'Move. Aim. Clean up. Go shopping. And then there are more of them.',
@@ -330,7 +332,8 @@ export const en = {
     out: 'is out',
     next: (n: number, of: number) => `Up next: round ${n} of ${of}`, nextExtra: 'It is a tie. Up next: one more round for everybody.',
     champion: (who: string) => `${who} wins`, after: (rounds: number, time: string) => `after ${rounds} rounds and ${time} minutes of fighting`,
-    abilities: { defib: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.', adrenaline: 'You move, attack and reload faster for a few seconds. From level IV on it also blocks one killing blow, but then you have hardly any health left.' } as Partial<Record<AbilityId, string>>,
+    tools: { defib: 'Press: a bolt hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.' } as Partial<Record<WeaponId, string>>,
+    abilities: { adrenaline: 'You move, attack and reload faster for a few seconds. From level IV on it also blocks one killing blow, but then you have hardly any health left.' } as Partial<Record<AbilityId, string>>,
     won: 'Rounds', rematch: 'Rematch',
     dropped: (who: string) => `${who} lost connection and is out for now`,
   },
@@ -355,6 +358,7 @@ export const en = {
     replaces: (what: string) => `replaces ${what}`,
     medkit: { name: 'First Aid Kit', tag: 'Health', desc: 'Restores 35% of your health.' },
     medkitWeak: (percent: string) => `Dead blood does little for you: restores only ${percent}% of your health.`,
+    tool: 'Tool',
     melee: 'Melee', ranged: 'Ranged',
     upgrade: 'Upgrade.',
     weaponStats: (damage: string, rate: string) => `${damage} damage, ${rate}/s`,
@@ -491,7 +495,7 @@ export const en = {
     hint: 'Up and down scroll, left and right change the section.',
     sections: { characters: 'Characters', weapons: 'Weapons', abilities: 'Abilities', items: 'Items', enemies: 'Enemies' },
     groups: { utility: 'Utilities', special: 'Specials' },
-    carries: 'Can carry',
+    carries: 'Can carry', nothingElse: 'Nothing else',
     notes: {
       characters: (health: string, crit: string) => `Everybody starts with ${health} health and a crit chance of ${crit}%. The values show what is different.`,
       weapons: (width: string) => `Against one target with every pellet hitting, without items, critical hits and burning. Explosions are weaker at their edge. Distances are measured from the character, who is ${width} wide. Prices are those of the first shop, they go up with the waves.`,
@@ -506,7 +510,7 @@ export const en = {
     ofYours: (share: string) => `${share} of yours`,
     values: {
       dps: 'Damage/s', dpsReloading: 'with reloading', rate: 'Attacks/s', supply: 'Ammunition', range: 'Range', spread: 'Spread', arc: 'Swing angle', blast: 'Blast radius', move: 'Speed while attacking',
-      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', again: 'Next revival after', targets: 'Hits at most', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most', reload: 'Reload speed', lifeline: 'Health after a killing blow',
+      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', again: 'Next revival after', targets: 'Hits at most', mends: 'Heals', stock: 'Pieces saved up', hoard: 'Saved up', builds: 'Time to build', atOnce: 'On the ground at most', another: 'One more every', window: 'Dead for at most', reload: 'Reload speed', lifeline: 'Health after a killing blow',
       health: 'Health', coins: 'Coins', knocked: 'Pushed back', from: 'From wave', waves: 'Waves',
       slow: 'Slows by', count: 'Number', weapons: 'Damage of your weapons', heal: 'Heals up to', draw: 'Time to draw', block: 'Blocks', guard: 'Covers', raised: 'Speed while raised', biters: 'Damage to biters',
       burning: 'Burning/s', burns: 'Burns for', ground: 'Burning ground/s', groundTime: 'Ground burns for', special: 'Special',

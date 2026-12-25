@@ -60,6 +60,8 @@ export function playScene(sim: Sim, pid: number, id: SceneId): void {
 export function weaponScene(id: WeaponId): SceneId {
   const d = weapon(id);
   if (d.kind === 'shield') return 'spitters';
+  if (id === 'defib') return 'rescue';
+  if (d.kind === 'tool') return 'crowd';
   if (d.blast || d.flame || d.trail || (d.arc ?? 0) >= 2 || (d.pellets ?? 1) > 2) return 'crowd';
   if ((d.pierce ?? 0) >= 2) return 'targets';
   if (d.damage >= 60) return 'brute';
@@ -67,7 +69,7 @@ export function weaponScene(id: WeaponId): SceneId {
 }
 
 /** Abilities that show best in another scene than the rest of their kind. The shield of a bash is up during the rush and stops spit. */
-const OWN_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue', raise: 'graveyard', adrenaline: 'together' };
+const OWN_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', raise: 'graveyard', adrenaline: 'together' };
 
 /** Utilities are for getting away, so something has to be after the player */
 export function abilityScene(id: AbilityId): SceneId {
@@ -75,7 +77,7 @@ export function abilityScene(id: AbilityId): SceneId {
 }
 
 export function characterScene(id: CharacterId): SceneId {
-  if (id === 'medic') return 'together';
+  if (id === 'medic') return 'rescue';
   if (id === 'necromancer') return 'graveyard';
   return (CHARACTERS[id].slots[1] as readonly string[]).includes('shield') ? 'spitters' : 'mixed';
 }

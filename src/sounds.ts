@@ -182,6 +182,12 @@ export const FEED_SOUNDS: Record<Feed, { reload: Effect; insert?: Effect; reload
     insert: effect('load', 0.18, (s) => { s.ring(1450, 0.15, 0.3, 0, [1, 2.32, 4.25]); s.click(2100, 0.2); }),
     reloaded: effect('load', 0.34, (s) => { s.ring(1700, 0.16, 0.3, 0, [1, 2.32, 4.25]); s.burst(0.24, 0.14, 'bandpass', 1300, 2900, 1, 0.07, 0.05); }),
   },
+  // Metal on metal in the bag: heard now and then, so it stays quiet
+  traps: {
+    reload: effect('load', 0.1, (s) => s.click(1200, 0.3), { trim: -6 }),
+    insert: effect('load', 0.2, (s) => { s.click(1700, 0.4); s.ring(1310, 0.14, 0.1, 0.03); s.click(2300, 0.3, 0.07); }, { trim: -4 }),
+    reloaded: effect('load', 0.2, (s) => { s.click(1700, 0.4); s.ring(1310, 0.14, 0.1, 0.03); }, { trim: -4 }),
+  },
   mana: {
     reload: effect('load', 0.26, (s) => s.tone('sine', 262, 392, 0.25, 0.4, 0, { attack: 0.05, fm: [2, 0.4] }), { trim: -3 }),
     insert: effect('load', 0.18, (s, v) => s.tone('sine', [523, 587, 659][v]!, [587, 659, 784][v]!, 0.16, 0.4, 0, { attack: 0.02, fm: [2, 0.3] }), { trim: -4 }),
@@ -334,6 +340,8 @@ const DOWN = effect('alarm', 1.4, (s) => {
   horn(s, 147, 110, 1.1, 0.16, 0.2, 0.2);
 }, { room: 'near' });
 const DASH = effect('skill', 0.32, (s) => { s.burst(0.3, 0.6, 'bandpass', 700, 2300, 0.9, 0, 0.07); s.burst(0.2, 0.4, 'lowpass', 500, 180, 0.8, 0, 0.02); s.thump(150, 85, 0.08, 0.35); }, { trim: -3 });
+// Two boots on gravel after a hop
+const TOUCHDOWN = effect('skill', 0.3, (s) => { s.thump(135, 58, 0.16, 0.9); s.thump(120, 60, 0.1, 0.5, 0.035); s.burst(0.12, 0.45, 'lowpass', 1100, 180, 0.8); s.grains(6, 0.18, 0.16, 900, 2600, 0.02, 2); }, { trim: -2, gate: 60 });
 // Something passes close to the ear
 const DODGE = effect('skill', 0.2, (s) => s.burst(0.19, 0.6, 'bandpass', 3000, 1000, 1.6, 0, 0.06), { gate: 90, trim: -5 });
 const SAVED = effect('alarm', 1.4, (s) => {
@@ -470,6 +478,8 @@ export const EVENT_SOUNDS: Heard = {
   down: (_, say) => say(DOWN),
   coin: (_, say) => say(COIN),
   dash: (_, say) => say(DASH),
+  touchdown: (_, say) => say(TOUCHDOWN),
+  tool: (e, say) => say(WEAPON_SOUNDS[e.weapon]?.shot),
   leech: (_, say) => say(LEECH),
   broken: (e, say) => say(brokenSound(e.kind)),
   block: (e, say) => say(BLOCK_SOUNDS[e.how]),

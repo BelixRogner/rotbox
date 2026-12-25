@@ -253,24 +253,21 @@ const press: Record<string, { by: CharacterId; distance?: number; wait?: number;
   turret: { by: 'engineer', distance: 200, wait: 2, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   clone: { by: 'ninja', wait: 6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   taunt: { by: 'knight', distance: 200, wait: 0.3, check: (_, p, q) => { expect(q.slow).toBeGreaterThan(0.3); expect(p.slow).toBe(0); } },
-  trap: { by: 'builder', distance: 50, wait: 1, check: (_, p, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.slow).toBeGreaterThan(0.2); expect(p.slow).toBe(0); } },
+  hop: { by: 'builder', distance: 60, wait: 0.6, check: (_, p, q, b) => { expect(p.x).toBeGreaterThan(b.x); expect(q.hp).toBe(b.hp); } },
   raise: { by: 'necromancer', distance: 150, wait: 6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   sic: { by: 'hunter', distance: 200, wait: 1.6, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.stun).not.toBe(0); } },
   inferno: { by: 'pyro', distance: 100, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   bloodnova: { by: 'vampire', distance: 90, wait: 0.2, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.x).toBeLessThan(b.x); } },
   adrenaline: { by: 'medic', check: (s, p, q) => { expect(p.rush).toBeGreaterThan(0); expect(q.rush).toBe(0); expect(s.events.some((e) => e.t === 'surge')).toBe(false); } },
-  // Waits for its new place
-  defib: { by: 'medic', distance: 70, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
 };
 describe('Abilities against another player', () => {
   it('are all covered', () => {
     const own = Object.values(CHARACTERS).flatMap((c) => [...c.abilities]) as AbilityId[];
-    expect(Object.keys(press).sort()).toEqual([...new Set([...own, 'defib'])].sort());
+    expect(Object.keys(press).sort()).toEqual([...new Set(own)].sort());
   });
   for (const [id, { by, distance = 60, wait = 0.05, check }] of Object.entries(press))
     it(`${id} of the ${by}`, () => {
       const [s, p, q] = duel(by, 'tank', distance);
-      if (id === 'defib') p.abilities[1] = { id, tier: 1 };
       const slot = p.abilities.findIndex((a) => a.id === id), button = slot ? BTN_ABILITY2 : BTN_ABILITY1;
       q.stats.armor = q.stats.dodge = q.stats.thorns = 0;
       steps(s, 2 * TICK);
@@ -285,6 +282,16 @@ describe('Abilities against another player', () => {
     });
 });
 
+it('A spike trap hurts and slows down an opponent, but not whoever laid it', () => {
+  const [s, p, q] = duel('builder', 'tank', 50);
+  q.stats.armor = q.stats.dodge = q.stats.thorns = 0;
+  steps(s, 2 * TICK);
+  steps(s, 0.03, [{ mx: 0, my: 0, buttons: BTN_SECONDARY }]);
+  const hp = q.hp;
+  steps(s, 1);
+  expect([q.hp < hp, q.slow > 0.2, p.slow]).toEqual([true, true, 0]);
+});
+
 describe('Defibrillator in the arena', () => {
   /** A medic, one opponent in front of them and one behind that one, out of reach for the first bolt */
   function three(): [Sim, Player, Player, Player] {
@@ -292,12 +299,11 @@ describe('Defibrillator in the arena', () => {
     steps(s, 0.1);
     s.map.solid.fill(0);
     s.barrels = []; s.units = [];
-    p.abilities[1] = { id: 'defib', tier: 1 };
     [p, q, o].forEach((e, i) => Object.assign(e, { x: WORLD_W / 2 + [0, 80, 170][i]!, y: WORLD_H / 2, face: 0, invuln: 0 }));
     for (const e of s.players) { e.px = e.x; e.py = e.y; e.stats.dodge = e.stats.thorns = 0; }
     return [s, p, q, o];
   }
-  const shock = (s: Sim) => { s.events = []; s.step([{ mx: 0, my: 0, buttons: BTN_ABILITY2 }, idle, idle]); return s.events.filter((e) => e.t === 'bolt').length; };
+  const shock = (s: Sim) => { s.events = []; s.step([{ mx: 0, my: 0, buttons: BTN_SECONDARY }, idle, idle]); return s.events.filter((e) => e.t === 'bolt').length; };
   const block = (s: Sim, x: number) => { for (let r = 0; r < 32; r++) s.map.solid[r * 48 + Math.floor(x / 50)] = 1; };
 
   it('hits, stuns and jumps on without friendly fire, and counts in the statistics', () => {
@@ -327,15 +333,33 @@ describe('Defibrillator in the arena', () => {
     const [s, p, q] = three();
     q.x = q.px = p.x + 30;
     forfeit(s, q);
-    steps(s, 4, [{ mx: 0, my: 0, buttons: BTN_ABILITY2 }]);
+    steps(s, 4, [{ mx: 0, my: 0, buttons: BTN_SECONDARY }]);
     expect([q.alive, p.mend, p.round.revived]).toEqual([false, 0, 0]);
+  });
+  it('never stuns somebody for good, however often it is pressed', () => {
+    const [s, p, q, o] = three();
+    p.weapons[1].tier = 4;
+    p.stats.cooldown = 100;
+    o.x = o.px = WORLD_W / 2 + 900;
+    let stunned = 0, longest = 0, now = 0;
+    for (let i = 0; i < 30 * 60; i++) {
+      q.hp = q.stats.maxHp;
+      Object.assign(q, { x: p.x + 80, y: p.y, invuln: 0 });
+      s.step([{ mx: 0, my: 0, buttons: i % 6 ? 0 : BTN_SECONDARY }, idle, idle]);
+      now = q.stun > 0 ? now + 1 : 0;
+      stunned += q.stun > 0 ? 1 : 0;
+      longest = Math.max(longest, now);
+    }
+    expect(longest * TICK).toBeLessThanOrEqual(DUEL.stunMost + 0.05);
+    expect(stunned / 1800).toBeGreaterThan(0.05);
+    expect(stunned / 1800).toBeLessThan(0.3);
   });
   it('bots use it on somebody they see, not on somebody who has just been stunned', () => {
     const presses = (stun: number) => {
       const [s, p, q, o] = three(), bots = new Bots(4);
       p.cpu = 'hard'; o.x = 100;
       let n = 0;
-      for (let i = 0; i < 60; i++) { q.stun = stun; q.hp = q.stats.maxHp; p.abilityCd = [0, 0]; if (bots.drive(s, [idle, idle, idle])[0]!.buttons & BTN_ABILITY2) n++; s.step([idle, idle, idle]); }
+      for (let i = 0; i < 60; i++) { q.stun = stun; q.hp = q.stats.maxHp; p.abilityCd = [0, 0]; if (bots.drive(s, [idle, idle, idle])[0]!.buttons & BTN_SECONDARY) n++; s.step([idle, idle, idle]); }
       return n;
     };
     expect(presses(0)).toBeGreaterThan(0);
