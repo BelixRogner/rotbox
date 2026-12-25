@@ -493,7 +493,8 @@ class SkillBot implements Bot {
       if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
       if (aid) score += towards(p, aid, dx, dy) * 1.5;
-      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 2.2;
+      // Stronger than the wish to keep away from zombies, otherwise a careful medic never gets there
+      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 4;
       if (leader && Math.hypot(leader.x - p.x, leader.y - p.y) > 380) score += towards(p, leader, dx, dy) * 1.2;
       // With nothing to do, drift to the middle
       if (!goal) score += towards(p, { x: WORLD_W / 2, y: WORLD_H / 2 }, dx, dy) * 0.3;
