@@ -1,5 +1,6 @@
 import { ARROWS, DEFAULTS, PAGE_KEYS, actionsOf, allowed, isMouse, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
+import type { SignId } from './icons';
 import type { DeviceKind } from './net/protocol';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
@@ -19,6 +20,9 @@ export interface MenuInput {
 
 /** Only for menus, above the buttons of the simulation. SEAT is the press that joins: Space or A, whatever the keys have been changed to. */
 const START = 32, ENTER = 64, SEAT = 128, PAGE = 256;
+
+/** Held directions repeat in menus: milliseconds until the second time and between the further ones, and how much of a frame counts at most */
+const REPEAT = { first: 380, next: 130, frame: 50 };
 
 export abstract class Device {
   abstract readonly id: string;
@@ -41,7 +45,9 @@ export abstract class Device {
   private latch = 0;
   private menuPrev = 0;
   private dirPrev = '';
-  private dirNext = 0;
+  /** Milliseconds until a held direction counts again, and when that was looked at last */
+  private dirWait = 0;
+  private dirSeen = 0;
   connected = true;
 
   protected abstract read(): void;
@@ -73,7 +79,10 @@ export abstract class Device {
     const [x, y] = this.menuMove;
     const dir = Math.hypot(x, y) < 0.5 ? '' : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'r' : 'l') : y > 0 ? 'd' : 'u';
     let fire = '';
-    if (dir !== this.dirPrev) { fire = dir; this.dirNext = now + 380; } else if (dir && now >= this.dirNext) { fire = dir; this.dirNext = now + 130; }
+    // Nobody knows what happened during a long frame: it must not turn a short press into a held one
+    this.dirWait -= Math.min(REPEAT.frame, now - this.dirSeen);
+    this.dirSeen = now;
+    if (dir !== this.dirPrev) { fire = dir; this.dirWait = REPEAT.first; } else if (dir && this.dirWait <= 0) { fire = dir; this.dirWait += REPEAT.next; }
     this.dirPrev = dir;
     return {
       up: fire === 'u', down: fire === 'd', left: fire === 'l', right: fire === 'r',
@@ -116,10 +125,15 @@ function learn(code: string, key: string): void {
   const name = key.toUpperCase();
   if (!code.startsWith('Numpad') && key.trim().length === 1) printed.set(code, name.length === 1 ? name : key);
 }
-const SYMBOLS: Record<string, string> = {
-  ArrowUp: '↑', ArrowLeft: '←', ArrowDown: '↓', ArrowRight: '→', NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadMultiply: 'Num ×', NumpadDivide: 'Num ÷', NumpadDecimal: 'Num ,',
+/** Labels that are drawn instead of written: the arrow keys and the buttons of PlayStation controllers */
+export const KEY_SIGNS: Partial<Record<string, SignId>> = {
+  ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right',
+  PsCross: 'ps-cross', PsSquare: 'ps-square', PsCircle: 'ps-circle', PsTriangle: 'ps-triangle',
 };
-/** Name of a key, mouse button or controller button */
+const SYMBOLS: Record<string, string> = {
+  NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadMultiply: 'Num ×', NumpadDivide: 'Num ÷', NumpadDecimal: 'Num ,',
+};
+/** Name of a key, mouse button or controller button. Those in KEY_SIGNS have to go through key() in markup.ts. */
 export function keyLabel(key: string): string {
   const named = (t.keyNames as Record<string, string>)[key] ?? SYMBOLS[key] ?? printed.get(key);
   return named ?? key.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
@@ -223,7 +237,7 @@ export class Keyboard extends Device {
 /** Names of the buttons by their number: the standard mapping, and what Linux reports without it */
 const PAD_ORDER = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3'];
 const PAD_ORDER_RAW = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'Back', 'Start', '', 'L3', 'R3'];
-const PLAYSTATION: Record<string, string> = { A: '✕', X: '□', B: '○', Y: '△', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2' };
+const PLAYSTATION: Record<string, string> = { A: 'PsCross', X: 'PsSquare', B: 'PsCircle', Y: 'PsTriangle', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2' };
 
 export class Pad extends Device {
   readonly id: string;

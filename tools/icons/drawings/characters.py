@@ -1,7 +1,7 @@
 """Characters"""
 import math
 
-from kit import Icon, box, ell, poly, star, icon
+from kit import Icon, box, cross, ell, poly, star, icon
 
 HEAD = [(-43, -38, 14), (42, -38, 14), (42, 25, 12), (28, 39, 14), (-31, 39, 16), (-43, 21, 14)]
 HEAD_SHADE = 'M26,-50C24,-10 27,10 23,23C19,33 0,34 -40,33L-40,60L60,60L60,-50Z'
@@ -402,4 +402,28 @@ def vampire():
     # Brooch
     k.part(ell(64, 113, 7.5), 'red', line=3)
     k.on(ell(62, 111, 2.4), '+')
+    return k
+
+
+@icon('character-medic')
+def medic():
+    k = Icon('character-medic')
+    bust(k, 'bone', 0, 'glass')
+    # Strap of the satchel
+    k.part(poly([(82, 92, 3), (96, 97, 3), (56, 128, 2), (34, 128, 2)]), 'red', lo=4, line=3)
+    with k.at(63, 62, 3):
+        head(k, 'skin')
+        for x in (-22, 12):
+            eye(k, x, 4, 6, 8)
+        k.line('M-31,-7C-27,-11 -20,-12 -15,-10M5,-10C10,-12 17,-11 21,-7', 'hair', 5)
+        nose(k, -6, 6)
+        # Everything will be fine
+        k.part('M-19,22C-8,25 6,24 17,19C17,30 8,35 -1,35C-11,35 -18,30 -19,22Z', 'blood', line=3, solid=False)
+        k.on('M-24,18L22,14L20,26C8,30 -8,31 -22,28Z', 'bone+')
+        # Round helmet with a cross that nobody can miss
+        k.part('M-46,-14C-52,-50 -32,-68 0,-68C32,-68 52,-50 46,-14Z', 'bone')
+        k.lo('M60,-80L20,-80C36,-60 38,-34 30,-22L-60,-20L-60,0L60,0Z')
+        k.hi('M-39,-30C-40,-46 -34,-54 -26,-58C-22,-56 -24,-52 -27,-49C-32,-44 -33,-38 -33,-30C-34,-26 -39,-26 -39,-30Z')
+        k.part(cross(-2, -40, 22, 7.5), 'red', lo=4, line=3)
+        k.part(poly([(-55, -20, 5), (55, -20, 5), (52, -8, 5), (-52, -8, 5)]), 'bone', lo=5)
     return k

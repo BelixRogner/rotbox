@@ -3,11 +3,11 @@
  * points at it, out of the same texts and values as everywhere else. No DOM in here.
  */
 import { t } from './i18n';
-import { icon, type IconKind } from './icons';
+import { categoryIcon, icon, type IconKind } from './icons';
 import type { Labels } from './input';
-import { key, modifiers, num, sign } from './markup';
+import { key, modifiers, named, num, sign } from './markup';
 import {
-  BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, STAT_FLAG, abilitySlot, characterStats, stockOf, weapon,
+  BASE_STATS, CHARACTERS, ENEMIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, STAT_FLAG, abilitySlot, characterStats, stockOf, weapon,
   type AbilityId, type Category, type CharacterId, type ItemId, type PassiveId, type Stats, type WeaponId,
 } from './sim/content';
 import { SCENES, type Scene, type SceneId } from './sim/scenes';
@@ -16,7 +16,7 @@ import { explain, statValue } from './statinfo';
 import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
 
 /** note: a button whose name alone does not say enough, scene: a scene of the showcase */
-export type InfoKind = IconKind | 'stat' | 'note' | 'scene';
+export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'ui'> | 'stat' | 'note' | 'scene';
 export type NoteId = keyof typeof t.info.notes;
 
 /** Marks an element. pid: whose thing it is, so that the values and the key are theirs. tier: if it is not the one they have. */
@@ -63,11 +63,11 @@ const abilityInfo: Describe = (at, owner, wanted) => {
 const characterInfo: Describe = (at) => {
   const id = at as CharacterId, c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
-  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all) => all.map((k) => `${CATEGORIES[k]} ${t.categories[k]}`).join(', ')) as [string, string];
+  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all) => all.map((k) => named(categoryIcon(k), t.categories[k])).join(', ')) as [string, string];
   const carries: [string, string][] = first === second ? [[t.catalogue.carries, first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
   return {
     picture: icon('character', id), name: text.name, desc: text.desc, rows: carries,
-    more: `<ul>${points.join('')}</ul>${mods(c.stats)}<p><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</p>`,
+    more: `<ul>${points.join('')}</ul>${mods(c.stats)}<p><b>${named(icon('passive', c.passive), passive.name)}</b> ${passive.desc}</p>`,
   };
 };
 
@@ -76,9 +76,9 @@ function sources(k: keyof Stats, { char, items }: Gear): [string, string][] {
   const c = CHARACTERS[char], from = (label: string, m: Partial<Stats>, n = 1): [string, number] => [label, (m[k] ?? 0) * n];
   const all = [
     from(t.characters[char].name, c.stats), from(t.passives[c.passive].name, PASSIVES[c.passive].mods),
-    ...(Object.entries(items) as [ItemId, number][]).map(([id, n]) => from(`${icon('item', id)} ${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, ITEMS[id].mods, n)),
+    ...(Object.entries(items) as [ItemId, number][]).map(([id, n]) => from(named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`), ITEMS[id].mods, n)),
   ];
-  const changes = all.filter(([, n]) => n).map(([label, n]): [string, string] => [label, STAT_FLAG.has(k) ? '✓' : sign(k, n)]);
+  const changes = all.filter(([, n]) => n).map(([label, n]): [string, string] => [label, STAT_FLAG.has(k) ? icon('ui', 'check') : sign(k, n)]);
   return BASE_STATS[k] ? [[t.info.everybody, statValue(t, k, BASE_STATS[k])], ...changes] : changes;
 }
 
@@ -86,7 +86,7 @@ function sceneInfo(id: SceneId): Parts {
   const scene: Scene = SCENES[id], extra = [scene.frozen && t.info.notes.frozen, scene.patient && t.info.patient].filter(Boolean).join(' ');
   return {
     name: t.lab.show.scenes[id], desc: `${t.info.scene} ${extra}`,
-    rows: [...scene.spawn.map(([type, n]): [string, string] => [`${icon('enemy', type)} ${t.enemies[type]}`, `× ${n}`]), ...(scene.opponent ? [[t.lab.opponents, '× 1'] as [string, string]] : [])],
+    rows: [...scene.spawn.map(([type, n]): [string, string] => [named(icon('enemy', ENEMIES[type]!), t.enemies[type]!), `× ${n}`]), ...(scene.opponent ? [[t.lab.opponents, '× 1'] as [string, string]] : [])],
   };
 }
 
@@ -102,7 +102,7 @@ const DESCRIBE: Record<InfoKind, Describe> = {
     const id = at as ItemId, n = owner?.gear.items[id] ?? 0;
     return { picture: icon('item', id), name: t.items[id], tags: [t.rarity[ITEMS[id].rarity]!, ...(n ? [t.lab.show.have(n)] : [])], desc: t.itemDescs[id], more: mods(ITEMS[id].mods) };
   },
-  enemy: (id) => ({ picture: icon('enemy', Number(id)), name: t.enemies[Number(id)], desc: t.enemyDescs[Number(id)], rows: rows(enemyValues(Number(id)), 1), more: `<p class="dim">${t.catalogue.notes.enemies}</p>` }),
+  enemy: (id) => ({ picture: icon('enemy', ENEMIES[Number(id)]!), name: t.enemies[Number(id)], desc: t.enemyDescs[Number(id)], rows: rows(enemyValues(Number(id)), 1), more: `<p class="dim">${t.catalogue.notes.enemies}</p>` }),
   stat: (id, owner) => {
     const k = id as keyof Stats;
     return { name: t.stats[k], desc: owner ? explain(t, k, owner.gear, owner.wave) : '', rows: owner ? sources(k, owner.gear) : [] };

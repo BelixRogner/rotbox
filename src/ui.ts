@@ -3,7 +3,7 @@ import { t } from './i18n';
 import type { Device, Labels } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, fill, key, keys, name, num, playerName, roman, supply, fullSupply, text } from './markup';
+import { byId, clock, fill, key, keys, name, named, num, playerName, roman, supply, fullSupply, text } from './markup';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
@@ -25,14 +25,21 @@ const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale
 function character(id: CharacterId, seat: number, arrows: string | null): string {
   const c = CHARACTERS[id], text = t.characters[id];
   const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}">${label}</button>` : '');
-  const gear = c.weapons.map((w) => `<span${about('weapon', w, seat)}>${icon('weapon', w)} ${t.weapons[w].name}</span>`);
-  const kit = c.abilities.map((a, n) => `<span${about('ability', a, seat)}><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${icon('ability', a)} ${t.abilities[a].name}</span>`);
+  const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
+  const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
+  const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
   const passive = t.passives[c.passive], self = about('character', id, seat);
-  return `<div class="who">${arrow(-1, '◀')}<em${self}>${icon('character', id)}</em>${arrow(1, '▶')}</div><strong${self}>${text.name}</strong><p>${text.desc}</p>
+  return `<div class="who">${arrow(-1, icon('ui', 'left'))}<em${self}>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div><strong${self}>${text.name}</strong><p>${text.desc}</p>
     <div class="gear">${gear.join('')}</div>
     <div class="kit">${kit.join('')}</div>
-    <div class="passive"${about('passive', c.passive)}><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</div>
+    <div class="passive"${about('passive', c.passive)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
     <ul${self}>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
+}
+
+/** What stays the same about the ammunition of a weapon in the HUD. The number goes into the empty element. */
+function ammo(id: WeaponId): string {
+  const { feed } = weapon(id);
+  return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
 export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
@@ -40,13 +47,16 @@ export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop'
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
 
+/** A device with its picture */
+const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind === 'pad' ? 'controller' : 'keyboard'), name);
+
 /**
  * The bots on the overview of the players. change: whether this screen decides about them. at: the bot the cursor is
  * on, the one after the last is the button for another bot, below 0: the cursor is in the menu. by: whose cursor it is.
  */
 export interface Team { bots: readonly BotChoice[]; change: boolean; at: number; by: Device | null }
 
-const LEFT_RIGHT = `${key('←')} ${key('→')}`, UP_DOWN = `${key('↑')} ${key('↓')}`;
+const leftRight = () => `${key('ArrowLeft')} ${key('ArrowRight')}`, upDown = () => `${key('ArrowUp')} ${key('ArrowDown')}`;
 const hints = (...all: string[]) => `<small>${all.map((s) => `<span>${s}</span>`).join('')}</small>`;
 
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
@@ -67,6 +77,7 @@ export class Ui {
   show(s: Screen): void {
     document.body.dataset.screen = s;
     this.menuIndex = 0;
+    this.shownRow = '';
   }
 
   /** Forget cached HTML after a change of language */
@@ -79,7 +90,7 @@ export class Ui {
 
   /** Replaces only the slots that changed, otherwise somebody joining would interrupt others typing their name. */
   private slots(id: string, list: readonly string[]): void {
-    const box = $(id);
+    const box = $(id), before = box.querySelector('.cur');
     list.forEach((html, i) => {
       const old = box.children[i], k = `${id}${i}`;
       if (old && this.slotHtml.get(k) === html) return;
@@ -87,7 +98,12 @@ export class Ui {
       // Changing the own character while typing: the name so far is kept
       if (old?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
       if (old) old.outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+      // Whoever joins or changes their character sees it, also in a small window
+      if (html.includes('data-step')) box.children[i]!.scrollIntoView({ block: 'nearest' });
     });
+    // The cursor is more important than whatever else has changed
+    const cursor = box.querySelector('.cur');
+    if (cursor !== before) cursor?.scrollIntoView({ block: 'nearest' });
   }
   /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
   private fillNames(id: string, devices: readonly Device[]): void {
@@ -102,12 +118,25 @@ export class Ui {
 
   /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
   private joinHint(joined: readonly Device[]): string {
-    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${t.devices.keyboard}<br>`}${key('A')} ${t.devices.pad}`;
+    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${deviceTag('keyboard', t.devices.keyboard)}<br>`}${key('A')} ${deviceTag('pad', t.devices.pad)}`;
   }
 
   /** Vertical menu. The entry at menuIndex is highlighted. */
   list(id: string, entries: readonly string[]): void {
     this.set(id, entries.map((e, i) => `<button class="${i === this.menuIndex ? 'cur' : ''}" data-i="${i}">${e}</button>`).join(''));
+    // In a small window the list may be longer than the room it has
+    const row = `${id} ${this.menuIndex} ${entries.length}`;
+    if (this.shownRow === row) return;
+    this.shownRow = row;
+    $(id).children[this.menuIndex]?.scrollIntoView({ block: 'nearest' });
+  }
+  /** The row that was last scrolled to */
+  private shownRow = '';
+
+  /** The window has another size: what is selected may be out of sight now */
+  resized(): void {
+    this.shownRow = '';
+    this.shop.resized();
   }
 
   toast(message: string, bad = false): void {
@@ -144,16 +173,16 @@ export class Ui {
   /** Somebody at this screen */
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
-    const keys = team.by === d && team.at >= 0 ? [`${UP_DOWN} ${t.setup.back}`] : [`${LEFT_RIGHT} ${t.setup.character}`, ...(leaves ? [`${key(d.menuLabels[2])} ${t.title.leave}`] : [])];
-    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${d.name}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
+    const keys = team.by === d && team.at >= 0 ? [`${upDown()} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.menuLabels[2])} ${t.title.leave}`] : [])];
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
   }
 
   /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
   private open(seat: number, n: number, all: number, team: Team, joined: readonly Device[], how = this.joinHint(joined)): string {
     const bot = team.bots[n], here = team.at === n && n >= 0, next = n === team.bots.length;
     if (bot) return this.bot(seat, n, bot, team, team.bots.length === all && n === all - 1 ? `${this.joinHint(joined)} ${t.setup.joinInstead}` : '');
-    const label = here ? ` ${key(team.by!.menuLabels[0])}` : next && joined.length ? ` ${key('↑')}` : '';
-    const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add">＋ ${t.setup.addBot}${label}</button>` : '';
+    const label = here ? ` ${key(team.by!.menuLabels[0])}` : next && joined.length ? ` ${key('ArrowUp')}` : '';
+    const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add">+ ${t.setup.addBot}${label}</button>` : '';
     return `<div class="slot"><b>${t.title.free}</b><span>${how}</span>${add}</div>`;
   }
 
@@ -162,9 +191,9 @@ export class Ui {
     const here = at === n && by, off = change ? '' : ' disabled';
     const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
     const keys = here
-      ? [`${LEFT_RIGHT} ${t.setup.character}`, `${key(by.menuLabels[0])} ${t.setup.skill}`, `${key(by.menuLabels[2])} ${t.setup.remove}`]
-      : [change ? `${UP_DOWN} ${t.setup.change}` : '', join].filter(Boolean);
-    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">✕</button>` : ''}
+      ? [`${leftRight()} ${t.setup.character}`, `${key(by.menuLabels[0])} ${t.setup.skill}`, `${key(by.menuLabels[2])} ${t.setup.remove}`]
+      : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
+    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
       <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null)}${hints(...keys)}</div>`;
   }
 
@@ -173,10 +202,10 @@ export class Ui {
     const cells = (tag: string, all: string[]) => `<tr>${all.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
     this.set('keysTable', cells('th', ['', t.keys.move, t.keys.aim, ...buttons.map((a) => t.actions[a]), t.keys.menu]) + LAYOUT_IDS.map((id) => {
       const l = layouts[id], four = (all: Action[], stick: string) => (l[all[0]!] ? keys(all.map((a) => l[a]![0]!)) : stick);
-      const aim = `${id === 'keyboard' ? `${t.keys.mouse} / ` : ''}${four(['aimUp', 'aimLeft', 'aimDown', 'aimRight'], t.keys.rightStick)}`;
+      const aim = `${id === 'keyboard' ? `${named(icon('ui', 'mouse'), t.keys.mouse)} / ` : ''}${four(['aimUp', 'aimLeft', 'aimDown', 'aimRight'], t.keys.rightStick)}`;
       // The mouse button and the first key, further ones are in the settings
       const first = (a: Action) => keys([l[a]!.find(isMouse), l[a]!.find((k) => !isMouse(k))].filter((k) => k !== undefined));
-      return cells('td', [t.devices[id], four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(menuKey(id))]);
+      return cells('td', [deviceTag(id, t.devices[id]), four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(menuKey(id))]);
     }).join(''));
   }
 
@@ -193,7 +222,7 @@ export class Ui {
       if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `${t.online.addHint}<br>${this.joinHint(devices)}`);
       const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
       if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null)}${kind ? `<small>${t.devices[kind]}</small>` : ''}</div>`;
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null)}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
     }));
     this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);
@@ -210,19 +239,19 @@ export class Ui {
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
-        const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = '<div class="bar"><i></i><span></span></div>';
+        const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = `<div class="bar"><i></i><span></span>${l ? '' : icon('ui', 'dead')}</div>`;
         if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
-        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u></u></div><div class="cells">${
-          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
+        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
+          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
           p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
         return [p.id, {
-          root: r, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u'),
+          root: r, hp: r.querySelector<HTMLElement>('.bar i')!, hpText: r.querySelector<HTMLElement>('.bar span')!, money: r.querySelector<HTMLElement>('u i'),
           cells: [...r.querySelectorAll<HTMLElement>('.cell')], cds: [...r.querySelectorAll<HTMLElement>('.cd')],
-          ammo: [...r.querySelectorAll<HTMLElement>('.ammo')], names: [...r.querySelectorAll<HTMLElement>('.cell span')], reloads: [...r.querySelectorAll<HTMLElement>('.rl')],
+          ammo: [...r.querySelectorAll<HTMLElement>('.ammo i')], names: [...r.querySelectorAll<HTMLElement>('.cell span')], reloads: [...r.querySelectorAll<HTMLElement>('.rl')],
         }];
       }));
     }
@@ -231,9 +260,9 @@ export class Ui {
       h.root.classList.toggle('dead', !p.alive);
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
       h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
-      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? downText(sim, p) : '✖');
+      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? downText(sim, p) : '');
       if (!h.money) continue;
-      text(h.money, `${Math.floor(p.money)} 🪙`);
+      text(h.money, String(Math.floor(p.money)));
       p.abilities.forEach((a, n) => {
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
@@ -242,7 +271,7 @@ export class Ui {
       p.weapons.forEach((w, n) => {
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
         const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0;
-        text(h.ammo[n]!, !d.feed ? '' : `${FEEDS[d.feed].icon} ${endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d))}`);
+        text(h.ammo[n]!, !d.feed ? '' : endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d)));
         text(h.names[n]!, busy ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
         // Single rounds fill the bar in steps, everything else in one long go
@@ -283,7 +312,7 @@ export class Ui {
     if (!pause) return;
     e.classList.toggle('count', pause.countdown > 0);
     const who = this.name(pause.by);
-    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
+    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
   }
 
   settings(entries: readonly string[], pads: number): void {
@@ -300,11 +329,7 @@ export class Ui {
     const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : keys(layouts[id][a]!)}</span>`);
     this.list('controlsList', [before, ...rows, ...after]);
     this.set('menuKey', `${t.settings.openMenu}: ${key(menuKey(id))}`);
-    if (this.shownRow === this.menuIndex) return;
-    this.shownRow = this.menuIndex;
-    $('controlsList').children[this.menuIndex]?.scrollIntoView({ block: 'nearest' });
   }
-  private shownRow = -1;
 
   over(sim: Sim, record: boolean, entries: readonly string[]): void {
     const summary = t.over.summary(sim.wave, clock(sim.time));

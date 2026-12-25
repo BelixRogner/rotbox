@@ -35,6 +35,8 @@ the light, clipping, centring and size. What remains is up to the drawing:
 The same file is shown between 14 px in a line and 96 px in the catalog, and may never look like mud. 24 px decides. At 14 px, colour and
 silhouette have to be enough; ammunition is shown there all the time, so it gets two or three colours and nothing else.
 
+The place where an icon is used sets its size with `--icon` in the style sheet. Signs are as high as the text.
+
 ### A new icon, step by step
 
 1. Name the one feature that has to survive at 24 px, and look at what the thing looks like on the field (`src/render`).
@@ -48,7 +50,7 @@ What the kit offers:
 
 | For | Use |
 |---|---|
-| Shapes (path strings) | `poly`, `box`, `ell`, `blob` (smooth outline), `tube` (limb of varying width), `sweep` (motion streak), `star` (star, burst) |
+| Shapes (path strings) | `poly`, `box`, `ell`, `blob` (smooth outline), `tube` (limb of varying width), `sweep` (motion streak), `star` (star, burst), `cross` (medicine), `FLAME`, `HEART` |
 | Volumes | `k.part(shape, ramp, lo=, hi=)`, `k.limb(path, width, ramp)` |
 | On the last volume, clipped | `k.on(shape, colour)`, `k.lo(shape)`, `k.hi(shape)`, `k.line(path, colour, width, clip=True)`. Without `clip` a line is free. A line without length is a dot |
 | Place, turn, mirror | `with k.at(x, y, angle, sx, sy):` line weights stay the same |
@@ -69,4 +71,5 @@ The finished SVG has only plain paths: no ids, CSS, transforms, clip paths or fo
 
 - `viewBox="0 0 24 24"`, one colour: `currentColor`. They take on the colour of the text around them.
 - Filled shapes or strokes of 3 with round ends and joins. Nothing thinner than 2, nothing smaller than 2.
+- A new sign also goes into `SIGNS` in `src/icons.ts`.
 - They must be clear at 12 px, so one shape, two at most. `look.py` does not show them: check them at 14 and 12 px in the page itself.

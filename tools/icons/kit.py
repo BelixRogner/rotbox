@@ -150,7 +150,13 @@ def star(n, out, inner, turn=0, r=1.5, x=0, y=0):
     return poly(pts)
 
 
+def cross(x, y, r, w, soft=2):
+    """Fat cross for medical things, r: half the length, w: half the width of the arms"""
+    return poly([(x - w, y - r), (x + w, y - r), (x + w, y - w), (x + r, y - w), (x + r, y + w), (x + w, y + w), (x + w, y + r), (x - w, y + r), (x - w, y + w), (x - r, y + w), (x - r, y - w), (x - w, y - w)], soft)
+
+
 FLAME = 'M0,16C-22,16 -31,1 -25,-15C-21,-25 -14,-29 -15,-42C-5,-38 -1,-32 0,-25C7,-33 8,-45 2,-58C20,-48 30,-25 28,-5C26,9 16,16 0,16Z'
+HEART = 'M0,44C-20,30 -46,10 -46,-14C-46,-32 -34,-42 -21,-42C-11,-42 -3,-36 0,-27C3,-36 11,-42 21,-42C34,-42 46,-32 46,-14C46,10 20,30 0,44Z'
 FIRE = ('red', 'orange', 'gold', 'gold+')
 SOULFIRE = ('soul-', 'soul', 'soul+', 'bone+')
 

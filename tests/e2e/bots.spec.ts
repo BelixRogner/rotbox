@@ -39,7 +39,7 @@ test('mouse: add bots, choose characters and skills, remove one, play, restart a
   await bots(page).nth(1).locator('.remove').click();
   await expect(bots(page)).toHaveCount(2);
   await bots(page).nth(1).getByRole('button', { name: 'easy' }).click();
-  for (let i = 0; i < 20 && (await bots(page).nth(1).locator('strong').textContent()) !== 'Ninja'; i++) await bots(page).nth(1).locator('[data-step="1"]').click();
+  for (let i = 0; i < 20 && (await bots(page).nth(1).locator('strong').textContent()) !== 'Ninja'; i++) { await bots(page).nth(1).locator('[data-step="1"]').click(); await frames(page); }
   await shown(page).toEqual(['All-Rounder hard', 'Ninja easy']);
   await page.locator('#titleList button', { hasText: 'Friendly fire' }).click();
   await shot(page, 'bots-mouse');
@@ -68,12 +68,12 @@ test('mouse: add bots, choose characters and skills, remove one, play, restart a
 test('only the keyboard: up to the bots, change one, back to the own card, remove it, play', async ({ page }) => {
   await open(page);
   await tap(page, 'Space', 'ArrowUp');
-  await expect(page.locator('.add.cur')).toHaveText('＋ Add a bot Space');
+  await expect(page.locator('.add.cur')).toHaveText('+ Add a bot Space');
   await tap(page, 'Space');
   // The cursor is on the new bot, left and right are for it now
   await expect(bots(page).first()).toHaveClass(/cur/);
-  await expect(bots(page).first().locator('small')).toHaveText('← → characterSpace skillQ remove');
-  await expect(cards(page).first().locator('small')).toHaveText('↑ ↓ back to you');
+  await expect(bots(page).first().locator('small')).toHaveText(/^\s*characterSpace skillQ remove$/);
+  await expect(cards(page).first().locator('small')).toHaveText(/back to you$/);
   await tap(page, 'ArrowRight', 'Enter');
   await shown(page).toEqual(['Bulldozer hard']);
   await expect(cards(page).first().locator('strong')).toHaveText('All-Rounder');
@@ -92,7 +92,7 @@ test('only the keyboard: up to the bots, change one, back to the own card, remov
   await expect(cards(page).first()).toHaveClass(/on/);
   await tap(page, 'ArrowDown', 'Enter');
   await mode(page).toBe('game');
-  expect(await team(page)).toEqual(['acrobat', 'bulldozer hard']);
+  expect(await team(page)).toEqual(['acrobat', 'tank hard']);
 });
 
 test('only controllers: change a bot while the other one changes their own character, people take the seats of bots', async ({ page }) => {
@@ -127,7 +127,7 @@ test('only controllers: change a bot while the other one changes their own chara
   for (let i = 0; i < 10 && !(await page.locator('#titleList [data-i="0"].cur').count()); i++) await press(page, 0, DOWN);
   await press(page, 0, 9);
   await mode(page).toBe('game');
-  expect(await team(page)).toEqual(['survivor', 'bulldozer hard']);
+  expect(await team(page)).toEqual(['survivor', 'tank hard']);
 });
 
 test('settings of older versions keep their bots', async ({ page }) => {
@@ -160,6 +160,6 @@ test('online: the host sets up the bots, guests see them and take their seats', 
   await expect(cards(b).nth(3)).toContainText('Free');
 
   await a.locator('#lobbyList [data-i="0"]').click();
-  for (const p of [a, b]) { await mode(p).toBe('game'); await expect.poll(() => team(p)).toEqual(['survivor', 'survivor', 'bulldozer hard']); }
+  for (const p of [a, b]) { await mode(p).toBe('game'); await expect.poll(() => team(p)).toEqual(['survivor', 'survivor', 'tank hard']); }
   for (const p of [a, b]) await p.context().close();
 });

@@ -178,7 +178,7 @@ test('the keyboard and the mouse are one player, a click on a free slot is the s
   await page.keyboard.press('Space', { delay: 60 });
   await expect(seats).toHaveCount(1);
   await expect(seats.locator('span').first()).toHaveText('Keyboard');
-  await expect(page.locator('#slots .slot').nth(1)).toHaveText(/^Free\s*A Controller\s*＋ Add a bot ↑$/); // not offered a second time
+  await expect(page.locator('#slots .slot').nth(1)).toHaveText(/^Free\s*A Controller\s*\+ Add a bot\s*$/); // not offered a second time
   for (const i of [1, 3]) { await page.locator('#slots .slot').nth(i).click({ position: { x: 20, y: 20 } }); await frames(page); }
   await expect(seats).toHaveCount(1);
   await mode(page).toBe('title');

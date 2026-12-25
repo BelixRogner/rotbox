@@ -115,6 +115,6 @@ test('online lobby: the cards of others too, and their names stay text', async (
   await expect(a.locator('#lobbySeats .on')).toHaveCount(2);
   await pointAt(a, '#lobbySeats .on:nth-child(2) [data-info^="ability"]');
   await expect(box(a)).toContainText('Cooldown');
-  expect(await a.locator('#info img, #lobbySeats img').count()).toBe(0);
+  expect(await a.locator('#info img[src="x"], #lobbySeats img[src="x"]').count()).toBe(0);
   await Promise.all([a.context().close(), b.context().close()]);
 });
