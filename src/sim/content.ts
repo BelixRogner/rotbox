@@ -878,7 +878,7 @@ export const RECOIL = {
   /** A kick never makes anybody faster than this share of their usual walking speed: running away while firing must not pay */
   most: 0.85,
 };
-/** Automatic aiming of scripted test players, see AutoAim. It is sluggish on purpose. */
+/** Automatic aiming of scripted test players and the help for those who play by touch, see AutoAim. It is sluggish on purpose. */
 export const AUTO_AIM = {
   range: 560,
   /** Seconds until it reacts to a new target */

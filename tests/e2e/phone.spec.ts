@@ -1,0 +1,402 @@
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { frames, shot, state } from './helpers';
+
+/**
+ * Menus on a phone, with nothing but fingers: no key, no mouse and no controller is used in here. Every screen is
+ * measured: whatever can be tapped is large enough, nothing lies on top of it and nothing is outside of the window.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+test.describe.configure({ mode: 'parallel', timeout: 120_000 });
+const PHONE = { hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } };
+const SIZES = [[667, 375], [844, 390], [932, 430], [1180, 820], [390, 844]] as const;
+test.use(PHONE);
+let errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
+async function open(page: Page, path = '/?seed=5'): Promise<void> {
+  await page.goto(path);
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await expect(page.locator('body')).toHaveClass(/touch/);
+  await frames(page);
+}
+const entry = (page: Page, list: string, text: string) => page.locator(`#${list} button`, { hasText: text });
+async function join(page: Page): Promise<void> {
+  await page.locator('#slots .slot').first().tap();
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+}
+async function openShop(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const s = (window as any).__ROTBOX__.sim, p = s.players[0];
+    p.items = { plaster: 1, clover: 2, vest: 3, steak: 1 };
+    p.round.by = Object.fromEntries(['pistol', 'bat', 'grenade', 'dash'].map((id, i) => [id, { damage: 900 - i * 90, kills: 21, uses: 142, tries: 142, hits: 87 }]));
+    s.openShop();
+    p.money = 500;
+    p.offers = [
+      { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'exo', rarity: 3, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
+      { kind: 'item', id: 'brain', rarity: 3, price: 50, sold: false }, { kind: 'item', id: 'coffee', rarity: 0, price: 10, sold: false },
+    ];
+  });
+  await mode(page).toBe('shop');
+  await page.waitForTimeout(700); // taps right after the fight do not count
+}
+const me = (page: Page) => page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; return { money: p.money as number, items: { ...p.items }, weapons: p.weapons.map((w: any) => w.id) as string[], ready: p.ready as boolean }; });
+
+/** A finger that stays for a while, or moves away before it lifts */
+async function finger(page: Page, on: Locator, { ms = 0, dy = 0 } = {}): Promise<void> {
+  await frames(page); // the last tap may still be changing the menu
+  await on.scrollIntoViewIfNeeded();
+  const r = (await on.boundingBox())!, x = r.x + r.width / 2, y = r.y + r.height / 2, cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }] });
+  await send('touchStart', y);
+  for (let i = 1; dy && i <= 8; i++) { await send('touchMove', y + (dy * i) / 8); await frames(page, 1); }
+  if (ms) await page.waitForTimeout(ms);
+  await send('touchEnd', y + dy);
+  await frames(page);
+  await cdp.detach();
+}
+
+/** Everything a finger could be meant for, as it is in the window now */
+const problems = (page: Page): Promise<string[]> => page.evaluate(() => {
+  const found: string[] = [], w = innerWidth, h = innerHeight;
+  const name = (e: Element) => `${e.tagName.toLowerCase()}${e.id && `#${e.id}`}${typeof e.className === 'string' && e.className ? `.${e.className.trim().replace(/\s+/g, '.')}` : ''} "${(e as HTMLElement).innerText?.slice(0, 20).replace(/\s+/g, ' ')}"`;
+  const things = [...document.querySelectorAll<HTMLElement>('.screen :is(button, input:not(#codeInput), .row[data-row], .slot:not(.on)), #hold button, #lab button, #showcase :is(button, input), #thumbs .tools button')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest('.osk:not(#codeKeys)'));
+  const scroller = (e: Element) => e.parentElement!.closest<HTMLElement>('.list, .slots, .page, .entries, .screen .cards, .what, #overText, #lab, #showcase');
+  const root = document.documentElement;
+  if (root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight) found.push(`the page is ${root.scrollWidth} x ${root.scrollHeight}`);
+  if (!things.length) found.push('nothing to tap');
+  for (const e of things) {
+    const box = scroller(e);
+    e.scrollIntoView({ block: 'nearest' });
+    const r = e.getBoundingClientRect();
+    if (r.width < 43.5 || r.height < 43.5) found.push(`${name(e)} is only ${Math.round(r.width)} x ${Math.round(r.height)}`);
+    if (r.left < -0.5 || r.right > w + 0.5 || (r.height <= h && (r.top < -0.5 || r.bottom > h + 0.5))) found.push(`${name(e)} is outside: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+    const b = box?.getBoundingClientRect();
+    if (b && r.height <= b.height && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) found.push(`${name(e)} cannot be scrolled into sight`);
+    // The middle belongs to it, except for the cards with a button on them
+    const top = document.elementFromPoint((r.left + r.right) / 2, Math.min(h - 1, (Math.max(r.top, b?.top ?? 0) + Math.min(r.bottom, b?.bottom ?? h)) / 2));
+    if (!top || !(e.contains(top) || top.contains(e))) found.push(`${name(e)} is below ${top ? name(top) : 'nothing'}`);
+    for (const o of things) {
+      if (o === e || o.contains(e) || e.contains(o) || scroller(o) !== box) continue;
+      const q = o.getBoundingClientRect(), dx = Math.max(q.left - r.right, r.left - q.right), dy = Math.max(q.top - r.bottom, r.top - q.bottom);
+      // The letters of a keyboard may be closer
+      if (Math.max(dx, dy) < (e.closest('#codeKeys') ? 3.5 : 7.5)) found.push(`${name(e)} is ${Math.round(Math.max(dx, dy))} px from ${name(o)}`);
+    }
+    if (e.scrollWidth > e.clientWidth + 1 && !(e instanceof HTMLInputElement)) found.push(`${name(e)} is too narrow for its text`);
+  }
+  // No empty caps, and no key that nobody has here
+  for (const k of document.querySelectorAll('kbd')) if (k.checkVisibility() && !k.textContent && !k.querySelector('svg')) found.push('an empty key cap');
+  for (const e of document.querySelectorAll<HTMLElement>('.screen > *')) {
+    const r = e.getBoundingClientRect();
+    if (r.height && (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1)) found.push(`${name(e)} is cut off: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+  }
+  // Nothing lies on top of its neighbour
+  const parts = [...document.querySelectorAll<HTMLElement>('.screen > *')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height);
+  parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
+    const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    if (a.id !== 'shopMenu' && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) found.push(`${name(a)} and ${name(b)} overlap`);
+  }));
+  return [...new Set(found)];
+});
+async function measure(page: Page, screen: string): Promise<void> {
+  const before = page.viewportSize()!;
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await frames(page, 4);
+    expect.soft(await problems(page), `${screen} at ${width} x ${height}`).toEqual([]);
+    await shot(page, `phone-${screen}-${width}`);
+  }
+  await page.setViewportSize(before);
+  await frames(page, 4);
+}
+
+test('from the title through all menus and back, everything is large enough', async ({ page }) => {
+  await page.routeWebSocket('**/ws', () => {}); // never answers
+  await open(page);
+  await expect(page.locator('#slots')).toContainText('Tap here to join');
+  await expect(page.locator('#slots kbd:visible')).toHaveCount(0);
+  await measure(page, 'title');
+  await join(page);
+  // The seat is given up again with a button of its own
+  await page.locator('#slots [data-do=leave]').tap();
+  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
+  await join(page);
+  await expect(page.locator('#slots .slot.on')).toContainText('Touch');
+  const who = page.locator('#slots .slot.on strong'), first = await who.textContent();
+  await page.locator('#slots .slot.on [data-step="1"]').tap();
+  await expect(who).not.toHaveText(first!);
+  await page.locator('#slots .add').first().tap();
+  await expect(page.locator('#slots .bot')).toHaveCount(1);
+  await page.locator('#slots .bot [data-skill=hard]').tap();
+  await expect(page.locator('#slots .bot [data-skill=hard]')).toHaveClass(/on/);
+  await measure(page, 'title-joined');
+  await page.locator('#slots .bot .remove').tap();
+  await expect(page.locator('#slots .bot')).toHaveCount(0);
+
+  await entry(page, 'titleList', 'Settings').tap();
+  await mode(page).toBe('settings');
+  await measure(page, 'settings');
+  for (const [text, name] of [['Graphics', 'graphics'], ['Sound', 'sound'], ['Change keys', 'controls'], ['Touch controls', 'touch']] as const) {
+    await entry(page, 'settingsList', text).tap();
+    await mode(page).toBe(name);
+    await measure(page, name);
+    if (name === 'sound') {
+      await entry(page, 'soundList', 'Sound lab').tap();
+      await mode(page).toBe('soundlab');
+      await measure(page, 'soundlab');
+      await page.locator('#soundlab .back').tap();
+      await mode(page).toBe('sound');
+      await frames(page); // the list is drawn again after coming back
+      // Values go up, and down again on the arrow at their left
+      const music = page.locator('#soundList button').first(), before = await music.textContent();
+      const arrow = (await music.locator('.choice').boundingBox())!;
+      await page.touchscreen.tap(arrow.x + 6, arrow.y + arrow.height / 2);
+      await expect(music).not.toHaveText(before!);
+      await page.touchscreen.tap(arrow.x + arrow.width - 6, arrow.y + arrow.height / 2);
+      await expect(music).toHaveText(before!);
+    }
+    await entry(page, `${name}List`, 'Back').tap();
+    await mode(page).toBe('settings');
+  }
+  await entry(page, 'settingsList', 'Test controllers').tap();
+  await mode(page).toBe('pads');
+  await measure(page, 'pads');
+  await page.locator('#pads .back').tap();
+  await entry(page, 'settingsList', 'Back').tap();
+  await mode(page).toBe('title');
+
+  await entry(page, 'titleList', 'Catalog').tap();
+  await mode(page).toBe('catalogue');
+  await measure(page, 'catalogue');
+  await page.locator('#catalogue nav button').nth(3).tap();
+  await expect(page.locator('#catalogue nav .cur')).toHaveText('Items');
+  await page.locator('#catalogue .back').tap();
+  await mode(page).toBe('title');
+
+  await entry(page, 'titleList', 'Create online game').tap();
+  await mode(page).toBe('connecting');
+  await measure(page, 'connecting');
+  await page.locator('#connectingBack').tap();
+  await mode(page).toBe('title');
+});
+
+test('shop: the first tap shows, the second one or the button buys, scrolling buys nothing', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await entry(page, 'titleList', 'Play on this screen').tap();
+  await mode(page).toBe('game');
+  await openShop(page);
+  await measure(page, 'shop');
+  const row = (n: number) => page.locator(`.page [data-row="${n}"]`), title = (n: number) => row(n).locator('b').first();
+
+  // Also the one that is selected from the start is not bought by the first tap
+  await title(1).tap();
+  await expect(row(1)).toHaveClass(/cur/);
+  expect((await me(page)).money).toBe(500);
+  await title(3).tap();
+  await expect(row(3)).toHaveClass(/cur/);
+  await expect(page.locator('.change .what')).not.toBeEmpty();
+  expect((await me(page)).money).toBe(500);
+  await title(3).tap();
+  await expect.poll(async () => (await me(page)).items.brain).toBe(1);
+  expect((await me(page)).money).toBe(450);
+
+  // A finger that scrolls, twice at the same place
+  await title(1).tap();
+  for (const dy of [-60, 60]) await finger(page, title(1), { dy });
+  expect((await me(page)).money).toBe(450);
+  await page.locator('[data-buy]').tap();
+  await expect.poll(async () => (await me(page)).items.exo).toBe(1);
+
+  // A weapon asks for its place
+  await title(2).tap(); await title(2).tap();
+  expect((await me(page)).weapons).not.toContain('katana');
+  await row(2).locator('[data-slot="1"]').tap();
+  await expect(page.locator('[data-buy]')).toContainText('replaces Baseball Bat');
+  expect((await me(page)).weapons).toEqual(['pistol', 'bat']);
+  await page.locator('[data-buy]').tap();
+  await expect.poll(async () => (await me(page)).weapons).toEqual(['pistol', 'katana']);
+
+  await page.locator('[data-page=stats]').tap();
+  await measure(page, 'shop-stats');
+  await page.locator('[data-page=round]').tap();
+  await page.locator('[data-scope=run]').tap();
+  await expect(page.locator('[data-scope=run]')).toHaveClass(/on/);
+  await measure(page, 'shop-round');
+
+  // The menu, back, and out of the game
+  await page.locator('#shopMenu').tap();
+  await mode(page).toBe('pause');
+  await measure(page, 'pause');
+  await entry(page, 'pauseList', 'Resume').tap();
+  await mode(page).toBe('shop');
+  await page.locator('.foot .go').tap();
+  await mode(page).toBe('game');
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.god = false; const p = s.players[0]; p.invuln = 0; s.hurtPlayer(p, 9999, 0, 0); });
+  await mode(page).toBe('over');
+  await measure(page, 'over');
+  await page.waitForTimeout(700);
+  await entry(page, 'overList', 'Main menu').tap();
+  await mode(page).toBe('title');
+});
+
+test('holding a finger explains, clicks nothing, and the next tap only closes', async ({ page }) => {
+  await open(page);
+  await join(page);
+  const box = page.locator('#info'), picture = page.locator('#slots .slot.on .gear [data-info]').first();
+  // A tap opens nothing, although the browser reports a mouse there
+  await picture.tap();
+  await page.waitForTimeout(500);
+  await expect(box).toBeHidden();
+  await finger(page, picture, { ms: 600 });
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(600);
+  await expect(box).toBeVisible();
+  await shot(page, 'phone-info');
+  await entry(page, 'titleList', 'Play on this screen').tap();
+  await expect(box).toBeHidden();
+  await page.waitForTimeout(200);
+  expect((await state(page)).mode).toBe('title');
+  await entry(page, 'titleList', 'Play on this screen').tap();
+  await mode(page).toBe('game');
+  await openShop(page);
+  const offer = page.locator('.page [data-row="4"]');
+  await offer.locator('b').first().tap(); // the next one would buy
+  await finger(page, offer.locator('b').first(), { ms: 600 });
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(300);
+  expect((await me(page)).money).toBe(500);
+  // Every explanation fits into the window
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await frames(page);
+    for (const e of [page.locator('.load [data-info]').first(), offer]) {
+      await page.touchscreen.tap(2, 2);
+      await e.scrollIntoViewIfNeeded();
+      await finger(page, e, { ms: 550 });
+      await expect(box).toBeVisible();
+      const cut = await box.evaluate((b) => { const r = b.getBoundingClientRect(); return b.scrollHeight > b.clientHeight + 1 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; });
+      expect.soft(cut, `${width} x ${height}`).toBe(false);
+    }
+  }
+});
+
+test('the panels of the lab open, everything in them can be tapped, and close again', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await entry(page, 'titleList', 'Lab').tap();
+  await mode(page).toBe('game');
+  await expect(page.locator('#showcase')).toBeHidden();
+  await expect(page.locator('#lab')).toBeHidden();
+  const toggle = page.locator('#thumbs [data-do=panels]');
+  await toggle.tap();
+  await expect(page.locator('#lab')).toBeVisible();
+  await measure(page, 'lab');
+  await page.locator('#lab [data-a=character][data-v=ninja]').tap();
+  await expect.poll(async () => (await state(page)).players[0].char).toBe('ninja');
+  await page.locator('#showcase header [data-v=weapon]').tap();
+  await measure(page, 'lab-weapons');
+  await toggle.tap();
+  await expect(page.locator('#lab')).toBeHidden();
+});
+
+test('lists follow the finger, the page does not', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await open(page);
+  const list = page.locator('#titleList'), top = () => list.evaluate((e) => e.scrollTop);
+  await finger(page, entry(page, 'titleList', 'Create online game'), { dy: -90 });
+  await expect.poll(top).toBeGreaterThan(30);
+  expect((await state(page)).mode).toBe('title');
+  await finger(page, page.locator('#title h1'), { dy: -90 });
+  expect(await page.evaluate(() => [scrollX, scrollY, document.getElementById('title')!.scrollTop])).toEqual([0, 0, 0]);
+  await entry(page, 'titleList', 'Catalog').tap();
+  const entries = page.locator('#catalogue .entries');
+  await finger(page, entries, { dy: -120 });
+  await expect.poll(() => entries.evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
+});
+
+const phone = async (browser: Browser) => {
+  const page = await (await browser.newContext(PHONE)).newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return page;
+};
+test('two phones online: name, code, sharing the link and a pause', async ({ browser }) => {
+  const [host, guest] = [await phone(browser), await phone(browser)];
+  await host.addInitScript(() => { (navigator as any).share = async (what: any) => { (window as any).shared = what; }; });
+  await open(host);
+  await join(host);
+  const name = host.locator('#slots .name');
+  await name.tap();
+  await expect(name).toBeFocused();
+  // As small as the window gets with the keyboard of the phone
+  await host.setViewportSize({ width: 844, height: 170 });
+  await frames(host);
+  const at = (await name.boundingBox())!;
+  expect(at.y >= 0 && at.y + at.height <= 170).toBe(true);
+  expect(await name.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+  await host.keyboard.insertText('Anna');
+  await host.setViewportSize(PHONE.viewport);
+  await host.touchscreen.tap(840, 5); // somewhere else
+  await expect(name).not.toBeFocused();
+  await entry(host, 'titleList', 'Create online game').tap();
+  await mode(host).toBe('lobby');
+  await expect(host.locator('#lobbySeats .name')).toHaveValue('Anna');
+  await entry(host, 'lobbyList', 'Share link').tap();
+  const { code } = await state(host);
+  expect(await host.evaluate(() => (window as any).shared.url)).toContain(`#${code}`);
+
+  await open(guest);
+  await entry(guest, 'titleList', 'Join online game').tap(); // without a seat it takes one
+  await mode(guest).toBe('code');
+  await expect(guest.locator('#codeInput')).not.toBeFocused();
+  await measure(guest, 'code');
+  const letter = (c: string) => guest.locator(`#codeKeys [data-c="${c}"]`).tap();
+  await letter(code[0] === 'A' ? 'B' : 'A');
+  await guest.locator('#codeErase').tap();
+  for (const c of code) await letter(c);
+  await guest.locator('#codeJoin').tap();
+  await mode(guest).toBe('lobby');
+  await expect(guest.locator('#lobbySeats')).toContainText('Anna');
+  await expect(host.locator('#lobbySeats .slot.on')).toHaveCount(2);
+  await measure(host, 'lobby');
+  await measure(guest, 'lobby-guest');
+  await entry(host, 'lobbyList', 'Start game').tap();
+  await mode(guest).toBe('game');
+  await Promise.all([host, guest].map((p) => p.context().close()));
+});
+
+test('fullscreen turns to the side, and without fullscreen it says what to do', async ({ page }) => {
+  await page.addInitScript(() => {
+    (Element.prototype as any).requestFullscreen = async () => { (window as any).full = true; };
+    (ScreenOrientation.prototype as any).lock = async (to: string) => { (window as any).turned = to; };
+  });
+  const press = async () => {
+    await entry(page, 'titleList', 'Settings').tap();
+    await entry(page, 'settingsList', 'Graphics').tap();
+    await entry(page, 'graphicsList', 'Fullscreen').tap();
+  };
+  await open(page);
+  await press();
+  await expect.poll(() => page.evaluate(() => [(window as any).full, (window as any).turned])).toEqual([true, 'landscape']);
+  await page.addInitScript(() => { delete (Element.prototype as any).requestFullscreen; });
+  await open(page);
+  await press();
+  await expect(page.locator('#toasts')).toContainText('Add to Home Screen');
+});
+
+test('can be installed: manifest and icons are there', async ({ page, request }) => {
+  await open(page);
+  const file = await request.get('/manifest.json');
+  expect(file.headers()['content-type']).toContain('json');
+  const { icons, display, orientation } = await file.json();
+  expect([display, orientation]).toEqual(['fullscreen', 'landscape']);
+  const touch = await page.locator('link[rel=apple-touch-icon]').getAttribute('href');
+  for (const { src, sizes } of [...icons, { src: touch, sizes: '180x180' }]) {
+    expect((await request.get(src)).headers()['content-type']).toBe('image/png');
+    expect(await page.evaluate(async (url) => { const i = new Image(); i.src = url; await i.decode(); return `${i.naturalWidth}x${i.naturalHeight}`; }, src)).toBe(sizes);
+  }
+});

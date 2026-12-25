@@ -113,6 +113,37 @@ export class Music {
     for (const track of ['wave', 'boss'] as const) { this.stop(track); this.positions.delete(track); }
   }
 
+  /** Seconds into the loop: where a track is, or where it would go on */
+  place(track: Track): number {
+    const v = this.voices.get(track);
+    return v ? this.position(track, v) : this.positions.get(track) ?? 0;
+  }
+  /** The track could not be loaded */
+  isMissing(track: Track): boolean { return this.failed.has(track); }
+
+  // For the sound lab, the game itself only knows scenes
+
+  /** Goes on somewhere else in the loop, without a fade */
+  seek(track: Track, seconds: number): void {
+    const v = this.voices.get(track), { length } = CREDITS[track];
+    this.cut(track);
+    this.positions.set(track, ((seconds % length) + length) % length);
+    if (v) this.start(track, v.shape, v.level);
+  }
+  /** Silence right away. Every track goes on from here later. */
+  halt(): void {
+    for (const track of [...this.voices.keys()]) this.cut(track);
+  }
+  /** Where all tracks are, to bring them back there */
+  bookmarks(): ReadonlyMap<Track, number> {
+    return new Map(TRACKS.filter((t) => this.voices.has(t) || this.positions.has(t)).map((t) => [t, this.place(t)]));
+  }
+  recall(bookmarks: ReadonlyMap<Track, number>): void {
+    this.halt();
+    this.positions.clear();
+    for (const [track, at] of bookmarks) this.positions.set(track, at);
+  }
+
   /** For tests */
   get state() {
     return {
@@ -161,7 +192,7 @@ export class Music {
     this.decoding.delete(track);
   }
 
-  private start(track: Track, shape: Shape): void {
+  private start(track: Track, shape: Shape, level = 0): void {
     const c = this.ctx!, source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain(), { start, length } = CREDITS[track];
     const at = this.positions.get(track) ?? 0;
     // The file has more of the loop on both sides, so whatever the codec does at the ends stays outside
@@ -174,7 +205,7 @@ export class Music {
     gain.gain.value = 0;
     source.connect(filter).connect(gain).connect(this.out);
     source.start(0, start + at);
-    this.voices.set(track, { source, filter, gain, origin: c.currentTime - at, level: 0, shape });
+    this.voices.set(track, { source, filter, gain, origin: c.currentTime - at, level, shape });
   }
 
   private stop(track: Track): void {
@@ -184,6 +215,17 @@ export class Music {
     v.source.stop();
     v.source.disconnect();
     v.gain.disconnect();
+    this.voices.delete(track);
+  }
+
+  /** Stops without a click, in a moment too short to be a fade */
+  private cut(track: Track): void {
+    const v = this.voices.get(track), now = this.ctx?.currentTime ?? 0;
+    if (!v) return;
+    this.positions.set(track, this.position(track, v));
+    v.gain.gain.cancelScheduledValues(now);
+    v.gain.gain.setTargetAtTime(0, now, 0.01);
+    v.source.stop(now + 0.08);
     this.voices.delete(track);
   }
 

@@ -1,16 +1,15 @@
-/** The owner's verdicts from the lab: thumbs and a short note per thing, kept in the browser. No DOM in here. */
-import type { Kind } from './catalog';
+/** The owner's verdicts from the showcase and the sound lab: thumbs and a short note per thing, kept in the browser. No DOM in here. */
 
 export interface Judgement {
   /** 1 = thumbs up, -1 = thumbs down, 0 = none */
   vote: -1 | 0 | 1;
   note: string;
 }
-/** By "kind:id" */
+/** By "kind:id". The kinds are those of whoever keeps them: Kind in catalog.ts, Judged in soundlab.ts */
 export type Judgements = Partial<Record<string, Judgement>>;
 
 export const NOTE_LENGTH = 300;
-export const judgeKey = (kind: Kind, id: string) => `${kind}:${id}`;
+export const judgeKey = (kind: string, id: string) => `${kind}:${id}`;
 
 /** Reads saved judgements. Whatever is damaged is left out. */
 export function readJudgements(saved: string | null): Judgements {
@@ -36,9 +35,9 @@ export const vote = (all: Judgements, key: string, v: 1 | -1): Judgements => kee
 export const write = (all: Judgements, key: string, note: string): Judgements => keep(all, key, { ...of(all, key), note: note.slice(0, NOTE_LENGTH) });
 
 /** One line per judged thing, plus for thumbs up and minus for thumbs down, grouped by kind, ready to paste into a message */
-export function report(all: Judgements, heading: string, kinds: Readonly<Record<Kind, string>>, label: (kind: Kind, id: string) => string): string {
+export function report<K extends string>(all: Judgements, heading: string, kinds: Readonly<Record<K, string>>, label: (kind: K, id: string) => string): string {
   const lines = [heading];
-  for (const kind of Object.keys(kinds) as Kind[]) {
+  for (const kind of Object.keys(kinds) as K[]) {
     const found = Object.entries(all).filter(([key]) => key.startsWith(`${kind}:`));
     if (!found.length) continue;
     lines.push('', `${kinds[kind]}:`);

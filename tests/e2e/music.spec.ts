@@ -37,14 +37,14 @@ test('the sound menu changes both volumes with keys, mouse and controller, and t
   await row(page, 'Effects').click();
   await expect(row(page, 'Effects')).toContainText('0 %');
   await tap(page, 'KeyM');
-  await expect(row(page, 'Sound')).toContainText('off');
+  await expect(row(page, /^Sound:/)).toContainText('off');
   await tap(page, 'Escape');
   await mode(page).toBe('settings');
   await expect(page.locator('#settingsList .cur')).toHaveText('Sound');
 
   await open(page);
   await openSound(page);
-  await expect(page.locator('#soundList button')).toHaveText([/50 %/, /\D0 %/, /off/, 'Back']);
+  await expect(page.locator('#soundList button')).toHaveText([/50 %/, /\D0 %/, /off/, 'Sound lab', 'Back']);
 });
 
 test('the tracks load and decode, follow the game and go on where they were', async ({ page }) => {

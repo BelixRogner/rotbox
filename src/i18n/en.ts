@@ -307,6 +307,8 @@ export const en = {
     pads: (n: number) => (n === 1 ? '1 controller detected' : `${n} controllers detected`),
     noPads: 'Controller? Press any button once so the browser can see it.',
     joinFirst: 'Everyone at this screen joins first, then pick a mode.',
+    tap: 'Tap here to join',
+    tapFirst: 'Tap a free seat to join, then pick a mode. Hold your finger on a picture to read about it.',
     best: (wave: number) => `Personal best: wave ${wave}`,
     playLocal: 'Play on this screen',
     createOnline: 'Create online game',
@@ -336,7 +338,7 @@ export const en = {
   },
   /** Read out where a key is drawn instead of written */
   signNames: { ArrowUp: 'Arrow up', ArrowLeft: 'Arrow left', ArrowDown: 'Arrow down', ArrowRight: 'Arrow right', PsCross: 'Cross', PsSquare: 'Square', PsCircle: 'Circle', PsTriangle: 'Triangle' },
-  devices: { pad: 'Controller', keyboard: 'Keyboard', padNumber: (n: number) => `Controller ${n}` },
+  devices: { pad: 'Controller', keyboard: 'Keyboard', touch: 'Touch', padNumber: (n: number) => `Controller ${n}` },
 
   online: {
     enterCode: 'Enter the game code',
@@ -347,6 +349,8 @@ export const en = {
     share: 'Share this code or the link. Friends can also join while the game is running.',
     copy: 'Copy link',
     copied: 'Link copied',
+    shareLink: 'Share link',
+    codeTap: 'Tap the four letters.',
     start: 'Start game',
     leave: 'Leave game',
     remote: 'online',
@@ -432,7 +436,7 @@ export const en = {
     ready: 'Ready',
     waiting: 'Waiting for the others …',
     sold: 'Sold',
-    buy: 'buy', poor: 'Not enough coins',
+    buy: 'buy', buyNow: 'Buy', poor: 'Not enough coins',
     useless: 'No use to you',
     fullHealth: 'Health is full',
     shield: 'Shield',
@@ -500,6 +504,17 @@ export const en = {
     openMenu: 'Open the menu',
   },
 
+  /** Playing with the fingers */
+  touch: {
+    title: 'Touch controls',
+    help: 'Aiming help', size: 'Size', opacity: 'Visibility', second: 'Second fire button', mirrored: 'Left-handed', arrange: 'Arrange buttons', back: 'Back',
+    hint: 'Hold the fire button and drag to aim. If you only hold it, the aiming help slowly turns you towards the nearest zombie, never towards other players.',
+    arrangeHint: 'Drag any button to where you want it. Tap it to change its size.',
+    smaller: 'Smaller', larger: 'Larger', reset: 'Reset', done: 'Done',
+    stick: 'Walking stick', secondShort: 'Second fire button',
+    turn: 'There is more to see if you hold it sideways.',
+  },
+
   /** The controller test */
   pads: {
     title: 'Test controllers',
@@ -550,8 +565,44 @@ export const en = {
     credits: 'Music:',
   },
 
+  /** The sound lab: listening to the music and every effect, and judging them */
+  soundlab: {
+    title: 'Sound lab',
+    sections: { music: 'Music', fight: 'Fight', weapon: 'Weapons', ability: 'Abilities', enemy: 'Enemies', player: 'Players', arena: 'Waves and arena', menu: 'Menus' },
+    tracks: { menu: 'Menu, shop and lab', wave: 'Waves', boss: 'The Box, and the ring in the arena' },
+    play: 'Play', pause: 'Pause',
+    seam: (seconds: number) => `Hear the loop point (${seconds} s before)`,
+    changes: 'How the game changes the music',
+    intensity: 'Intensity', muffled: 'Muffled as in a pause', menuSame: 'The music of the menu always stays the same.',
+    fights: { wave: 'A wave', boss: 'A wave with The Box' },
+    fightHint: (seconds: number) => `The computer plays a real fight with three players, the same ${seconds} seconds again and again. The music follows it until you change the intensity.`,
+    heads: { blasts: 'Explosions and fire', broken: 'Repaired and destroyed' },
+    parts: { shot: 'Shot', used: 'Used', swing: 'Swing', strike: 'Swing and hit', reload: 'Start', insert: 'One piece', reloaded: 'Ready', again: 'Pressed again', broken: 'Destroyed', unfinished: 'Destroyed while building', kill: 'Dies' },
+    effects: {
+      hit: 'Hit', crit: 'Critical hit', stab: 'Stab in the back', spit: 'Spits', splash: 'Acid lands', windup: 'Winds up to charge', acid: 'Bloater bursts',
+      smallBlast: 'Small explosion', blast: 'Explosion', bigBlast: 'Big explosion', fire: 'Catches fire', bigFire: 'Big fire', dry: 'Empty weapon', drawn: 'Bow fully drawn', chip: 'Repaired',
+      hurt: 'Hurt', down: 'Goes down', revived: 'Revived', healed: 'Healed', spared: 'Adrenaline blocks a deadly hit', touchdown: 'Lands after a hop', saved: 'Survives a deadly hit', dodge: 'Dodges', appear: 'Visible again', leech: 'Drinks blood',
+      block: 'Shield blocks', perfect: 'Perfect block', shieldBroken: 'Shield breaks', coin: 'Coin',
+      wave: 'A wave begins', bossWave: 'The Box is coming', fury: 'Zombies get faster', cleared: 'Wave cleared', over: 'Overrun',
+    },
+    ui: {
+      move: 'Selection moves', ok: 'Confirmed', no: 'Refused', buy: 'Bought', start: 'Game starts', count: 'Countdown', fight: 'Round begins', ring: 'The ring closes', frag: 'Opponent beaten',
+      won: 'Round won', lost: 'Round lost', champion: 'Match won', beaten: 'Match lost',
+    },
+    nothing: 'Play something, then you can judge it here.',
+    up: 'Good', down: 'Bad',
+    where: 'Where it happens', places: { near: 'Near', far: 'Far', left: 'Left', right: 'Right' },
+    placeless: 'This is heard the same everywhere.',
+    again: 'Play again', series: 'Series', perSecond: (n: string) => `${n} per second`,
+    volume: 'Volume',
+    off: 'Sound is switched off, so nothing can be heard.', noMusic: 'The music is at 0 %, so it cannot be heard.', noEffects: 'The effects are at 0 %, so they cannot be heard.',
+    missing: 'This track could not be loaded.',
+    loudness: 'Loudness', now: 'now', loudest: 'loudest', decibel: (n: string) => `${n} dB`, silent: 'silent',
+    heading: (music: number, effects: number) => `Rotbox sound verdicts (music ${music} %, effects ${effects} %)`,
+  },
+
   menu: {
-    pause: 'Paused', whose: (who: string) => `Menu of ${who}`, device: 'Play with', resume: 'Resume', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', noFullscreen: 'The browser only allows this with a click or a key. F11 works, too.', toTitle: 'Main menu',
+    pause: 'Paused', whose: (who: string) => `Menu of ${who}`, device: 'Play with', resume: 'Resume', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', noFullscreen: 'The browser only allows this with a click or a key. F11 works, too.', homeScreen: 'To fill the screen, open this page in Safari, tap Share, then "Add to Home Screen", and start the game from there.', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
   },
 

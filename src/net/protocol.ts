@@ -47,12 +47,13 @@ export const cleanName = (s: unknown): string =>
   typeof s !== 'string' ? '' : [...s.slice(0, 200).normalize('NFC').replace(/\s+/gu, ' ').replace(/\p{C}/gu, '').trim()].slice(0, NAME_LENGTH).join('').trim();
 
 /** What somebody plays with */
-export type DeviceKind = 'keyboard' | 'pad';
+export const DEVICE_KINDS = ['keyboard', 'pad', 'touch'] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
 /** What the others see of a player */
 export interface Profile { name: string; device: DeviceKind | null }
 export function cleanProfile(p: unknown): Profile {
   const { name, device } = (typeof p === 'object' && p ? p : {}) as Record<string, unknown>;
-  return { name: cleanName(name), device: device === 'keyboard' || device === 'pad' ? device : null };
+  return { name: cleanName(name), device: DEVICE_KINDS.find((k) => k === device) ?? null };
 }
 
 export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';

@@ -35,6 +35,8 @@ export class Mixer {
   private readonly master: GainNode;
   private readonly ducking: GainNode;
   private duckedUntil = 0;
+  private readonly out: AudioNode;
+  private meter: { ear: AnalyserNode; first: AudioNode; wave: Float32Array<ArrayBuffer> } | null = null;
 
   constructor(private readonly ctx: BaseAudioContext, volumes: Volumes, muted: boolean) {
     this.master = ctx.createGain();
@@ -47,6 +49,7 @@ export class Mixer {
     const trim = ctx.createGain();
     trim.gain.value = 0.8;
     this.master.connect(comp).connect(limiter).connect(trim).connect(ctx.destination);
+    this.out = trim;
     this.sfx = ctx.createGain();
     this.sfx.gain.value = volumeGain('effects', volumes.effects);
     this.sfx.connect(this.master);
@@ -62,6 +65,25 @@ export class Mixer {
 
   mute(on: boolean): void {
     this.master.gain.setTargetAtTime(on ? 0 : MASTER, this.ctx.currentTime, 0.02);
+  }
+
+  /** Listens to what goes out, weighted roughly like loudness() in voices.ts. Costs something only while it is on. */
+  measure(on: boolean): void {
+    if (on === !!this.meter) return;
+    if (this.meter) { this.out.disconnect(this.meter.first); this.meter = null; return; }
+    const { ctx } = this, shelf = ctx.createBiquadFilter(), low = ctx.createBiquadFilter(), ear = ctx.createAnalyser();
+    shelf.type = 'highshelf'; shelf.frequency.value = 1500; shelf.gain.value = 4;
+    low.type = 'highpass'; low.frequency.value = 38; low.Q.value = -6;
+    ear.fftSize = 4096; // about a tenth of a second
+    this.out.connect(shelf).connect(low).connect(ear);
+    this.meter = { ear, first: shelf, wave: new Float32Array(ear.fftSize) };
+  }
+  /** How loud it is right now in dB, 0 would be the most there can be */
+  get loudness(): number {
+    if (!this.meter) return -Infinity;
+    const { ear, wave } = this.meter;
+    ear.getFloatTimeDomainData(wave);
+    return 10 * Math.log10(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
   }
 
   /** The music steps back for a moment. depth: how much of it goes away, 0 to 1. */

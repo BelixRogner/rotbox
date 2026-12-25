@@ -36,6 +36,9 @@ export class Sound {
   private voices: Voices | null = null;
   readonly tracks = new Music();
   muted = localStorage.getItem('rotbox.muted') === '1';
+  /** The sound lab is open: only what it plays itself is heard */
+  private solo = false;
+  private bookmarks: ReturnType<Music['bookmarks']> = new Map();
   readonly volumes = readVolumes(localStorage.getItem('rotbox.volumes'));
 
   /** Browsers only allow sound after user input. */
@@ -50,7 +53,7 @@ export class Sound {
       // Muted: then each one is rendered when it is needed for the first time
       if (!this.muted) void this.voices.warm([...COMMON, ...EFFECTS]);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state !== 'running') void this.ctx.resume();
   }
 
   toggle(): void {
@@ -66,7 +69,7 @@ export class Sound {
   }
 
   ui(kind: UiSound): void {
-    if (this.muted) return;
+    if (this.muted || this.solo) return;
     this.voices?.play(UI_SOUNDS[kind]);
     const duck = UI_DUCKS[kind];
     if (duck) this.mixer?.duck(...duck);
@@ -74,7 +77,7 @@ export class Sound {
 
   /** players and own (ids at this screen): from where it is heard. Without them everything is in the middle. */
   play(events: readonly GameEvent[], players: readonly Heard[] = [], own: readonly number[] = []): void {
-    if (!this.voices || this.muted || this.ctx!.state !== 'running') return;
+    if (!this.voices || this.muted || this.solo || this.ctx!.state !== 'running') return;
     const ears = earsOf(players, own);
     for (const e of events) {
       const duck = DUCKS[e.t];
@@ -86,6 +89,26 @@ export class Sound {
       sound(e, (effect, how) => { if (effect) this.voices!.play(effect, { player, pan, gain: gain * (how?.gain ?? 1), rate: how?.rate }); });
     }
   }
+
+  // ── The sound lab ────────────────────────────────────────────────
+
+  /** While it is on the game is silent and what goes out is measured. Afterwards the music goes on where it was. */
+  studio(on: boolean): void {
+    if (on === this.solo) return;
+    this.solo = on;
+    this.mixer?.measure(on);
+    if (on) this.bookmarks = this.tracks.bookmarks(); else this.tracks.recall(this.bookmarks);
+  }
+  /** What is played in here is heard although the game is silent, on the same way as always */
+  aloud(run: () => void): void {
+    const { solo } = this;
+    this.solo = false;
+    try { run(); } finally { this.solo = solo; }
+  }
+  /** dB, -Infinity for silence. Only measured in the sound lab. */
+  get loudness(): number { return this.mixer?.loudness ?? -Infinity; }
+  /** Effects sounding right now */
+  get busy(): number { return this.voices?.busy ?? 0; }
 
   /** Call it once per frame. Nobody hears it: then the music costs nothing either. */
   music(scene: Scene): void {

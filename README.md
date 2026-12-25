@@ -10,7 +10,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
-- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. Attacking slows you too, the more the heavier the weapon, and strong guns push you away from where you aim. If you do not aim, you face where you walk. Nobody aims for you.
+- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. Attacking slows you too, the more the heavier the weapon, and strong guns push you away from where you aim. If you do not aim, you face where you walk. Nobody aims for you, except for a little help when playing by touch.
 - You carry two weapons (melee or ranged, depending on the character), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Free seats can go to bots, right where people join: click "Add a bot", or press up until the cursor is on the button and confirm. On the card of a bot, left and right change its character, confirm its skill, the button for the special removes it, and back returns to your own card. The keys are on the card. People come first: whoever joins when every seat is taken gets that of the last bot. Online, whoever created the game decides about the bots.
@@ -59,8 +59,11 @@ Utility and special belong to the character and cannot be swapped. Both have fiv
 |---|---|---|---|---|---|---|---|---|---|
 | Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start | Back |
 | Keyboard | WASD | mouse or arrow keys | left mouse button / Space | right mouse button / left Alt / V | Q | E | R | Esc | Tab |
+| Touch | left thumb, anywhere on the left | drag any button, or the free area on the right | large button | button | button | button | button | top right | tap |
 
 Join with `A` on a controller or `Space` on the keyboard. Keyboard and mouse belong together, so one player per computer can use them, everybody else needs a controller. Starting a game without joining means playing with the keyboard.
+
+On phones and tablets the thumbs play, best with the phone held sideways. The walking stick appears where the left thumb lands. Every button on the right is a stick as well: pressing it fires or uses the ability, dragging aims at the same time, and grenades and bows fly when the finger is lifted. Whoever holds fire without dragging is slowly turned towards the nearest zombie in sight, never towards other players. The buttons show ammunition and cooldowns. Settings → Touch controls has the aiming help, size and visibility of the buttons, a second fire button for the other hand, a left-handed layout, and "Arrange buttons" to drag and resize each of them. In the lab a button at the top opens the panels. One person per touch screen, others can join with a controller.
 
 Mouse and arrow keys both aim all the time, whatever was used last counts. Letting go of the arrow keys gives the aim back to the walking direction, the mouse keeps it. Every run starts with the keys until the mouse is moved or clicked, and a small bump does not count. The labels at the bottom show the mouse buttons while the mouse aims.
 
@@ -76,9 +79,11 @@ All menus work with a controller alone: stick or d-pad select, A confirms, B goe
 
 Rest the mouse on a weapon, ability, item, stat or character to read what it is: on the title screen, in the lobby, in the shop, in the lab and on your panel during a game, where it takes a little longer so that aiming never opens it.
 
+On phones and tablets the menus work by tapping: everything is at least 44 pixels large, the button at the top right of the shop opens the menu. In the shop the first tap on an offer shows what it would change, the second one or the green button buys it. Hold a finger on a weapon, ability, item or character to read what it is, the next tap closes the box. Settings → Graphics → Fullscreen also turns the screen to the side where the browser allows it. iPhones have no fullscreen for web pages: open the page in Safari and add it to the home screen, it starts without the bars of the browser from there.
+
 The catalog in the title menu lists every character, weapon, ability, item and enemy with its description and values, also per tier. Up and down scroll, left and right change the section, the mouse wheel works as well.
 
-The lab in the title menu is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best. A showcase at the left (`B`) presents characters, weapons, abilities and items with pictures: one click tries them (Page up and Page down go through them), ready-made scenes put fitting enemies there, a demo lets the computer play, and thumbs and notes can be copied as text.
+The lab in the title menu is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best. A showcase at the left (`B`) presents characters, weapons, abilities and items with pictures: one click tries them (Page up and Page down go through them), ready-made scenes put fitting enemies there, a demo lets the computer play, and thumbs and notes can be copied as text. The sound lab, opened from the panel or under Settings → Sound, plays every track and every effect the way the game does, for judging them in the same way.
 
 ## Playing online
 
@@ -115,6 +120,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `server/` | Game server: rooms, codes, bots for disconnected players |
 | `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
 | `src/input.ts` | Controllers, keyboard and mouse |
+| `src/phone.css`, `src/phone.ts` | Menus for fingers: sizes and layouts under `body.touch`, fullscreen, sharing. The PNG icons for home screens come from `node tools/icons/app.mjs`. |
 | `src/focus.ts`, `src/osk.ts`, `src/padmenu.ts` | Menus with a controller: moving the selection, typing, explanations, the panels of the lab |
 | `src/audio.ts`, `src/mixer.ts` | What is heard when, and the volumes |
 | `src/sounds.ts`, `src/synth.ts`, `src/voices.ts` | The effects, all synthesized: what everything sounds like, the building blocks, and the playback with the level plan. Sounds of characters are in `src/render/looks/`. |
@@ -124,6 +130,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |
 | `src/values.ts`, `src/measure.ts` | The values of weapons and abilities for shop, showcase and catalog. What is not written down in `content.ts` is tried out in a small simulation. |
 | `src/showcase/` | The showcase of the lab |
+| `src/soundlab.ts`, `src/soundlablist.ts`, `src/soundlabfight.ts` | The sound lab: the screen, the list of all effects from the tables of `src/sounds.ts`, and the fight it plays |
 | `src/info.ts`, `src/infobox.ts` | The info box at the mouse: elements are marked with `about(kind, id)`, everything else happens in one place |
 | `src/icons.ts`, `src/icons/` | What every thing looks like in the interface: one SVG each, called `<kind>-<id>.svg`. Something new in `content.ts` needs one, the tests say which is missing. |
 | `tools/icons/` | Draws these SVGs, see [the icon style](docs/icon-style.md) |

@@ -3,6 +3,7 @@ import { t } from './i18n';
 import type { SignId } from './icons';
 import type { DeviceKind } from './net/protocol';
 import { PadPrefs, inMenus, profileOf, readPad, type PadButton, type PadKey, type PadState, type Profile, type RawPad } from './pads';
+import type { Touch } from './touch';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
 /** Labels of the four action buttons: primary weapon, secondary weapon, ability 1, ability 2 */
@@ -37,7 +38,10 @@ export const IDLE: Readonly<MenuInput> = {
 };
 
 /** Only for menus, above the buttons of the simulation. SEAT is the press that joins: Space or A, whatever the keys have been changed to. */
-const START = 32, ENTER = 64, SEAT = 128, PAGE = 256, PREV = 512, NEXT = 1024, INFO = 2048;
+export const SEAT = 128;
+/** Opens the menu */
+export const START = 32;
+const ENTER = 64, PAGE = 256, PREV = 512, NEXT = 1024, INFO = 2048;
 
 /** Pixels per frame that the right stick moves long contents when pushed all the way */
 export const SCROLL_SPEED = 22;
@@ -184,6 +188,8 @@ export class Keyboard extends Device {
   /** Where the player stands in the window, the aim goes from there to the mouse */
   origin: Point | null = null;
   mouseAims = false;
+  /** A key or the mouse has been used since the page was loaded. On phones there is none of them. */
+  used = false;
   private pointer: Point | null = null;
   /** Position on the screen: now, and where the current movement has started */
   private at: Point | null = null;
@@ -226,10 +232,12 @@ export class Keyboard extends Device {
   }
   /** Call for every key pressed */
   pressed(key: string): void {
+    this.used = true;
     if (AIMING.some((a) => this.layout[a]!.includes(key))) this.aimByKeys();
   }
   /** Call for every movement and click. field: on the playing field, not on a menu */
   mouse(e: MouseEvent, field: boolean): void {
+    this.used = true;
     const now = performance.now(), at = { x: e.screenX, y: e.screenY };
     if (!this.from || now - this.movedAt > MOUSE_BREAK) this.from = this.at ?? at;
     this.at = at;
@@ -358,6 +366,7 @@ export class Pad extends Device {
 }
 const PAD_NAMES: readonly PadKey[] = [...PAD_KEYS, 'Start'];
 
+const isFreeSeat = (e: Element) => !!e.closest('.slot:not(.on)') && !e.closest('button');
 const binds = (l: Layout, key: string) => Object.values(l).some((keys) => keys.includes(key));
 
 /** Waits for the next key or button to use it for an action. null: cancelled. from: whose presses count */
@@ -376,9 +385,9 @@ export class Inputs {
   private answeredByMouse = -1e9;
 
   /** layouts is read all the time, so changes in there work right away */
-  constructor(private readonly layouts: Layouts, private readonly prefs = new PadPrefs()) {
+  constructor(private readonly layouts: Layouts, private readonly prefs = new PadPrefs(), private readonly touch: Touch | null = null) {
     this.keyboard = new Keyboard(layouts);
-    this.devices = [this.keyboard];
+    this.devices = touch ? [this.keyboard, touch] : [this.keyboard];
     const board = (navigator as { keyboard?: { getLayoutMap?(): Promise<Iterable<[string, string]>> } }).keyboard;
     board?.getLayoutMap?.().then((m) => { for (const [code, key] of m) learn(code, key); }).catch(() => {});
 
@@ -410,7 +419,8 @@ export class Inputs {
     addEventListener('blur', () => held.clear());
     // Clicks on menus and on the panel of the lab are not shots, and moving there is not aiming
     const track = (e: MouseEvent): boolean => {
-      const field = this.keyboardPlays && e.target instanceof Element && !!e.target.closest('#stage');
+      if (this.touch?.active) return false; // after a tap browsers report a mouse that is not there
+      const field = this.keyboardPlays && e.target instanceof Element && !!e.target.closest('#stage, #thumbs');
       this.keyboard.mouse(e, field);
       return field;
     };
@@ -418,6 +428,11 @@ export class Inputs {
     addEventListener('mousedown', (e) => {
       const button = MOUSE_BUTTONS[e.button], target = e.target;
       this.swallowClick = false;
+      if (this.touch?.active) {
+        this.cancel();
+        if (target instanceof Element && isFreeSeat(target)) this.touch.sit();
+        return;
+      }
       if (this.question?.id === 'keyboard') {
         e.preventDefault();
         if (!button) return;
@@ -429,7 +444,7 @@ export class Inputs {
       if (this.question?.from(this.keyboard)) this.cancel(); // a click somewhere else means something else
       const field = track(e);
       if (!button) return;
-      if (button === 'MouseLeft' && target instanceof Element && target.closest('.slot:not(.on)') && !target.closest('button')) tapped.add(SEAT_CLICK);
+      if (button === 'MouseLeft' && target instanceof Element && isFreeSeat(target)) tapped.add(SEAT_CLICK);
       if (!field) return;
       if (button === 'MouseMiddle') e.preventDefault(); // no scrolling
       held.add(button);
@@ -469,7 +484,7 @@ export class Inputs {
   }
   /** One of these devices does something with the key */
   binds(joined: readonly Device[], key: string): boolean {
-    return joined.some((d) => binds(this.layouts[d.kind], key));
+    return joined.some((d) => d.kind !== 'touch' && binds(this.layouts[d.kind], key));
   }
 
   // ── Devices ──────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 /**
  * The info box next to whatever the mouse rests on. Elements only carry data-info, see about() in src/info.ts. The
- * document listens instead of the elements, because menus are rebuilt from strings all the time.
+ * document listens instead of the elements, because menus are rebuilt from strings all the time. A finger has nothing
+ * to rest with: it holds the thing for a moment instead, and the next tap closes the box.
  */
 
 /** How long the mouse has to be on a thing, in milliseconds. During a fight it often crosses the panel at the bottom. */
@@ -8,6 +9,8 @@ const DELAY = 110, FIGHT_DELAY = 300;
 /** The box stays this long after the mouse has left, and for so long afterwards the next one opens at once */
 const GRACE = 90, WARM = 400;
 const GAP = 8, EDGE = 6;
+/** So long a finger holds a thing, so far it may slip meanwhile, and so long after it the browser may still report a click */
+const PRESS = 400, SLIP = 10, LATE = 700;
 
 export interface Box { left: number; top: number; right: number; bottom: number }
 interface Size { width: number; height: number }
@@ -31,6 +34,8 @@ export function place(anchor: Box, { width, height }: Size, view: Size, panel?: 
 
 const inside = (b: Box, x: number, y: number) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
 const screen = () => document.body.dataset.screen;
+/** Browsers make up a mouse after every tap, see touch.ts */
+const byTouch = () => document.body.classList.contains('touch');
 
 interface Shown { element: HTMLElement; ref: string; screen: string | undefined; at: Box }
 
@@ -51,6 +56,10 @@ export class InfoBox {
   private readonly root = document.createElement('div');
   /** A controller is in use: a mouse that lies somewhere explains nothing until it is moved */
   private asleep = false;
+  /** The finger that may be holding something */
+  private finger: { id: number; x: number; y: number; timer: number } | null = null;
+  /** Until then clicks belong to a touch that has opened or closed the box, and do nothing else */
+  private eaten = 0;
 
   /** describe: turns the value of data-info into HTML */
   constructor(private readonly describe: (ref: string) => string) {
@@ -60,12 +69,68 @@ export class InfoBox {
     this.root.hidden = true;
     document.body.append(this.root);
     document.addEventListener('mousemove', (e) => this.move(e), { capture: true, passive: true });
-    document.addEventListener('mousedown', () => { this.muted = (this.shown?.element ?? this.next)?.dataset.info; this.hide(); }, true);
+    this.listenToFingers();
+    document.addEventListener('mousedown', () => {
+      if (byTouch()) return;
+      this.muted = (this.shown?.element ?? this.next)?.dataset.info; this.hide(); }, true);
     document.documentElement.addEventListener('mouseleave', () => this.hide());
     addEventListener('blur', () => this.hide());
   }
 
+  // ── Fingers ──────────────────────────────────────────────────────
+
+  private listenToFingers(): void {
+    const options = { capture: true, passive: true };
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.touch(e); }, options);
+    addEventListener('pointermove', (e) => {
+      const f = this.finger;
+      if (f?.id === e.pointerId && Math.hypot(e.clientX - f.x, e.clientY - f.y) > SLIP) this.letGo();
+    }, options);
+    for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, (e) => {
+      if (e.pointerType !== 'touch') return;
+      if (this.finger?.id === e.pointerId) this.letGo();
+      if (this.eaten === Infinity) this.eaten = performance.now() + LATE;
+    }, options);
+    // Clicks by a controller are not trusted, they come from the menus themselves
+    for (const type of ['mousedown', 'mouseup', 'click'] as const) addEventListener(type, (e) => {
+      if (!e.isTrusted || performance.now() >= this.eaten) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    addEventListener('contextmenu', (e) => { if (byTouch() && !(e.target instanceof HTMLInputElement)) e.preventDefault(); });
+  }
+  private letGo(): void {
+    clearTimeout(this.finger?.timer);
+    this.finger = null;
+  }
+  private touch(e: PointerEvent): void {
+    this.letGo();
+    const top = e.target instanceof Element ? e.target : null, field = screen() === 'game' && !top?.closest('#lab, #showcase');
+    this.eaten = 0;
+    if (this.shown) {
+      this.hide();
+      if (!field) this.eaten = Infinity;
+      return;
+    }
+    // In a fight fingers hold the controls all the time
+    if (field || !e.isPrimary || !top?.closest('[data-info]')) return;
+    this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => this.press(), PRESS) };
+  }
+  private press(): void {
+    const { x, y } = this.finger!;
+    this.letGo();
+    this.x = x;
+    this.y = y;
+    const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-info]');
+    if (!element) return;
+    this.eaten = Infinity;
+    this.show(element);
+  }
+
+  // ── The mouse ────────────────────────────────────────────────────
+
   private move(e: MouseEvent): void {
+    if (byTouch()) return;
     // Browsers report a mouse that lies still when something below it changes
     if (e.clientX === this.x && e.clientY === this.y) return;
     this.x = e.clientX;
@@ -130,7 +195,10 @@ export class InfoBox {
   }
 
   private put(element: HTMLElement, at: Box): void {
-    const { style } = this.root, { left, top, height } = place(at, this.root.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, element.closest('.slot, .pl, .col, #lab, #showcase')?.getBoundingClientRect());
+    const { style } = this.root, box = this.root.getBoundingClientRect(), view = { width: innerWidth, height: innerHeight };
+    let { left, top, height } = place(at, box, view, element.closest('.slot, .pl, .col, #lab, #showcase')?.getBoundingClientRect());
+    // A finger is not in the way once it is lifted: better on top of the thing than cut off
+    if (height !== undefined && byTouch()) { top = Math.max(EDGE, (view.height - box.height) / 2); height = view.height - 2 * EDGE; }
     Object.assign(style, { left: `${left}px`, top: `${top}px`, maxHeight: height === undefined ? '' : `${height}px` });
   }
 
@@ -147,7 +215,7 @@ export class InfoBox {
     if (!shown.element.isConnected || shown.screen !== screen()) {
       const next = this.find(document.elementFromPoint(this.x, this.y));
       // Something else is below the resting mouse now. In a running game the mouse has to move first.
-      if (next?.dataset.info !== shown.ref) { this.hide(); if (screen() !== 'game' && !this.asleep) this.point(next); } else this.show(next!);
+      if (next?.dataset.info !== shown.ref) { this.hide(); if (screen() !== 'game' && !this.asleep && !byTouch()) this.point(next); } else this.show(next!);
       return;
     }
     if (at.left === shown.at.left && at.top === shown.at.top) return;

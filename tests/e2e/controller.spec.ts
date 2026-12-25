@@ -152,6 +152,77 @@ test('game over, pause and shop: every element can be reached', async ({ page })
   await mode(page).toBe('title');
 });
 
+test('touch controls: every setting and every button that can be arranged is reached, sizes change', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+  await open(page);
+  await join(page);
+  await pick(page, 'titleList', 'Settings');
+  await pick(page, 'settingsList', 'Touch controls');
+  await mode(page).toBe('touch');
+  complete(await tour(page, [DOWN]), 'touch', 7);
+  await pick(page, 'touchList', 'Second fire button');
+  await pick(page, 'touchList', 'Arrange buttons');
+  await mode(page).toBe('arrange');
+  complete(await tour(page), 'arrange', 11);
+  await quick(page, 0, B);
+  await pick(page, 'touchList', 'Arrange buttons');
+  const chosen = page.locator('#arrange .bar b');
+  await choose(page, 0, '#arrange [data-do=larger]');
+  await expect(chosen).toHaveText('Primary weapon: 110 %');
+  await choose(page, 0, '#arrange [data-do=reset]');
+  await expect(chosen).toHaveText('Primary weapon: 100 %');
+  await choose(page, 0, '#arrange [data-do=larger]');
+  await quick(page, 0, RIGHT); await quick(page, 0, A); // from the bar to a button on the field
+  await expect(chosen).not.toContainText('Primary weapon');
+  await quick(page, 0, LEFT);
+  await choose(page, 0, '#arrange [data-do=done]');
+  await expect(page.locator('#touchList .cur')).toHaveText('Arrange buttons');
+  await quick(page, 0, B);
+  await expect(page.locator('#settingsList .cur')).toHaveText('Touch controls');
+});
+
+test('sound lab: every button and slider can be reached, values change, a note is written and the thumbs have buttons', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page);
+  await join(page);
+  await pick(page, 'titleList', 'Settings');
+  await pick(page, 'settingsList', 'Sound');
+  await pick(page, 'soundList', 'Sound lab');
+  await mode(page).toBe('soundlab');
+  const tab = page.locator('#soundlab nav .on'), least = [25, 18, 60, 50, 20, 25, 25, 20];
+  for (const [i, n] of least.entries()) {
+    // Everything on the right side is there only once something has been picked
+    if (i === 0) await choose(page, 0, '#soundlab .entries [data-a=track]');
+    complete(await tour(page, [DOWN, RIGHT, UP, LEFT], 0, 2500), `sound lab ${await tab.textContent()}`, n, ['.back: back']);
+    await quick(page, 0, RB);
+  }
+  await expect(tab).toHaveText('Music');
+  await quick(page, 0, RB); await quick(page, 0, RB);
+  await expect(tab).toHaveText('Weapons');
+  await quick(page, 0, A);
+  await quick(page, 0, Y);
+  await expect(page.locator('#soundlab .tiles .on .mark svg')).toHaveCount(1);
+  await expect(page.locator('#soundlab [data-a=down]')).toHaveClass(/on/);
+  await quick(page, 0, X);
+  await expect(page.locator('#soundlab [data-a=up]')).toHaveClass(/on/);
+  for (let i = 0; i < 12 && !(await page.locator('#soundlab aside .cur').count()); i++) await quick(page, 0, RIGHT);
+  await choose(page, 0, '#soundlab input');
+  await write(page, 0, '#soundlab .osk', 'Gut');
+  await quick(page, 0, START);
+  await expect(page.locator('#soundlab input')).toHaveValue('Gut');
+  await mode(page).toBe('soundlab');
+  expect(await page.evaluate(() => localStorage.getItem('rotbox.soundlab.judgements'))).toContain('Gut');
+  // Left and right change what is selected, like the hint says
+  const volume = page.locator('#soundlab [data-slide=music]');
+  for (let i = 0; i < 20 && !(await volume.evaluate((e) => e.classList.contains('cur'))); i++) await quick(page, 0, DOWN);
+  await expect.poll(async () => (await hintsOf(page))[0]!.what).toBe('Change');
+  await quick(page, 0, LEFT);
+  await expect(volume).toContainText('50 %');
+  await quick(page, 0, B);
+  await mode(page).toBe('sound');
+  await expect(page.locator('#soundList .cur')).toHaveText('Sound lab');
+});
+
 test('catalogue: sections, scrolling with the right stick, explanations and back', async ({ page }) => {
   await open(page);
   await join(page);

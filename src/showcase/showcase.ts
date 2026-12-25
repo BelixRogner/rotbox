@@ -26,6 +26,7 @@ import { percent, weaponPower } from '../statinfo';
 import type { LocalPlayer } from '../ui';
 import { abilityValues, cooldownText, rangeOf, weaponValues } from '../values';
 import { carriers, characterIds, hands, isNew, isReworked, itemOffer, slotFor, usefulFor, type Kind } from './catalog';
+import { copyText } from './clipboard';
 import { judgeKey, readJudgements, report, vote, write, NOTE_LENGTH, type Judgements } from './judge';
 import { paintCharacter, paintCloseUp, paintWeapon } from './portrait';
 
@@ -266,18 +267,7 @@ export class Showcase {
   }
   private copy(): void {
     const all = report(this.judged, t.lab.show.heading, t.lab.show.tabs, thingName);
-    const done = () => this.toast(t.lab.show.copied);
-    // Without permission for the clipboard the old way still works
-    const old = () => {
-      const area = document.createElement('textarea');
-      area.value = all;
-      document.body.append(area);
-      area.select();
-      const ok = document.execCommand('copy');
-      area.remove();
-      if (ok) done(); else this.toast(t.lab.show.notCopied);
-    };
-    if (navigator.clipboard) navigator.clipboard.writeText(all).then(done, old); else old();
+    void copyText(all).then((ok) => this.toast(ok ? t.lab.show.copied : t.lab.show.notCopied));
   }
 
   // ── Building ─────────────────────────────────────────────────────

@@ -1,23 +1,26 @@
 import './style.css';
+import './phone.css';
 import 'pixi.js/unsafe-eval'; // allows a strict Content-Security-Policy without eval
 import { Sound } from './audio';
 import { Catalogue } from './catalogue';
 import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type LayoutId } from './controls';
 import { applyStatic, nextLang, t } from './i18n';
-import { EFFECTS, FPS_LIMITS, FrameLimiter, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
+import { DEFAULT_GRAPHICS, EFFECTS, FPS_LIMITS, FrameLimiter, HANDHELD_GRAPHICS, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
 import { describe, starter, type Owner } from './info';
-import { Focus, canScroll, direction } from './focus';
+import { Focus, canScroll, direction, isShown } from './focus';
 import { InfoBox } from './infobox';
 import { Inputs, Pad, type Device, type MenuButton, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { icon, loadIcons } from './icons';
-import { choice as chooser, named, names, roundName, roundWinner } from './markup';
+import { choice as chooser, either, glass, named, names, roundName, roundWinner } from './markup';
 import { PadMenu } from './padmenu';
 import { PadPrefs } from './pads';
 import { PadTest } from './padtest';
+import { SoundLab } from './soundlab';
 import { NOTE_LENGTH } from './showcase/judge';
 import { BROWSE_KEYS, SHOWCASE_KEY, Showcase } from './showcase/showcase';
 import { trackAfter, trackFor, type Scene, type Situation } from './music';
+import { canShare, fillScreen, isApp, noKeyboardLeft, onTouch, stepsBack } from './phone';
 import { stepVolume, VOLUME_STEPS, type Bus } from './mixer';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, cleanName, isOpen, normalizeCode, readSettings, type BotChoice, type MatchSettings, type Profile } from './net/protocol';
@@ -29,6 +32,9 @@ import { openLab, opponents } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { MODES, Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import type { ShopActions } from './shop';
+import { Touch, isHandheld } from './touch';
+import { OPACITIES, SIZES, readTouch, type TouchSettings } from './touchlayout';
+import { Arranger, TouchView } from './touchview';
 import { Ui, type LocalPlayer, type Screen, type Team } from './ui';
 import { shareOf } from './statinfo';
 
@@ -47,9 +53,11 @@ const SAVE_EVERY = 2000;
 const BOT_SHOP_MS = 1500;
 /** So long after changing bots the button for back does not give up the own seat */
 const BACK_AGAIN_MS = 700;
+/** So long after the shop has opened or the game has ended taps were still meant for the fight */
+const TAP_LOCK_MS = 600;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 /** The menu of a running game and what lies below it. The settings can also be opened from the title screen. */
-const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'sound', 'controls', 'pads']);
+const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'sound', 'controls', 'touch', 'arrange', 'pads', 'soundlab']);
 const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
   get: (k: string) => localStorage.getItem(`rotbox.${k}`),
@@ -60,17 +68,21 @@ const store = {
 async function boot(): Promise<void> {
   applyStatic();
   const layouts = readLayouts(store.get('keys'));
-  const ui = new Ui(), sound = new Sound(), padPrefs = new PadPrefs(store.get('pads'), (all) => store.set('pads', all)), inputs = new Inputs(layouts, padPrefs);
+  const ui = new Ui(), sound = new Sound(), padPrefs = new PadPrefs(store.get('pads'), (all) => store.set('pads', all)), touch = new Touch(), inputs = new Inputs(layouts, padPrefs, touch);
   const pictures = loadIcons(); // while the graphics are being drawn
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
-  let graphics = readGraphics(store.get('graphics'));
+  let graphics = readGraphics(store.get('graphics'), isHandheld() ? HANDHELD_GRAPHICS : DEFAULT_GRAPHICS);
   renderer.setGraphics(graphics);
   ui.sound = (k) => sound.ui(k);
+  let fingers = readTouch(store.get('touch'));
+  const touchView = new TouchView(touch, () => fingers);
+  const arranger = new Arranger({ settings: () => fingers, change: changeTouch, mayClick: () => mayClick(), sound: ui.sound, done: closeArranging });
   const catalogue = new Catalogue(document.getElementById('catalogue')!, closeCatalogue);
   catalogue.sound = ui.sound;
-  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'), openPads);
+  const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'), { pads: openPads, soundlab: openSoundLab });
   const padTest = new PadTest(document.getElementById('pads')!, { layouts, prefs: padPrefs, sound: ui.sound, toast: (message) => ui.toast(message), close: closePads });
+  const soundLab = new SoundLab(document.getElementById('soundlab')!, { sound, toast: (message) => ui.toast(message), close: closeSoundLab, type: typeSoundNote, stopTyping: () => padMenu.close() });
   const showcase = new Showcase(renderer, () => sound.ui('ok'), (message) => ui.toast(message));
 
   let mode: Screen = 'title';
@@ -112,6 +124,8 @@ async function boot(): Promise<void> {
     // A name being typed is kept, and the keys go back to the game
     padMenu.close();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    // Whichever way it is left, the game gets its sound back
+    if (mode === 'soundlab' && m !== mode) soundLab.close();
     if (!PAUSED.has(m)) { menuOf = null; lent = null; }
     mode = m;
     ui.show(m);
@@ -196,15 +210,21 @@ async function boot(): Promise<void> {
     const field = () => document.querySelector<HTMLInputElement>(`#${mode === 'lobby' ? 'lobbySeats' : 'slots'} input[data-device="${d.id}"]`);
     if (!isPad(d)) { field()?.select(); return; }
     const text = deviceName(d);
-    padMenu.type(d, { field, text, max: NAME_LENGTH, keys: keysFree(), done: (name) => { rename(d, name ?? text); sendProfile(d); } });
+    padMenu.type(d, { field, text, max: NAME_LENGTH, keys: keysFree() && !touch.active, done: (name) => { rename(d, name ?? text); sendProfile(d); } });
   }
   /** The note of a card in the lab */
   function typeNote(d: Device, input: HTMLInputElement): void {
     const k = input.dataset.k!, text = input.value, write = (note: string) => showcase.note(k, note);
     const field = () => document.querySelector<HTMLInputElement>(`#showcase input[data-k="${k}"]`);
-    document.getElementById('showcase')!.append(padMenu.type(d, { field, text, max: NOTE_LENGTH, preview: true, keys: keysFree(), change: write, done: (note) => write(note ?? text) }).root);
+    document.getElementById('showcase')!.append(padMenu.type(d, { field, text, max: NOTE_LENGTH, preview: true, keys: keysFree() && !touch.active, change: write, done: (note) => write(note ?? text) }).root);
   }
-  const codeKeys = document.getElementById('codeKeys')!, codeFocus = new Focus(() => [...document.querySelectorAll<HTMLElement>('#code button')], { wrap: true });
+  /** The note in the sound lab. The real keyboard writes into the field itself. */
+  function typeSoundNote(d: Device, input: HTMLInputElement, write: (note: string) => void): void {
+    if (!isPad(d)) { input.focus(); return; }
+    const text = input.value;
+    input.after(padMenu.type(d, { field: () => input, text, max: NOTE_LENGTH, preview: true, keys: keysFree() && !touch.active, change: write, done: (note) => write(note ?? text) }).root);
+  }
+  const codeKeys = document.getElementById('codeKeys')!, codeFocus = new Focus(() => [...document.querySelectorAll<HTMLElement>('#code button')].filter(isShown), { wrap: true });
   const CODE_ROW = 8; // as many columns as in style.css
   codeKeys.innerHTML = Array.from({ length: Math.ceil(CODE_ALPHABET.length / CODE_ROW) }, (_, y) => `<div>${[...CODE_ALPHABET.slice(y * CODE_ROW, (y + 1) * CODE_ROW)].map((c) => `<button tabindex="-1" data-c="${c}">${c}</button>`).join('')}</div>`).join('');
 
@@ -246,6 +266,10 @@ async function boot(): Promise<void> {
       case 'lobby': return own ? [...atOverview(d), ...(busyWithBot(d) ? [on('back', h.self)] : joined.length > 1 && mayLeave(d) ? [on('back', t.title.leave)] : []), ...info] : net?.seats.some(isOpen) ? [on('confirm', h.join)] : [];
       case 'connecting': return [on('back', h.cancel)];
       case 'pads': return []; // says it itself
+      case 'soundlab': return [
+        soundLab.slides ? sides(h.change) : on('confirm', h.select), [[d.sign('prev'), d.sign('next')], h.section],
+        ...(soundLab.judges ? [on('alt', t.soundlab.up), on('extra', t.soundlab.down)] : []), ...scrolls('#soundlab .entries, #soundlab .cards'), on('back', h.back),
+      ];
       case 'code': return [on('confirm', h.select), ...(letters ? [on('alt', h.erase)] : []), ...(letters.length === CODE_LENGTH ? [on('start', t.online.join)] : []), on('back', h.back)];
       case 'catalogue': return [[[d.sign('prev'), d.sign('next')], h.section], [[t.keys.rightStick], h.scroll], ...info, on('back', h.back)];
       case 'shop': return own ? [[[d.sign('prev'), d.sign('next')], h.page], ...scrolls(`.col[data-p="${pidOf(d)}"] .page`), ...info, on('start', h.menu)] : [];
@@ -429,6 +453,7 @@ async function boot(): Promise<void> {
       joined = devices;
       shopWave = 0; // resuming in the shop has to build it again
       showSim(saved, run.seed);
+      if (touch.active) takeSeatByTouch();
       openMenu(null);
       return true;
     } catch {
@@ -477,8 +502,10 @@ async function boot(): Promise<void> {
     if (mode === 'pause') ui.menuIndex = Math.max(0, ui.menuIndex + entries().length - before);
   }
   const claim = (d: Device) => setOwner({ seat: seatFor(d), by: d });
+  /** Whoever clicks right now: a finger or the mouse, which belongs to the keyboard */
+  const pointer = (): Device => (touch.active ? touch : inputs.keyboard);
   /** The mouse belongs to whoever plays with the keyboard. If nobody does, everybody may click. */
-  const mouseSeat = () => locals().findIndex((l) => !isPad(l.device));
+  const mouseSeat = () => { const own = locals().findIndex((l) => l.device === pointer()); return own >= 0 ? own : locals().findIndex((l) => !isPad(l.device)); };
   const mayClick = () => demo || !menuOf || mouseSeat() < 0 || mouseSeat() === menuOf.seat;
   /** Whose presses answer the question for a new key. Whoever holds no such device needs somebody else's. */
   function mayAnswer(d: Device): boolean {
@@ -494,7 +521,8 @@ async function boot(): Promise<void> {
     cursor = 0;
     codeInput.value = '';
     setMode('code');
-    codeInput.focus();
+    // The letters on the screen are enough, the keyboard of a phone would cover the whole window
+    if (!touch.active) codeInput.focus();
     codeFocus.set(codeKeys.querySelector('button'));
   }
   function codeLetters(next: string): void {
@@ -603,7 +631,7 @@ async function boot(): Promise<void> {
     store.set('fps', showFps ? '1' : '0');
   }
   const language: Entry = ['', () => { nextLang(); ui.refresh(); }];
-  const openSettings: Entry = ['', () => setMode('settings')], openKeys: Entry = ['', openControls], openTest: Entry = ['', openPads], resume: Entry = ['', () => setMode('game')];
+  const openSettings: Entry = ['', () => setMode('settings')], openKeys: Entry = ['', openControls], openTest: Entry = ['', openPads], openListening: Entry = ['', openSoundLab], resume: Entry = ['', () => setMode('game')];
   const openCatalogue: Entry = ['', () => { setMode('catalogue'); catalogue.open(); }];
 
   /** Everything this player could switch to: what is there and not in use by somebody else */
@@ -611,6 +639,11 @@ async function boot(): Promise<void> {
   /** Another device takes over the seat, also in the middle of a game */
   function changeDevice(i: number, step: number): void {
     const old = joined[i]!, all = choosable(old), next = all[(all.indexOf(old) + step + all.length) % all.length]!;
+    giveSeat(i, next);
+    next.rumble(0.4, 90);
+  }
+  function giveSeat(i: number, next: Device): void {
+    const old = joined[i]!;
     // The name goes along. Devices that were only passed on the way get back the one they had.
     const name = lent?.seat === i ? lent.name : deviceName(old);
     if (name && lent?.seat === i) rename(lent.device, lent.before);
@@ -618,8 +651,15 @@ async function boot(): Promise<void> {
     if (name) rename(next, name);
     joined[i] = next;
     sendProfile(next);
-    next.rumble(0.4, 90);
     saveRun();
+  }
+  /**
+   * There are only fingers, but the seat belongs to a keyboard that nobody has used: a run saved by a version without
+   * touch, or on another day with a keyboard. Without this there would be nothing to play with.
+   */
+  function takeSeatByTouch(): void {
+    const i = joined.indexOf(inputs.keyboard);
+    if (i >= 0 && !joined.includes(touch) && !inputs.keyboard.used) giveSeat(i, touch);
   }
   function deviceEntry(i: number, label: string): Entry {
     const d = joined[i]!;
@@ -647,9 +687,23 @@ async function boot(): Promise<void> {
     store.set('graphics', JSON.stringify(graphics));
     renderer.setGraphics(graphics);
   }
+  const openTouch: Entry = ['', () => setMode('touch')], openArranging: Entry = ['', () => { setMode('arrange'); arranger.open(); }];
+  function closeTouch(): void {
+    setMode('settings');
+    ui.menuIndex = Math.max(0, entries().indexOf(openTouch));
+  }
+  function closeArranging(): void {
+    setMode('touch');
+    ui.menuIndex = entries().indexOf(openArranging);
+  }
+  function changeTouch(change: Partial<TouchSettings>): void {
+    fingers = { ...fingers, ...change };
+    store.set('touch', JSON.stringify(fingers));
+    touchView.changed();
+  }
   function openControls(): void {
     const d = joined[Math.max(0, menuSeat())];
-    if (d) editing = d.kind;
+    if (d && d.kind !== 'touch') editing = d.kind;
     setMode('controls');
   }
   function closeControls(): void {
@@ -667,6 +721,19 @@ async function boot(): Promise<void> {
     setMode(padsFrom);
     ui.menuIndex = Math.max(0, entries().indexOf(openTest));
     by?.hush(); // the button that was held does nothing in the game
+  }
+  /** The sound lab, also from the panel of the lab. It leads back to where it was opened. */
+  let listeningFrom: Screen = 'sound';
+  function openSoundLab(): void {
+    listeningFrom = mode === 'game' ? 'game' : 'sound';
+    const { track } = musicScene(performance.now());
+    sound.unlock();
+    setMode('soundlab');
+    soundLab.open(track);
+  }
+  function closeSoundLab(): void {
+    setMode(listeningFrom);
+    ui.menuIndex = Math.max(0, entries().indexOf(openListening));
   }
   function keepLayout(next: typeof layouts[LayoutId]): void {
     layouts[editing] = next;
@@ -688,7 +755,7 @@ async function boot(): Promise<void> {
     asking = action;
   }
   /** What Escape or the back button does */
-  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), settings: closeSettings, graphics: closeGraphics, sound: closeSound, controls: closeControls };
+  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), settings: closeSettings, graphics: closeGraphics, sound: closeSound, controls: closeControls, touch: closeTouch, arrange: closeArranging };
 
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
@@ -696,8 +763,11 @@ async function boot(): Promise<void> {
     openCatalogue[0] = t.catalogue.title;
     openKeys[0] = t.settings.keys;
     openTest[0] = t.pads.title;
+    openListening[0] = t.soundlab.title;
     resume[0] = t.menu.resume;
     openGraphics[0] = t.graphics.title;
+    openTouch[0] = t.touch.title;
+    openArranging[0] = t.touch.arrange;
     openSound[0] = t.sound.title;
     switch (mode) {
       case 'title': return [
@@ -715,7 +785,7 @@ async function boot(): Promise<void> {
       case 'lobby': return [
         [t.online.start, startOnline],
         ...(net?.host ? [chooseMode(), modeOption()] : []),
-        [t.online.copy, copyLink],
+        [canShare() ? either(t.online.copy, t.online.shareLink) : t.online.copy, copyLink],
         [t.online.leave, leaveOnline],
         ...botEntries(),
       ];
@@ -729,12 +799,26 @@ async function boot(): Promise<void> {
         // During a game everybody finds their own at the top of the menu
         ...(demo ? locals().map(({ pid }, i) => deviceEntry(i, t.settings.plays(ui.name(pid)))) : []),
         openKeys,
+        ...(touch.connected ? [openTouch] : []),
         openGraphics,
         openSound,
         openTest,
         language,
         [t.settings.back, closeSettings],
       ];
+      case 'touch': {
+        const option = (label: string, change: (step: number) => void): Entry => [label, () => change(1), change];
+        const toggle = (label: string, k: 'help' | 'second' | 'mirrored'): Entry => [`${label}: ${onOff(fingers[k])}`, () => changeTouch({ [k]: !fingers[k] })];
+        return [
+          toggle(t.touch.help, 'help'),
+          option(`${t.touch.size}: ${chooser(`${fingers.size} %`)}`, (step) => changeTouch({ size: next(SIZES, fingers.size, step) })),
+          option(`${t.touch.opacity}: ${chooser(`${fingers.opacity} %`)}`, (step) => changeTouch({ opacity: next(OPACITIES, fingers.opacity, step) })),
+          toggle(t.touch.second, 'second'),
+          toggle(t.touch.mirrored, 'mirrored'),
+          openArranging,
+          [t.touch.back, closeTouch],
+        ];
+      }
       case 'graphics': {
         const option = (label: string, change: (step: number) => void): Entry => [label, () => change(1), change];
         return [
@@ -743,7 +827,7 @@ async function boot(): Promise<void> {
           option(`${t.graphics.effects}: ${chooser(t.graphics.levels[graphics.effects])}`, (step) => changeGraphics({ effects: next(EFFECTS, graphics.effects, step) })),
           [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
           [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
-          [t.menu.fullscreen, fullscreen],
+          ...(isApp() ? [] : [[t.menu.fullscreen, fullscreen] satisfies Entry]),
           [t.settings.back, closeGraphics],
         ];
       }
@@ -756,6 +840,7 @@ async function boot(): Promise<void> {
           volume('music'),
           volume('effects'),
           [`${t.sound.all}: ${onOff(!sound.muted)}`, () => sound.toggle()],
+          openListening,
           [t.settings.back, closeSound],
         ];
       }
@@ -775,8 +860,8 @@ async function boot(): Promise<void> {
       default: return [];
     }
   }
-  /** Clicking without having joined means: play with the keyboard */
-  const withPlayer = (run: () => void) => () => { if (!joined.length) joined = [inputs.keyboard]; run(); };
+  /** Clicking without having joined means: play with the keyboard, or by touch after a tap */
+  const withPlayer = (run: () => void) => () => { if (!joined.length) joined = [pointer()]; run(); };
   /** by: the device, if it was one. Its buttons do nothing in a game that starts or goes on, until they are pressed again. */
   function pick(i: number, by?: Device): void {
     const entry = entries()[i];
@@ -792,10 +877,12 @@ async function boot(): Promise<void> {
   }
   function copyLink(): void {
     const link = `${location.origin}${location.pathname}#${net?.code ?? ''}`;
+    if (touch.active && canShare()) { navigator.share({ title: document.title, url: link }).catch(() => {}); return; } // whoever closes the sheet wants nothing else
     navigator.clipboard?.writeText(link).then(() => ui.toast(t.online.copied), () => ui.toast(link));
   }
   function fullscreen(): void {
-    if (document.fullscreenElement) void document.exitFullscreen();
+    if (document.fullscreenElement) { void document.exitFullscreen(); return; }
+    if (touch.active) void fillScreen().then((ok) => { if (!ok) ui.toast(t.menu.homeScreen, false, 12_000); });
     else document.documentElement.requestFullscreen?.().catch(() => ui.toast(t.menu.noFullscreen));
   }
   /** Whatever somebody holds down right now must not press anything in the menu that opens */
@@ -879,9 +966,15 @@ async function boot(): Promise<void> {
       if (m.back) { setMode('title'); return; }
       if (m.confirm) { codeFocus.current?.click(); return; }
     }
-    codeKeys.hidden = !inputs.devices.some((d) => isPad(d) && d.connected);
+    codeKeys.hidden = !touch.active && !inputs.devices.some((d) => isPad(d) && d.connected);
     codeFocus.update();
     ui.code(letters, cursor);
+  }
+  function soundLabMenu(read: Pressed, now: number): void {
+    const leaving = operators().find((d) => soundLab.input(d, read.get(d)!));
+    if (!leaving) { soundLab.update(now); return; }
+    closeSoundLab();
+    if (isPad(leaving)) leaving.hush(); // the button does nothing in the game
   }
   function shopMenu(read: Pressed, now: number): void {
     for (const [d, m] of read) if (m.start && !m.enter && seatFor(d) >= 0) { pause(d); return; }
@@ -913,6 +1006,7 @@ async function boot(): Promise<void> {
         if (operators().some((d) => !padMenu.isLooking(d) && catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
         return;
       case 'shop': shopMenu(read, now); return;
+      case 'soundlab': soundLabMenu(read, now); return;
     }
 
     if (mode === 'connecting') { if ([...read.values()].some((m) => m.back || (m.start && !m.enter))) title(); return; }
@@ -922,6 +1016,10 @@ async function boot(): Promise<void> {
       if (first) claim(first); // and the press counts already
     }
     if (ingame) { const own = hands(); confirmPause(inputs.devices.filter((d) => !own.includes(d)), (d) => read.get(d)!); }
+    if (mode === 'arrange') {
+      if ((demo ? operators() : hands()).some((d) => arranger.input(read.get(d)!))) closeArranging(); else arranger.update();
+      return;
+    }
     for (const d of ingame ? hands() : PAUSED.has(mode) ? operators() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
@@ -950,6 +1048,7 @@ async function boot(): Promise<void> {
 
   /** Shows the entries of the current menu */
   function draw(): void {
+    glass.here = touch.connected;
     const inMenu = mode === 'title' || mode === 'lobby' ? entries().slice(0, menuLength()) : entries(), labels = inMenu.map((e) => e[0]);
     const shown = (): Team => ({ bots: team(), change: mayChangeBots(), at: mayChangeBots() ? cursorAtBot() : -1, by: cursorOf });
     if (PAUSED.has(mode)) {
@@ -957,7 +1056,7 @@ async function boot(): Promise<void> {
       ui.menuHead(menuOf && locals().length > 1 ? locals()[menuOf.seat]!.pid : null, !net || demo ? '' : ui.pauseNote(net.pause, net.own, net.seats, waitingHere()));
     }
     switch (mode) {
-      case 'title': ui.title(joined, inputs.devices, choices(), shown(), best, labels, layouts, { text: lonely() ? t.arena.needTwo : settings.mode === 'arena' ? t.arena.about : t.title.joinFirst, urgent: lonely() }); break;
+      case 'title': ui.title(joined, inputs.devices, choices(), shown(), best, labels, layouts, { text: lonely() ? t.arena.needTwo : settings.mode === 'arena' ? t.arena.about : touch.active && !joined.includes(touch) ? t.title.tapFirst : t.title.joinFirst, urgent: lonely() }); break;
       case 'lobby': {
         if (!net) break;
         const summary = settingsText(net);
@@ -967,6 +1066,7 @@ async function boot(): Promise<void> {
       case 'pause': ui.pause(labels); break;
       case 'settings': ui.settings(labels, inputs.devices.filter((d) => isPad(d) && d.connected).length); break;
       case 'graphics': ui.graphics(labels); break;
+      case 'touch': ui.touch(labels); break;
       case 'sound': ui.soundMenu(labels); break;
       case 'controls': ui.controls(editing, layouts, asking, labels[0]!, labels.slice(-2)); break;
       case 'over': ui.over(sim, record, labels); break;
@@ -1080,10 +1180,16 @@ async function boot(): Promise<void> {
     ui.resized();
     showcase.resized();
     if (mode === 'catalogue') catalogue.resized();
+    if (mode === 'soundlab') soundLab.resized();
   });
   // Some phones move the page to show what is typed into. It has to be back afterwards.
   addEventListener('scroll', () => scrollTo(0, 0));
-  addEventListener('pointerdown', () => sound.unlock());
+  // Phones only allow sound when the finger lifts
+  for (const type of ['pointerdown', 'touchend', 'click']) addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
+  onTouch((target) => {
+    noKeyboardLeft(target);
+    if (mode === 'game' && !demo && target?.closest('#stage')) takeSeatByTouch();
+  });
   addEventListener('keydown', () => sound.unlock());
   addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
   // Online a bot takes over while the tab is hidden, a local game has to wait
@@ -1105,22 +1211,34 @@ async function boot(): Promise<void> {
     if (code === BROWSE_KEYS[0]) showcase.browse(-1);
     if (code === BROWSE_KEYS[1]) showcase.browse(1);
   };
-  for (const id of ['titleList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'soundList', 'controlsList', 'overList'])
+  for (const id of ['titleList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'touchList', 'soundList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
       b.blur(); // Space and Enter belong to the game, not to the button clicked last
-      const i = Number(b.dataset.i);
+      const i = Number(b.dataset.i), change = touch.active && stepsBack(e) ? entries()[i]?.[2] : undefined;
+      // Whoever was still tapping when the game ended has not chosen anything
+      if (mode === 'over' && touch.active && performance.now() - overAt < TAP_LOCK_MS) return;
       if (!PAUSED.has(mode)) { pick(i); return; }
       if (!mayClick()) return;
       ui.menuIndex = i; // go on from there with the keys
-      if (!demo && !menuOf && seatFor(inputs.keyboard) >= 0) claim(inputs.keyboard);
+      if (!demo && !menuOf && seatFor(pointer()) >= 0) claim(pointer());
+      if (change) { change(-1); sound.ui('move'); return; }
       pick(ui.menuIndex);
     });
+  /** For fingers, everybody else has a button of their own for it. On the title screen seats are this screen's players, in the lobby player ids. */
+  function leaveSeat(seat: number): void {
+    const d = locals().find((l) => l.pid === seat)?.device;
+    if (!d || (net && joined.length < 2)) return;
+    padMenu.drop(d);
+    net?.send({ t: 'drop', pid: seat });
+    joined = joined.filter((x) => x !== d);
+  }
   /** The buttons on the cards by data-do */
   const cardButtons: Record<string, (data: DOMStringMap) => void> = {
     // On the title screen seats are this screen's players, in the lobby player ids
     seat: ({ seat, step }) => { const i = mode === 'lobby' ? net?.own.indexOf(Number(seat)) ?? -1 : Number(seat); if (i >= 0) changeCharacter(i, Number(step)); },
+    leave: ({ seat }) => leaveSeat(Number(seat)),
     add: addBot,
     remove: ({ bot }) => removeBot(Number(bot)),
     skill: ({ bot, skill }) => changeBot(Number(bot), { skill: skill as BotChoice['skill'] }),
@@ -1157,9 +1275,11 @@ async function boot(): Promise<void> {
   document.getElementById('shopCols')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     target.closest('button')?.blur();
-    if (!net?.pause) ui.shop.click(sim, target, act);
+    if (net?.pause || (touch.active && performance.now() - shopSince < TAP_LOCK_MS)) return;
+    ui.shop.click(sim, target, act, touch.active);
   });
-  document.getElementById('shopCols')!.addEventListener('mousemove', (e) => { if (!net?.pause) ui.shop.hover(sim, e); });
+  document.getElementById('shopMenu')!.addEventListener('click', () => pause(seatFor(pointer()) >= 0 ? pointer() : null));
+  document.getElementById('shopCols')!.addEventListener('mousemove', (e) => { if (!net?.pause && !touch.active) ui.shop.hover(sim, e); });
   codeInput.addEventListener('input', () => codeLetters(codeInput.value));
   codeKeys.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the real keys
   codeKeys.addEventListener('click', (e) => { const c = (e.target as HTMLElement).dataset.c; if (c) addLetter(c); });
@@ -1171,6 +1291,8 @@ async function boot(): Promise<void> {
   });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);
   document.getElementById('codeBack')!.addEventListener('click', () => setMode('title'));
+  document.getElementById('codeErase')!.addEventListener('click', () => { codeLetters(letters.slice(0, -1)); sound.ui('move'); });
+  document.getElementById('connectingBack')!.addEventListener('click', title);
   addEventListener('hashchange', () => { if (!net) { invited = normalizeCode(location.hash.slice(1)); if (mode === 'title' && invited) ui.menuIndex = 2; } });
 
   // ── Main loop ────────────────────────────────────────────────────
@@ -1181,7 +1303,8 @@ async function boot(): Promise<void> {
       if (device === padMenu.operator) return i === 0 ? showcase.drive(sim, NEUTRAL) : NEUTRAL;
       if (autoplay && i === 0) return botInput(sim, pid);
       // The demo of the lab plays for the first player
-      return i === 0 ? showcase.drive(sim, device.consume()) : device.consume();
+      const own = device.consume(), input = device === touch && fingers.help ? touch.assist(sim, pid, own, renderer.inView) : own;
+      return i === 0 ? showcase.drive(sim, input) : input;
     });
   }
 
@@ -1225,6 +1348,9 @@ async function boot(): Promise<void> {
     followPhase();
     simMs += (performance.now() - t0 - simMs) * 0.05;
 
+    const byTouch = playing() ? locals().find((l) => l.device === touch) : undefined;
+    touchView.update(!!byTouch, mode === 'game' ? sim : null, byTouch?.pid ?? 0, !!padMenu.operator);
+    renderer.thumbs = touchView.room;
     const t1 = performance.now();
     renderer.render(sim, alpha, held() ? 0 : dt);
     drawMs += (performance.now() - t1 - drawMs) * 0.05;
@@ -1232,7 +1358,7 @@ async function boot(): Promise<void> {
     labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);
     showcase.update(playing() && mode === 'game' ? sim : null, locals(), now);
     followPads();
-    sound.music(musicScene(now));
+    sound.music(mode === 'soundlab' ? soundLab.scene : musicScene(now));
     if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }
     // Count real frames and update twice per second, so the number stays readable
     frames++;
@@ -1252,7 +1378,8 @@ async function boot(): Promise<void> {
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {
     get sim() { return sim; }, get mode() { return mode; }, get net() { return net; }, get perf() { return { fps, simMs, drawMs, backend: renderer.backend }; },
-    get music() { return sound.tracks.state; },
+    get music() { return sound.tracks.state; }, get soundlab() { return soundLab.state; },
+    at: (pid: number) => renderer.onScreen(pid),
   } });
   document.body.classList.add('loaded');
   requestAnimationFrame(frame);
