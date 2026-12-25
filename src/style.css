@@ -260,6 +260,10 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 
 #shop { justify-content: flex-start; gap: 6px; padding: 16px; }
 #shopSub { color: var(--dim); }
+/* What items have done to the next wave, and whose fault it is */
+#shopOmens { max-width: 1200px; font-size: 14px; font-weight: 700; line-height: 1.3; text-align: center; color: #ff8a78; } #shopOmens:empty { display: none; }
+#shopOmens b { color: #ffcf63; } .when { color: var(--dim); }
+#banner i { display: block; margin-top: 4px; padding: 0 16px; font-size: 18px; font-weight: 700; font-style: normal; color: #ff8a78; } #banner i span { font: inherit; color: inherit; }
 #shopCols { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; gap: 12px; width: 100%; margin-top: 6px; }
 .col { flex: 0 1 460px; min-width: 0; height: min(100%, 860px); padding: 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--c); display: flex; flex-direction: column; gap: 6px; }
 /* Whoever waits can still read their stats */
@@ -472,7 +476,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
   #lobbyCode { font-size: 32px; }
   #codeBoxes i { width: 64px; height: 78px; font-size: 46px; line-height: 72px; }
   #overText h2 { font-size: 40px; } #overText p { margin: 6px 0; font-size: 15px; } #overText table { font-size: 14px; border-spacing: 20px 1px; }
-  #shopSub { display: none; }
+  #shopSub { display: none; } #shopOmens { font-size: 12px; line-height: 1.15; }
   /* The only column gets wide instead: offers at the left, everything else at the right */
   .col:only-child { flex-basis: 860px; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(190px, 34%, 300px); grid-template-rows: auto auto auto minmax(0, 1fr) auto; column-gap: 10px; }
   .col:only-child > * { grid-column: 2; }

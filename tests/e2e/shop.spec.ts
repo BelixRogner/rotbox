@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { waveCount } from '../../src/sim/content';
 import { fakePads, frames, press, shot, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -218,4 +219,36 @@ test('names, tiers and one decimal: the card shows what an upgrade changes', asy
   await expect(page.locator('.change')).toContainText('Cooldown 24 s → 20 s');
   await expect(page.locator('.change')).toContainText('Lasts 2.8 s → 4 s');
   await expect(page.locator('[data-row="4"]')).toContainText('+18% Recharge speed');
+});
+
+test('the dinner bell: everybody reads whose fault it is, and the next wave is bigger', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await tap(page, 'Space');
+  await press(page, 0, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
+  await openShop(page);
+  await expect(page.locator('#shopOmens')).toBeHidden();
+  await page.evaluate(() => { for (const p of (window as any).__ROTBOX__.sim.players) p.offers.push({ kind: 'item', id: 'bell', rarity: 0, price: 16, sold: false }); });
+  const row = page.locator('.col').first().locator('[data-row="5"]');
+  await expect(row).toContainText('Dinner Bell');
+  await expect(row.locator('.pos')).toContainText('+60% Attack speed');
+  await expect(row.locator('.neg')).toHaveText('50% more zombies');
+  for (let i = 0; i < 4; i++) await tap(page, 'KeyS');
+  await expect(row).toHaveClass(/cur/);
+  await expect(page.locator('.change').first()).toContainText('50% more zombies');
+  await tap(page, 'Enter');
+  await expect(row).toContainText('Sold');
+  const names = await page.locator('.col').first().textContent();
+  await expect(page.locator('#shopOmens')).toHaveText(/^Next wave:? 50% more zombies \(.+\)$/);
+  expect(names).toContain((await page.locator('#shopOmens').textContent())!.match(/\((.+)\)/)![1]);
+  await shot(page, 'shop-omen');
+
+  const usual = await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; const { wave } = s; for (const p of s.players) s.setReady(p.id, true); return wave; });
+  await expect.poll(async () => (await state(page)).wave).toBe(usual + 1);
+  await expect(page.locator('#banner i')).toHaveText(/^50% more zombies \(.+\)$/);
+  await shot(page, 'wave-omen');
+  expect(await page.evaluate(() => (window as any).__ROTBOX__.sim.spawnTotal)).toBe(Math.round(waveCount(usual + 1, 2) * 1.5));
 });

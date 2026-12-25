@@ -3,16 +3,18 @@ import { t } from './i18n';
 import { SCROLL_SPEED, type Labels, type MenuInput } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, text } from './markup';
+import { byId, clock, coins, feedText, fill, key, name, named, num, playerName, roman, roundWinner, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
+  ABILITIES, CHARACTERS, isGood, item, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
   type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
 import { isExtra } from './sim/arena';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
+import { tooMuch } from './sim/omens';
+import { catches, itemEffects, notice } from './omentext';
 import { shieldStrength } from './sim/kits/shield';
 import { explain, percent, shareOf, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
@@ -132,7 +134,7 @@ export class Shop {
     if (v.row > v.lines) { this.sound('ok'); act.ready(p.id, !p.ready); return; }
     if (v.page === 'offers') {
       const o = p.offers[v.row];
-      this.afford(p, v, o && !o.sold && helps(p, o) ? o.price : 0, v.row);
+      this.afford(p, v, o && !o.sold && allowed(sim, p, o) ? o.price : 0, v.row);
       act.buy(p.id, v.row, slot);
     }
     if (v.page === 'round' && v.row === SCOPE) { v.run = !v.run; this.sound('move'); }
@@ -184,6 +186,8 @@ export class Shop {
     byId('shopMenu').ariaLabel = t.menu.pause;
     fill(byId('shopTitle'), sim.arena ? roundWinner(sim) : t.shop.title(sim.wave));
     text(byId('shopSub'), `${upNext(sim)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
+    const omens = notice(sim);
+    fill(byId('shopOmens'), omens && `<b>${t.omens.next}</b> ${omens}`);
     // In the arena everybody is on the list, because it is the standing as well
     const others = sim.players.filter((p) => !p.gone && (sim.arena || !locals.some((l) => l.pid === p.id)));
     fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${sim.arena ? `<i>${sim.arena.wins[p.id] ?? 0}${icon('ui', 'crown')}</i> ` : ''}${p.ready ? icon('ui', 'check') : '…'}</span>`).join(''));
@@ -290,12 +294,17 @@ interface Card { icon: string; name: string; tag: string; desc: string; info?: s
 
 function offer(sim: Sim, o: Offer, p: Player, v: View, r: number): string {
   const c = card(sim, o, p), { info = '' } = c, selected = r === v.row && !p.ready;
-  const useless = !o.sold && !helps(p, o);
+  const useless = !o.sold && !allowed(sim, p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
-  return `<div class="${cls}" data-row="${r}"${info}><em>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : isDenied(v, r) ? t.shop.poor : coins(o.price)}</strong><b>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
+  return `<div class="${cls}" data-row="${r}"${info}><em>${c.icon}</em><div><strong>${useless ? reason(p, o) : o.sold ? t.shop.sold : isDenied(v, r) ? t.shop.poor : coins(o.price)}</strong><b>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
 }
 
-const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
+/** The same rules as in Sim.buy */
+const allowed = (sim: Sim, p: Player, o: Offer) => helps(p, o) && !(o.kind === 'item' && tooMuch(sim, o.id));
+function reason(p: Player, o: Offer): string {
+  if (o.kind === 'item' && helps(p, o)) return t.omens.full;
+  return o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless;
+}
 
 /** Where a new weapon can go. The lines keep their height whatever is selected, so nothing jumps away from the mouse. */
 function slots(p: Player, id: WeaponId, chosen: number): string {
@@ -307,7 +316,7 @@ function slots(p: Player, id: WeaponId, chosen: number): string {
 function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string {
   const o = p.offers[v.row];
   if (!o || o.sold || p.ready) return '<div class="change"></div>';
-  if (!helps(p, o)) return `<div class="change"><p>${reason(o)}</p></div>`;
+  if (!allowed(sim, p, o)) return `<div class="change"><p>${reason(p, o)}</p></div>`;
   const place = needsSlot(o, p) ? `<small>${t.shop.replaces(t.weapons[p.weapons[v.slot].id].name)}</small>` : '';
   const buy = `<button tabindex="-1" class="buy tap-only" data-pad="confirm" data-buy><span>${t.shop.buyNow} ${coins(o.price)}</span>${place}</button>`;
   const enter = device.enterLabel ? ` ${key(device.enterLabel)}` : '';
@@ -318,14 +327,14 @@ function card(sim: Sim, o: Offer, p: Player): Card {
   switch (o.kind) {
     case 'medkit': return { icon: icon('thing', 'medkit'), ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
-      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods, words(!!sim.arena)).join(', '), info: about('item', o.id, p.id),
+      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: itemEffects(o.id, words(!!sim.arena), sim.wave).join(', '), info: about('item', o.id, p.id),
     };
     case 'weapon': return weaponCard(sim, o.id, o.rarity, p);
     case 'ability': return abilityCard(sim, o.id, o.rarity, p);
   }
 }
 
-const mods = (id: ItemId) => Object.entries(ITEMS[id].mods) as [keyof Stats, number][];
+const mods = (id: ItemId) => [...new Set([...Object.keys(item(id).mods), ...Object.keys(item(id).next ?? {})])] as (keyof Stats)[];
 /** The tier after buying it: one more than the own one, or the first */
 const nextTier = (own: { tier: number } | undefined, most: number) => Math.min(most, own ? own.tier + 1 : 1);
 const upgrade = (own: unknown) => (own ? `<span class="pos">${t.shop.upgrade}</span> ` : '');
@@ -379,11 +388,13 @@ function change(sim: Sim, o: Offer, p: Player, slot: 0 | 1): string {
 
 function itemChange(sim: Sim, id: ItemId, p: Player): string {
   const stats = statsWith(p.stats, id), after = { stats, abilities: p.abilities }, said = words(!!sim.arena);
-  return mods(id).map(([k, n]) => {
-    const why = explain(said, k, after, sim.wave, !!sim.arena);
+  // More health in percent shows up as more health
+  return mods(id).map((k) => (k === 'bulk' ? 'maxHp' : k)).map((k) => {
+    const only = item(id).next?.[k] ? `${said.omens.next} ` : '';
+    const why = only + explain(said, k, after, sim.wave, !!sim.arena);
     if (STAT_FLAG.has(k)) return `<div><b class="pos">${said.stats[k]}</b><i>${why}</i></div>`;
-    return changeLine(said.stats[k], statValue(t, k, p.stats[k]), statValue(t, k, stats[k]), n > 0, why);
-  }).join('');
+    return changeLine(said.stats[k], statValue(t, k, p.stats[k]), statValue(t, k, stats[k]), isGood(k, stats[k] - p.stats[k]), why);
+  }).join('') + (sim.arena ? '' : catches(id, sim.wave));
 }
 
 function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
@@ -429,7 +440,7 @@ function statLines(sim: Sim, p: Player): string[] {
   });
   return [
     line(about('passive', passive, p.id), named(icon('passive', passive), t.passives[passive].name), '', said.passives[passive].desc),
-    ...used.map((k) => line(about('stat', k, p.id), said.stats[k], statValue(t, k, p.stats[k]), explain(said, k, p, sim.wave, !!sim.arena), p.stats[k] < 0 ? 'neg' : '')),
+    ...used.map((k) => line(about('stat', k, p.id), said.stats[k], statValue(t, k, p.stats[k]), explain(said, k, p, sim.wave, !!sim.arena), p.stats[k] && !isGood(k, p.stats[k]) ? 'neg' : '')),
     ...weapons,
     ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
     ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => `<span${about('stat', k, p.id)}>${said.stats[k]}</span>`).join(', ')}</p>`] : []),

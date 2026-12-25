@@ -13,6 +13,7 @@ import { Inputs, Pad, type Device, type MenuButton, type MenuInput } from './inp
 import { LabPanel } from './labpanel';
 import { icon, loadIcons } from './icons';
 import { choice as chooser, either, glass, named, names, roundName, roundWinner } from './markup';
+import { notice } from './omentext';
 import { PadMenu } from './padmenu';
 import { PadPrefs } from './pads';
 import { PadTest } from './padtest';
@@ -1149,7 +1150,12 @@ async function boot(): Promise<void> {
     sound.play(arenaSounds(events, own), sim.players, own.map((l) => l.pid));
     for (const e of events) {
       switch (e.t) {
-        case 'wave': if (!sim.arena) ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining)); break;
+        case 'wave': {
+          const omens = notice(sim);
+          if (!sim.arena) ui.banner(t.hud.wave(e.n), `${e.boss ? t.hud.boss : t.hud.zombies(sim.remaining)}${omens && `<i>${omens}</i>`}`);
+          break;
+        }
+        case 'bet': if (own.some((l) => l.pid === e.player)) { ui.toast((e.won ? t.omens.won : t.omens.lost)(t.items[e.id])); sound.ui(e.won ? 'won' : 'no'); } break;
         case 'cleared': if (sim.arena) ui.banner(roundWinner(sim), '', true); else ui.banner(t.hud.cleared, t.hud.shopOpens); break;
         case 'frag': ui.frag(e.player, e.by, own.some((l) => l.pid === e.by) ? e.gold : 0); break;
         case 'fury': ui.banner(t.hud.fury, t.hud.furyHint); break;

@@ -32,13 +32,15 @@ async function join(page: Page): Promise<void> {
 async function openShop(page: Page): Promise<void> {
   await page.evaluate(() => {
     const s = (window as any).__ROTBOX__.sim, p = s.players[0];
-    p.items = { plaster: 1, clover: 2, vest: 3, steak: 1 };
+    p.items = { plaster: 1, clover: 2, vest: 3, steak: 1, crown: 1, metronome: 1, megaphone: 1 };
     p.round.by = Object.fromEntries(['pistol', 'bat', 'grenade', 'dash'].map((id, i) => [id, { damage: 900 - i * 90, kills: 21, uses: 142, tries: 142, hits: 87 }]));
     s.openShop();
     p.money = 500;
     p.offers = [
       { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'exo', rarity: 3, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
       { kind: 'item', id: 'brain', rarity: 3, price: 50, sold: false }, { kind: 'item', id: 'coffee', rarity: 0, price: 10, sold: false },
+      // With a long text, on top of the usual offers. The three items above have made the notice about the next wave long as well.
+      { kind: 'item', id: 'pandora', rarity: 3, price: 60, sold: false },
     ];
   });
   await mode(page).toBe('shop');
