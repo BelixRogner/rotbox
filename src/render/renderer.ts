@@ -40,6 +40,13 @@ const RING = 0xff3a2a;
 /** Thrown knives are ordinary bullets to the simulation. Only they fly exactly like this: weapons scatter their speed. */
 const isKnife = (sim: Sim, i: number) => sim.bmax[i] === Math.fround(KNIVES.life) && Math.abs(Math.hypot(sim.bvx[i]!, sim.bvy[i]!) - KNIVES.speed) < 1;
 
+/** What moves the whole body of a player. A dive roll ends with getting up. */
+function stunt(p: Player): 'ram' | 'tumble' | 'getUp' | null {
+  if (p.ram > 0) return 'ram';
+  if (tumbling(p)) return 'tumble';
+  return p.roll > 0 ? 'getUp' : null;
+}
+
 /** Many similar sprites in one draw call. Refilled completely every frame. */
 export class Batch {
   readonly view: ParticleContainer;
@@ -524,21 +531,27 @@ export class Renderer {
    */
   private pose(v: PlayerView, p: Player, x: number, y: number, dt: number): number {
     let turn = 0, sx = 1, sy = 1, air = 0, tucked = false, lean = 0;
-    if (p.ram > 0) {
-      // Head down and shoulder first, into the direction of the run
-      turn = p.dashA - p.face; sx = 1.15; sy = 0.95; lean = 1;
-      if (dt > 0) this.charge(x, y, p.dashA);
-    } else if (tumbling(p)) {
-      const tier = p.abilities.find((a) => a.id === 'roll')?.tier ?? 1;
-      const k = Math.min(1, Math.max(0, 1 - (p.roll - ROLL.recovery) / rollTumble(tier))), wave = Math.sin(k * Math.PI * 2);
-      air = Math.sin(k * Math.PI);
-      turn = p.dashA - p.face + k * Math.PI * 2;
-      sx = 1 + 0.4 * wave; sy = 1 - 0.22 * wave;
-      tucked = k > 0.2 && k < 0.8;
-      if (dt > 0) this.dust(x - Math.cos(p.dashA) * 14, y - Math.sin(p.dashA) * 14);
-    } else if (p.roll > 0) {
-      const k = p.roll / ROLL.recovery;
-      sx = 1 - 0.2 * k; sy = 1 + 0.22 * k;
+    switch (stunt(p)) {
+      case 'ram':
+        // Head down and shoulder first, into the direction of the run
+        turn = p.dashA - p.face; sx = 1.15; sy = 0.95; lean = 1;
+        if (dt > 0) this.charge(x, y, p.dashA);
+        break;
+      case 'tumble': {
+        const tier = p.abilities.find((a) => a.id === 'roll')?.tier ?? 1;
+        const k = Math.min(1, Math.max(0, 1 - (p.roll - ROLL.recovery) / rollTumble(tier))), wave = Math.sin(k * Math.PI * 2);
+        air = Math.sin(k * Math.PI);
+        turn = p.dashA - p.face + k * Math.PI * 2;
+        sx = 1 + 0.4 * wave; sy = 1 - 0.22 * wave;
+        tucked = k > 0.2 && k < 0.8;
+        if (dt > 0) this.dust(x - Math.cos(p.dashA) * 14, y - Math.sin(p.dashA) * 14);
+        break;
+      }
+      case 'getUp': {
+        const k = p.roll / ROLL.recovery;
+        sx = 1 - 0.2 * k; sy = 1 + 0.22 * k;
+        break;
+      }
     }
     v.root.position.set(x, y - air * 14);
     v.root.rotation = p.face + turn;

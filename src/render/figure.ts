@@ -92,19 +92,27 @@ export function figure(atlas: Atlas, char: CharacterId, id: WeaponId, other?: We
   put(0, atlas.foot, p.step - 1, -7);
   put(0, atlas.foot, -p.step * 0.5 - 1, 7);
   for (const [layer, name, place] of CLOTH[char] ?? []) put(layer, atlas.extra[name]!, p.lean, p.side, 0, { ...place, x: p.lean + (place.x ?? 0) });
-  if (both) {
-    // As in looks/gunner.ts
-    for (const [slot, gun] of [id, other].entries()) {
-      const side = slot ? -1 : 1, rot = side * 0.05;
-      put(LAYER.weapon, atlas.weapons[gun], 17, side * 12, rot, { sx: 1.3, sy: 1.3, ax: WEAPON_ANCHOR });
-      h[slot * 2] = 17 + Math.cos(rot); h[slot * 2 + 1] = side * 12 + Math.sin(rot);
+  // What is in the hands, and with some weapons the hands go to it
+  const hold = () => {
+    if (both) {
+      // As in looks/gunner.ts
+      for (const [slot, gun] of [id, other].entries()) {
+        const side = slot ? -1 : 1, rot = side * 0.05;
+        put(LAYER.weapon, atlas.weapons[gun], 17, side * 12, rot, { sx: 1.3, sy: 1.3, ax: WEAPON_ANCHOR });
+        h[slot * 2] = 17 + Math.cos(rot); h[slot * 2 + 1] = side * 12 + Math.sin(rot);
+      }
+      return;
     }
-  } else if (bow) {
-    // As in looks/hunter.ts: the left hand holds the bow, the right one waits next to it
-    const x = p.x + 2;
-    put(LAYER.weapon, bow, x, p.y, p.a, { ax: WEAPON_ANCHOR });
-    h[0] = x - 1; h[1] = 7; h[2] = x + 13; h[3] = 0;
-  } else put(id === 'claws' ? LAYER.claws : over ? LAYER.weaponOver : LAYER.weapon, atlas.weapons[id], p.x, p.y, p.a, { sx: k * p.len, sy: k, ax: WEAPON_ANCHOR });
+    if (bow) {
+      // As in looks/hunter.ts: the left hand holds the bow, the right one waits next to it
+      const x = p.x + 2;
+      put(LAYER.weapon, bow, x, p.y, p.a, { ax: WEAPON_ANCHOR });
+      h[0] = x - 1; h[1] = 7; h[2] = x + 13; h[3] = 0;
+      return;
+    }
+    put(id === 'claws' ? LAYER.claws : over ? LAYER.weaponOver : LAYER.weapon, atlas.weapons[id], p.x, p.y, p.a, { sx: k * p.len, sy: k, ax: WEAPON_ANCHOR });
+  };
+  hold();
   const second = extraTexture(atlas, id);
   // No claws on a hand that holds a shield
   if (second && !(id === 'claws' && shield)) {
