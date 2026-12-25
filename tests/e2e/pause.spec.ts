@@ -91,10 +91,10 @@ test('switch the device at the top of the menu and back, the name goes along', a
   await expect(cursor(page)).toHaveText('Resume');
   await expect(owner(page)).toHaveText(''); // plays alone
   await tap(page, 'ArrowUp');
-  await expect(cursor(page)).toHaveText('Play with: ◀ Keyboard ▶');
+  await expect(cursor(page)).toHaveText('Play with: Keyboard');
   await shot(page, 'pause-switch');
   await tap(page, 'ArrowRight');
-  await expect(cursor(page)).toHaveText('Play with: ◀ Controller 1 ▶');
+  await expect(cursor(page)).toHaveText('Play with: Controller 1');
   await expect(page.locator('#players .cell kbd').first()).toHaveText('A');
   await expect(page.locator('#players .top b')).toHaveText('Max');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rotbox.run')!).devices)).toEqual(['pad0']);

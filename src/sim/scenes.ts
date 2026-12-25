@@ -3,7 +3,7 @@
  * Like everything in lab.ts they change the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ABILITIES, Z_BLOATER, Z_BRUTE, Z_RUNNER, Z_SPITTER, Z_WALKER, abilitySlot, weapon, type AbilityId, type CharacterId, type WeaponId, CHARACTERS } from './content';
+import { Z_BLOATER, Z_BRUTE, Z_RUNNER, Z_SPITTER, Z_WALKER, abilitySlot, weapon, type AbilityId, type CharacterId, type WeaponId, CHARACTERS } from './content';
 import { addOpponent, addPatient, clearEnemies, opponents, patients, refill, removeOpponent, setFrozen, spawnGroup } from './lab';
 import type { Sim } from './sim';
 
@@ -62,12 +62,12 @@ export function weaponScene(id: WeaponId): SceneId {
   return 'mixed';
 }
 
+/** Abilities that show best in another scene than the rest of their kind. The shield of a bash is up during the rush and stops spit. */
+const OWN_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue', raise: 'graveyard' };
+
 /** Utilities are for getting away, so something has to be after the player */
 export function abilityScene(id: AbilityId): SceneId {
-  if (id === 'defib') return 'rescue';
-  if (id === 'raise') return 'graveyard';
-  if (abilitySlot(id) === 0) return ABILITIES[id].icon === '🛡️' ? 'spitters' : 'mixed';
-  return 'crowd';
+  return OWN_SCENES[id] ?? (abilitySlot(id) === 0 ? 'mixed' : 'crowd');
 }
 
 export function characterScene(id: CharacterId): SceneId {

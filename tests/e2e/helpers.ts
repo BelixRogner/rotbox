@@ -23,14 +23,20 @@ export async function fakePads(page: Page, count = 0): Promise<void> {
   }, count);
 }
 
-/** Holds a button until the game has drawn a few frames, so slow machines do not miss it. */
+/** Until the game has drawn a few frames */
 export const frames = (page: Page, n = 4) => page.evaluate((k) => new Promise<void>((done) => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : done()); f(); }), n);
-export async function press(page: Page, pad: number, button: number): Promise<void> {
-  await page.evaluate(([p, b]) => { (window as any).pads[p!].buttons[b!].pressed = true; }, [pad, button]);
-  await frames(page);
-  await page.evaluate(([p, b]) => { (window as any).pads[p!].buttons[b!].pressed = false; }, [pad, button]);
-  await frames(page);
-}
+/**
+ * Holds a button until the game has drawn a few frames, so slow machines do not miss it. All of it happens inside the
+ * page: with a round trip before the release, a busy machine would hold the button long enough to repeat.
+ */
+export const press = (page: Page, pad: number, button: number): Promise<void> => page.evaluate(async ([p, b]) => {
+  const frames = async () => { for (let n = 0; n < 4; n++) await new Promise(requestAnimationFrame); };
+  const it = (window as any).pads[p!].buttons[b!];
+  it.pressed = true;
+  await frames();
+  it.pressed = false;
+  await frames();
+}, [pad, button]);
 /** Pulls the plug. The others keep their numbers. */
 export async function unplug(page: Page, pad: number): Promise<void> {
   await page.evaluate((i) => {

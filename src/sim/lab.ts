@@ -142,9 +142,14 @@ export const patients = (sim: Sim): Player[] => sim.players.filter((p) => p.cpu 
 export function removeOpponent(sim: Sim, pid: number): void {
   const p = sim.players[pid];
   if (!p?.team) return;
+  dropBelongings(sim, pid);
+  sim.removePlayer(pid);
+}
+
+/** Allies, structures and effects on the ground of a player disappear without a sound */
+function dropBelongings(sim: Sim, pid: number): void {
   sim.units = sim.units.filter((u) => u.owner !== pid);
   sim.zones = sim.zones.filter((z) => z.owner !== pid);
-  sim.removePlayer(pid);
 }
 
 export const labDps = (lab: Lab): number => lab.recent.reduce((a, b) => a + b, 0) / DPS_SECONDS;
@@ -239,12 +244,13 @@ function rebuildStats(sim: Sim, p: Player): void {
     for (let n = 0; n < count; n++) sim.giveItem(p, item);
 }
 
-/** Another character with its own start weapons and abilities. Items and score stay. */
+/** Another character with its own start weapons and abilities. Items and score stay, allies and effects on the ground go with the old one. */
 export function setCharacter(sim: Sim, pid: number, char: CharacterId): void {
   const p = sim.players[pid]!, { items, kills, damage } = p;
   Object.assign(p, sim.newPlayer(pid, p.x, p.y, p.face, char), { items, kills, damage });
   rebuildStats(sim, p);
   p.hp = p.stats.maxHp;
+  dropBelongings(sim, pid);
 }
 
 /** Full health and every weapon and ability ready */

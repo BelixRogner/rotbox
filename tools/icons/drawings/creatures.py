@@ -1,5 +1,5 @@
 """Enemies and things like coins and ammunition"""
-from kit import Icon, box, cartridge, ell, poly, icon
+from kit import SOULFIRE, Icon, box, cartridge, ell, flame, poly, star, icon
 
 ACID = 'green+'
 
@@ -286,4 +286,33 @@ def belt():
         for x in (-38, 0, 38):
             cartridge(k, x, 48, 30, 100, 'orange', 2)
         k.part(box(-60, 4, 120, 20, 5), 'gun', hi=5)
+    return k
+
+
+@icon('ammo-blades')
+def blades():
+    k = Icon('ammo-blades')
+    with k.at(64, 64, 14):
+        k.part(star(4, 62, 24, -90, 3), 'steel+')
+        for a in range(4):  # one ground edge per point
+            with k.at(rot=a * 90):
+                k.on('M0,0L0,-80L24,-24Z', 'steel' if a in (0, 3) else 'steel-')
+        k.part(ell(0, 0, 10), 'ink', line=3)
+    return k
+
+
+@icon('ammo-bottles')
+def bottles():
+    k = Icon('ammo-bottles')
+    with k.at(64, 64, 8):
+        flame(k, 0, -28, 0, .95, False)
+        k.part('M-14,-24L14,-24L14,-12C14,-2 36,2 36,20L36,50C36,60 32,64 22,64L-22,64C-32,64 -36,60 -36,50L-36,20C-36,2 -14,-2 -14,-12Z', 'green', lo=11, hi=6)
+        k.part(box(-19, -28, 38, 14, 4), 'bone', lo=5)
+    return k
+
+
+@icon('ammo-mana')
+def mana():
+    k = Icon('ammo-mana')
+    flame(k, 64, 64, 0, 1.3, False, SOULFIRE)
     return k

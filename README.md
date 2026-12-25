@@ -107,7 +107,8 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/values.ts`, `src/measure.ts` | The values of weapons and abilities for shop, showcase and catalog. What is not written down in `content.ts` is tried out in a small simulation. |
 | `src/showcase/` | The showcase of the lab |
 | `src/info.ts`, `src/infobox.ts` | The info box at the mouse: elements are marked with `about(kind, id)`, everything else happens in one place |
-| `src/icons.ts` | What every thing looks like in the interface |
+| `src/icons.ts`, `src/icons/` | What every thing looks like in the interface: one SVG each, called `<kind>-<id>.svg`. Something new in `content.ts` needs one, the tests say which is missing. |
+| `tools/icons/` | Draws these SVGs, see [the icon style](docs/icon-style.md) |
 | `src/sim/tally.ts` | Statistics per wave and run, written by the simulation and never read by it |
 
 ### How online games work

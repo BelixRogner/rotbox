@@ -35,7 +35,7 @@ const of = (all: Judgements, key: string): Judgement => all[key] ?? { vote: 0, n
 export const vote = (all: Judgements, key: string, v: 1 | -1): Judgements => keep(all, key, { ...of(all, key), vote: of(all, key).vote === v ? 0 : v });
 export const write = (all: Judgements, key: string, note: string): Judgements => keep(all, key, { ...of(all, key), note: note.slice(0, NOTE_LENGTH) });
 
-/** One line per judged thing, grouped by kind, ready to paste into a message */
+/** One line per judged thing, plus for thumbs up and minus for thumbs down, grouped by kind, ready to paste into a message */
 export function report(all: Judgements, heading: string, kinds: Readonly<Record<Kind, string>>, label: (kind: Kind, id: string) => string): string {
   const lines = [heading];
   for (const kind of Object.keys(kinds) as Kind[]) {
@@ -43,8 +43,8 @@ export function report(all: Judgements, heading: string, kinds: Readonly<Record<
     if (!found.length) continue;
     lines.push('', `${kinds[kind]}:`);
     for (const [key, j] of found) {
-      const id = key.slice(kind.length + 1), thumb = j!.vote > 0 ? '👍' : j!.vote < 0 ? '👎' : '·';
-      lines.push(`${thumb} ${label(kind, id)} [${id}]${j!.note ? `: ${j!.note.replace(/\s+/g, ' ').trim()}` : ''}`);
+      const id = key.slice(kind.length + 1), mark = j!.vote > 0 ? '+' : j!.vote < 0 ? '−' : '·';
+      lines.push(`${mark} ${label(kind, id)} [${id}]${j!.note ? `: ${j!.note.replace(/\s+/g, ' ').trim()}` : ''}`);
     }
   }
   return lines.join('\n');

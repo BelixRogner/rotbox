@@ -9,7 +9,8 @@ import { describe, starter, type Owner } from './info';
 import { InfoBox } from './infobox';
 import { Inputs, Pad, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
-import { names } from './markup';
+import { icon, loadIcons } from './icons';
+import { choice as chooser, named, names } from './markup';
 import { BROWSE_KEYS, SHOWCASE_KEY, Showcase } from './showcase/showcase';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, cleanName, normalizeCode, readSettings, type MatchSettings, type Profile, type Seat } from './net/protocol';
@@ -49,6 +50,7 @@ async function boot(): Promise<void> {
   applyStatic();
   const layouts = readLayouts(store.get('keys'));
   const ui = new Ui(), sound = new Sound(), inputs = new Inputs(layouts);
+  const pictures = loadIcons(); // while the graphics are being drawn
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
   let graphics = readGraphics(store.get('graphics'));
@@ -406,7 +408,7 @@ async function boot(): Promise<void> {
   }
   function deviceEntry(i: number, label: string): Entry {
     const d = joined[i]!;
-    return [`${label}: ${choosable(d).length > 1 ? `◀ ${d.name} ▶` : d.name}`, () => changeDevice(i, 1), (step) => changeDevice(i, step)];
+    return [`${label}: ${choosable(d).length > 1 ? chooser(d.name) : d.name}`, () => changeDevice(i, 1), (step) => changeDevice(i, step)];
   }
   function closeSettings(): void {
     setMode(demo ? 'title' : 'pause');
@@ -467,8 +469,8 @@ async function boot(): Promise<void> {
     switch (mode) {
       case 'title': return [
         [t.title.playLocal, () => setMode('setup')],
-        [t.title.createOnline, () => goOnline(null)],
-        [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
+        [named(icon('ui', 'online'), t.title.createOnline), () => goOnline(null)],
+        [named(icon('ui', 'online'), invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline), () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
         [t.title.lab, () => startLab()],
         openCatalogue,
@@ -503,9 +505,9 @@ async function boot(): Promise<void> {
       case 'graphics': {
         const option = (label: string, change: (step: number) => void): Entry => [label, () => change(1), change];
         return [
-          option(`${t.graphics.limit}: ◀ ${graphics.fps ? `${graphics.fps} FPS` : t.graphics.display} ▶`, (step) => changeGraphics({ fps: next(FPS_LIMITS, graphics.fps, step) })),
-          option(`${t.graphics.resolution}: ◀ ${graphics.resolution} % (${renderer.pixels}) ▶`, (step) => changeGraphics({ resolution: next(RESOLUTIONS, graphics.resolution, step) })),
-          option(`${t.graphics.effects}: ◀ ${t.graphics.levels[graphics.effects]} ▶`, (step) => changeGraphics({ effects: next(EFFECTS, graphics.effects, step) })),
+          option(`${t.graphics.limit}: ${chooser(graphics.fps ? `${graphics.fps} FPS` : t.graphics.display)}`, (step) => changeGraphics({ fps: next(FPS_LIMITS, graphics.fps, step) })),
+          option(`${t.graphics.resolution}: ${chooser(`${graphics.resolution} % (${renderer.pixels})`)}`, (step) => changeGraphics({ resolution: next(RESOLUTIONS, graphics.resolution, step) })),
+          option(`${t.graphics.effects}: ${chooser(t.graphics.levels[graphics.effects])}`, (step) => changeGraphics({ effects: next(EFFECTS, graphics.effects, step) })),
           [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
           [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
           [t.menu.fullscreen, fullscreen],
@@ -515,7 +517,7 @@ async function boot(): Promise<void> {
       case 'controls': {
         const change = (step: number) => { editing = LAYOUT_IDS[(LAYOUT_IDS.indexOf(editing) + step + LAYOUT_IDS.length) % LAYOUT_IDS.length]!; };
         return [
-          [`${t.settings.keysFor}: ◀ ${t.devices[editing]} ▶`, () => change(1), change],
+          [`${t.settings.keysFor}: ${chooser(t.devices[editing])}`, () => change(1), change],
           ...actionsOf(DEFAULTS[editing]).map((a): Entry => ['', () => askKey(a)]),
           [t.settings.reset, () => keepLayout(DEFAULTS[editing])],
           [t.settings.back, closeControls],
@@ -710,6 +712,14 @@ async function boot(): Promise<void> {
 
   // ── Browser events ───────────────────────────────────────────────
 
+  addEventListener('resize', () => {
+    renderer.setGraphics(graphics); // the device scale changes with the zoom of the browser, too
+    ui.resized();
+    showcase.resized();
+    if (mode === 'catalogue') catalogue.resized();
+  });
+  // Some phones move the page to show what is typed into. It has to be back afterwards.
+  addEventListener('scroll', () => scrollTo(0, 0));
   addEventListener('pointerdown', () => sound.unlock());
   addEventListener('keydown', () => sound.unlock());
   addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
@@ -842,6 +852,7 @@ async function boot(): Promise<void> {
     if (debug) debugEl.textContent = `${fps.toFixed(0)} fps · logic ${simMs.toFixed(1)} ms · graphics ${drawMs.toFixed(1)} ms · ${sim.zn} zombies · ${sim.bn} bullets · ${renderer.effectCount} effects · ${renderer.backend}${net ? ` · ping ${(net.rtt * 1000).toFixed(0)} ms · correction ${net.correction.toFixed(1)}` : ''}`;
   }
 
+  await pictures;
   // With an invite in the address the player came to join, the saved run waits
   if (throwaway || invited.length === CODE_LENGTH || !restoreRun()) title();
   if (tryOut) { joined = [inputs.keyboard]; startLab([toCharacter(tryOut)]); }

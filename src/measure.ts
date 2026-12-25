@@ -4,7 +4,7 @@
  */
 import {
   BASE_STATS, byTier, raiseMost, raiseReach, raiseWindow, reviveHealth, reviveSeconds, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
-  type AbilityId, type CharacterId, type WeaponId, type ZoneDef,
+  type AbilityId, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
 import { WORLD_H, WORLD_W } from './sim/map';
@@ -14,8 +14,8 @@ import { weaponPower } from './statinfo';
 
 interface Arena { sim: Sim; p: Player; step: (buttons?: number, walk?: number) => GameEvent[] }
 
-function arena(char: CharacterId = 'survivor'): Arena {
-  const sim = new Sim(1, 1, { characters: [char] }), p = sim.players[0]!;
+function arena(): Arena {
+  const sim = new Sim(1, 1), p = sim.players[0]!;
   openLab(sim);
   sim.map.solid.fill(0);
   sim.units = [];
@@ -52,12 +52,10 @@ export interface Effect {
   window: number;
 }
 
-/** The trail of the fire dash is laid by its character */
-const OWNER: Partial<Record<AbilityId, CharacterId>> = { firedash: 'pyro' };
 const LONGEST = 40 / TICK;
 
 function start(id: AbilityId, tier: number): Arena & { button: number } {
-  const slot = abilitySlot(id), a = arena(OWNER[id]);
+  const slot = abilitySlot(id), a = arena();
   a.p.abilities[slot] = { id, tier };
   // As many of the dead as there can be, right at the feet
   if (id === 'raise') for (let n = 0; n < raiseMost(tier); n++) a.sim.corpses.push({ x: a.p.x, y: a.p.y, type: Z_WALKER, age: 0 });

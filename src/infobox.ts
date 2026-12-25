@@ -3,10 +3,10 @@
  * document listens instead of the elements, because menus are rebuilt from strings all the time.
  */
 
-/** How long the mouse has to rest, in milliseconds. During a fight it often crosses the panel at the bottom. */
-const PAUSE = 250, FIGHT_PAUSE = 700;
-/** A resting hand still trembles by this many pixels */
-const TREMBLE = 3;
+/** How long the mouse has to be on a thing, in milliseconds. During a fight it often crosses the panel at the bottom. */
+const DELAY = 110, FIGHT_DELAY = 300;
+/** The box stays this long after the mouse has left, and for so long afterwards the next one opens at once */
+const GRACE = 90, WARM = 400;
 const GAP = 8, EDGE = 6;
 
 export interface Box { left: number; top: number; right: number; bottom: number }
@@ -35,9 +35,14 @@ const screen = () => document.body.dataset.screen;
 export class InfoBox {
   private x = -1;
   private y = -1;
-  /** Where the mouse came to rest, and when */
-  private rest = { x: -1, y: -1, since: 0 };
+  /** The mouse is over this and the box will open soon */
+  private next: HTMLElement | null = null;
   private timer = 0;
+  private closing = 0;
+  /** When the last box closed */
+  private closed = -1e9;
+  /** Was clicked: no box for it until the mouse has been somewhere else */
+  private muted: string | undefined;
   /** What the box is about right now, and where that was */
   private shown: { element: HTMLElement; ref: string; screen: string | undefined; at: Box } | null = null;
 
@@ -50,7 +55,7 @@ export class InfoBox {
     this.root.hidden = true;
     document.body.append(this.root);
     document.addEventListener('mousemove', (e) => this.move(e), { capture: true, passive: true });
-    document.addEventListener('mousedown', () => this.hide(), true);
+    document.addEventListener('mousedown', () => { this.muted = (this.shown?.element ?? this.next)?.dataset.info; this.hide(); }, true);
     document.documentElement.addEventListener('mouseleave', () => this.hide());
     addEventListener('blur', () => this.hide());
   }
@@ -61,37 +66,49 @@ export class InfoBox {
     this.x = e.clientX;
     this.y = e.clientY;
     if (e.buttons) { this.hide(); return; }
-    if (this.shown) {
-      const over = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-info]') : null;
-      if (inside(this.shown.element.getBoundingClientRect(), this.x, this.y) && (!over || over.dataset.info === this.shown.ref)) return;
-      this.hide();
-    }
-    if (this.timer && Math.hypot(this.x - this.rest.x, this.y - this.rest.y) <= TREMBLE) return;
-    this.rest = { x: this.x, y: this.y, since: performance.now() };
-    this.wait(PAUSE);
+    this.point(this.find(e.target instanceof Element ? e.target : null));
   }
 
-  private wait(ms: number): void {
+  /** The mouse is over this now. It may keep moving: what counts is how long it stays on the same thing. */
+  private point(element: HTMLElement | null): void {
+    const ref = element?.dataset.info;
+    if (ref !== this.muted) this.muted = undefined;
+    if (!element || this.muted) { this.leave(); return; }
+    clearTimeout(this.closing);
+    this.closing = 0;
+    if (ref === this.shown?.ref) { this.drop(); return; }
+    if (this.next?.dataset.info === ref) return;
+    this.drop();
+    const fight = screen() === 'game';
+    // One box after the other without waiting again
+    if (!fight && (this.shown || performance.now() - this.closed < WARM)) { this.show(element); return; }
+    this.next = element;
+    this.timer = window.setTimeout(() => this.open(), fight ? FIGHT_DELAY : DELAY);
+  }
+
+  private open(): void {
+    this.drop();
+    const element = this.find(document.elementFromPoint(this.x, this.y));
+    if (element) this.show(element);
+  }
+
+  /** Nothing to explain here. A gap between two things does not close the box yet. */
+  private leave(): void {
+    this.drop();
+    if (this.shown && !this.closing) this.closing = window.setTimeout(() => this.hide(), GRACE);
+  }
+
+  private drop(): void {
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.look(), ms);
-  }
-
-  private look(): void {
-    this.timer = 0;
-    const element = this.find();
-    if (!element) return;
-    const left = this.rest.since + FIGHT_PAUSE - performance.now();
-    if (screen() === 'game' && element.closest('#players') && left > 0) this.wait(left);
-    else this.show(element);
+    this.next = null;
   }
 
   /** What the mouse points at. The panels of the players let the mouse through to the field, so they are looked up by their place. */
-  private find(): HTMLElement | null {
-    const top = document.elementFromPoint(this.x, this.y), hit = (e: Element) => inside(e.getBoundingClientRect(), this.x, this.y);
+  private find(top: Element | null): HTMLElement | null {
     const direct = top?.closest<HTMLElement>('[data-info]');
-    if (direct) return hit(direct) ? direct : null;
+    if (direct) return direct;
     if (!top?.closest('#stage') && !top?.classList.contains('screen')) return null;
-    const cell = [...document.querySelectorAll<HTMLElement>('#players [data-info]')].find(hit);
+    const cell = [...document.querySelectorAll<HTMLElement>('#players [data-info]')].find((e) => inside(e.getBoundingClientRect(), this.x, this.y));
     return cell && getComputedStyle(cell).visibility === 'visible' ? cell : null;
   }
 
@@ -115,28 +132,24 @@ export class InfoBox {
   private watch(): void {
     const { shown } = this;
     if (!shown) return;
+    const at = shown.element.getBoundingClientRect();
     if (!shown.element.isConnected || shown.screen !== screen()) {
-      const next = this.find();
-      if (next?.dataset.info !== shown.ref) { this.gone(); return; }
-      this.show(next);
-    } else {
-      const at = shown.element.getBoundingClientRect();
-      if (!inside(at, this.x, this.y)) { this.gone(); return; }
-      if (at.left !== shown.at.left || at.top !== shown.at.top) { shown.at = at; this.put(shown.element, at); }
+      const next = this.find(document.elementFromPoint(this.x, this.y));
+      // Something else is below the resting mouse now. In a running game the mouse has to move first.
+      if (next?.dataset.info !== shown.ref) { this.hide(); if (screen() !== 'game') this.point(next); } else this.show(next!);
+    } else if (at.left !== shown.at.left || at.top !== shown.at.top) {
+      shown.at = at;
+      if (inside(at, this.x, this.y)) this.put(shown.element, at); else this.hide();
     }
     requestAnimationFrame(() => this.watch());
   }
 
-  /** Something else is below the resting mouse now. Not in a running game: there the mouse has to move first. */
-  private gone(): void {
-    this.hide();
-    if (screen() !== 'game') this.wait(PAUSE);
-  }
-
   private hide(): void {
-    clearTimeout(this.timer);
-    this.timer = 0;
+    this.drop();
+    clearTimeout(this.closing);
+    this.closing = 0;
     if (!this.shown) return;
+    this.closed = performance.now();
     this.shown = null;
     this.root.hidden = true;
     this.root.textContent = '';

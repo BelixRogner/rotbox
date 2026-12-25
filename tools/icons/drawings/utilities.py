@@ -1,5 +1,5 @@
 """Abilities: utilities. All of them move or protect, so each one has its own kind of picture."""
-from kit import Icon, blob, box, ell, mul, poly, star, sweep, tube, DETAIL, LINE, icon
+from kit import Icon, blob, box, cross, ell, mul, poly, star, sweep, tube, DETAIL, LINE, icon
 
 
 def head(k, x, y, a=0, s=1., mouth='M12,18L22,17', tails=True):
@@ -224,4 +224,18 @@ def bats():
     bat(k, 26, 26, -18, .6)
     bat(k, 100, 22, 16, .52)
     bat(k, 64, 88, -6, 1.02, True)
+    return k
+
+
+@icon('ability-medpack')
+def medpack():
+    k = Icon('ability-medpack')
+    # The place where it helps
+    k.part(ell(64, 104, 60, 22), 'green', lo=4, hi=3)
+    k.part(ell(64, 104, 42, 12.5), 'green-', solid=False, line=3)
+    # Dropped: a soft pack, tilted. Red, because the first aid kit of the shop is white
+    with k.at(64, 56, -14):
+        k.limb('M-13,-34C-13,-50 13,-50 13,-34', 9, 'gun', hi=2.6)
+        k.part(poly([(-42, -32, 12), (42, -32, 12), (46, 34, 14), (-46, 34, 14)]), 'red', lo=9, hi=4)
+        k.part(cross(0, 1, 25, 9), 'bone+', lo=4, line=3)
     return k
