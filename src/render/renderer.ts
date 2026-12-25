@@ -751,11 +751,12 @@ export class Renderer {
       const v = 0.93 + ((sim.zid[i]! * 7919) % 100) / 700, s = v * up * wind * (flash ? 1.1 : 1);
       this.shadows.put(A.shadow, x + 5, y + 7, 0, (r / 20) * up);
       const high = up === 1 ? drawStatus(this, sim, i, x, y) : 0, top = y - high;
-      const tint = flash ? 0xff9a90 : sim.zchill[i]! > 0 ? CHILLED : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : sim.zburn[i]! > 0 ? 0xffa45c : 0xffffff;
+      const tint = flash ? 0xff9a90 : sim.zchill[i]! > 0 ? CHILLED : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : sim.zburn[i]! > 0 ? 0xffa45c : sim.zelite[i] ? 0xffd84a : 0xffffff;
       const turned = rot + (sim.zstun[i]! > 0 ? twitch(this, x, y, r, sim.zid[i]!) : 0);
       this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, top, turned, s * (1 + high / 130), s * (1 + high / 130), tint, up);
       const h = type === Z_BOSS ? 16 : type === Z_BRUTE ? 11 : 7;
       if (up === 1) this.glow.put(A.eyes, x + Math.cos(rot) * h, top + Math.sin(rot) * h, rot, h / 7, h / 7, type === 2 ? 0xb8ff30 : sim.zstate[i] ? 0xff2010 : 0xff9a20, 0.75);
+      if (sim.zelite[i] && up === 1) this.glow.put(A.glow, x, top, 0, r / 13, r / 13, 0xffc020, 0.45);
       if (flash) this.glow.put(A.glow, x, top, 0, r / 42, r / 42, 0xffffff, 0.35);
       if (sim.zburn[i]! > 0 && up === 1) burning(this, x, y, r, sim.zid[i]!);
     }
@@ -801,7 +802,7 @@ export class Renderer {
     this.drawLights(sim, pos, dt);
     for (const b of [this.shadows, this.zombies, this.things, this.fxBatch, this.glow, this.lights]) b.end();
     this.flushStamps();
-    this.renderLight();
+    this.renderLight(sim.omen.dark > 0);
     this.paint({ container: this.app.stage });
   }
 
@@ -1124,13 +1125,13 @@ export class Renderer {
   }
 
   /** Collect light at quarter resolution and multiply it over the image. */
-  private renderLight(): void {
+  private renderLight(dark: boolean): void {
     const { width: W, height: H } = this.app.screen, q = 0.25, w = Math.ceil(W * q), h = Math.ceil(H * q);
     if (this.lightTex.width !== w || this.lightTex.height !== h) this.lightTex.resize(w, h);
     this.lightSprite.setSize(W, H);
     this.lightWorld.scale.set(this.below.scale.x * q);
     this.lightWorld.position.set(this.below.x * q, this.below.y * q);
-    this.paint({ container: this.lightScene, target: this.lightTex, clear: true, clearColor: [0.43, 0.47, 0.6, 1] });
+    this.paint({ container: this.lightScene, target: this.lightTex, clear: true, clearColor: dark ? [0.05, 0.06, 0.1, 1] : [0.43, 0.47, 0.6, 1] });
   }
 
   get effectCount(): number {

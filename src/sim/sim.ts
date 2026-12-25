@@ -5,7 +5,7 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  byTier, levelPrice, upgradePrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, upgradePrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, NO_OMEN, ELITE, GUEST, ODD_OFFER, addMods, guestHealth, item, payout, rerollFactor, takenFactor, type Omen, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, newcomer, priceScale, spawnWeight, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, ARENA, BACKSTAB, DUEL, BLINK, BOSS_RING, SEEK, WAVE, WRAITH, bossHealth, coinShare, fits, ghost, hopping, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponOf, levelPower, drawnAt, zombieDamageScale, zombieHpScale,
   ADRENALINE, rushPace, rushRate, medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
@@ -17,6 +17,7 @@ import { arenaStep, enterArena, felled, openArena, roundGold, startRound, type A
 import { foes, hit, stunned, type Blow } from './duel';
 import { SOURCE, SOURCES, addTally, countHit, from, newTally, type Source, type Tally } from './tally';
 import { helps } from './benefit';
+import { gather, isOdd, judge, settle, tooMuch } from './omens';
 import { FORMS, KITS, KIT_ABILITIES, KIT_LASTING, KIT_RECASTS, KIT_STEPS, KIT_USABLE } from './kits';
 import { plan } from './kits/builder';
 import { spare } from './kits/medic';
@@ -143,6 +144,10 @@ export interface Player {
   buttons: number;
   stats: Stats;
   items: Partial<Record<ItemId, number>>;
+  /** Those of them that are about the next wave, or the one in progress: gone or decided when it is over. See omens.ts */
+  fresh: Partial<Record<ItemId, number>>;
+  /** How many times an item has grown, or a bet was won */
+  grown: Partial<Record<ItemId, number>>;
   money: number;
   offers: Offer[];
   rerolls: number;
@@ -247,6 +252,8 @@ export type GameEvent =
   | { t: 'spawn'; x: number; y: number; type: number }
   | { t: 'wave'; n: number; boss: boolean }
   | { t: 'cleared'; n: number }
+  /** A bet on the wave is decided */
+  | { t: 'bet'; player: number; id: ItemId; won: boolean }
   | { t: 'shop' }
   | { t: 'buy'; player: number; ok: boolean }
   | { t: 'over' };
@@ -313,6 +320,8 @@ export class Sim {
   readonly zbown = new Uint8Array(MAX_ZOMBIES);
   readonly zbsrc = new Uint8Array(MAX_ZOMBIES);
   readonly zbgen = new Uint8Array(MAX_ZOMBIES);
+  /** 1: tougher than the others and worth more, see ELITE */
+  readonly zelite = new Uint8Array(MAX_ZOMBIES);
   // What levels do to them, see levels/toolbox.ts: seconds in the air and of being chilled, marks (how many, seconds left, from whom and with what)
   readonly zair = new Float32Array(MAX_ZOMBIES);
   readonly zchill = new Float32Array(MAX_ZOMBIES);
@@ -368,6 +377,10 @@ export class Sim {
   private spawnAcc = 0;
   private bossPending = false;
   private phaseT = 0;
+  /** What items have done to this wave, see omens.ts */
+  omen: Omen = { ...NO_OMEN };
+  /** Bosses still to come because somebody has invited them */
+  guests = 0;
 
   private readonly cellStart = new Int32Array(HCOLS * HROWS + 1);
   private readonly cellItems = new Int32Array(MAX_ZOMBIES);
@@ -414,7 +427,7 @@ export class Sim {
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0, raise: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
-      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, beat: [0, 0], mend: 0, mendCd: 0, rush: 0, rushTier: 0, lifeline: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, beat: [0, 0], mend: 0, mendCd: 0, rush: 0, rushTier: 0, lifeline: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, fresh: {}, grown: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
@@ -454,7 +467,9 @@ export class Sim {
   startWave(): void {
     this.wave++;
     this.phase = 'wave';
-    this.toSpawn = this.spawnTotal = this.arena ? 0 : waveCount(this.wave, this.headcount);
+    this.omen = gather(this);
+    this.toSpawn = this.spawnTotal = this.arena ? 0 : Math.round(waveCount(this.wave, this.headcount) * (1 + this.omen.count / 100));
+    this.guests = this.omen.bosses;
     this.spawnAcc = 0;
     this.phaseT = 0;
     this.bossPending = !this.arena && isBossWave(this.wave);
@@ -482,7 +497,7 @@ export class Sim {
       this.barrels.push({ x, y, hp: 12 });
     }
     for (const p of this.players) if (!p.gone) KITS[p.char]?.wave?.(this, p);
-    this.events.push({ t: 'wave', n: this.wave, boss: this.bossPending });
+    this.events.push({ t: 'wave', n: this.wave, boss: this.bossPending || this.guests > 0 });
   }
 
   /** Every weapon full and no reload running */
@@ -493,12 +508,16 @@ export class Sim {
 
   /** How furious the zombies have become because the wave takes too long, 0..1 */
   get fury(): number {
-    return this.phase === 'wave' ? waveFury(this.wave, this.phaseT) : 0;
+    return this.phase === 'wave' ? waveFury(this.wave, this.phaseT - this.patience) : 0;
+  }
+  /** Seconds longer than usual until they are, because items have made the wave bigger */
+  private get patience(): number {
+    return (this.omen.bosses ? GUEST.seconds : 0) + (GUEST.perCount * this.omen.count) / 100;
   }
 
   /** Enemies left in this wave */
   get remaining(): number {
-    return this.toSpawn + this.zn + (this.bossPending ? 1 : 0);
+    return this.toSpawn + this.zn + (this.bossPending ? 1 : 0) + this.guests;
   }
 
   step(inputs: readonly PlayerInput[]): void {
@@ -1086,7 +1105,7 @@ export class Sim {
     }
     const rest = (seeping ? undefined : KITS[p.char]?.hurt?.(this, p, dmg, fx, fy, by)) ?? dmg;
     if (rest <= 0) return 0;
-    const real = Math.max(1, rest * armorFactor(p.stats.armor + zoneArmor(this, p)) * (p.storm > 0 ? STORM.damage : 1));
+    const real = Math.max(1, rest * armorFactor(p.stats.armor + zoneArmor(this, p)) * (p.storm > 0 ? STORM.damage : 1) * (seeping ? 1 : takenFactor(p.stats.taken)));
     if (this.lab && by >= 0) labDuel(this, p, by, Math.min(real, p.hp));
     p.round.taken += Math.min(real, p.hp);
     p.round.hurt++;
@@ -1170,9 +1189,11 @@ export class Sim {
     const d = ZOMBIES[type]!, i = this.zn++;
     this.zx[i] = this.zpx[i] = x; this.zy[i] = this.zpy[i] = y;
     this.zkx[i] = this.zky[i] = 0;
-    const hp = d.hp * health * zombieHpScale(this.wave) * (type === Z_BOSS ? 1 + WAVE.bossPerPlayer * (this.headcount - 1) : 1);
+    const { omen } = this, elite = type !== Z_BOSS && omen.elites > 0 && this.rng.next() * 100 < omen.elites;
+    this.zelite[i] = elite ? 1 : 0;
+    const hp = d.hp * health * (elite ? ELITE.health : 1) * (1 + omen.health / 100) * zombieHpScale(this.wave) * (type === Z_BOSS ? 1 + WAVE.bossPerPlayer * (this.headcount - 1) : 1);
     this.zhp[i] = this.zmax[i] = hp;
-    this.zspd[i] = d.speed * this.rng.range(0.85, 1.15) * (1 + Math.min(0.3, this.wave * 0.01));
+    this.zspd[i] = d.speed * this.rng.range(0.85, 1.15) * (1 + Math.min(0.3, this.wave * 0.01)) * (1 + omen.speed / 100);
     this.zrot[i] = this.rng.range(-3, 3);
     this.zcd[i] = this.rng.range(0.5, 2);
     this.zflash[i] = 0; this.zstun[i] = 0; this.zrise[i] = rise; this.zstate[i] = 0; this.zt[i] = 0;
@@ -1199,6 +1220,7 @@ export class Sim {
   private rollType(): number {
     const fresh = newcomer(this.wave, this.spawnTotal - this.toSpawn, this.spawnTotal);
     if (fresh) return fresh;
+    if (this.omen.runners > 0 && this.rng.next() * 100 < this.omen.runners) return Z_RUNNER;
     const weights = ZOMBIES.map((_, i) => spawnWeight(i, this.wave));
     let r = this.rng.next() * weights.reduce((sum, x) => sum + x, 0);
     // A kind that does not come yet has no weight and is never drawn
@@ -1206,16 +1228,21 @@ export class Sim {
   }
 
   private spawnStep(): void {
-    const calm = this.phaseT < furyStart(this.wave);
+    const fury = furyStart(this.wave) + this.patience, calm = this.phaseT < fury;
     this.phaseT += TICK;
-    if (calm && this.phaseT >= furyStart(this.wave)) this.events.push({ t: 'fury' });
+    if (calm && this.phaseT >= fury) this.events.push({ t: 'fury' });
     if (this.bossPending && this.phaseT > 4) {
       const at = this.spawnPoint(380);
       if (at) { this.bossPending = false; this.spawnZombie(Z_BOSS, at.x, at.y, 1.6, bossHealth(this.wave)); }
     }
+    // Those who were invited come later, one after the other
+    if (this.guests > 0 && this.phaseT > 6 + 8 * (this.omen.bosses - this.guests)) {
+      const at = this.spawnPoint(380);
+      if (at) { this.guests--; this.spawnZombie(Z_BOSS, at.x, at.y, 1.6, guestHealth(this.wave)); }
+    }
     if (this.toSpawn <= 0) return;
     // Waves ebb and flow; an empty field gets reinforcements faster
-    const base = this.spawnTotal / waveSpawnSeconds(this.wave);
+    const base = (this.spawnTotal / waveSpawnSeconds(this.wave)) * (1 + this.omen.rush / 100);
     const surge = 1 + 0.7 * Math.sin(this.phaseT * 0.55 - 1);
     this.spawnAcc += TICK * base * surge * (this.zn < 6 ? 2.5 : 1);
     while (this.spawnAcc >= 1 && this.toSpawn > 0 && this.zn < 2000) {
@@ -1241,15 +1268,15 @@ export class Sim {
 
   private stepZombies(): void {
     const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zn, map } = this;
-    const dmgScale = zombieDamageScale(this.wave);
+    const usualDamage = zombieDamageScale(this.wave) * (1 + this.omen.damage / 100);
     const kf = Math.exp(-7 * TICK);
-    const lures = baits(this), frozen = this.lab?.frozen, fury = this.phase === 'wave' ? waveFury(this.wave, this.phaseT) : 0;
+    const lures = baits(this), frozen = this.lab?.frozen, { fury } = this;
     for (let i = 0; i < zn; i++) {
       if (zhp[i]! <= 0) continue;
       this.zflash[i]! -= TICK;
       if (zrise[i]! > 0) { zrise[i]! -= TICK; continue; }
       if (frozen) { zkx[i] = zky[i] = 0; zstate[i] = 0; continue; }
-      const type = ztype[i]!, def = ZOMBIES[type]!;
+      const type = ztype[i]!, def = ZOMBIES[type]!, dmgScale = this.zelite[i] ? usualDamage * ELITE.damage : usualDamage;
       let x = zx[i]!, y = zy[i]!;
       let tp: Player | Unit | null = null, td = 1e9;
       for (const p of this.players) {
@@ -1414,7 +1441,7 @@ export class Sim {
     this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
     bury(this, x, y, this.ztype[i]!);
     if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true, by: credit });
-    const n = def.coins > 10 ? 15 : 1, value = def.coins * coinShare(this.headcount, this.wave);
+    const n = def.coins > 10 ? 15 : 1, value = def.coins * coinShare(this.headcount, this.wave) * (this.zelite[i] ? ELITE.coins : 1);
     for (let c = 0; c < n; c++) this.dropCoin(x, y, value / n);
   }
 
@@ -1442,7 +1469,7 @@ export class Sim {
       if (l === i) continue;
       for (const a of [this.zx, this.zy, this.zpx, this.zpy, this.zkx, this.zky, this.zhp, this.zmax, this.zrot, this.zspd, this.zcd,
         this.zflash, this.zstun, this.zrise, this.zstate, this.zt, this.ztype, this.zlos, this.zid, this.zwalk, this.zburn, this.zbdps, this.zbown, this.zbsrc, this.zbgen,
-        this.zair, this.zchill, this.zmark, this.zmarkt, this.zmarkby, this.zmarkof]) a[i] = a[l]!;
+        this.zair, this.zchill, this.zmark, this.zmarkt, this.zmarkby, this.zmarkof, this.zelite]) a[i] = a[l]!;
     }
   }
 
@@ -1735,11 +1762,13 @@ export class Sim {
     this.bn = 0;
     this.grenades = [];
     this.phase = 'shop';
+    const feats = judge(this);
     for (const p of this.players) {
       if (p.gone) continue;
       const before = p.money;
       p.money = Math.floor(p.money + (this.arena ? roundGold(this, p) : left + waveBonus(this.wave)) * (1 + p.stats.greed / 100));
       p.round.coins += p.money - before;
+      settle(this, p, feats[p.id]!);
       closeRound(p);
       // The fallen return with half their health
       if (!p.alive) { p.alive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 1; }
@@ -1747,8 +1776,9 @@ export class Sim {
       p.rerolls = 0;
       p.medkits = 0;
       p.ready = false;
-      this.rollOffers(p);
     }
+    // Only now everybody's items of the last wave are gone
+    for (const p of this.players) if (!p.gone) this.rollOffers(p);
     this.events.push({ t: 'shop' });
   }
 
@@ -1756,7 +1786,7 @@ export class Sim {
     return Math.round(9 * priceScale(this.wave) * (1 + 0.6 * p.medkits));
   }
   rerollPrice(p: Player): number {
-    return Math.round((3 + this.wave * 0.7) * (1 + 0.6 * p.rerolls));
+    return Math.round((3 + this.wave * 0.7) * (1 + 0.6 * p.rerolls) * rerollFactor(p.stats.reroll));
   }
 
   private rollOffers(p: Player): void {
@@ -1779,7 +1809,7 @@ export class Sim {
         let roll = this.rng.next() * weights.reduce((a, b) => a + b, 0), rarity = 0;
         while (rarity < 3 && (roll -= weights[rarity]!) > 0) rarity++;
         const pool = kind === 'item' ? ITEMS : WEAPONS;
-        const ids = Object.entries(pool).filter(([id, d]) => d.rarity === rarity && !used.has(id) && !(this.arena && ARENA.without.includes(id))
+        const ids = Object.entries(pool).filter(([id, d]) => d.rarity === rarity && !used.has(id) && !(kind === 'item' && isOdd(id as ItemId)) && !(this.arena && ARENA.without.includes(id))
           && !p.weapons.some((w) => w.id === id && w.tier >= MAX_WEAPON_TIER) && !('kind' in d && d.kind === 'tool')
           && (kind !== 'weapon' || fits(p.char, 0, id as WeaponId) || fits(p.char, 1, id as WeaponId))
           // A second endless supply would do nothing
@@ -1795,12 +1825,24 @@ export class Sim {
       }
       if (p.offers.length === before) break;
     }
+    this.oddOffer(p, scale, weights);
+  }
+
+  /** Now and then something with a catch comes on top, see omens.ts */
+  private oddOffer(p: Player, scale: number, weights: readonly number[]): void {
+    if (this.rng.next() >= ODD_OFFER) return;
+    let roll = this.rng.next() * weights.reduce((a, b) => a + b, 0), rarity = 0;
+    while (rarity < 3 && (roll -= weights[rarity]!) > 0) rarity++;
+    const ids = (Object.keys(ITEMS) as ItemId[]).filter((id) => isOdd(id) && item(id).rarity === rarity && !(this.arena && ARENA.without.includes(id)) && !tooMuch(this, id));
+    if (!ids.length) return;
+    const id = this.rng.pick(ids);
+    p.offers.push({ kind: 'item', id, rarity: rarity as Rarity, price: Math.round(item(id).price * scale * this.rng.range(0.92, 1.08)), sold: false });
   }
 
   /** Buys an offer. slot picks the place for weapons, abilities have a fixed one. */
   buy(pid: number, index: number, slot: 0 | 1 = 0): boolean {
     const p = this.players[pid], o = p?.offers[index];
-    const ok = this.phase === 'shop' && !!p && !!o && !p.ready && !o.sold && p.money >= o.price && helps(p, o) && this.apply(p, o, slot);
+    const ok = this.phase === 'shop' && !!p && !!o && !p.ready && !o.sold && p.money >= o.price && helps(p, o) && !(o.kind === 'item' && tooMuch(this, o.id)) && this.apply(p, o, slot);
     if (ok) {
       p!.money -= o!.price;
       if (o!.kind === 'medkit') { p!.medkits++; o!.price = this.medkitPrice(p!); }
@@ -1821,7 +1863,7 @@ export class Sim {
         p.total.medkit += p.hp - hp;
         break;
       }
-      case 'item': this.giveItem(p, o.id); break;
+      case 'item': this.giveItem(p, o.id); p.money += payout(item(o.id).coins ?? 0, this.wave); break;
       case 'weapon': {
         const own = p.weapons.find((w) => w.id === o.id);
         if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
@@ -1841,10 +1883,19 @@ export class Sim {
 
   giveItem(p: Player, id: ItemId): void {
     p.items[id] = (p.items[id] ?? 0) + 1;
-    for (const [k, v] of Object.entries(ITEMS[id].mods) as [keyof Stats, number][]) {
-      p.stats[k] += v;
-      if (k === 'maxHp') { p.stats.maxHp = Math.max(10, p.stats.maxHp); p.hp = Math.min(p.stats.maxHp, Math.max(1, p.hp + Math.max(0, v))); }
-    }
+    const d = item(id);
+    if (d.next || d.nextWave || d.wins) p.fresh[id] = (p.fresh[id] ?? 0) + 1;
+    this.change(p, d.mods);
+    if (d.next) this.change(p, d.next);
+    // There are no waves in the lab, so it works at once
+    if (this.lab) this.omen = gather(this);
+  }
+
+  /** More or less of some stats. Health that is new is there at once. */
+  change(p: Player, mods: Partial<Stats>, times = 1): void {
+    const before = p.stats.maxHp;
+    addMods(p.stats, mods, times);
+    if (p.stats.maxHp !== before) p.hp = Math.min(p.stats.maxHp, Math.max(1, p.hp + Math.max(0, p.stats.maxHp - before)));
   }
 
   reroll(pid: number): boolean {

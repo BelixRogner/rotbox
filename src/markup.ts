@@ -3,7 +3,7 @@ import { t } from './i18n';
 import { icon } from './icons';
 import { KEY_SIGNS, keyLabel } from './input';
 import { number, statValue } from './statinfo';
-import { FEEDS, STAT_FLAG, supplyAmount, type Stats, type WeaponDef } from './sim/content';
+import { FEEDS, STAT_FLAG, isGood, supplyAmount, type Stats, type WeaponDef } from './sim/content';
 import { isExtra } from './sim/arena';
 import type { Player, Sim } from './sim/sim';
 
@@ -40,7 +40,7 @@ export const fullSupply = (d: WeaponDef) => num(supplyAmount(d, d.capacity!));
 /** What a gun is fed with and how long it takes to reload */
 export const feedText = (d: WeaponDef) => (d.feed ? `${icon('ammo', d.feed)}&nbsp;${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '');
 /** Changes of the stats, good ones green and bad ones red. said: the words of the arena, where they are true */
-export const modifiers = (mods: Partial<Stats>, said = t) => (Object.entries(mods) as [keyof Stats, number][]).map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${`${sign(k, v)} ${said.stats[k]}`.trim()}</span>`);
+export const modifiers = (mods: Partial<Stats>, said = t) => (Object.entries(mods) as [keyof Stats, number][]).map(([k, v]) => `<span class="${isGood(k, v) ? 'pos' : 'neg'}">${`${sign(k, v)} ${said.stats[k]}`.trim()}</span>`);
 
 /** of: the chosen name of a player as plain text, empty if there is none. Set by main.ts, which knows who plays. */
 export const names: { of: (pid: number) => string } = { of: () => '' };

@@ -139,6 +139,8 @@ const items: Record<ItemId, string> = {
   plate: 'Tin Plate', plaster: 'Box of Plasters', clover: 'Clover', dice: 'Loaded Dice', watch: 'Pocket Watch', leech: 'Leech',
   piggy: 'Piggy Bank', gunpowder: 'Gunpowder', spring: 'Steel Spring', vest: 'Body Armor', apbullets: 'Steel Core', energy: 'Energy Drink',
   heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar', cactus: 'Cactus', feather: 'Lucky Feather', pouch: 'Ammo Pouch', mask: 'Theater Mask', battery: 'Car Battery', phoenix: 'Phoenix Feather', supply: 'Endless Supply',
+  bell: 'Dinner Bell', socks: 'Smelly Socks', iou: 'IOU', card: 'Loyalty Card', serum: 'Dubious Shot', target: 'Bullseye', fuse: 'Blown Fuse', megaphone: 'Megaphone', slip: 'Betting Slip',
+  timer: 'Egg Timer', oath: 'Blood Oath', tooth: 'Gold Tooth', mushroom: 'Strange Mushroom', metronome: 'Metronome', hourglass: 'Cracked Hourglass', invite: 'Invitation to The Box', crown: 'Bone Crown', pandora: 'Tin of Pandora',
 };
 
 /** Shown in the catalogue */
@@ -174,6 +176,24 @@ const itemDescs: Record<ItemId, string> = {
   battery: 'Every kill recharges both abilities a little.',
   phoenix: 'Once per wave you survive a hit that should have killed you.',
   supply: 'Your guns never run empty again. One is enough.',
+  bell: 'Dinner is ready, and it is you. You attack much faster for one wave, but a lot more guests turn up.',
+  socks: 'You run from your own feet. The fast zombies cannot wait to meet them, for one wave.',
+  iou: 'Coins right away. You pay them back with every coin you earn from now on.',
+  card: 'Rerolling gets cheaper. The good things are for new customers, though.',
+  serum: 'You hit extremely hard for one wave. A bit of your health never comes back.',
+  target: 'Much more to hit, and everybody does. You have more health, but every hit hurts you more.',
+  fuse: 'You learn to aim in the dark: more critical hits for good, but one wave without light for everybody.',
+  megaphone: 'Loud advertising. You earn more, and from now on more zombies come to every wave.',
+  slip: 'Get through the next wave without a single hit and it pays off. Otherwise the stake is gone.',
+  timer: 'Clear the next wave in time and you attack faster for good. Otherwise it was only a timer.',
+  oath: 'Everybody has to stay on their feet in the next wave, while every hit hurts you more. Then you get a lot more health for good.',
+  tooth: 'You earn much more for one wave. The zombies want gold teeth, too: some of them are elite and worth three times as much.',
+  mushroom: 'Grows on you. With every wave you get through without going down you do more damage, but every hit hurts you more.',
+  metronome: 'Sets the pace for you and for them: you attack faster, all zombies walk faster from now on.',
+  hourglass: 'Your abilities recharge much faster. But the sand runs out of the next wave, so it comes all at once.',
+  invite: 'You do more damage for good. In return, The Box drops by in the next wave.',
+  crown: 'You are far stronger. The dead rise for their king: all zombies are tougher from now on, and bite harder.',
+  pandora: 'Open it, and one terrible wave is let loose. Whoever opened it and does not go down gets all that was at the bottom.',
 };
 
 const stats: Record<keyof Stats, string> = {
@@ -181,11 +201,12 @@ const stats: Record<keyof Stats, string> = {
   attackSpeed: 'Attack speed', crit: 'Crit chance', cooldown: 'Recharge speed', lifesteal: 'Lifesteal', pickup: 'Pickup radius', greed: 'Coins',
   luck: 'Luck', knock: 'Pushing power', pierce: 'Piercing', endless: 'Never reload',
   dodge: 'Dodge chance', thorns: 'Thorns', ambush: 'Damage after the utility', recharge: 'Recharge per kill', refund: 'Ammunition from kills', secondWind: 'Deadly hits survived per wave',
+  bulk: 'Health bonus', taken: 'Damage taken', reroll: 'Price of rerolling',
 };
 
 /** For the table in the shop, where the full names are too long */
 const statsShort = {
-  ranged: 'Ranged', melee: 'Melee', ambush: 'Ambush', secondWind: 'Extra lives', refund: 'Ammo/kill', cooldown: 'Recharge', recharge: 'Recharge/kill', endless: 'Never reload',
+  taken: 'Damage taken', reroll: 'Reroll price', ranged: 'Ranged', melee: 'Melee', ambush: 'Ambush', secondWind: 'Extra lives', refund: 'Ammo/kill', cooldown: 'Recharge', recharge: 'Recharge/kill', endless: 'Never reload',
 } satisfies Partial<Record<keyof Stats, string>>;
 
 const some = (n: string, one: string, many: string) => `${n} ${n === '1' ? one : many}`;
@@ -214,6 +235,32 @@ const effects = {
   recharge: (n: string) => `Every kill takes ${n} off the full cooldown of both abilities.`,
   refund: (n: string, share: string) => `${n} of your kills put ${share} of a full load back into the gun in your hands.`,
   secondWind: (n: string, health: string) => `Per wave, you survive ${some(n, 'deadly hit', 'deadly hits')} and go on with ${health} health.`,
+  bulk: (n: string, up: boolean) => `You have ${n} ${up ? 'more' : 'less'} health than usual. It is already counted.`,
+  taken: (n: string, up: boolean) => `Every hit hurts you ${n} ${up ? 'more' : 'less'}.`,
+  reroll: (n: string, up: boolean) => `Rerolling costs you ${n} ${up ? 'more' : 'less'}.`,
+};
+
+/** Items that change the waves. n is a percentage, unless it says otherwise */
+const omens = {
+  next: 'Next wave:', every: 'Every wave:',
+  /** Next to what ends with the wave */
+  brief: 'for one wave',
+  /** Stands in front of what everybody gets */
+  all: 'for everybody',
+  grows: 'Per wave survived:',
+  wins: {
+    survived: (_: string) => 'If you do not go down in the next wave:',
+    unhurt: (_: string) => 'If nothing hurts you in the next wave:',
+    fast: (seconds: string) => `If the next wave is over within ${seconds} s:`,
+    standing: (_: string) => 'If nobody goes down in the next wave:',
+  },
+  /** Where the wave is not known yet. s: seconds after the last zombie should have appeared */
+  fastAnywhere: (s: string) => `If the next wave is over ${s} s after the last zombies come:`,
+  now: 'now',
+  full: 'The next wave is full',
+  count: (n: string) => `${n} more zombies`, speed: (n: string) => `zombies ${n} faster`, health: (n: string) => `zombies ${n} tougher`, damage: (n: string) => `bites ${n} harder`,
+  rush: (n: string) => `they come ${n} faster`, elites: (n: string) => `${n} elite zombies`, runners: (n: string) => `${n} more sprinters`, bosses: (times: string) => (times === '1' ? 'The Box drops by' : `The Box drops by ${times} times`), dark: (_: string) => 'no light',
+  won: (what: string) => `${what}: you have won!`, lost: (what: string) => `${what}: lost`,
 };
 
 /** What is different in the arena: things that work in another way there, and texts about zombies. words() puts them in place of the usual ones. */
@@ -227,6 +274,7 @@ interface ArenaWords {
   effects: Partial<typeof effects>;
   traits: { seek: string; ricochet: string; lob: string; pull: string };
   tally: { wave: (n: number) => string; run: string };
+  omens: { next: string; brief: string };
 }
 const arenaWords: ArenaWords = {
   weapons: {
@@ -283,6 +331,7 @@ const arenaWords: ArenaWords = {
     vest: 'Less damage from every hit, and more health. Only fire hurts more.',
     apbullets: 'Shots hit harder and go through one more opponent, except for flames and whatever explodes.',
     exo: 'Tougher, faster, stronger. Only fire hurts more.',
+    serum: 'You hit extremely hard for one round. A bit of your health never comes back.',
     cactus: 'Whoever hurts you from close by gets hurt.',
     battery: 'Every kill recharges both abilities by a good part.',
     phoenix: 'Once per round you survive a hit that should have killed you.',
@@ -297,6 +346,7 @@ const arenaWords: ArenaWords = {
   },
   traits: { seek: 'turns towards opponents', ricochet: 'bounces on to another opponent', lob: 'flies over opponents', pull: 'pulls opponents closer' },
   tally: { wave: (n: number) => `Round ${n}`, run: 'Whole match' },
+  omens: { next: 'Next round:', brief: 'for one round' },
 };
 
 export const en = {
@@ -304,7 +354,7 @@ export const en = {
   locale: 'en-US',
   languageName: 'English',
   languageShort: 'EN',
-  weapons, abilities, characters, passives, items, itemDescs, stats, statsShort, effects, feeds,
+  weapons, abilities, characters, passives, items, itemDescs, stats, statsShort, effects, omens, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
   categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields', tool: 'Tools' },

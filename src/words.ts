@@ -10,7 +10,7 @@ function inArena(all: Messages): Messages {
   const w = all.arena.words;
   return {
     ...all, weapons: over(all.weapons, w.weapons), abilities: over(all.abilities, w.abilities), characters: over(all.characters, w.characters), passives: over(all.passives, w.passives),
-    itemDescs: { ...all.itemDescs, ...w.itemDescs }, stats: { ...all.stats, ...w.stats }, effects: { ...all.effects, ...w.effects }, tally: { ...all.tally, ...w.tally },
+    itemDescs: { ...all.itemDescs, ...w.itemDescs }, stats: { ...all.stats, ...w.stats }, effects: { ...all.effects, ...w.effects }, tally: { ...all.tally, ...w.tally }, omens: { ...all.omens, ...w.omens },
     catalogue: { ...all.catalogue, traits: { ...all.catalogue.traits, ...w.traits } },
   };
 }
