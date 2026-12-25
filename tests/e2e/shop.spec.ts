@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state, stick } from './helpers';
+import { fakePads, frames, press, seats, shot, startLocal, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -137,8 +137,7 @@ test('Tab turns the pages: own stats and the last round', async ({ page }) => {
 });
 
 test('pointing at an offer shows what it changes without buying it', async ({ page }) => {
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await openShop(page);
   await page.locator('[data-row="3"]').hover();
   await expect(page.locator('.change')).toContainText('Your weapons attack 18% faster.');
@@ -180,8 +179,7 @@ test('fits on small and large screens with one to four players', async ({ page }
     await expect(page.locator('body')).toHaveClass(/loaded/);
     await page.evaluate(() => { (window as any).padCount = 4; });
     for (let i = 0; i < n; i++) await press(page, i, 0);
-    await page.locator('#titleList [data-i="0"]').click();
-    await mode(page).toBe('game');
+    await startLocal(page);
     await openShop(page);
     for (const [width, height] of [[1280, 640], [1920, 1080]] as const) {
       await page.setViewportSize({ width, height });
@@ -248,8 +246,7 @@ for (const lang of ['en', 'de']) test(`all stats are in sight at once, nothing i
     await expect(page.locator('body')).toHaveClass(/loaded/);
     await page.evaluate(() => { (window as any).padCount = 4; });
     for (let i = 0; i < players; i++) await press(page, i, 0);
-    await page.locator('#titleList [data-i="0"]').click();
-    await mode(page).toBe('game');
+    await startLocal(page);
     await dress(page);
     for (let i = 0; i < players; i++) await press(page, i, 8);
     await expect(page.locator('.sheet')).toHaveCount(players);
@@ -327,9 +324,7 @@ test.describe('on a phone', () => {
   for (const lang of ['en', 'de']) test(`offers in two columns, all stats at once, the buttons always in sight (${lang})`, async ({ page }) => {
     await page.goto(`/?seed=5&lang=${lang}`);
     await expect(page.locator('body')).toHaveClass(/loaded/);
-    await page.locator('#slots .slot').first().tap();
-    await page.locator('#titleList [data-i="0"]').tap();
-    await mode(page).toBe('game');
+    await startLocal(page);
     await dress(page);
     await openShop(page);
     await page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; p.items = { steak: 2, boots: 1, scope: 1, gloves: 1, coffee: 1, magnet: 1, plate: 1, clover: 2, dice: 1, watch: 1 }; });
@@ -359,10 +354,9 @@ test.describe('on a phone', () => {
 });
 
 test('names, tiers and one decimal: the card shows what an upgrade changes', async ({ page }) => {
-  await page.locator('#slots .slot').first().click();
+  await seats(page);
   await page.locator('#slots .name').fill('<b>Max');
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await openShop(page);
   await page.evaluate(() => {
     const p = (window as any).__ROTBOX__.sim.players[0];

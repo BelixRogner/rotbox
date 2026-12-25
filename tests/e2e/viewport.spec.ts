@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { createOnline, fakePads, frames, go, joinOnline, press, seats, shot, startLocal, state } from './helpers';
 
 /**
  * The game always fills the window and the browser never shows a scrollbar. Whatever is longer than the window scrolls
@@ -23,14 +23,13 @@ const open = async (page: Page, path = '/') => { await page.goto(path); await ex
 const entry = (page: Page, list: string, text: string) => page.locator(`#${list} button`, { hasText: text });
 /** One player per device: the keyboard, then controllers */
 async function join(page: Page, players: number): Promise<void> {
+  await seats(page);
   await page.evaluate((n) => { (window as any).padCount = n; }, players - 1);
-  await tap(page, 'Space');
   for (let i = 0; i < players - 1; i++) await press(page, i, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(players);
 }
 async function start(page: Page): Promise<void> {
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
 }
 /** A shop with long texts, and numbers of a whole run */
@@ -131,7 +130,7 @@ async function walk(page: Page, key = 'ArrowDown', steps = 3): Promise<void> {
 }
 const seen = (page: Page) => () => walk(page);
 
-test('title, code, connecting, settings, graphics, sound and keys', async ({ page }) => {
+test('title, players, online, code, connecting, dev, settings, controls, graphics, sound and keys', async ({ page }) => {
   test.setTimeout(120_000);
   await page.routeWebSocket('**/ws', () => {}); // never answers
   await open(page);
@@ -139,16 +138,21 @@ test('title, code, connecting, settings, graphics, sound and keys', async ({ pag
   await join(page, 1);
   for (let i = 0; i < 3; i++) await page.locator('#slots .add').first().click();
   await tap(page, 'ArrowUp');
-  await everySize(page, 'title-bots', () => walk(page, 'ArrowUp', 13));
+  await everySize(page, 'setup-bots', () => walk(page, 'ArrowUp', 13));
   for (let i = 0; i < 3; i++) await page.locator('#slots .bot .remove').first().click();
-  await tap(page, 'KeyQ');
-  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
+  await everySize(page, 'setup', seen(page));
+  await page.locator('#close').click();
+  await mode(page).toBe('title');
   await join(page, 4);
-  await everySize(page, 'title4', seen(page));
+  await everySize(page, 'setup4', seen(page));
   await page.locator('#slots .name').first().focus();
   await everySize(page, 'names');
 
-  await entry(page, 'titleList', 'Settings').click();
+  await page.locator('#close').click(); // for everybody
+  await mode(page).toBe('title');
+  await go(page, 'Dev');
+  await everySize(page, 'dev', seen(page));
+  await go(page, 'Back', 'Settings');
   await everySize(page, 'settings', seen(page));
   await entry(page, 'settingsList', 'Graphics').click();
   await everySize(page, 'graphics', seen(page));
@@ -156,29 +160,33 @@ test('title, code, connecting, settings, graphics, sound and keys', async ({ pag
   await entry(page, 'settingsList', 'Sound').click();
   await everySize(page, 'sound', seen(page));
   await entry(page, 'soundList', 'Back').click();
-  await entry(page, 'settingsList', 'Change keys').click();
+  await entry(page, 'settingsList', 'Controls').click();
+  await everySize(page, 'steering', seen(page));
+  await entry(page, 'steeringList', 'Change keys').click();
   await everySize(page, 'controls', () => walk(page, 'ArrowDown', 14));
   await page.locator('#controlsList button').nth(2).click();
   await everySize(page, 'controls-asking');
-  await tap(page, 'Escape'); await tap(page, 'Escape'); await tap(page, 'Escape');
+  for (let i = 0; i < 4; i++) await tap(page, 'Escape');
   await mode(page).toBe('title');
 
-  await page.locator('#titleList [data-i="2"]').click();
+  await joinOnline(page);
   await everySize(page, 'code');
   await page.locator('#codeBack').click();
-  await page.locator('#titleList [data-i="1"]').click();
+  await mode(page).toBe('online');
+  await everySize(page, 'online', seen(page));
+  await go(page, 'Create a game');
   await mode(page).toBe('connecting');
   await everySize(page, 'connecting');
 });
 
 test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
   await open(page);
-  await entry(page, 'titleList', 'Arena').click();
-  await everySize(page, 'arena-title'); // nobody has joined, so no key moves the cursor yet
+  await seats(page);
+  await entry(page, 'setupList', 'Arena').click();
+  await everySize(page, 'arena-setup', seen(page));
   await join(page, 2);
-  await everySize(page, 'arena-title2', seen(page));
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await everySize(page, 'arena-setup2', seen(page));
+  await startLocal(page);
   await everySize(page, 'arena-countdown');
   await expect(page.locator('#hold')).toBeHidden();
   await everySize(page, 'arena-round');
@@ -194,8 +202,7 @@ test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
 test('the controller test, with none, one and four of them, and while teaching', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { (window as any).pads[1].id = 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)'; (window as any).pads[2].id = 'Joy-Con (R) (STANDARD GAMEPAD Vendor: 057e Product: 2007)'; });
-  await entry(page, 'titleList', 'Settings').click();
-  await entry(page, 'settingsList', 'Test controllers').click();
+  await go(page, 'Settings', 'Controls', 'Test controllers');
   await mode(page).toBe('pads');
   await everySize(page, 'pads-none');
   for (const n of [1, 4]) {
@@ -210,8 +217,7 @@ test('the controller test, with none, one and four of them, and while teaching',
 test('touch controls and arranging them', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
   await open(page);
-  await entry(page, 'titleList', 'Settings').click();
-  await entry(page, 'settingsList', 'Touch controls').click();
+  await go(page, 'Settings', 'Controls', 'Touch controls');
   await everySize(page, 'touch', seen(page));
   await entry(page, 'touchList', 'Second fire button').click();
   await entry(page, 'touchList', 'Arrange buttons').click();
@@ -221,9 +227,7 @@ test('touch controls and arranging them', async ({ page }) => {
 
 test('all sections of the sound lab, with something picked', async ({ page }) => {
   await open(page);
-  await entry(page, 'titleList', 'Settings').click();
-  await entry(page, 'settingsList', 'Sound').click();
-  await entry(page, 'soundList', 'Sound lab').click();
+  await go(page, 'Dev', 'Sound lab');
   await mode(page).toBe('soundlab');
   const tabs = page.locator('#soundlab nav button'), count = await tabs.count();
   for (let i = 0; i < count; i++) {
@@ -236,7 +240,7 @@ test('all sections of the sound lab, with something picked', async ({ page }) =>
 
 test('all sections of the catalogue', async ({ page }) => {
   await open(page);
-  await page.locator('#titleList [data-i="7"]').click();
+  await go(page, 'Dev', 'Catalog');
   await mode(page).toBe('catalogue');
   for (let i = 0; i < 5; i++) {
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -294,13 +298,14 @@ test('lab with panel and showcase', async ({ page }) => {
 
 test('online lobby, an online pause and messages', async ({ page, browser }) => {
   await open(page);
-  await join(page, 2);
-  await page.locator('#titleList [data-i="1"]').click();
-  await mode(page).toBe('lobby');
+  await createOnline(page);
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0);
+  await expect(page.locator('#lobbySeats .slot.on')).toHaveCount(2);
   await everySize(page, 'lobby', seen(page));
   const guest = await (await browser.newContext()).newPage();
   await open(guest, `/#${(await state(page)).code}`);
-  await guest.locator('#titleList [data-i="2"]').click();
+  await joinOnline(guest);
   await mode(guest).toBe('lobby');
   await everySize(guest, 'lobby-guest', seen(guest));
   await page.locator('#lobbyList [data-i="0"]').click();
@@ -343,20 +348,15 @@ test('a phone, by tapping only: menus, a fight, the shop and the lab', async ({ 
   };
   await open(page);
   await check('title');
-  await page.locator('#slots .slot').first().tap();
-  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
-  await check('title-joined');
-  for (const [text, list] of [['Settings', 'settingsList'], ['Graphics', 'graphicsList']] as const) {
-    await page.locator('.list button:visible', { hasText: text }).tap();
-    await check(list);
-  }
-  for (const list of ['graphicsList', 'settingsList']) await entry(page, list, 'Back').tap();
-  await entry(page, 'titleList', 'Catalog').tap();
-  await mode(page).toBe('catalogue');
-  await check('catalogue');
+  await seats(page);
+  await check('setup');
   await page.locator('#close').tap();
-  await entry(page, 'titleList', 'Play on this screen').tap();
-  await mode(page).toBe('game');
+  for (const way of [['Online'], ['Settings', 'Graphics'], ['Settings', 'Controls'], ['Dev', 'Catalog']]) {
+    for (const text of way) { await go(page, text); await check(text); }
+    for (const _ of way) { await page.locator('#close').tap(); await frames(page); }
+  }
+  await mode(page).toBe('title');
+  await startLocal(page);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await check('game');
   await openShop(page);
@@ -365,7 +365,7 @@ test('a phone, by tapping only: menus, a fight, the shop and the lab', async ({ 
   await mode(page).toBe('pause');
   await check('pause');
   await entry(page, 'pauseList', 'Main menu').tap();
-  await entry(page, 'titleList', 'Lab').tap();
+  await go(page, 'Dev', 'Lab');
   await mode(page).toBe('game');
   await check('lab');
   await page.locator('#thumbs [data-do=panels]').tap();

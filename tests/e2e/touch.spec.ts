@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { createOnline, fakePads, frames, go, joinOnline, press, shot, startLocal, state } from './helpers';
 
 /** Playing with nothing but fingers, on a phone held sideways. Several of them at once go through the debugger of the browser. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -50,8 +50,7 @@ async function phone(browser: Browser, path = '/?seed=5', viewport = { width: 84
 }
 /** Starting without having joined means playing by touch. A single zombie comes from below. */
 async function play(page: Page): Promise<void> {
-  await page.locator('#titleList [data-i="0"]').tap();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await expect(page.locator('#thumbs')).toBeVisible();
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; p = s.players[0]; s.god = true; s.toSpawn = 0; s.spawnZombie(0, p.x, p.y + 340, 0); s.zhp[s.zn - 1] = 1e6; });
 }
@@ -180,13 +179,10 @@ test('the aiming help turns whoever only holds fire, until it is switched off', 
   await hand.up(1);
   await hand.on(1, '#thumbs [data-do=menu]'); await hand.up(1);
   await mode(page).toBe('pause');
-  await page.locator('#pauseList button', { hasText: 'Settings' }).tap();
-  await page.locator('#settingsList button', { hasText: 'Touch controls' }).tap();
+  await go(page, 'Settings', 'Controls', 'Touch controls');
   await page.locator('#touchList button', { hasText: 'Aiming help' }).tap();
   await expect(page.locator('#touchList')).toContainText('Aiming help: off');
-  await page.locator('#touchList button', { hasText: 'Back' }).tap();
-  await page.locator('#settingsList button', { hasText: 'Back' }).tap();
-  await page.locator('#pauseList button', { hasText: 'Resume' }).tap();
+  await go(page, 'Back', 'Back', 'Back', 'Resume');
   await mode(page).toBe('game');
   await look();
   await hand.on(1, '#thumbs .fire');
@@ -331,7 +327,7 @@ test('the player stays between the thumbs, also in the corners of the map', asyn
 
 test('buttons are arranged by dragging and resized, that survives a reload', async ({ browser }) => {
   const { page, hand } = await phone(browser);
-  const open = async () => { for (const [list, text] of [['titleList', 'Settings'], ['settingsList', 'Touch controls'], ['touchList', 'Arrange buttons']]) await page.locator(`#${list} button`, { hasText: text }).tap(); await mode(page).toBe('arrange'); };
+  const open = async () => { await go(page, 'Settings', 'Controls', 'Touch controls', 'Arrange buttons'); await mode(page).toBe('arrange'); };
   const middle = async (s: string) => { const b = (await page.locator(s).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width }; };
   await open();
   const reload = '#arrange [data-part=reload]', before = await middle(reload);
@@ -369,7 +365,7 @@ test('buttons are arranged by dragging and resized, that survives a reload', asy
 
 test('lab: the panels open and close, the controls come back', async ({ browser }) => {
   const { page, hand } = await phone(browser);
-  await page.locator('#titleList button', { hasText: 'Lab' }).tap();
+  await go(page, 'Dev', 'Lab');
   await mode(page).toBe('game');
   await expect(page.locator('#lab')).toBeHidden();
   await hand.on(1, '#thumbs [data-do=panels]'); await hand.up(1);
@@ -386,13 +382,12 @@ test('lab: the panels open and close, the controls come back', async ({ browser 
 test('a controller at the phone plays, and the seat changes to touch and back in the middle of a game', async ({ browser }) => {
   const { page } = await phone(browser, '/?seed=5', undefined, 1);
   await press(page, 0, 0);
-  await page.locator('#titleList [data-i="0"]').tap();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await expect(page.locator('#thumbs')).toBeHidden();
   await press(page, 0, 9);
   await mode(page).toBe('pause');
-  await press(page, 0, 12); await press(page, 0, 15);
-  for (let i = 0; i < 3 && !(await page.locator('#pauseList button').first().textContent())!.includes('Touch'); i++) await press(page, 0, 15);
+  await press(page, 0, 13); await press(page, 0, 15);
+  for (let i = 0; i < 3 && !(await page.locator('#pauseList button').nth(1).textContent())!.includes('Touch'); i++) await press(page, 0, 15);
   await press(page, 0, 1);
   await mode(page).toBe('game');
   await expect(page.locator('#thumbs')).toBeVisible();
@@ -402,12 +397,11 @@ test('a controller at the phone plays, and the seat changes to touch and back in
 
 test('online: others see who plays by touch, walking works through the server, the pause lets go', async ({ browser }) => {
   const { page, hand } = await phone(browser, '/');
-  await page.locator('#titleList [data-i="1"]').tap();
-  await mode(page).toBe('lobby');
+  await createOnline(page);
   const guest = await (await browser.newContext()).newPage();
   await guest.goto(`/#${(await state(page)).code}`);
   await expect(guest.locator('body')).toHaveClass(/loaded/);
-  await guest.locator('#titleList [data-i="2"]').click();
+  await joinOnline(guest);
   await expect(guest.locator('#lobbySeats .slot').first()).toContainText('Touch');
   await page.locator('#lobbyList [data-i="0"]').tap();
   await mode(page).toBe('game');
@@ -438,7 +432,7 @@ test('a run that was played with the keyboard goes on by touch on a phone, with 
   const { page, hand } = await phone(browser, '/');
   await play(page);
   await keyboardRun(page);
-  await expect(page.locator('#pauseList [data-i="0"]')).toContainText('Touch');
+  await expect(page.locator('#pauseList [data-i="1"]')).toContainText('Touch');
   await page.locator('#pauseList button', { hasText: 'Resume' }).tap();
   await mode(page).toBe('game');
   await expect(page.locator('#players')).toContainText('Max');
@@ -457,7 +451,7 @@ test('a computer with a touch screen: a tap on the field takes the seat only if 
   await play(page);
   for (const keys of [true, false]) {
     await keyboardRun(page);
-    await expect(page.locator('#pauseList [data-i="0"]')).toContainText('Keyboard');
+    await expect(page.locator('#pauseList [data-i="1"]')).toContainText('Keyboard');
     if (keys) await page.keyboard.press('KeyD', { delay: 60 });
     await page.locator('#pauseList button', { hasText: 'Resume' }).tap();
     await mode(page).toBe('game');

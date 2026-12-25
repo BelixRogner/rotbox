@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state, stick } from './helpers';
+import { createOnline, fakePads, frames, joinOnline, press, shot, startLocal, state, stick } from './helpers';
 
 /** The builder as it is played: build a wall, hop over it, lay a trap. With the keyboard, with a controller, and online. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -23,8 +23,7 @@ test('keyboard: a wall takes its time, Q hops over it, Alt lays a trap', async (
   await page.goto('/?seed=5');
   await expect(page.locator('body')).toHaveClass(/loaded/);
   await page.keyboard.press('Space', { delay: 80 });
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await calm(page);
   await page.mouse.move(1500, 470);
   await frames(page, 10);
@@ -82,10 +81,9 @@ test('online: both see the wall, the hop and the trap, and the prediction agrees
     return page;
   };
   const a = await open('/');
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a);
   const b = await open(`/#${(await state(a)).code}`);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b);
   await mode(b).toBe('lobby');
   await a.locator('#lobbyList [data-i="0"]').click();
   for (const p of [a, b]) await mode(p).toBe('game');

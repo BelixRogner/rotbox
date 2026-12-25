@@ -23,6 +23,8 @@ const click = (page: Page, list: string, i: number) => page.locator(`#${list} [d
 test('a local game starts and runs', async ({ page }) => {
   const errors = await open(page, '/?seed=5');
   await click(page, 'titleList', 0);
+  await mode(page).toBe('setup');
+  await click(page, 'setupList', 0);
   await mode(page).toBe('game');
   await expect.poll(async () => (await state(page)).time, slow).toBeGreaterThan(1);
   expect((await state(page)).players[0].alive).toBe(true);
@@ -33,9 +35,12 @@ test('two browsers share an online game', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage(), b = await (await browser.newContext()).newPage();
   const errors = [await open(a)];
   await click(a, 'titleList', 1);
+  await mode(a).toBe('online');
+  await click(a, 'onlineList', 0);
   await mode(a).toBe('lobby');
   errors.push(await open(b, `/#${(await state(a)).code}`));
-  await click(b, 'titleList', 2);
+  await mode(b).toBe('online'); // the invitation opens it
+  await click(b, 'onlineList', 1);
   await mode(b).toBe('lobby');
   await click(a, 'lobbyList', 0);
   for (const p of [a, b]) {
