@@ -191,6 +191,8 @@ export const en = {
   },
 
   hud: {
+    dodged: 'Dodged!',
+    seconds: (v: string) => `${v} s`,
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
@@ -267,6 +269,14 @@ export const en = {
     rival: (key: string, device: string) => `${key} already belongs to: ${device}`,
   },
 
+  graphics: {
+    title: 'Graphics',
+    limit: 'FPS limit', display: 'display',
+    resolution: 'Resolution',
+    effects: 'Effects', levels: { high: 'high', low: 'low' },
+    hint: 'Too slow? Lower the resolution first. A limit makes slow computers steadier and saves battery.',
+  },
+
   menu: {
     pause: 'Paused', menu: 'Menu', resume: 'Resume', sound: 'Sound', shake: 'Screen shake', fps: 'FPS counter', fullscreen: 'Fullscreen', toTitle: 'Main menu',
     on: 'on', off: 'off', again: 'Play again',
@@ -286,7 +296,7 @@ export const en = {
     player: 'Player',
     character: 'Character',
     weapon: (n: number) => `Weapon ${n}`,
-    ability: (n: number) => `Ability ${n}`,
+    ability: (n: number): string => (n === 1 ? 'Utility' : 'Special'),
     enemies: 'Add enemies',
     wave: 'Wave strength',
     items: 'Items',

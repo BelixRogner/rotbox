@@ -5,22 +5,29 @@ import { byId, clock, fill, key, keys, kindIcon, name, num, roman, supply, fullS
 import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, weapon, type CharacterId } from './sim/content';
-import type { Sim } from './sim/sim';
+import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, weapon, type AbilityId, type CharacterId } from './sim/content';
+import type { Player, Sim } from './sim/sim';
 
 const $ = byId;
+/** Abilities that last a while, with the seconds that are left of them */
+const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage };
+const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
 /** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
 function profile(id: CharacterId, seat: number, own: boolean): string {
   const c = CHARACTERS[id], text = t.characters[id];
   const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}">${label}</button>` : '');
-  const gear = [...c.weapons.map((w) => `${kindIcon(w)} ${t.weapons[w].name}`), ...c.abilities.map((a) => `${ABILITIES[a].icon} ${t.abilities[a].name}`)];
+  const gear = c.weapons.map((w) => `${kindIcon(w)} ${t.weapons[w].name}`);
+  const kit = c.abilities.map((a, n) => `<span><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${ABILITIES[a].icon} ${t.abilities[a].name}</span>`);
+  const passive = t.passives[c.passive];
   return `<div class="who">${arrow(-1, '◀')}<em>${c.icon}</em>${arrow(1, '▶')}</div><strong>${text.name}</strong><p>${text.desc}</p>
     <div class="gear">${gear.map((g) => `<span>${g}</span>`).join('')}</div>
+    <div class="kit">${kit.join('')}</div>
+    <div class="passive"><b>${PASSIVES[c.passive].icon} ${passive.name}</b> ${passive.desc}</div>
     <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
-export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'controls' | 'over';
+export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
@@ -132,7 +139,7 @@ export class Ui {
         const cell = (icon: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"><i class="cd"></i><em>${icon}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
         return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}<u></u></div><div class="cells">${
           p.weapons.map((w, n) => cell(kindIcon(w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
-          p.abilities.map((a, n) => cell(ABILITIES[a.id].icon, t.abilities[a.id].name, a.tier, l[n + 2]!)).join('')}</div></div>`;
+          p.abilities.map((a, n) => cell(ABILITIES[a.id].icon, t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -151,7 +158,10 @@ export class Ui {
       text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? (sim.lab ? t.lab.down : t.hud.down) : '✖');
       if (!h.money) continue;
       text(h.money, `${Math.floor(p.money)} 🪙`);
-      p.abilities.forEach((a, n) => { h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`; });
+      p.abilities.forEach((a, n) => {
+        h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
+        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, timeLeft(LASTING[a.id]?.(p) ?? 0));
+      });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active));
       p.weapons.forEach((w, n) => {
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
@@ -189,6 +199,10 @@ export class Ui {
   settings(entries: readonly string[], pads: number): void {
     text($('settingsNote'), pads ? '' : t.title.noPads);
     this.list('settingsList', entries);
+  }
+
+  graphics(entries: readonly string[]): void {
+    this.list('graphicsList', entries);
   }
 
   /** The keys of one layout. asking: the action that waits for its new key */

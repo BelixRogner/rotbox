@@ -167,6 +167,8 @@ export const de: Messages = {
   },
 
   hud: {
+    dodged: 'Ausgewichen!',
+    seconds: (v) => `${v} s`,
     wave: (n) => `Welle ${n}`,
     left: (n) => `${n} übrig`,
     cleared: 'Geschafft!',
@@ -242,6 +244,14 @@ export const de: Messages = {
     rival: (key, device) => `${key} gehört schon zu: ${device}`,
   },
 
+  graphics: {
+    title: 'Grafik',
+    limit: 'FPS-Grenze', display: 'Bildschirm',
+    resolution: 'Auflösung',
+    effects: 'Effekte', levels: { high: 'viele', low: 'wenige' },
+    hint: 'Zu langsam? Senk zuerst die Auflösung. Eine Grenze macht langsame Rechner gleichmäßiger und spart Akku.',
+  },
+
   menu: {
     pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',
@@ -260,7 +270,7 @@ export const de: Messages = {
     player: 'Spieler',
     character: 'Charakter',
     weapon: (n) => `Waffe ${n}`,
-    ability: (n) => `Fähigkeit ${n}`,
+    ability: (n) => (n === 1 ? 'Hilfsfähigkeit' : 'Spezialfähigkeit'),
     enemies: 'Gegner dazu',
     wave: 'Wellenstärke',
     items: 'Gegenstände',

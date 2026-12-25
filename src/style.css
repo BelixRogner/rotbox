@@ -10,11 +10,11 @@ h1, h2 { font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight:
 h2 { font-size: clamp(26px, 3.4vw, 46px); }
 
 .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; background: rgba(8, 9, 12, .72); overflow: auto; }
-[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=controls] #controls, [data-screen=over] #over { display: flex; }
+[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=controls] #controls, [data-screen=over] #over { display: flex; }
 #hud, #banner { visibility: hidden; }
 [data-screen=game] #hud, [data-screen=game] #banner, [data-screen=pause] #hud, [data-screen=over] #hud { visibility: visible; }
 
-#title, #lobby, #settings, #controls { justify-content: safe center; }
+#title, #lobby, #settings, #graphics, #controls { justify-content: safe center; }
 #title { gap: 14px; background: linear-gradient(rgba(8, 9, 12, .3), rgba(8, 9, 12, .8)); }
 h1 { font-size: clamp(64px, 13vw, 170px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
@@ -32,6 +32,10 @@ h1 span { color: var(--red); }
 .slot p { font-size: 12px; line-height: 1.35; color: var(--dim); text-align: center; }
 .slot .gear { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; font-size: 11.5px; line-height: 1.6; }
 .slot .gear span { white-space: nowrap; }
+.slot .kit { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; line-height: 1.35; text-align: center; }
+.slot .kit i { display: block; font-style: normal; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.slot .passive { font-size: 11.5px; line-height: 1.35; text-align: center; color: var(--dim); }
+.slot .passive b { font-size: inherit; color: var(--ink); }
 .slot ul { list-style: none; padding: 0; font-size: 12px; line-height: 1.4; }
 .note { color: var(--dim); font-size: 14px; max-width: 640px; text-align: center; }
 .note:empty, #best:empty { display: none; }
@@ -67,6 +71,7 @@ h1 span { color: var(--red); }
 .cell kbd { margin-top: auto; }
 .cell .ammo:empty::before { content: '\00a0'; }
 .cell.scarce .ammo { color: #ff6d5c; animation: blink .4s infinite alternate; }
+.cell .left { position: absolute; top: 2px; right: 4px; font-size: 11px; color: #ffd763; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
 .cell .rl { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #ffd763; transform: scaleX(0); transform-origin: left; }
 @keyframes blink { to { opacity: .45; } }
 
@@ -94,7 +99,8 @@ h1 span { color: var(--red); }
 #shopSub { color: var(--dim); }
 #shopCols { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; gap: 12px; width: 100%; margin-top: 6px; }
 .col { flex: 0 1 460px; min-width: 0; height: min(100%, 860px); padding: 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--c); display: flex; flex-direction: column; gap: 6px; }
-.col.ready { opacity: .62; }
+/* Whoever waits can still read their stats */
+.col.ready:has([data-page=offers].on) { opacity: .62; }
 .col header { display: flex; justify-content: space-between; font-size: 18px; font-weight: 800; }
 .col header b { color: var(--c); }
 .col strong { color: #ffd763; white-space: nowrap; }
@@ -147,7 +153,7 @@ h1 span { color: var(--red); }
 .list { display: flex; flex-direction: column; gap: 9px; width: min(340px, 90vw); }
 .list button { padding: 12px; border-radius: 10px; border: 2px solid transparent; background: var(--panel); font-size: 17px; font-weight: 700; }
 .list button.cur { border-color: var(--red); background: #33191a; }
-#settingsList, #controlsList { width: min(480px, 94vw); }
+#settingsList, #graphicsList, #controlsList { width: min(480px, 94vw); }
 #controls { gap: 12px; }
 #controlsList { gap: 4px; }
 #controlsList button { display: flex; justify-content: space-between; align-items: center; min-height: 37px; padding: 4px 14px; font-size: 15px; }
@@ -180,15 +186,23 @@ h1 span { color: var(--red); }
 #fail { position: fixed; inset: 0; padding: 12vh 10vw; background: #111318; z-index: 9; }
 #fail[hidden] { display: none; }
 @media (max-width: 900px) { .slots { grid-template-columns: repeat(2, minmax(140px, 1fr)); } .keys { display: none; } .cell span { display: none; } }
-/* The character profiles make the title screen tall */
-@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } }
+/* The character profiles make the title screen and the lobby tall */
+@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } #lobby .slot ul { display: none; } }
 @media (max-height: 860px) {
   #title { gap: 8px; padding: 8px; }
   #title h1 { font-size: 60px; }
   #lobby { gap: 8px; padding: 8px; }
-  #lobbyCode { font-size: 56px; }
+  #lobbyCode { font-size: 40px; }
   #title .lead, .slot p { display: none; }
+  #title h1 { font-size: 46px; }
+  /* No room for pros and cons: utility, special and passive say what the character is about */
+  .slot ul { display: none; }
   .slot { gap: 2px; padding: 8px 12px; line-height: 1.5; }
+  .slot .who em { font-size: 28px; }
+  .slot .kit { flex-wrap: nowrap; gap: 4px; }
+  .slot .kit span { flex: 1 1 auto; white-space: nowrap; }
+  #lobby h2 { font-size: 26px; }
+  .slot .passive { line-height: 1.25; }
   #title .list, #lobby .list { gap: 5px; }
   #title .list button, #lobby .list button { padding: 6px; font-size: 15px; }
 }

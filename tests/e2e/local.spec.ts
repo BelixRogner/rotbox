@@ -245,10 +245,35 @@ test('the FPS counter can be switched on in the menu and is remembered', async (
   await page.keyboard.press('Escape', { delay: 60 });
   await expect(page.locator('#debug')).toHaveText('');
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Graphics' }).click();
   await page.getByRole('button', { name: 'FPS counter: off' }).click();
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
   await page.reload();
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
+});
+
+test('graphics: limit, resolution and effects work at once and are remembered', async ({ page }) => {
+  const button = (name: string | RegExp) => page.locator('#graphicsList').getByRole('button', { name });
+  const width = () => page.evaluate(() => document.querySelector('canvas')!.width);
+  await startWithKeyboard(page);
+  const full = await width();
+  await page.keyboard.press('Escape', { delay: 60 });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Graphics' }).click();
+  await button('FPS counter: off').click();
+  for (let i = 0; i < 4; i++) await button(/^FPS limit/).click();
+  await expect(button(/^FPS limit/)).toContainText('30 FPS');
+  await expect.poll(async () => Number.parseInt(await page.locator('#debug').innerText())).toBeLessThanOrEqual(32);
+  await button(/^Resolution/).click();
+  await button(/^Effects/).click();
+  await expect(button(/^Effects/)).toContainText('low');
+  expect(Math.abs((await width()) - full * 0.75)).toBeLessThan(2);
+  await shot(page, 'graphics');
+  await page.keyboard.press('Escape', { delay: 60 });
+  await expect(page.locator('#settingsList .cur')).toHaveText('Graphics');
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await expect.poll(async () => Math.abs((await width()) - full * 0.75)).toBeLessThan(2);
 });
 
 test('defeat shows the result and allows a restart', async ({ page }) => {
