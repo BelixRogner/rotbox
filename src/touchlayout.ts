@@ -19,7 +19,7 @@ export const SIZES = [80, 100, 120, 140] as const; // percent
 export const OPACITIES = [100, 80, 60, 40, 20] as const; // percent
 
 export interface TouchSettings {
-  /** Turns whoever fires without aiming towards the nearest zombie */
+  /** Turns whoever fires without aiming towards the nearest zombie. Off unless somebody wants it: everybody aims on their own. */
   help: boolean;
   size: (typeof SIZES)[number];
   opacity: (typeof OPACITIES)[number];
@@ -30,7 +30,7 @@ export interface TouchSettings {
   /** Only what somebody has moved or resized */
   places: Partial<Places>;
 }
-export const DEFAULT_TOUCH: TouchSettings = { help: true, size: 100, opacity: 80, second: false, mirrored: false, places: {} };
+export const DEFAULT_TOUCH: TouchSettings = { help: false, size: 100, opacity: 80, second: false, mirrored: false, places: {} };
 
 const at = (side: Place['side'], x: number, y: number): Place => ({ side, x, end: 'bottom', y, size: 1 });
 /** The large button under the thumb, the others around it */

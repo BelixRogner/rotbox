@@ -1,0 +1,24 @@
+[
+  {
+    "id": "crowd-hammer",
+    "file": "original/km-crowd-hammer.mp3",
+    "title": "Crowd Hammer",
+    "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1500064",
+    "fade": 1
+  },
+  {
+    "id": "clean-soul",
+    "file": "original/km-clean-soul.mp3",
+    "title": "Clean Soul",
+    "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300033",
+    "to": 188.4,
+    "fade": 4
+  },
+  {
+    "id": "groove-grove",
+    "file": "original/km-groove-grove.mp3",
+    "title": "Groove Grove",
+    "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200054",
+    "fade": 1
+  }
+]

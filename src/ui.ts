@@ -1,12 +1,13 @@
 import { DEFAULTS, LAYOUT_IDS, PAD_KEYS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
 import { leaders, ringCloses, standing } from './sim/arena';
 import { t } from './i18n';
+import type { Messages } from './i18n/en';
 import { keyLabel, type Device, type Labels, type MenuButton, type Pad } from './input';
 import { icon } from './icons';
 import { formIcon, formName } from './levelwords';
 import { about } from './info';
 import { byId, clock, either, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
-import { CREDITS, TRACKS } from './music';
+import { creditLines } from './music';
 import type { Osk } from './osk';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
@@ -49,6 +50,13 @@ function downText(sim: Sim, p: Player): string {
   if (sim.players.some((o) => o.alive && o.team === p.team && rescuer(o))) return t.hud.downMedic;
   return sim.lab ? t.lab.down : t.hud.down;
 }
+/** What is up with a teammate, as a picture next to the small bar on phones. Nobody learns that an opponent has vanished. */
+function mateState(p: Player, away: boolean, friend: boolean): string {
+  if (!p.alive) return icon('ui', 'dead');
+  if (away) return icon('ui', 'pause');
+  if (p.rush > 0) return icon('ability', 'adrenaline');
+  return friend && p.vanish > 0 ? icon('ability', 'vanish') : '';
+}
 /** Below the round: who has won it, or what the ring is up to */
 function roundState(sim: Sim): string {
   const a = sim.arena!;
@@ -59,19 +67,34 @@ function roundState(sim: Sim): string {
 const colored = (pid: number) => `<b style="--c:${PLAYER_CSS[pid]}">${playerName(pid)}</b>`;
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
-/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here. arena: whether that is what comes next */
-function character(id: CharacterId, seat: number, arrows: string | null, arena: boolean): string {
-  const c = CHARACTERS[id], said = words(arena), text = said.characters[id];
+/** What the card of a character shows besides its name. arrows: what a click on them changes, null: nothing to change here. turn: the button for the other page, empty if there is none. arena: whether that is what comes next */
+interface Look { arrows: string | null; details: boolean; turn: string; arena: boolean }
+/**
+ * The rows of a card from the name down to the button. Each has the same height for every character and both pages, see
+ * .slot in style.css. On a phone lying on its side the portrait (.face) stands next to both pages.
+ */
+function character(id: CharacterId, seat: number, { arrows, details, turn, arena }: Look): string {
+  const self = about('character', id, seat);
   const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
-  const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
-  const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
-  const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
-  const passive = said.passives[c.passive], self = about('character', id, seat);
-  return `<div class="who">${arrow(-1, icon('ui', 'left'))}<em${self}>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div><strong${self}>${text.name}</strong><p>${text.desc}</p>
-    <div class="gear">${gear.join('')}</div>
-    <div class="kit">${kit.join('')}</div>
-    <div class="passive"${about('passive', c.passive, seat)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
-    <ul${self}>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
+  return `<div class="who">${arrow(-1, icon('ui', 'left'))}<strong${self}>${t.characters[id].name}</strong><em class="face"${self}>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div>
+    <div class="body">${(details ? detailPage : overviewPage)(id, seat, self, words(arena))}</div>${turn}`;
+}
+/** Who that is at a glance. The tiles have no words, the info box explains them. */
+function overviewPage(id: CharacterId, seat: number, self: string, said: Messages): string {
+  const c = CHARACTERS[id], tile = (info: string, picture: string, name: string) => `<em role="img" aria-label="${name}"${info}>${picture}</em>`;
+  return `<em class="portrait"${self}>${icon('character', id)}</em><p>${said.characters[id].desc}</p>
+    <div class="tiles"><div class="gear">${c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name)).join('')}</div>
+    <div class="kit">${c.abilities.map((a) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name)).join('')}</div>
+    <div>${tile(about('passive', c.passive, seat), icon('passive', c.passive), t.passives[c.passive].name)}</div></div>`;
+}
+/** What they are good and bad at, and what everything they start with is called */
+function detailPage(id: CharacterId, seat: number, self: string, said: Messages): string {
+  const c = CHARACTERS[id], { plus, minus } = said.characters[id], passive = said.passives[c.passive];
+  const thing = (info: string, picture: string, name: string) => `<span${info}>${picture}<span>${name}</span></span>`;
+  return `<ul${self}>${plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>
+    <div class="things"><div class="gear">${c.weapons.map((w) => thing(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name)).join('')}</div>
+    <div class="kit">${c.abilities.map((a) => thing(about('ability', a, seat), icon('ability', a), t.abilities[a].name)).join('')}</div></div>
+    <div class="passive"${about('passive', c.passive, seat)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.short}</p></div>`;
 }
 
 /** What stays the same about the ammunition of a weapon in the HUD. The number goes into the empty element. */
@@ -80,7 +103,7 @@ function ammo(id: WeaponId): string {
   return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
-export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'touch' | 'arrange' | 'pads' | 'soundlab' | 'catalogue' | 'over';
+export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'touch' | 'arrange' | 'pads' | 'soundlab' | 'catalogue' | 'over' | 'ask';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
@@ -98,6 +121,13 @@ export interface Team { bots: readonly BotChoice[]; change: boolean; at: number;
 const leftRight = () => `${key('ArrowLeft')} ${key('ArrowRight')}`, upDown = () => `${key('ArrowUp')} ${key('ArrowDown')}`;
 const hints = (...all: string[]) => `<small class="hints">${all.map((s) => `<span>${s}</span>`).join('')}</small>`;
 
+/** Scrolls a card into sight. One that is higher than its box stays where it is as long as most of what is seen belongs to it, otherwise it would jump with every tap. */
+function reveal(box: HTMLElement, card: Element, fresh: boolean): void {
+  const r = card.getBoundingClientRect(), b = box.getBoundingClientRect(), tall = r.height > b.height;
+  if (tall && !fresh && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > b.height / 2) return;
+  card.scrollIntoView({ block: tall ? 'start' : 'nearest' });
+}
+
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
   private slotHtml = new Map<string, string>();
@@ -112,6 +142,8 @@ export class Ui {
   forArena: () => boolean = () => false;
   /** The keyboard on the screen that somebody types their name with */
   typing: (d: Device) => Osk | null = () => null;
+  /** Whose card shows the details instead of the overview: a device at this screen, or the nth bot */
+  detailed: (who: Device | number) => boolean = () => false;
   /** The controller used last: hints for everybody show its letters. null: there is none */
   pad: Pad | null = null;
   private readonly hints = document.createElement('p');
@@ -141,11 +173,12 @@ export class Ui {
       const old = box.children[i], k = `${id}${i}`;
       if (old && this.slotHtml.get(k) === html) return;
       this.slotHtml.set(k, html);
+      const fresh = !old?.classList.contains('on');
       // Changing the own character while typing: the name so far is kept
       if (old?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
       if (old) old.outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
       // Whoever joins or changes their character sees it, also in a small window
-      if (html.includes('data-step')) box.children[i]!.scrollIntoView({ block: 'nearest' });
+      if (html.includes('data-step')) reveal(box, box.children[i]!, fresh);
     });
     // The cursor is more important than whatever else has changed
     const cursor = box.querySelector('.cur');
@@ -165,6 +198,11 @@ export class Ui {
   }
   private nameInput(d: Device): string {
     return `<div class="naming"><input class="name" data-device="${d.id}" data-pad="alt" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" autocapitalize="words" enterkeyhint="done" spellcheck="false">${key(d.sign('alt'))}</div>`;
+  }
+
+  /** Turns the page of a card. whose: what the button says about its seat, by: who can do so with a button right now */
+  private turn(details: boolean, whose: string, by: Device | null): string {
+    return `<button tabindex="-1" class="turn" data-pad="next" data-do="turn" ${whose}>${details ? t.hints.overview : t.hints.details}${by ? ` ${key(by.sign('next') || by.sign('page'))}` : ''}</button>`;
   }
 
   /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
@@ -246,9 +284,11 @@ export class Ui {
   /** Somebody at this screen */
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
-    const keys = team.by === d && team.at >= 0 ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
+    const away = team.by === d && team.at >= 0, details = this.detailed(d);
+    const keys = away ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
     const leave = leaves ? `<button tabindex="-1" class="leave tap-only" data-pad="back" data-do="leave" data-seat="${seat}" aria-label="${t.title.leave}">${icon('ui', 'cross')}</button>` : '';
-    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${leave}${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`, this.forArena())}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
+    const look = { arrows: `data-do="seat" data-seat="${seat}"`, details, turn: this.turn(details, `data-seat="${seat}"`, away ? null : d), arena: this.forArena() };
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><header><b>${t.hud.player(seat + 1)}</b><span class="device">${deviceTag(d.kind, d.name)}</span>${leave}</header>${this.nameInput(d)}${character(char, seat, look)}${d.kind === 'touch' ? '' : hints(...keys)}</div>`;
   }
 
   /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
@@ -266,9 +306,11 @@ export class Ui {
     const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-pad="confirm" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
     const keys = here
       ? [`${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
-      : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
-    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
-      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null, this.forArena())}${hints(...keys)}</div>`;
+      : [join || (change ? `${upDown()} ${t.setup.change}` : '')].filter(Boolean);
+    const details = change && this.detailed(n), look = { arrows: change ? `data-do="char" data-bot="${n}"` : null, details, turn: change ? this.turn(details, `data-bot="${n}"`, here || null) : '', arena: this.forArena() };
+    const remove = change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : '';
+    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><header><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${remove}</header>
+      <div class="skills">${skills.join('')}</div>${character(char, seat, look)}${hints(...keys)}</div>`;
   }
 
   private keysTable(layouts: Layouts): void {
@@ -293,10 +335,11 @@ export class Ui {
     text($('lobbySettings'), summary);
     const devices = locals.map((l) => l.device), open = seats.flatMap((s, i) => (isOpen(s) ? [i] : []));
     this.slots('lobbySeats', seats.slice(0, MAX_PLAYERS).map((s, i) => {
-      if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `${t.online.addHint}<br>${this.joinHint(devices)}`);
+      if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `<i class="why">${t.online.addHint}<br></i>${this.joinHint(devices)}`);
       const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
       if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null, this.forArena())}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
+      const device = kind ? `<span class="device">${deviceTag(kind, t.devices[kind])}</span>` : '';
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><header><b>${this.name(i)}</b>${device}</header><div class="status">${s === 'away' ? t.online.away : t.online.remote}</div>${character(chars[i]!, i, { arrows: null, details: false, turn: '', arena: this.forArena() })}</div>`;
     }));
     this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);
@@ -316,7 +359,7 @@ export class Ui {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
         const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = `<div class="bar"><i></i><span></span>${l ? '' : icon('ui', 'dead')}</div>`, rush = `<div class="rush" hidden>${icon('ability', 'adrenaline')}<i></i>${icon('ui', 'heart')}</div>`;
-        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
+        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}<em class="mate"></em>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
         return `<div class="pl${touched.has(p.id) ? ' touched' : ''}" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
           p.weapons.map((w, n) => cell('weapon', w.id, formIcon(w.id, w.tier), formName(w.id, w.tier), w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>${w.id === 'defib' ? `<b class="mend" hidden>${icon('ui', 'heart')}<i></i></b><b class="left"></b>` : ''}`)).join('')}${
@@ -337,6 +380,7 @@ export class Ui {
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
       h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
       text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? downText(sim, p) : '');
+      if (!h.money) fill(h.root.querySelector('.mate')!, mateState(p, bots.has(p.id), locals.some((l) => sim.players[l.pid]?.team === p.team)));
       // Whoever has adrenaline in their blood, not only the medic. The heart: it still blocks a killing blow
       h.rush.hidden = !p.alive || p.rush <= 0;
       h.rush.classList.toggle('safe', p.lifeline > 0);
@@ -437,7 +481,7 @@ export class Ui {
 
   soundMenu(entries: readonly string[]): void {
     this.list('soundList', entries);
-    fill($('soundNote'), `${t.sound.credits} ${TRACKS.map((k) => `<span>${CREDITS[k].title}, ${CREDITS[k].author} (${CREDITS[k].licence})</span>`).join(' ')}`);
+    fill($('soundNote'), `${t.sound.credits} ${creditLines().map((line) => `<span>${line}</span>`).join(' ')}`);
   }
 
   touch(entries: readonly string[]): void {
@@ -453,6 +497,13 @@ export class Ui {
     const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : this.keys(layouts[id][a]!)}</span>`);
     this.list('controlsList', [before, ...rows, ...after]);
     this.set('menuKey', `${t.settings.openMenu}: ${key(this.menuKey(id))}`);
+  }
+
+  /** A question before something ends */
+  ask(title: string, about: string, entries: readonly string[]): void {
+    text($('askTitle'), title);
+    text($('askText'), about);
+    this.list('askList', entries);
   }
 
   over(sim: Sim, record: boolean, entries: readonly string[]): void {

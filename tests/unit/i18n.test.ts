@@ -17,4 +17,10 @@ describe('Languages', () => {
   it('have the same texts and none is empty', () => {
     expect(flat(de)).toEqual(flat(en));
   });
+  it('describe every passive in one short sentence for the cards', () => {
+    for (const t of [en, de]) for (const [id, { short }] of Object.entries(t.passives)) {
+      expect(short.length, `${t.languageName} ${id}: ${short}`).toBeLessThanOrEqual(60);
+      expect(short, id).toMatch(/^[^.!?]+\.$/);
+    }
+  });
 });

@@ -32,22 +32,23 @@ export class LevelUps {
     this.had.clear();
     document.querySelectorAll('.levelup').forEach((e) => e.remove());
   }
-  /** Every time the column of a player is drawn */
-  watch(p: Player, column: HTMLElement, arena: boolean): void {
+  /** Every time the column of a player is drawn. True if a moment has just begun. */
+  watch(p: Player, column: HTMLElement, arena: boolean): boolean {
     const now = carried(p), before = this.had.get(p.id);
     this.had.set(p.id, now);
     const up = before && raised(before, now);
-    if (!up) return;
+    if (!up) return false;
     this.sound(up.last ? 'lastLevel' : 'level');
     this.show(p.id, up, column, arena);
+    return true;
   }
 
   /** The column has changed, because its player goes on shopping: they have to see it */
   goOn(pid: number): void {
     const e = document.querySelector<HTMLElement>(`.levelup[data-of="${pid}"]:not(.leaves)`);
-    if (!e || performance.now() - Number(e.dataset.since) < LEAST) return;
-    e.classList.add('leaves');
-    setTimeout(() => e.remove(), LEAVE);
+    if (!e) return;
+    const wait = Math.max(0, LEAST - (performance.now() - Number(e.dataset.since)));
+    setTimeout(() => { e.classList.add('leaves'); setTimeout(() => e.remove(), LEAVE); }, wait);
   }
 
   private show(pid: number, { id, tier, last }: Raised, column: HTMLElement, arena: boolean): void {
@@ -59,6 +60,8 @@ export class LevelUps {
     e.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px`;
     e.innerHTML = `<div class="burst"></div><div class="lift"><div class="turn"><em>${formIcon(id, tier - 1)}</em><em>${formIcon(id, tier)}</em></div>
       <small>${root ? `${root} ` : ''}${roman(tier)}</small><b>${formName(id, tier)}</b>${what ? `<p>${what}</p>` : ''}</div>`;
+    // The menu opens over the shop: it must not begin again when that closes
+    e.addEventListener('animationcancel', (a) => { if (a.target === e && !e.classList.contains('leaves')) e.remove(); });
     byId('shop').append(e);
     setTimeout(() => e.remove(), last ? STAY_LAST : STAY);
   }

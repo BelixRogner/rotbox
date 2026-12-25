@@ -2,10 +2,10 @@
 import { t } from './i18n';
 import { SCROLL_SPEED, type Labels, type MenuInput } from './input';
 import { icon } from './icons';
-import { about } from './info';
+import { about, statTotal } from './info';
 import { LevelUps } from './levelup';
 import { formIcon, formName, rootName, whatIsNew } from './levelwords';
-import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, text } from './markup';
+import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, sign, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
   ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, levelPower, zombieHpScale,
@@ -16,7 +16,7 @@ import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
 import { shieldStrength } from './sim/kits/shield';
-import { explain, percent, shareOf, statValue, statsWith, weaponPower } from './statinfo';
+import { explain, percent, shareOf, statLevel, statTable, statsWith, weaponPower, type StatRow } from './statinfo';
 import type { LocalPlayer } from './ui';
 import { growing, rangeOf, weaponValues } from './values';
 import { words } from './words';
@@ -31,7 +31,10 @@ export interface ShopActions {
 const PAGES = ['offers', 'stats', 'round'] as const;
 type Page = (typeof PAGES)[number];
 
-/** What one player looks at. Below the lines of every page are two more places next to each other: reroll and ready. */
+/**
+ * What one player looks at. Below the lines of every page are two more places next to each other: reroll and ready.
+ * The page with the stats has no lines, so the selection stays there.
+ */
 interface View {
   page: Page;
   /** Selected line */
@@ -51,9 +54,8 @@ interface View {
 const DENIED = 1600;
 const isDenied = (v: View, row: number) => v.denied?.row === row && performance.now() < v.denied.until;
 
-const STATS = Object.keys(t.stats) as (keyof Stats)[];
-/** Always listed, everything else only when it is not zero */
-const BASICS: ReadonlySet<keyof Stats> = new Set<keyof Stats>(['maxHp', 'crit', 'cooldown', 'luck']);
+/** Pixels that up and down scroll a page without lines */
+const STEP = 60;
 /** Line of the statistics that switches between the wave and the run */
 const SCOPE = 0;
 /** Stands for the reroll button where lines are counted: its number is another one on every page */
@@ -92,7 +94,8 @@ export class Shop {
   input(sim: Sim, pid: number, m: MenuInput, act: ShopActions): void {
     const p = sim.players[pid]!, v = this.views.get(pid);
     if (!v) return;
-    if (m.scroll) byId('shopCols').querySelector(`[data-p="${pid}"] .page`)?.scrollBy(0, m.scroll * SCROLL_SPEED);
+    const page = byId('shopCols').querySelector(`[data-p="${pid}"] .page`);
+    if (m.scroll) page?.scrollBy(0, m.scroll * SCROLL_SPEED);
     const turn = m.page || m.next ? 1 : m.prev ? PAGES.length - 1 : 0;
     if (turn) { this.turn(v, PAGES[(PAGES.indexOf(v.page) + turn) % PAGES.length]!); return; }
     const confirm = m.confirm || m.enter;
@@ -100,6 +103,11 @@ export class Shop {
       if (m.back || (confirm && holdsReady(v))) { act.ready(pid, false); this.sound('move'); return; }
       // Whoever waits can still read, but not shop
       if (v.page === 'offers') return;
+    }
+    if (v.page === 'stats' && page && (m.up || m.down)) {
+      const before = page.scrollTop;
+      page.scrollBy(0, m.down ? STEP : -STEP);
+      if (page.scrollTop !== before) this.sound('move');
     }
     if (move(v, p, m)) this.sound('move');
     if (confirm) { this.use(sim, p, v, v.slot, act); return; }
@@ -116,7 +124,9 @@ export class Shop {
 
   private turn(v: View, page: Page): void {
     if (v.page === page) return;
-    Object.assign(v, { page, row: page === 'offers' ? 1 : 0, slot: 0, tapped: '' });
+    // Without lines it is at reroll or ready, and stays where it was if it was at one of them
+    const lines = page === 'stats' ? 0 : Infinity, row = page === 'stats' ? Number(v.row > v.lines) : page === 'offers' ? 1 : 0;
+    Object.assign(v, { page, lines, row, slot: 0, tapped: '' });
     this.sound('move');
   }
 
@@ -125,6 +135,7 @@ export class Shop {
     v.denied = price > p.money ? { row, until: performance.now() + DENIED } : null;
   }
   private reroll(sim: Sim, p: Player, v: View, act: ShopActions): void {
+    if (v.page === 'stats' && !p.ready) this.turn(v, 'offers'); // the new ones have to be seen
     this.afford(p, v, sim.rerollPrice(p), REROLL);
     act.reroll(p.id);
   }
@@ -198,11 +209,11 @@ export class Shop {
   }
 
   private drawColumn(sim: Sim, p: Player, l: LocalPlayer, v: View, el: HTMLElement): void {
-    this.levelUps.watch(p, el, !!sim.arena);
+    const levelledUp = this.levelUps.watch(p, el, !!sim.arena);
     const html = column(sim, p, l, v);
     if (html === this.html.get(p.id)) return;
     this.html.set(p.id, html);
-    this.levelUps.goOn(p.id);
+    if (!levelledUp) this.levelUps.goOn(p.id);
     const at = place(v), before = this.shown.get(p.id) ?? '', top = el.querySelector('.page')?.scrollTop ?? 0;
     this.shown.set(p.id, at);
     el.innerHTML = html;
@@ -211,7 +222,7 @@ export class Shop {
     // Stay where the player has scrolled to, unless another line was selected
     if (before.startsWith(v.page)) page.scrollTop = top;
     if (at === before) return;
-    if (v.row === 0) page.scrollTop = 0; // what stands above the first line, as far as there is room
+    if (v.row === 0 && v.lines) page.scrollTop = 0; // what stands above the first line, as far as there is room
     el.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   }
 }
@@ -231,8 +242,8 @@ const holdsReady = (v: View) => v.page === 'offers' || v.row > v.lines;
 /** Moves the selection. True if something changed. */
 function move(v: View, p: Player, m: MenuInput): boolean {
   const { row, slot, run } = v, reroll = v.lines, ready = v.lines + 1;
-  if (m.up) v.row = row >= reroll ? reroll - 1 : row ? row - 1 : ready;
-  if (m.down) v.row = row >= reroll ? 0 : row + 1;
+  if (m.up && v.lines) v.row = row >= reroll ? reroll - 1 : row ? row - 1 : ready;
+  if (m.down && v.lines) v.row = row >= reroll ? 0 : row + 1;
   if (m.left || m.right) sideways(v, p, m.right ? 1 : 0);
   if (v.row !== row) v.slot = 0;
   return v.row !== row || v.slot !== slot || v.run !== run;
@@ -255,14 +266,14 @@ const target = (o: Offer, p: Player, chosen: 0 | 1): 0 | 1 => (o.kind !== 'weapo
 
 // ── A column ───────────────────────────────────────────────────────
 
-const LINES: Record<Page, (sim: Sim, p: Player, l: LocalPlayer, v: View) => string[]> = {
-  offers: (sim, p, __, v) => p.offers.map((o, r) => offer(sim, o, p, v, r)),
-  stats: (sim, p) => statLines(sim, p),
-  round: (sim, p, _, v) => roundLines(sim, p, v),
+const LINES: Record<Page, (sim: Sim, p: Player, v: View) => string[]> = {
+  offers: (sim, p, v) => p.offers.map((o, r) => offer(sim, o, p, v, r)),
+  stats: () => [],
+  round: (sim, p, v) => roundLines(sim, p, v),
 };
 
 function column(sim: Sim, p: Player, l: LocalPlayer, v: View): string {
-  const { device } = l, shopping = v.page === 'offers', content = LINES[v.page](sim, p, l, v);
+  const { device } = l, shopping = v.page === 'offers', content = LINES[v.page](sim, p, v);
   v.lines = content.length;
   v.row = Math.min(v.row, v.lines + 1);
   const cur = (r: number) => (r === v.row && !(p.ready && shopping) ? 'cur' : ''), price = sim.rerollPrice(p);
@@ -270,7 +281,7 @@ function column(sim: Sim, p: Player, l: LocalPlayer, v: View): string {
   return `<header><b>${playerName(p.id)}</b><strong>${coins(p.money)}</strong></header>
     <div class="hp"><i style="transform:scaleX(${p.hp / p.stats.maxHp})"></i><span>${t.shop.health(Math.ceil(p.hp), Math.round(p.stats.maxHp))}</span></div>
     <nav>${device.kind === 'pad' ? key(device.sign('prev')) : ''}${PAGES.map((x) => `<button tabindex="-1" data-page="${x}" class="${x === v.page ? 'on' : ''}">${t.shop.pages[x]}</button>`).join('')}${key(device.kind === 'pad' ? device.sign('next') : device.pageLabel)}</nav>
-    <div class="page">${shopping ? loadout(p, device.labels) : ''}${lines.join('')}</div>
+    <div class="page ${v.page}">${shopping ? loadout(p, device.labels) : ''}${v.page === 'stats' ? statPage(sim, p) : ''}<div class="lines">${lines.join('')}</div></div>
     ${shopping ? details(sim, p, l, v) : ''}
     <div class="foot"><div class="row btn ${price > p.money ? 'poor' : ''} ${cur(v.lines)}" data-row="${v.lines}">${p.ready ? '' : key(device.menuLabels[3])} ${isDenied(v, REROLL) ? `<b>${t.shop.poor}</b>` : `${t.shop.reroll} <b>${coins(price)}</b>`}</div>
     <div class="row btn go ${cur(v.lines + 1)}" data-row="${v.lines + 1}">${p.ready ? t.shop.waiting : t.shop.ready}</div></div>`;
@@ -363,8 +374,8 @@ function shieldText(sim: Sim, id: WeaponId, tier: number, stats: Stats): string 
   return d.spikes && !sim.arena ? `${text} · ${t.shop.spikes(num(weaponPower(id, tier, stats).hit * zombieHpScale(1), 0))}` : text;
 }
 
-/** Every tool has values of its own, the same as in the info box */
-const toolText = (sim: Sim, p: Player, id: WeaponId, tier: number): string => weaponValues(id, p.stats, shareOf(sim, p)).filter((v) => !v.minor).map((v) => `${v.label}: ${v.at(tier)}`).join(DOT);
+/** Every tool has values of its own, the same as in the info box. most: only the first ones, where there is little room */
+const toolText = (sim: Sim, p: Player, id: WeaponId, tier: number, most = Infinity): string => weaponValues(id, p.stats, shareOf(sim, p)).filter((v) => !v.minor).slice(0, most).map((v) => `${v.label}: ${v.at(tier)}`).join(DOT);
 
 function abilityCard(sim: Sim, id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
@@ -392,7 +403,7 @@ function itemChange(sim: Sim, id: ItemId, p: Player): string {
   return mods(id).map(([k, n]) => {
     const why = explain(said, k, after, sim.wave, !!sim.arena);
     if (STAT_FLAG.has(k)) return `<div><b class="pos">${said.stats[k]}</b><i>${why}</i></div>`;
-    return changeLine(said.stats[k], statValue(t, k, p.stats[k]), statValue(t, k, stats[k]), n > 0, why);
+    return changeLine(said.stats[k], statTotal(k, p.stats[k]), statTotal(k, stats[k]), n > 0, why);
   }).join('');
 }
 
@@ -426,24 +437,45 @@ function abilityChange(sim: Sim, id: AbilityId, p: Player): string {
 
 // ── Own stats ──────────────────────────────────────────────────────
 
-function statLines(sim: Sim, p: Player): string[] {
-  const line = (info: string, title: string, value: string, why: string, cls = '') => `<div class="top"${info}><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
-  const said = words(!!sim.arena), { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
-  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, about('item', id, p.id)));
-  const weapons = p.weapons.map((w) => {
-    const info = about('weapon', w.id, p.id, w.tier);
-    if (weapon(w.id).kind === 'shield') return line(info, named(formIcon(w.id, w.tier), weaponName(w)), '', `${shieldText(sim, w.id, w.tier, p.stats)}.`);
-    if (weapon(w.id).kind === 'tool') return line(info, named(formIcon(w.id, w.tier), weaponName(w)), '', `${toolText(sim, p, w.id, w.tier)}.`);
-    const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats, shareOf(sim, p));
-    return line(info, named(formIcon(w.id, w.tier), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
+/** Every stat in one table, below it the gear. Nothing in here can be chosen, the info box explains each line. */
+function statPage(sim: Sim, p: Player): string {
+  const T = t.shop.table, names = words(!!sim.arena).stats, head = `<div class="top"><span>${T.stat}</span><span>${T.base}</span><span>${T.change}</span><span>${T.total}</span></div>`;
+  const groups = statTable(p).map((rows) => `<div class="group">${rows.map((r) => statLine(p, r, names)).join('')}</div>`);
+  // The second head is for the second half, where there is room for two next to each other
+  return `<div class="sheet" data-look>${head}${head}${groups.join('')}
+    <div class="top arms"><span>${T.weapons}</span><span>${T.hit}</span><span>${T.rate}</span><span>${T.dps}</span></div>${p.weapons.map((w) => weaponLine(sim, p, w)).join('')}
+    <div class="top skills"><span>${T.abilities}</span><span>${T.cooldown}</span></div><div class="skills">${p.abilities.map((a) => abilityLine(p, a)).join('')}</div>
+    <div class="items">${belongings(p)}</div></div>`;
+}
+
+function statLine(p: Player, { stat: k, base, change }: StatRow, names: typeof t.stats): string {
+  const flag = STAT_FLAG.has(k), name = (t.statsShort as Partial<typeof t.stats>)[k] ?? names[k];
+  const changed = change ? `<i class="${change < 0 ? 'neg' : 'pos'}">${flag ? icon('ui', 'check') : sign(k, change)}</i>` : '<i class="none">–</i>';
+  return `<div class="value ${change ? 'changed' : ''}"${about('stat', k, p.id)}><span>${name}</span><span>${flag ? statTotal(k, base) : statLevel(t, k, base)}</span>${changed}<b>${statTotal(k, p.stats[k])}</b></div>`;
+}
+
+/** A long name is cut off, its tier never */
+const thingName = (picture: string, what: string, tier: number) => `<span class="thing">${picture}<span>${what}</span>&nbsp;${roman(tier)}</span>`;
+
+function weaponLine(sim: Sim, p: Player, { id, tier }: Player['weapons'][number]): string {
+  const start = `<div class="arm"${about('weapon', id, p.id, tier)}>${thingName(formIcon(id, tier), formName(id, tier), tier)}`;
+  if (weapon(id).kind === 'shield') return `${start}<b class="blocks">${t.shop.blocks(num(shieldStrength(id, tier), 0))}</b></div>`;
+  if (weapon(id).kind === 'tool') return `${start}<b class="blocks">${toolText(sim, p, id, tier, 1)}</b></div>`;
+  const { hit, pellets, rate, dps } = weaponPower(id, tier, p.stats, shareOf(sim, p));
+  return `${start}<span>${num(hit)}${pellets > 1 ? `×${pellets}` : ''}</span><span>${num(rate)}</span><b>${num(dps, 0)}</b></div>`;
+}
+
+const abilityLine = (p: Player, { id, tier }: Player['abilities'][number]) =>
+  `<div${about('ability', id, p.id, tier)}>${thingName(formIcon(id, tier), formName(id, tier), tier)}<b>${t.shop.seconds(num(abilityCooldown(id, tier, p.stats.cooldown)))}</b></div>`;
+
+/** The passive and the items as pictures only. Their names are in the info box and for screen readers. */
+function belongings(p: Player): string {
+  const { passive } = CHARACTERS[p.char], picture = (info: string, name: string, html: string) => `<span role="img" aria-label="${name}"${info}>${html}</span>`;
+  const items = (Object.entries(p.items) as [ItemId, number][]).filter(([, n]) => n > 0).map(([id, n]) => {
+    const count = n > 1 ? ` ×${n}` : '';
+    return picture(about('item', id, p.id), `${t.items[id]}${count}`, `${icon('item', id)}${count && `<small>×${n}</small>`}`);
   });
-  return [
-    line(about('passive', passive, p.id), named(icon('passive', passive), t.passives[passive].name), '', said.passives[passive].desc),
-    ...used.map((k) => line(about('stat', k, p.id), said.stats[k], statValue(t, k, p.stats[k]), explain(said, k, p, sim.wave, !!sim.arena), p.stats[k] < 0 ? 'neg' : '')),
-    ...weapons,
-    ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
-    ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => `<span${about('stat', k, p.id)}>${said.stats[k]}</span>`).join(', ')}</p>`] : []),
-  ];
+  return [picture(about('passive', passive, p.id), t.passives[passive].name, icon('passive', passive)), ...items].join('');
 }
 
 // ── Statistics ─────────────────────────────────────────────────────

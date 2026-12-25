@@ -8,7 +8,7 @@ import { frames, shot, state } from './helpers';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 const PHONE = { hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } };
-const SIZES = [[667, 375], [844, 390], [932, 430], [1180, 820], [390, 844]] as const;
+const SIZES = [[667, 375], [740, 360], [832, 384], [844, 390], [932, 430], [1180, 820], [390, 844]] as const;
 test.use(PHONE);
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
@@ -95,7 +95,8 @@ const problems = (page: Page): Promise<string[]> => page.evaluate(() => {
     if (r.height && (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1)) found.push(`${name(e)} is cut off: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
   }
   // Nothing lies on top of its neighbour
-  const parts = [...document.querySelectorAll<HTMLElement>('.screen > *')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height);
+  // In the shop of one player the headline stands in the column, so there it is about what is in that
+  const parts = [...document.querySelectorAll<HTMLElement>('.screen > :not(#shopCols), #shopCols .col > *')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height);
   parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
     const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
     if (a.id !== 'shopMenu' && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) found.push(`${name(a)} and ${name(b)} overlap`);
@@ -113,6 +114,58 @@ async function measure(page: Page, screen: string): Promise<void> {
   await page.setViewportSize(before);
   await frames(page, 4);
 }
+
+/** The first card is seen as a whole, its seats need no scrolling, and the first entry of the menu, which starts the game, can be seen without scrolling */
+async function atFirstSight(page: Page, at: string, seats: string, list: string): Promise<void> {
+  const found = await page.evaluate(([seatsId, listId]) => {
+    const box = document.getElementById(seatsId)!, menu = document.getElementById(listId)!, bad: string[] = [];
+    const inside = (e: Element, b: DOMRect, what: string) => {
+      const r = e.getBoundingClientRect();
+      if (!r.height || r.left < Math.max(0, b.left) - 0.5 || r.top < Math.max(0, b.top) - 0.5 || r.right > Math.min(innerWidth, b.right) + 0.5 || r.bottom > Math.min(innerHeight, b.bottom) + 0.5) bad.push(`${what}: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+    };
+    box.scrollTop = menu.scrollTop = 0;
+    const card = box.querySelector('.slot.on')!, room = card.getBoundingClientRect();
+    inside(card, box.getBoundingClientRect(), 'card');
+    for (const what of ['.name', '.turn', '[data-step="1"]', '[data-step="-1"]', 'strong', '.body']) inside(card.querySelector(what)!, room, what);
+    const body = card.querySelector('.body')!;
+    if (body.scrollHeight > body.clientHeight || body.scrollWidth > body.clientWidth) bad.push(`the page is cut off: ${body.scrollHeight} in ${body.clientHeight}`);
+    if (box.scrollHeight > box.clientHeight) bad.push(`the seats scroll: ${box.scrollHeight} in ${box.clientHeight}`);
+    inside(menu.children[0]!, menu.getBoundingClientRect(), menu.children[0]!.textContent!);
+    return bad;
+  }, [seats, list] as const);
+  expect.soft(found, at).toEqual([]);
+}
+
+test('one player by touch sees the whole card and the start button at once, in the title and in the lobby', async ({ browser }) => {
+  for (const locale of ['de-DE', 'en-US']) {
+    const page = await (await browser.newContext({ ...PHONE, locale })).newPage();
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.addInitScript(() => { localStorage.setItem('rotbox.best', '10'); localStorage.setItem('rotbox.char0', 'ninja'); });
+    await open(page, '/');
+    await join(page);
+    const everySize = async (seats: string, list: string) => {
+      for (const [width, height] of [[832, 384], [740, 360], [932, 430], [390, 844], [360, 740], [430, 932]] as const) {
+        await page.setViewportSize({ width, height });
+        for (const turned of ['overview', 'details']) {
+          await frames(page, 4);
+          await atFirstSight(page, `${seats} ${locale} ${width} x ${height}, ${turned}`, seats, list);
+          await page.locator(`#${seats} .turn`).tap();
+        }
+      }
+    };
+    await everySize('slots', 'titleList');
+    // With a bot the seats scroll, but each card still fits as a whole
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.locator('#slots .add').first().tap();
+    await expect(page.locator('#slots .slot.bot')).toHaveCount(1);
+    expect(await page.locator('#slots').evaluate((box) => [...box.querySelectorAll('.slot.on')].every((e) => e.getBoundingClientRect().height <= box.clientHeight))).toBe(true);
+    await page.locator('#slots .bot .remove').tap();
+    await page.locator('#titleList [data-i="1"]').tap();
+    await mode(page).toBe('lobby');
+    await everySize('lobbySeats', 'lobbyList');
+    await page.context().close();
+  }
+});
 
 test('from the title through all menus and back, everything is large enough', async ({ page }) => {
   await page.routeWebSocket('**/ws', () => {}); // never answers
@@ -148,7 +201,7 @@ test('from the title through all menus and back, everything is large enough', as
       await entry(page, 'soundList', 'Sound lab').tap();
       await mode(page).toBe('soundlab');
       await measure(page, 'soundlab');
-      await page.locator('#soundlab .back').tap();
+      await page.locator('#close').tap();
       await mode(page).toBe('sound');
       await frames(page); // the list is drawn again after coming back
       // Values go up, and down again on the arrow at their left
@@ -174,7 +227,7 @@ test('from the title through all menus and back, everything is large enough', as
   await measure(page, 'catalogue');
   await page.locator('#catalogue nav button').nth(3).tap();
   await expect(page.locator('#catalogue nav .cur')).toHaveText('Items');
-  await page.locator('#catalogue .back').tap();
+  await page.locator('#close').tap();
   await mode(page).toBe('title');
 
   await entry(page, 'titleList', 'Create online game').tap();
@@ -182,6 +235,56 @@ test('from the title through all menus and back, everything is large enough', as
   await measure(page, 'connecting');
   await page.locator('#connectingBack').tap();
   await mode(page).toBe('title');
+});
+
+/** What somebody sees without scrolling, whether it can be read, and signs of keys that nobody has here */
+const atAGlance = (page: Page, scrolls: boolean): Promise<string[]> => page.evaluate((mayScroll) => {
+  const found: string[] = [], screen = document.getElementById(document.body.dataset.screen!)!, close = document.getElementById('close')!.getBoundingClientRect();
+  const texts = [...screen.querySelectorAll<HTMLElement>('*')].filter((e) => !(e instanceof SVGElement) && e.checkVisibility({ visibilityProperty: true }) && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()));
+  for (const e of texts) {
+    const r = e.getBoundingClientRect(), size = parseFloat(getComputedStyle(e).fontSize), what = e.textContent!.trim().slice(0, 25);
+    if (size < 11.99) found.push(`"${what}" is only ${size} px high`);
+    if (!e.closest('.list, .entries, .cards') && r.right > close.left + 1 && r.top < close.bottom - 1) found.push(`"${what}" is below the button that closes`);
+    if (e.matches('kbd') && !e.closest('#controls')) found.push(`a key cap: ${what}`);
+  }
+  for (const e of screen.querySelectorAll<HTMLElement>('.list, .entries, .cards')) {
+    if (e.scrollHeight <= e.clientHeight + 1) continue;
+    if (!mayScroll) found.push(`${e.id || e.className} scrolls: ${e.scrollHeight} in ${e.clientHeight}`);
+    if (parseFloat(getComputedStyle(e).getPropertyValue('--more')) < 20) found.push(`${e.id || e.className} does not show that there is more`);
+  }
+  return found;
+}, scrolls);
+test('menus at a glance: short lists do not scroll, long ones say so, everything can be read', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => localStorage.setItem('rotbox.fps', '1'));
+  await open(page);
+  const look = async (name: string, scrolls = false) => {
+    await mode(page).toBe(name);
+    for (const [width, height] of [[740, 360], [832, 384], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await frames(page);
+      expect.soft(await atAGlance(page, scrolls), `${name} at ${width} x ${height}`).toEqual([]);
+      await expect(page.locator('#debug')).toBeHidden();
+    }
+  };
+  const visit = async (list: string, text: string, name: string, scrolls = false) => { await entry(page, list, text).tap(); await look(name, scrolls); };
+  const close = () => page.locator('#close').tap();
+  await visit('titleList', 'Settings', 'settings');
+  await visit('settingsList', 'Graphics', 'graphics'); await close();
+  await visit('settingsList', 'Change keys', 'controls', true); await close();
+  await visit('settingsList', 'Test controllers', 'pads'); await close();
+  await visit('settingsList', 'Touch controls', 'touch'); await visit('touchList', 'Arrange buttons', 'arrange'); await close(); await close();
+  await visit('settingsList', 'Sound', 'sound'); await visit('soundList', 'Sound lab', 'soundlab', true); await close(); await close(); await close();
+  await visit('titleList', 'Catalog', 'catalogue', true); await close();
+  await visit('titleList', 'Join online game', 'code'); await close();
+  await entry(page, 'titleList', 'Play on this screen').tap();
+  await mode(page).toBe('game');
+  await page.locator('#thumbs [data-do=menu]').tap();
+  await look('pause');
+  await entry(page, 'pauseList', 'Resume').tap();
+  await mode(page).toBe('game');
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.players[0].invuln = 0; s.hurtPlayer(s.players[0], 9999, 0, 0); });
+  await look('over');
 });
 
 test('shop: the first tap shows, the second one or the button buys, scrolling buys nothing', async ({ page }) => {
@@ -242,6 +345,54 @@ test('shop: the first tap shows, the second one or the button buys, scrolling bu
   await page.waitForTimeout(700);
   await entry(page, 'overList', 'Main menu').tap();
   await mode(page).toBe('title');
+});
+
+test('a level-up is in nobody\'s way: not of the next tap, the menu or the back gesture, and the round buttons show the form', async ({ page }) => {
+  await open(page);
+  await join(page);
+  await entry(page, 'titleList', 'Play on this screen').tap();
+  await mode(page).toBe('game');
+  await openShop(page);
+  const stock = (tier: number) => page.evaluate((n) => {
+    const p = (window as any).__ROTBOX__.sim.players[0];
+    p.abilities[1] = { id: 'turret', tier: n };
+    p.offers = [{ kind: 'ability', id: 'turret', rarity: 0, price: 10, sold: false }, { kind: 'item', id: 'coffee', rarity: 0, price: 10, sold: false }];
+  }, tier);
+  const title = (n: number) => page.locator(`.page [data-row="${n}"] b`).first(), moment = page.locator('.levelup');
+  await stock(2);
+  await expect(title(0)).toContainText('Rocket Tower');
+  await title(0).tap(); await title(0).tap();
+  await expect(moment).toContainText('Rocket Tower');
+  expect(await problems(page)).toEqual([]);
+  // The next one is bought at once, with two taps like always, and then it is out of the way
+  await title(1).tap();
+  await expect(page.locator('.page [data-row="1"]')).toHaveClass(/cur/);
+  expect((await me(page)).items.coffee ?? 0).toBe(0);
+  await title(1).tap();
+  await expect.poll(async () => (await me(page)).items.coffee).toBe(1);
+  await expect(moment).toHaveCount(0, { timeout: 900 });
+  // One step back leads into the menu as always, and the moment does not begin again behind it
+  await stock(4);
+  await expect(title(0)).toContainText('Bastion');
+  await title(0).tap(); await title(0).tap();
+  await expect(moment).toContainText('Bastion');
+  await page.goBack({ waitUntil: 'commit' });
+  await mode(page).toBe('pause');
+  await page.goBack({ waitUntil: 'commit' });
+  await mode(page).toBe('shop');
+  await expect(moment).toHaveCount(0, { timeout: 300 });
+  // The same with the button in the corner
+  await stock(3);
+  await expect(title(0)).toContainText('Storm Tower');
+  await title(0).tap(); await title(0).tap();
+  await expect(moment).toContainText('Storm Tower');
+  await page.locator('#shopMenu').tap();
+  await mode(page).toBe('pause');
+  await entry(page, 'pauseList', 'Resume').tap();
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].weapons = [{ id: 'pistol', tier: 4 }, { id: 'sword', tier: 3 }]; });
+  await page.locator('.foot .go').tap();
+  await mode(page).toBe('game');
+  for (const src of ['ability-turret-4', 'weapon-pistol-4', 'weapon-sword-3']) await expect(page.locator(`#thumbs img[src*="${src}"]`)).toBeVisible();
 });
 
 test('holding a finger explains, clicks nothing, and the next tap only closes', async ({ page }) => {
@@ -366,6 +517,9 @@ test('two phones online: name, code, sharing the link and a pause', async ({ bro
   await measure(guest, 'lobby-guest');
   await entry(host, 'lobbyList', 'Start game').tap();
   await mode(guest).toBe('game');
+  await host.locator('#thumbs [data-do=menu]').tap();
+  await expect(guest.locator('#hold')).toBeVisible();
+  await measure(guest, 'hold');
   await Promise.all([host, guest].map((p) => p.context().close()));
 });
 

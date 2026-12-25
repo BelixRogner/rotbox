@@ -7,7 +7,6 @@
 #catalogue nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 #catalogue button { padding: 9px 18px; border-radius: 10px; border: 2px solid transparent; background: var(--panel); font-size: 17px; font-weight: 700; }
 #catalogue button.cur { border-color: var(--red); background: #33191a; }
-#catalogue .back { justify-self: end; }
 #catalogue .note { max-width: none; }
 
 #catalogue .entries { position: relative; flex: 1; width: 100%; min-height: 0; scrollbar-gutter: stable both-edges; outline: none; display: flex; flex-direction: column; align-items: center; gap: 30px; padding: 6px 8px 24px; user-select: text; }

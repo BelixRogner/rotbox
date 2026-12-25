@@ -13,9 +13,12 @@ test.afterEach(() => expect(errors).toEqual([]));
 const open = async (page: Page) => { await page.goto('/'); await expect(page.locator('body')).toHaveClass(/loaded/); await frames(page); };
 const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
 const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 60 }); await frames(page); };
-const music = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.music as { files: string[]; failed: string[]; decoded: Record<string, number>; playing: Record<string, { fade: number; position: number; cutoff: number }> });
-/** The only track that plays, null while there is none or a crossfade is running */
-const track = (page: Page) => expect.poll(async () => { const all = Object.keys((await music(page)).playing); return all.length === 1 ? all[0] : null; }, { timeout: 15_000 });
+const music = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.music as { files: string[]; failed: string[]; piece: string; decoded: Record<string, number>; playing: Record<string, { fade: number; position: number; cutoff: number }> });
+/** The pieces that take turns in the menu, in their order */
+const PIECES = ['crowd-hammer', 'clean-soul', 'groove-grove'];
+const moment = (track: string) => (PIECES.includes(track) ? 'menu' : track);
+/** What the only track that plays is for, null while there is none or a crossfade is running */
+const track = (page: Page) => expect.poll(async () => { const all = Object.keys((await music(page)).playing); return all.length === 1 ? moment(all[0]!) : null; }, { timeout: 15_000 });
 const row = (page: Page, text: string | RegExp) => page.locator('#soundList button', { hasText: text });
 async function openSound(page: Page): Promise<void> {
   await page.locator('#titleList button', { hasText: 'Settings' }).click();
@@ -51,10 +54,13 @@ test('the tracks load and decode, follow the game and go on where they were', as
   await open(page);
   await page.locator('#title h1').click(); // browsers play nothing before that
   await track(page).toBe('menu');
-  await expect.poll(async () => (await music(page)).files.length).toBe(3);
+  // One piece and the waves, the rest has time
+  await expect.poll(async () => (await music(page)).files.map(moment)).toEqual(['menu', 'wave']);
   await page.locator('#titleList [data-i="0"]').click();
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await track(page).toBe('wave');
+  const { piece } = await music(page);
+  await expect.poll(async () => (await music(page)).files).toEqual([piece, 'wave', 'boss']);
   await expect.poll(async () => (await music(page)).playing.wave!.cutoff).toBeGreaterThan(1000);
   await tap(page, 'Escape');
   await expect.poll(async () => (await music(page)).playing.wave!.cutoff).toBeLessThan(500);
@@ -62,6 +68,8 @@ test('the tracks load and decode, follow the game and go on where they were', as
   await expect.poll(async () => (await music(page)).playing.wave!.position).toBeGreaterThan(3);
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.wave = 4; s.openShop(); });
   await track(page).toBe('menu');
+  // The same piece, and further on
+  await expect.poll(async () => (await music(page)).playing[piece]?.position ?? 0).toBeGreaterThan(2);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.startWave(); });
   await track(page).toBe('boss');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.openShop(); });
@@ -80,7 +88,8 @@ test('in the arena it is quiet before a round, changes with the ring, and the me
   await open(page);
   await page.locator('#title h1').click();
   await track(page).toBe('menu');
-  await expect.poll(async () => (await music(page)).files.length).toBe(3);
+  // One piece and the waves, the rest has time
+  await expect.poll(async () => (await music(page)).files.map(moment)).toEqual(['menu', 'wave']);
   await page.locator('#titleList [data-i="0"]').click();
   await expect.poll(async () => (await music(page)).playing.wave?.cutoff ?? 0).toBeGreaterThan(900); // not muffled like in a pause
   await expect(page.locator('#hold')).toBeHidden({ timeout: 10_000 });
@@ -101,8 +110,55 @@ test('the game starts without waiting for the music, and plays without it', asyn
   await open(page);
   await page.locator('#titleList [data-i="0"]').click();
   await mode(page).toBe('game');
-  await expect.poll(() => ask).toBe(3);
+  await expect.poll(() => ask).toBe(5); // every piece of the menu is tried
   const { time } = await state(page);
   await expect.poll(async () => (await state(page)).time).toBeGreaterThan(time);
   expect((await music(page)).playing).toEqual({});
+});
+
+test('after the end of a piece the next one plays', async ({ page }) => {
+  await open(page);
+  await page.locator('#title h1').click();
+  await track(page).toBe('menu');
+  const { piece } = await music(page), next = PIECES[(PIECES.indexOf(piece) + 1) % PIECES.length]!;
+  await openSound(page);
+  await row(page, 'Sound lab').click();
+  await mode(page).toBe('soundlab');
+  const lab = page.locator('#soundlab');
+  await expect(lab.locator('article b').filter({ hasText: /^(Crowd Hammer|Clean Soul|Groove Grove)$/ })).toHaveCount(3);
+  // A piece has no loop point, and stops at its end
+  await expect(lab.locator('[data-a=seam]')).toHaveCount(2);
+  const play = lab.locator(`[data-a=track][data-v=${next}]`), bar = lab.locator(`[data-slide=${next}]`);
+  await play.click();
+  await expect(play).toHaveText('Pause');
+  await expect.poll(async () => (await music(page)).playing[next]?.position ?? 0, { timeout: 15_000 }).toBeGreaterThan(1);
+  const { width, height } = (await bar.boundingBox())!;
+  await bar.click({ position: { x: width - 4, y: height / 2 } });
+  await expect.poll(async () => (await music(page)).playing[next]?.position ?? 0).toBeGreaterThan(180);
+  await expect(play).toHaveText('Play', { timeout: 15_000 });
+  await expect(bar).toContainText('0:00');
+  await tap(page, 'Escape');
+  await mode(page).toBe('sound');
+  await track(page).toBe('menu');
+  expect(Object.keys((await music(page)).playing)).toEqual([piece]); // the game has its own turn
+
+  await page.evaluate((id) => { const m = (window as any).__ROTBOX__.tracks; m.seek(id, 1e6); }, piece);
+  await expect.poll(async () => Object.keys((await music(page)).playing)).toEqual([]);
+  await expect.poll(async () => Object.keys((await music(page)).playing), { timeout: 15_000 }).toEqual([next]);
+  const now = await music(page);
+  expect(now.playing[next]!.position).toBeLessThan(5);
+  expect(now.failed).toEqual([]);
+  expect(Object.keys(now.decoded).length).toBeLessThanOrEqual(2);
+});
+
+test('the credits below the sound menu fit on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 832, height: 384 });
+  await open(page);
+  await openSound(page);
+  const note = page.locator('#soundNote');
+  await expect(note).toHaveText('Music: Kevin MacLeod (CC-BY 4.0): Crowd Hammer, Clean Soul, Groove Grove, Cephalopod, Obliteration');
+  const lines = await note.evaluate((e) => { const { lineHeight, fontSize } = getComputedStyle(e); return e.clientHeight / (parseFloat(lineHeight) || parseFloat(fontSize) * 1.2); });
+  expect(lines).toBeLessThan(3.5); // the word in front has a line of its own
+  const box = (await note.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(384);
 });

@@ -16,7 +16,7 @@ import { PLAYER_CSS, type Renderer } from '../render/renderer';
 import { createBot, type Bot } from '../sim/bot';
 import { helps } from '../sim/benefit';
 import {
-  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, RECOIL, WEAPONS, abilitySlot, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, RECOIL, WEAPONS, abilitySlot, weapon, weaponAt, levelPower,
   type AbilityId, type Category, type CharacterId, type ItemId, type WeaponId,
 } from '../sim/content';
 import { addItem, giveAbility, giveWeapon, opponents, removeItem, setCharacter } from '../sim/lab';
@@ -357,7 +357,7 @@ export class Showcase {
     const sub = `<span class="r${d.rarity}">${t.rarity[d.rarity]}</span>${held >= 0 ? ` · ${show.hand(held + 1)} ${key(v.labels[held]!)}` : ''}`;
     return this.card(v, 'weapon', id, `<canvas class="pic wide" data-weapon="${id}" data-tier="${tier}"></canvas>`, sub, () => {
       const def = weaponAt(id, tier), s = t.shop.seconds, rows: [string, string][] = [];
-      if (def.kind === 'shield') rows.push([show.block, num(shieldStrength(id, tier), 0)], [show.damage, num(def.damage * weaponTierFactor(tier), 0)]);
+      if (def.kind === 'shield') rows.push([show.block, num(shieldStrength(id, tier), 0)], [show.damage, num(def.damage * levelPower(id, tier), 0)]);
       if (def.kind === 'tool') rows.push(...weaponValues(id, p.stats).map((x): [string, string] => [x.label, x.at(tier)]));
       if (def.kind === 'ranged' || def.kind === 'melee') {
         const power = weaponPower(id, tier, p.stats);

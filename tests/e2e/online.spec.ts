@@ -36,8 +36,8 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await b.keyboard.press('Enter');
   await expect(a.locator('#lobbySeats .slot').nth(2).locator('b').first()).toHaveText('<i>Bo</i>');
   // Everybody sees what the others play with
-  await expect(a.locator('#lobbySeats .slot').nth(2).locator('small')).toHaveText('Keyboard');
-  await expect(b.locator('#lobbySeats .slot').first().locator('small')).toHaveText('Controller');
+  await expect(a.locator('#lobbySeats .slot').nth(2).locator('.device')).toHaveText('Keyboard');
+  await expect(b.locator('#lobbySeats .slot').first().locator('.device')).toHaveText('Controller');
   await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(3);
   await shot(a, 'lobby');
 
@@ -255,6 +255,13 @@ test('the code can be entered with a controller, the lobby takes more local play
   await b.locator('#titleList [data-i="2"]').click();
   // Three rows of eight letters, one below the other: the first one is selected
   const push = async (button: number, n: number) => { for (let k = 0; k < n; k++) await press(b, 0, button); };
+  // At the edges it goes on at the other side
+  const at = b.locator('#code button.cur');
+  await push(14, 1); await expect(at).toHaveText('H');
+  await push(15, 1); await expect(at).toHaveText('A');
+  await push(12, 1); await expect(at).toHaveId('codeBack');
+  await push(13, 1); await expect(at).toHaveText('D'); // that one is in the middle
+  await push(14, 3); await expect(at).toHaveText('A');
   let [x, y] = [0, 0];
   for (const c of code) {
     const i = letters.indexOf(c), to = [i % 8, Math.floor(i / 8)] as const;

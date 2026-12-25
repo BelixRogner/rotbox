@@ -267,7 +267,7 @@ for (const players of [1, 4])
     }
     // The wheel moves the page of the shop and nothing else
     await page.setViewportSize({ width: 800, height: 600 });
-    await tap(page, 'Tab');
+    await tap(page, 'Tab'); await tap(page, 'Tab'); // the last round, the stats may all fit
     const list = page.locator('.page').first();
     await list.evaluate((e) => { e.scrollTop = 0; });
     await list.hover();
@@ -354,7 +354,7 @@ test('a phone, by tapping only: menus, a fight, the shop and the lab', async ({ 
   await entry(page, 'titleList', 'Catalog').tap();
   await mode(page).toBe('catalogue');
   await check('catalogue');
-  await page.locator('#catalogue .back').tap();
+  await page.locator('#close').tap();
   await entry(page, 'titleList', 'Play on this screen').tap();
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });

@@ -4,8 +4,10 @@ import 'pixi.js/unsafe-eval'; // allows a strict Content-Security-Policy without
 import { Sound } from './audio';
 import { Catalogue } from './catalogue';
 import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type LayoutId } from './controls';
+import { BackGesture } from './back';
 import { applyStatic, nextLang, t } from './i18n';
 import { DEFAULT_GRAPHICS, EFFECTS, FPS_LIMITS, FrameLimiter, HANDHELD_GRAPHICS, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
+import { keepEscape } from './fullscreen';
 import { describe, starter, type Owner } from './info';
 import { Focus, canScroll, direction, isShown } from './focus';
 import { InfoBox } from './infobox';
@@ -53,6 +55,8 @@ const SAVE_EVERY = 2000;
 const BOT_SHOP_MS = 1500;
 /** So long after changing bots the button for back does not give up the own seat */
 const BACK_AGAIN_MS = 700;
+/** So long after trying to quit the page is still there: then the browser does not allow it */
+const QUIT_MS = 500;
 /** So long after the shop has opened or the game has ended taps were still meant for the fight */
 const TAP_LOCK_MS = 600;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
@@ -117,7 +121,38 @@ async function boot(): Promise<void> {
   let menuOf: { seat: number; by: Device } | null = null;
   /** The name that travels along while a player tries out devices, and what the current one was called before */
   let lent: { seat: number; name: string; device: Device; before: string } | null = null;
-  const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
+  const debugEl = document.getElementById('debug')!, closeButton = document.getElementById('close')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
+
+  // ── Going back ───────────────────────────────────────────────────
+
+  /** What the question on the screen is about. quit: the app, last: it could not end itself */
+  let question: 'quit' | 'last' | 'leave' = 'quit', askedFrom: Screen = 'title';
+  const gesture = new BackGesture({ back: goBack, stays: stay }, { watches: isHandheld(), off: isApp() });
+  function ask(what: 'quit' | 'leave'): void {
+    question = what;
+    askedFrom = mode;
+    setMode('ask');
+    if (what === 'quit') gesture.release(); // whoever goes back now means it
+  }
+  function stay(): void {
+    if (mode !== 'ask') return;
+    setMode(askedFrom);
+    gesture.guard();
+  }
+  function quit(): void {
+    gesture.leave();
+    setTimeout(() => { if (mode === 'ask') question = 'last'; }, QUIT_MS);
+  }
+  /** Leaves an online game, but not without a question while others are in it */
+  const othersHere = () => !!net && net.seats.some((s, i) => !isOpen(s) && !net!.own.includes(i));
+  /** One step back: what lies on top first, then the menu */
+  function goBack(): void {
+    if (mouseInfo.close() || padMenu.stepBack() || touchView.closePanels()) return;
+    if (inputs.asking) { inputs.cancel(); return; }
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLInputElement && activeElement !== codeInput) { activeElement.blur(); return; }
+    steps[mode].back();
+  }
 
   const setMode = (m: Screen) => {
     inputs.cancel();
@@ -129,6 +164,7 @@ async function boot(): Promise<void> {
     if (!PAUSED.has(m)) { menuOf = null; lent = null; }
     mode = m;
     ui.show(m);
+    document.body.classList.toggle('closable', !!steps[m].menu);
   };
   const playing = () => !demo;
   /** The game stands still. Online the server decides that. */
@@ -166,6 +202,29 @@ async function boot(): Promise<void> {
     store.set(`char${i}`, next);
     if (pid !== undefined) net!.choose(pid, next);
     sound.ui('move');
+  }
+
+  // ── The two pages of a card ──────────────────────────────────────
+
+  /** Only a view, so it stays at this screen: the devices whose card shows the details, and whether the card of the nth bot does */
+  const detailed = new Set<Device>(), botDetails: boolean[] = [];
+  ui.detailed = (who) => (typeof who === 'number' ? !!botDetails[who] : detailed.has(who));
+  function turnPage(who: Device | number): void {
+    if (typeof who === 'number') { botDetails[who] = !botDetails[who]; return; }
+    if (!detailed.delete(who)) detailed.add(who);
+  }
+  /** Shoulder buttons or the page key: the own card, or that of the bot the cursor is on */
+  function pageButton(d: Device, m: MenuInput): void {
+    if (!m.prev && !m.next && !m.page) return;
+    const bot = busyWithBot(d) ? cursorAtBot() : -1;
+    if (bot >= team().length) return; // at the button for another one
+    turnPage(bot < 0 ? d : bot);
+    sound.ui('move');
+  }
+  /** Whoever comes next to a seat starts with the overview */
+  function forgetPages(): void {
+    for (const d of detailed) if (!joined.includes(d)) detailed.delete(d);
+    botDetails.length = Math.min(botDetails.length, team().length);
   }
 
   /** Whose values and keys the info box shows. Before a game: what the chosen character starts with. */
@@ -245,12 +304,12 @@ async function boot(): Promise<void> {
   type Hint = readonly [readonly string[], string];
   /** Where the cursor of a player is on the overview decides what the buttons do: in the menu, at a bot, at the button for another one */
   function atOverview(d: Pad): Hint[] {
-    const h = t.hints, name: Hint = [[d.sign('alt')], h.name], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what], confirm = (what: string): Hint => [[d.sign('confirm')], what];
-    if (busyWithBot(d)) return cursorAtBot() < team().length ? [sides(h.character), confirm(h.skill), [[d.sign('extra')], h.remove], name] : [confirm(t.setup.addBot), name];
+    const h = t.hints, name: Hint = [[d.sign('alt')], h.name], page = (who: Device | number): Hint => [[d.sign('prev'), d.sign('next')], ui.detailed(who) ? h.overview : h.details], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what], confirm = (what: string): Hint => [[d.sign('confirm')], what];
+    if (busyWithBot(d)) return cursorAtBot() < team().length ? [sides(h.character), page(cursorAtBot()), confirm(h.skill), [[d.sign('extra')], h.remove], name] : [confirm(t.setup.addBot), name];
     // Somebody else is at the bots: up and down take the cursor from there
-    if (onCard()) return [[['ArrowUp', 'ArrowDown'], h.menu], sides(h.character), name];
+    if (onCard()) return [[['ArrowUp', 'ArrowDown'], h.menu], sides(h.character), page(d), name];
     const at = entries()[ui.menuIndex];
-    return [confirm(at && changing.has(at) ? h.change : h.select), sides(h.character), name, ...(botEntries().length ? [[['ArrowUp'], h.bots] as const] : [])];
+    return [confirm(at && changing.has(at) ? h.change : h.select), sides(h.character), page(d), name, ...(botEntries().length ? [[['ArrowUp'], h.bots] as const] : [])];
   }
   /** What the buttons of this controller do right now. Only what works at the moment. */
   function hints(d: Pad): Hint[] {
@@ -389,7 +448,7 @@ async function boot(): Promise<void> {
         }
         renderer.focus = game.sim && !demo ? new Set(game.own) : null;
         ui.refresh();
-        history.replaceState(null, '', `${location.pathname}${location.search}#${game.code}`);
+        gesture.address(`${location.pathname}${location.search}#${game.code}`);
         if (mode === 'connecting') setMode('lobby');
       },
       run: (s, seed) => {
@@ -415,7 +474,7 @@ async function boot(): Promise<void> {
         ui.toast(t.online.errors[error], true);
         sound.ui('no');
         net = null;
-        if (error === 'notFound' || error === 'lost' || error === 'closed') { invited = ''; history.replaceState(null, '', location.pathname + location.search); }
+        if (error === 'notFound' || error === 'lost' || error === 'closed') { invited = ''; gesture.address(location.pathname + location.search); }
         title();
       },
     });
@@ -585,7 +644,7 @@ async function boot(): Promise<void> {
   /** The bots that have a seat */
   const team = () => (mayChangeBots() ? settings : net!.settings).bots.slice(0, openSeats().length);
   const setTeam = (next: BotChoice[]) => changeSettings({ ...settings, bots: next });
-  const removeBot = (n: number) => setTeam(team().filter((_, i) => i !== n));
+  const removeBot = (n: number) => { botDetails.splice(n, 1); setTeam(team().filter((_, i) => i !== n)); };
   const changeBot = (n: number, change: Partial<BotChoice>) => setTeam(team().map((b, i) => (i === n ? { ...b, ...change } : b)));
   const stepBot = (n: number, step: number) => changeBot(n, { char: next(CHARACTER_IDS, team()[n]!.char, step) });
   /** With a character nobody has yet, as good as the bot before */
@@ -650,6 +709,7 @@ async function boot(): Promise<void> {
     lent = { seat: i, name, device: next, before: deviceName(next) };
     if (name) rename(next, name);
     joined[i] = next;
+    if (detailed.delete(old)) detailed.add(next);
     sendProfile(next);
     saveRun();
   }
@@ -754,8 +814,38 @@ async function boot(): Promise<void> {
     });
     asking = action;
   }
-  /** What Escape or the back button does */
-  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), settings: closeSettings, graphics: closeGraphics, sound: closeSound, controls: closeControls, touch: closeTouch, arrange: closeArranging };
+  function closeOver(): void {
+    if (performance.now() - overAt < TAP_LOCK_MS) return; // was meant for the fight
+    if (net) leaveGame(); else quitRun();
+  }
+  function leaveGame(): void {
+    if (othersHere()) ask('leave'); else leaveOnline();
+  }
+  const openPause = () => pause(seatFor(pointer()) >= 0 ? pointer() : null);
+  /**
+   * One step back from every screen, for the gesture of phones and the back button of browsers. menu: the button in the
+   * corner, Escape and the back button of a controller do the same there. Elsewhere those have something else to do.
+   */
+  const steps: Record<Screen, { back: () => void; menu?: true }> = {
+    title: { back: () => ask('quit') },
+    code: { back: () => setMode('title'), menu: true },
+    connecting: { back: title, menu: true },
+    lobby: { back: leaveGame },
+    game: { back: openPause },
+    shop: { back: openPause },
+    pause: { back: () => setMode('game'), menu: true },
+    settings: { back: closeSettings, menu: true },
+    graphics: { back: closeGraphics, menu: true },
+    sound: { back: closeSound, menu: true },
+    controls: { back: closeControls, menu: true },
+    touch: { back: closeTouch, menu: true },
+    arrange: { back: closeArranging, menu: true },
+    pads: { back: () => padTest.escape(), menu: true },
+    soundlab: { back: closeSoundLab, menu: true },
+    catalogue: { back: closeCatalogue, menu: true },
+    over: { back: closeOver },
+    ask: { back: stay, menu: true },
+  };
 
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
@@ -853,6 +943,11 @@ async function boot(): Promise<void> {
           [t.settings.back, closeControls],
         ];
       }
+      case 'ask': return [
+        [t.ask.stay, stay],
+        ...(question === 'quit' ? [[t.ask.yes, quit] satisfies Entry] : []),
+        ...(question === 'leave' ? [[t.online.leave, leaveOnline] satisfies Entry] : []),
+      ];
       case 'over': return [
         [sim.arena ? t.arena.rematch : t.menu.again, () => (net ? startOnline() : startLocal())],
         net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
@@ -872,7 +967,7 @@ async function boot(): Promise<void> {
   }
   function leaveOnline(): void {
     invited = '';
-    history.replaceState(null, '', location.pathname + location.search);
+    gesture.address(location.pathname + location.search);
     title();
   }
   function copyLink(): void {
@@ -933,6 +1028,7 @@ async function boot(): Promise<void> {
       }
       if (!d.connected || (m.back && mayLeave(d))) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); continue; }
       if (m.alt) typeName(d);
+      pageButton(d, m);
       if ((m.left || m.right) && !busyWithBot(d)) changeCharacter(i, m.right ? 1 : -1);
     }
     keepCursor();
@@ -950,6 +1046,7 @@ async function boot(): Promise<void> {
       if (joined.length > 1 && m.back && mayLeave(d)) { padMenu.drop(d); game.send({ t: 'drop', pid: game.own[i]! }); joined = joined.filter((x) => x !== d); continue; }
       if (joined.length === 1 && m.back && !busyWithBot(d)) ui.menuIndex = menuLength() - 1; // alone it would end the game, so it only points there
       if (m.alt) typeName(d);
+      pageButton(d, m);
       if (busyWithBot(d)) continue;
       if (i < game.own.length && !game.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
     }
@@ -965,7 +1062,7 @@ async function boot(): Promise<void> {
       if (dir && codeFocus.move(dir)) sound.ui('move');
       if (m.alt) { codeLetters(letters.slice(0, -1)); sound.ui('move'); }
       if (m.start) { submitCode(); return; }
-      if (m.back) { setMode('title'); return; }
+      if (m.back) { steps.code.back(); return; }
       if (m.confirm) { codeFocus.current?.click(); return; }
     }
     codeFocus.update();
@@ -974,7 +1071,7 @@ async function boot(): Promise<void> {
   function soundLabMenu(read: Pressed, now: number): void {
     const leaving = operators().find((d) => soundLab.input(d, read.get(d)!));
     if (!leaving) { soundLab.update(now); return; }
-    closeSoundLab();
+    steps.soundlab.back();
     if (isPad(leaving)) leaving.hush(); // the button does nothing in the game
   }
   function shopMenu(read: Pressed, now: number): void {
@@ -992,7 +1089,7 @@ async function boot(): Promise<void> {
     if (mode === 'pads') {
       // Every button is being tried out in there, so none of them does what it usually does
       const read = inputs.devices.map((d) => [d, d.menu(now)] as const);
-      if (read.some(([d, m]) => !isPad(d) && m.start && !m.enter)) { padTest.escape(); return; }
+      if (read.some(([d, m]) => !isPad(d) && m.start && !m.enter)) { steps.pads.back(); return; }
       padTest.update(inputs.devices.filter((d) => d instanceof Pad), now);
       return;
     }
@@ -1004,24 +1101,24 @@ async function boot(): Promise<void> {
       case 'lobby': if (net) lobbyMenu(read, net); break;
       case 'code': codeMenu(read); return;
       case 'catalogue':
-        if (operators().some((d) => !padMenu.isLooking(d) && catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
+        if (operators().some((d) => !padMenu.isLooking(d) && catalogue.input(read.get(d)!))) steps.catalogue.back(); else catalogue.update(now);
         return;
       case 'shop': shopMenu(read, now); return;
       case 'soundlab': soundLabMenu(read, now); return;
     }
 
-    if (mode === 'connecting') { if ([...read.values()].some((m) => m.back || (m.start && !m.enter))) title(); return; }
-    const exit = exits[mode], ingame = PAUSED.has(mode) && !demo;
+    if (mode === 'connecting') { if ([...read.values()].some((m) => m.back || (m.start && !m.enter))) steps.connecting.back(); return; }
+    const step = steps[mode], ingame = PAUSED.has(mode) && !demo;
     if (ingame && !menuOf) {
       const first = inputs.devices.find((d) => pressed(read.get(d)!) && seatFor(d) >= 0);
       if (first) claim(first); // and the press counts already
     }
     if (ingame) { const own = hands(); confirmPause(inputs.devices.filter((d) => !own.includes(d)), (d) => read.get(d)!); }
     if (mode === 'arrange') {
-      if ((demo ? operators() : hands()).some((d) => arranger.input(read.get(d)!))) closeArranging(); else arranger.update();
+      if ((demo ? operators() : hands()).some((d) => arranger.input(read.get(d)!))) steps.arrange.back(); else arranger.update();
       return;
     }
-    for (const d of ingame ? hands() : PAUSED.has(mode) ? operators() : joined) {
+    for (const d of ingame ? hands() : PAUSED.has(mode) || mode === 'ask' ? operators() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; cursorOf = d; sound.ui('move'); }
@@ -1029,7 +1126,7 @@ async function boot(): Promise<void> {
       const leaves = (m.start && !m.enter) || (m.back && (mode !== 'pause' || isPad(d)));
       // From the bots it goes back to the own card and the menu, nobody leaves and nobody is removed
       if (onCard() && leaves) { ui.menuIndex = 0; sound.ui('move'); break; }
-      if (exit && leaves) { exit(); if (isPad(d)) d.hush(); break; }
+      if (step.menu && leaves) { step.back(); if (isPad(d)) d.hush(); break; }
       const [, , change, remove] = entries()[ui.menuIndex] ?? [];
       if (remove && m.extra) { remove(); sound.ui('no'); break; }
       if (change && (m.left || m.right)) { change(m.right ? 1 : -1); sound.ui('move'); }
@@ -1050,6 +1147,8 @@ async function boot(): Promise<void> {
   /** Shows the entries of the current menu */
   function draw(): void {
     glass.here = touch.connected;
+    closeButton.setAttribute('aria-label', t.ask.close);
+    forgetPages();
     const inMenu = mode === 'title' || mode === 'lobby' ? entries().slice(0, menuLength()) : entries(), labels = inMenu.map((e) => e[0]);
     const shown = (): Team => ({ bots: team(), change: mayChangeBots(), at: mayChangeBots() ? cursorAtBot() : -1, by: cursorOf });
     if (PAUSED.has(mode)) {
@@ -1071,6 +1170,7 @@ async function boot(): Promise<void> {
       case 'sound': ui.soundMenu(labels); break;
       case 'controls': ui.controls(editing, layouts, asking, labels[0]!, labels.slice(-2)); break;
       case 'over': ui.over(sim, record, labels); break;
+      case 'ask': ui.ask(t.ask[question], question === 'quit' && store.get('run') && !throwaway ? `${t.ask.saved} ${t.ask.quitText}` : t.ask[`${question}Text`], labels); break;
     }
   }
 
@@ -1192,6 +1292,7 @@ async function boot(): Promise<void> {
     if (mode === 'game' && !demo && target?.closest('#stage')) takeSeatByTouch();
   });
   addEventListener('keydown', () => sound.unlock());
+  keepEscape();
   addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
   // Online a bot takes over while the tab is hidden, a local game has to wait
   document.addEventListener('visibilitychange', () => {
@@ -1212,7 +1313,7 @@ async function boot(): Promise<void> {
     if (code === BROWSE_KEYS[0]) showcase.browse(-1);
     if (code === BROWSE_KEYS[1]) showcase.browse(1);
   };
-  for (const id of ['titleList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'touchList', 'soundList', 'controlsList', 'overList'])
+  for (const id of ['titleList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'touchList', 'soundList', 'controlsList', 'overList', 'askList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
@@ -1243,6 +1344,7 @@ async function boot(): Promise<void> {
     add: addBot,
     remove: ({ bot }) => removeBot(Number(bot)),
     skill: ({ bot, skill }) => changeBot(Number(bot), { skill: skill as BotChoice['skill'] }),
+    turn: ({ bot, seat }) => { const who = bot ? Number(bot) : locals().find((l) => l.pid === Number(seat))?.device; if (who !== undefined) turnPage(who); },
     char: ({ bot, step }) => stepBot(Number(bot), Number(step)),
   };
   for (const id of ['slots', 'lobbySeats'])
@@ -1279,7 +1381,8 @@ async function boot(): Promise<void> {
     if (net?.pause || (touch.active && performance.now() - shopSince < TAP_LOCK_MS)) return;
     ui.shop.click(sim, target, act, touch.active);
   });
-  document.getElementById('shopMenu')!.addEventListener('click', () => pause(seatFor(pointer()) >= 0 ? pointer() : null));
+  closeButton.innerHTML = icon('ui', 'cross');
+  document.getElementById('shopMenu')!.addEventListener('click', openPause);
   document.getElementById('shopCols')!.addEventListener('mousemove', (e) => { if (!net?.pause && !touch.active) ui.shop.hover(sim, e); });
   codeInput.addEventListener('input', () => codeLetters(codeInput.value));
   codeKeys.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the real keys
@@ -1287,13 +1390,19 @@ async function boot(): Promise<void> {
   codeInput.addEventListener('keydown', (e) => {
     switch (e.key) {
       case 'Enter': submitCode(); break;
-      case 'Escape': codeInput.blur(); setMode('title'); break;
+      case 'Escape': codeInput.blur(); steps.code.back(); break;
     }
   });
+  closeButton.addEventListener('click', () => {
+    closeButton.blur();
+    if (PAUSED.has(mode) && !mayClick()) return;
+    sound.ui('ok');
+    goBack();
+  });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);
-  document.getElementById('codeBack')!.addEventListener('click', () => setMode('title'));
+  document.getElementById('codeBack')!.addEventListener('click', steps.code.back);
   document.getElementById('codeErase')!.addEventListener('click', () => { codeLetters(letters.slice(0, -1)); sound.ui('move'); });
-  document.getElementById('connectingBack')!.addEventListener('click', title);
+  document.getElementById('connectingBack')!.addEventListener('click', steps.connecting.back);
   addEventListener('hashchange', () => { if (!net) { invited = normalizeCode(location.hash.slice(1)); if (mode === 'title' && invited) ui.menuIndex = 2; } });
 
   // ── Main loop ────────────────────────────────────────────────────
@@ -1379,7 +1488,7 @@ async function boot(): Promise<void> {
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {
     get sim() { return sim; }, get mode() { return mode; }, get net() { return net; }, get perf() { return { fps, simMs, drawMs, backend: renderer.backend }; },
-    get music() { return sound.tracks.state; }, get soundlab() { return soundLab.state; },
+    get music() { return sound.tracks.state; }, get tracks() { return sound.tracks; }, get soundlab() { return soundLab.state; },
     at: (pid: number) => renderer.onScreen(pid),
   } });
   document.body.classList.add('loaded');

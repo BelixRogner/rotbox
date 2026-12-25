@@ -16,7 +16,10 @@ const tap = async (page: Page, key: string) => { await page.keyboard.press(key, 
 const open = async (page: Page, path = '/') => { await page.goto(path); await expect(page.locator('body')).toHaveClass(/loaded/); await frames(page); };
 interface Playing { fade: number; position: number; cutoff: number; level: number }
 const music = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.music.playing as Record<string, Playing>);
-const tracks = (page: Page) => expect.poll(async () => Object.keys(await music(page)).sort().join(), { timeout: 15_000 });
+/** The pieces that take turns in the menu */
+const PIECES = ['crowd-hammer', 'clean-soul', 'groove-grove'];
+const piece = async (page: Page) => Object.entries(await music(page)).find(([id]) => PIECES.includes(id))?.[1];
+const tracks = (page: Page) => expect.poll(async () => Object.keys(await music(page)).map((id) => (PIECES.includes(id) ? 'menu' : id)).sort().join(), { timeout: 15_000 });
 const lab = (page: Page) => page.evaluate(() => { const s = (window as any).__ROTBOX__.soundlab; return { ...s, loudest: Number.isFinite(s.loudest) ? s.loudest : -999 } as { picked: string | null; track: string | null; fight: string | null; series: boolean; loudest: number; busy: number }; });
 const loudest = (page: Page) => expect.poll(async () => (await lab(page)).loudest, { timeout: 10_000 });
 const at = (page: Page, what: string) => page.locator(`#soundlab ${what}`);
@@ -31,7 +34,7 @@ test('opens from the settings and is silent until something is played, then the 
   await open(page);
   await page.locator('#title h1').click();
   await tracks(page).toBe('menu');
-  await expect.poll(async () => (await music(page)).menu!.position).toBeGreaterThan(2);
+  await expect.poll(async () => (await piece(page))!.position).toBeGreaterThan(2);
   await fromSettings(page);
   await tracks(page).toBe('');
   await page.waitForTimeout(400);
@@ -59,7 +62,7 @@ test('opens from the settings and is silent until something is played, then the 
   await mode(page).toBe('sound');
   await expect(page.locator('#soundList .cur')).toHaveText('Sound lab');
   await tracks(page).toBe('menu');
-  const after = (await music(page)).menu!;
+  const after = (await piece(page))!;
   expect(after.position).toBeGreaterThan(2); // where it was, not from the beginning
   expect(after.position).toBeLessThan(20);
   expect(after.cutoff).toBeGreaterThan(10_000);
@@ -100,7 +103,7 @@ test('opens from the lab, effects sound once, from afar and in a series, and lea
   await expect.poll(async () => (await lab(page)).busy).toBe(0);
 
   expect((await state(page)).time).toBe(time); // the game has stood still
-  await at(page, '.back').click();
+  await page.locator('#close').click();
   await mode(page).toBe('game');
   await expect(button).toBeVisible();
   await expect.poll(async () => (await state(page)).time).toBeGreaterThan(time);
@@ -141,7 +144,7 @@ test('the fight plays with its music, sound that is off is explained, verdicts a
   const bar = (await at(page, '[data-slide=effects]').boundingBox())!;
   await page.mouse.click(bar.x + 2, bar.y + bar.height / 2);
   await expect(at(page, '.levels .bad')).toContainText('effects are at 0 %');
-  await at(page, '.back').click();
+  await page.locator('#close').click();
   await expect(page.locator('#soundList button', { hasText: 'Effects' })).toContainText(/\D0 %/);
 
   await open(page);
