@@ -510,16 +510,17 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 @media (max-height: 840px) { .slots { --portrait: 72px; --thing: 30px; --text: 12px; } }
 /* Four narrow cards: devices are only a picture in the hints */
 @media (min-width: 561px) and (max-width: 1100px) { .slot:has(.exact.long) .hints span:has(.scrolls) ~ span { display: none; } .slot .hints { gap: 5px; } .slot .hints .named { font-size: 0; } .slot .hints .named .icon { width: 14px; height: 14px; margin: 0; } }
+/* The code of the lobby takes room from the cards */
+@media (max-height: 1240px) { #lobby { gap: 8px; padding: 8px; } #lobby .list { gap: 2px; } #lobby .list button { padding: 2px 4px; font-size: 15px; } #lobby h2 { font-size: 26px; } #lobbyCode { font-size: 80px; } }
 @media (max-height: 890px) {
   :is(#setup, #lobby) { gap: 8px; padding: 8px; }
   #setup .list { gap: 6px; } #setup .list button { padding: 6px; font-size: 16px; }
-  #lobbyCode { font-size: 40px; }
+  #lobbyCode { font-size: 40px; } #lobbySeats { --rest: 534px; }
   :is(#setup, #lobby) h2 { font-size: 26px; }
-  #lobby .list { gap: 2px; }
-  #lobby .list button { padding: 2px 4px; font-size: 15px; }
 }
 @media (max-height: 760px) {
   .slots { --pad: 6px; --gap: 4px; --portrait: 64px; --thing: 27px; --rest: 500px; }
+  #lobby { gap: 6px; } #lobbyCode { font-size: 26px; } #lobbySeats { --rest: 500px; }
   .screen { gap: 11px; } .row p { font-size: 12px; }
 }
 @media (max-height: 800px) {

@@ -19,6 +19,7 @@
 /* Cards of the players */
 .touch .slots { --head: 44px; --field: 44px; --who: 44px; --turn: 44px; --keys: 0px; --gap: 8px; --portrait: 64px; --thing: 30px; --text: 13px; --rest: 610px; }
 .touch .slot .hints { gap: 7px; }
+.touch #lobbySeats { --rest: 610px; }
 .touch .slots:has([data-device^=pad]) { --keys: 20px; }
 .touch .slot .skills { gap: 8px; }
 .touch .slot .who { grid-template-columns: 44px minmax(0, 1fr) 44px; }
@@ -177,7 +178,7 @@
   .touch #catalogue nav { grid-area: 1 / 1; }
 }
 /* A low card says the most important first */
-@media (max-height: 380px), (max-width: 559px) and (max-height: 760px) { .touch .slot .compared { display: none; } }
+@media (max-height: 380px), (max-width: 559px) and (max-height: 830px) { .touch .slot .compared { display: none; } .touch .slot .passive { padding-bottom: 2px; } }
 @media (min-width: 640px) and (max-height: 380px) {
   .touch .slots { --thing: 24px; }
   .touch .slot.on:not(.typing) { grid-template-columns: 29% minmax(0, 1fr); }
@@ -189,7 +190,7 @@
   .touch .screen > .slots { flex: 0 1 auto; min-height: min(468px, 66dvh); }
   .touch .screen:has(> .slots) > .list { min-height: 20dvh; }
   .touch #lobby .note:not(#lobbySettings) { display: none; }
-  .touch .slots { --pad: 8px; --thing: clamp(25px, 3.3dvh, 27px); --body: clamp(180px, 66dvh - 296px, 300px); }
+  .touch .slots { --pad: 8px; --thing: clamp(24px, 3.2dvh, 27px); --body: clamp(180px, 58dvh - 298px, 300px); }
   .touch #arrange .bar { left: var(--edge-l); transform: none; width: calc(100vw - 80px); }
   .touch #code { padding-left: 4px; padding-right: 4px; }
   .touch #codeKeys, .touch #codeKeys > div { gap: 4px; }

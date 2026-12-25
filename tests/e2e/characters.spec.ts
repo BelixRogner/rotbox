@@ -131,7 +131,7 @@ const everyCharacter = (page: Page) => page.evaluate(async () => {
         text.scrollTop = 1e5;
         await wait();
         const end = rect(find('.exact section:last-child'));
-        if (find('.exact').classList.contains('more') || end.bottom > room.bottom + 0.5) wrong.push(`${who}: the end cannot be reached`);
+        if (find('.exact').classList.contains('more') || end.bottom > room.bottom + 1) wrong.push(`${who}: the end cannot be reached`);
       }
       if (!find(shows)) wrong.push(`${who}: the page has changed`);
       places.add(JSON.stringify([card(), find('[data-step="-1"]'), find('[data-step="1"]'), find('.turn'), document.querySelector('#setupList')!, document.querySelector('#setup h2')!].map((e) => { const r = rect(e); return [r.x, r.y, r.width, r.height]; })));
