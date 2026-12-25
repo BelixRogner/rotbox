@@ -28,6 +28,8 @@ const ZERO = {
   /** Health that came back, by where it came from */
   lifesteal: 0, regen: 0, medkit: 0,
   coins: 0,
+  /** Friends brought back in the middle of a wave */
+  revived: 0,
 };
 type Numbers = typeof ZERO;
 export interface Tally extends Numbers { by: Partial<Record<Source, SourceTally>> }

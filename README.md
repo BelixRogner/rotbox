@@ -32,6 +32,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage after showing up again, blades hit harder from behind |
 | Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul | Souls: deaths nearby give souls |
+| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: hold it next to a fallen friend to revive them in the middle of a wave, as long as no zombie comes close and nothing hits the medic; otherwise a shock all around | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
 
 Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. Items add passive effects.

@@ -5,12 +5,17 @@ import { byId, clock, fill, key, keys, kindIcon, name, num, roman, supply, fullS
 import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, weapon, type AbilityId, type CharacterId } from './sim/content';
+import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, reviveSeconds, weapon, type AbilityId, type CharacterId } from './sim/content';
 import { akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
-const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm };
+const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
+/** Without a medic the fallen have to wait for the end of the wave */
+function downText(sim: Sim, p: Player): string {
+  if (sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib')) return t.hud.downMedic;
+  return sim.lab ? t.lab.down : t.hud.down;
+}
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
 /** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
@@ -155,7 +160,7 @@ export class Ui {
       h.root.classList.toggle('dead', !p.alive);
       h.root.classList.toggle('low', p.alive && p.hp < p.stats.maxHp * 0.3);
       h.hp.style.transform = `scaleX(${Math.min(1, Math.max(0, p.hp / p.stats.maxHp))})`;
-      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? (sim.lab ? t.lab.down : t.hud.down) : '✖');
+      text(h.hpText, p.alive ? `${Math.ceil(p.hp)} / ${Math.round(p.stats.maxHp)}` : h.money ? downText(sim, p) : '✖');
       if (!h.money) continue;
       text(h.money, `${Math.floor(p.money)} 🪙`);
       p.abilities.forEach((a, n) => {

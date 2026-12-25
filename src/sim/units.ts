@@ -5,6 +5,7 @@ import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
 import { TICK, visible, type Player, type Sim } from './sim';
 import { actDog } from './kits/hunter';
+import { pickUp } from './kits/medic';
 
 /** A wave that takes too long: furious zombies tear structures down this much faster, so nobody waits it out behind walls */
 const FURY_BITE = 25;
@@ -190,6 +191,7 @@ export function stepZones(sim: Sim): void {
   for (const z of sim.zones) {
     const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
     z.life -= TICK;
+    if (d.heals) { pickUp(sim, z); continue; }
     if (d.grow) { sweepRing(sim, z, p, d); continue; }
     if (d.lure) { z.x = p.x; z.y = p.y; if (!p.alive) z.life = 0; }
     const bite = d.damage > 0 && (sim.tick & 7) === 0;

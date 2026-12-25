@@ -265,6 +265,8 @@ export const ABILITIES = {
   sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7, icon: '🐕' },
   inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12, icon: '🌋' },
   bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10, icon: '🩸' },
+  medpack: { kind: 'utility', rarity: 1, price: 34, cooldown: 10, icon: '🩹' },
+  defib: { kind: 'special', rarity: 2, price: 54, cooldown: 13, icon: '⚡' },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -501,6 +503,8 @@ export interface ZoneDef {
   burns?: boolean;
   /** A ring that runs outwards this fast and hits whatever it passes once */
   grow?: number;
+  /** Health for the first hurt friend who steps on it, which uses it up. Per point of ability power. */
+  heals?: number;
   /** Seconds of its life that every bite takes off: it also wears out by being used. Better upgrades wear less. */
   wear?: number;
 }
@@ -517,6 +521,7 @@ export const ZONES = {
   spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, source: 'trap' },
   caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
   challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
+  medpack: { radius: 26, life: 20, damage: 0, slow: 0, source: 'medpack', heals: 30 },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
 
@@ -599,6 +604,7 @@ export const PASSIVES = {
   companion: { icon: '🐾', mods: {} },
   fireproof: { icon: '🧯', mods: {} },
   thirst: { icon: '🧛', mods: { lifesteal: 2.2 } },
+  bedside: { icon: '💗', mods: { regen: 0.4 } },
 } as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
 export type PassiveId = keyof typeof PASSIVES;
 
@@ -630,10 +636,26 @@ export const CHARACTERS = {
   hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { icon: '🧛', stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
+  medic: { icon: '🚑', stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'machete'], slots: [['gun'], ['blade']], abilities: ['medpack', 'defib'], passive: 'bedside' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 /** Share of the maximum health that the first aid kit of the shop restores for this character */
 export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARACTERS[char] as CharacterDef).medkit ?? 1);
+
+/** First aid packs land this far in front. self: share that whoever dropped it gets. full: with more of their health than this, nobody picks one up. */
+export const PACK = { throw: 60, self: 0.5, full: 0.95 };
+/**
+ * Reviving a fallen friend, hard on purpose: the medic stands still within reach until it is done. A zombie closer than
+ * `clear` to either of them, or any hit, breaks it off, then it takes `retry` seconds to begin again, from the start.
+ * health: share the friend comes back with.
+ */
+export const REVIVE = { seconds: 5, reach: 46, clear: 85, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
+export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
+export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
+/** The defibrillator with nobody to revive: a shock all around */
+export const DEFIB = { radius: 120, perTier: 15, damage: 34, stun: 1, knock: 320 };
+/** Friends this close to the medic get back so much health per second */
+export const BEDSIDE = { range: 150, heal: 1 };
 
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
 export const THIRST = { drain: 1.5, killHeal: 1.7, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };

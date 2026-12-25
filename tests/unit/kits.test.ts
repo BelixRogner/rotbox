@@ -88,7 +88,8 @@ describe('Utility and special', () => {
         const before = abilityLevel(id, tier - 1), now = abilityLevel(id, tier);
         expect(abilityCooldown(id, tier, 0), id).toBeLessThan(abilityCooldown(id, tier - 1, 0));
         expect(gainsOf(now).length, id).toBeGreaterThan(0);
-        for (const k of gainsOf(now)) expect(now[k]!, `${id} ${k}`).toBeGreaterThanOrEqual(before[k]!);
+        // Reviving is the one thing that gets shorter
+        for (const k of gainsOf(now)) expect((now[k]! - before[k]!) * (k === 'revive' ? -1 : 1), `${id} ${k}`).toBeGreaterThanOrEqual(0);
         expect(gainsOf(now).some((k) => now[k]! > before[k]!), id).toBe(true);
       }
   });

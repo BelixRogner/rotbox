@@ -1,15 +1,16 @@
 /** What every level of an ability brings, for the shop and the lab. The numbers are those the simulation uses. */
 import {
-  AKIMBO, BASH, BLINK, CLONE, DASH, DOG, FIRE, LEAP, NOVA, RAGE, RAISE, RAM, ROLL, SHOCKWAVE, STORM, TAUNT, VANISH, ZONES,
-  abilityPower, batSeconds, byTier, grenadeRadius, raiseMost, rollTumble, wraithSeconds, type AbilityId, type CharacterId,
+  AKIMBO, BASH, BLINK, CLONE, DASH, DEFIB, DOG, FIRE, LEAP, NOVA, RAGE, RAISE, RAM, ROLL, SHOCKWAVE, STORM, TAUNT, VANISH, ZONES,
+  abilityPower, batSeconds, byTier, grenadeRadius, raiseMost, reviveHealth, reviveSeconds, rollTumble, wraithSeconds, type AbilityId, type CharacterId,
 } from './content';
 
 /** percent: compared with level I. seconds and share (of a hundred) are absolute, count is a number of things. */
 export const GAINS = {
   distance: 'percent', area: 'percent', damage: 'percent', toughness: 'percent',
   duration: 'seconds', safe: 'seconds', stun: 'seconds', trail: 'seconds',
-  loaded: 'share', heals: 'share',
-  skeletons: 'count', colossus: 'count',
+  revive: 'seconds',
+  loaded: 'share', heals: 'share', health: 'share',
+  skeletons: 'count', colossus: 'count', healing: 'count',
 } as const;
 export type Gain = keyof typeof GAINS;
 type Level = Partial<Record<Gain, number>>;
@@ -43,6 +44,8 @@ const LEVELS: Record<AbilityId, (tier: number, power: number, char?: CharacterId
   raise: (n, power) => ({ skeletons: raiseMost(n), damage: power, toughness: power, colossus: n >= RAISE.colossusTier ? 1 : 0 }),
   sic: (_, damage) => ({ damage, duration: DOG.hold + DOG.holdPerPower * (damage - 1) }),
   inferno: (n, damage) => ({ damage, area: ZONES.nova.radius + ZONES.nova.grow * byTier(ZONES.nova.life, FIRE.novaPerTier, n) }),
+  medpack: (_, power) => ({ healing: Math.round(ZONES.medpack.heals * power) }),
+  defib: (n, damage) => ({ revive: reviveSeconds(n), health: 100 * reviveHealth(n), damage, area: byTier(DEFIB.radius, DEFIB.perTier, n), stun: DEFIB.stun * damage }),
   bloodnova: (n, damage) => ({ damage, area: byTier(NOVA.radius, NOVA.perTier, n), heals: 100 * NOVA.heal * Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, n)) }),
 };
 

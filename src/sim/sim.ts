@@ -105,6 +105,8 @@ export interface Player {
   form: number;
   charge: number;
   souls: number;
+  /** Seconds a fallen friend has been worked on, 0 = nobody is being revived */
+  mend: number;
   buttons: number;
   stats: Stats;
   items: Partial<Record<ItemId, number>>;
@@ -175,6 +177,10 @@ export type GameEvent =
   | { t: 'stab'; x: number; y: number; a: number; dmg: number }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
   | { t: 'dodge' | 'saved' | 'appear'; player: number }
+  /** A fallen player is back in the middle of a wave. Reviving was broken off, or could not begin: a zombie is too close. */
+  | { t: 'revived' | 'interrupted'; player: number }
+  /** Somebody picked up a first aid pack */
+  | { t: 'healed'; player: number; hp: number }
   /** The wave takes too long, the zombies speed up */
   | { t: 'fury' }
   /** Reloading starts, a single round went in, the weapon is full, the trigger of an empty one was pulled */
@@ -336,7 +342,7 @@ export class Sim {
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0, raise: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
-      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, mend: 0, buttons: BTN_ALL, stats, items: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
@@ -388,7 +394,7 @@ export class Sim {
       p.rage = p.storm = 0;
       p.roll = 0;
       p.windup = 0;
-      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = 0;
+      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = p.mend = 0;
       // The buy button from the shop must not shoot or throw right away
       p.buttons = BTN_ALL;
     }
@@ -957,7 +963,7 @@ export class Sim {
       p.hp = 0;
       p.alive = false;
       p.round.downs++;
-      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = 0;
+      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = p.mend = 0;
       p.roll = 0;
       p.windup = 0;
       this.events.push({ t: 'down', player: p.id });
@@ -1709,7 +1715,7 @@ const shieldButtons = (p: Player): number =>
 /** In the middle of a dash, dive roll or ram: no attacks, no reloading */
 export const moving = (p: Player): boolean => p.dash > 0 || p.roll > 0 || p.ram > 0;
 /** Zombies and computer opponents can see this player */
-const canFire = (p: Player): boolean => !moving(p) && p.vanish <= 0 && p.storm <= 0 && !ghost(p);
+const canFire = (p: Player): boolean => !moving(p) && p.vanish <= 0 && p.storm <= 0 && p.mend <= 0 && !ghost(p);
 /** The weapon whose button counts: the one pressed last, then the one in hand. -1 if none is held. */
 function wantedSlot(p: Player, all: number, fresh: number): 0 | 1 | -1 {
   // A shield never takes the place of the weapon in hand

@@ -1,9 +1,10 @@
 import { byTier, MEDKIT_HEAL, medkitShare,
-  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
 import { KITS } from './kits';
+import { crowded, fallen, patient } from './kits/medic';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
@@ -216,6 +217,12 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
+  medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
+  // Next to somebody who is down it revives, which only works in peace
+  defib: (s) => {
+    const o = patient(s.sim, s.p);
+    return o ? !crowded(s.sim, s.p) && !crowded(s.sim, o) : s.crowd >= 3 || (s.danger && s.crowd >= 2);
+  },
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
@@ -456,6 +463,9 @@ class SkillBot implements Bot {
     const keep = l.keep + (def.kind === 'ranged' && unready(p, slot) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
+    // A first aid pack for the hurt, and whoever a medic can bring back
+    const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
+    const down = p.abilities[1].id === 'defib' && p.abilityCd[1] < 3 ? closest(fallen(sim, p), p, 1e9) : null;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
       const a = (k / 16) * Math.PI * 2, dx = k < 16 ? Math.cos(a) : 0, dy = k < 16 ? Math.sin(a) : 0;
@@ -482,6 +492,8 @@ class SkillBot implements Bot {
       }
       if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
+      if (aid) score += towards(p, aid, dx, dy) * 1.5;
+      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 2.2;
       if (leader && Math.hypot(leader.x - p.x, leader.y - p.y) > 380) score += towards(p, leader, dx, dy) * 1.2;
       // With nothing to do, drift to the middle
       if (!goal) score += towards(p, { x: WORLD_W / 2, y: WORLD_H / 2 }, dx, dy) * 0.3;

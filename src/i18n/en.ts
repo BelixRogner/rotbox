@@ -93,6 +93,8 @@ const abilities: Record<AbilityId, Described> = {
   sic: { name: 'Fetch!', desc: 'The dog leaps at whoever you are aiming at, holds them down and mauls them.' },
   inferno: { name: 'Inferno', desc: 'A ring of fire that spreads outwards from you.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of your health, then drains everybody close by and heals you for each.' },
+  medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
+  defib: { name: 'Defibrillator', desc: 'Hold it next to a fallen friend to bring them back. Any hit or a zombie coming close breaks it off. With nobody down: a shock that hurts and stuns all around.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -107,6 +109,7 @@ const characters: Record<CharacterId, Profile> = {
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Skeletons fight along', 'Kills give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
+  medic: { name: 'Medic', desc: 'Nobody gets left behind.', plus: ['Revives friends during a wave', 'First aid for everybody'], minus: ['Less damage', 'Better with friends than alone'] },
   vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting and killing', 'The less health, the stronger'], minus: ['Loses health during a wave', 'First aid kits hardly work'] },
 };
 
@@ -122,6 +125,7 @@ const passives: Record<PassiveId, Described> = {
   souls: { name: 'Souls', desc: 'Every kill near you gives a soul, up to 6. Each soul raises a skeleton.' },
   companion: { name: 'Companion', desc: 'A dog follows you and fights for you.' },
   fireproof: { name: 'Fireproof', desc: 'Explosions and fire do not hurt you, barrels and bloaters only a little. 30% more damage to burning zombies.' },
+  bedside: { name: 'Bedside Manner', desc: 'You slowly heal, and so do friends close to you.' },
   thirst: { name: 'Thirst', desc: 'Your health drains in a wave. Hurting and killing up close heals you. The less health, the faster and stronger you are.' },
 };
 
@@ -251,7 +255,7 @@ export const en = {
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
-    down: 'Down, back after the wave',
+    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', tooClose: 'Zombies too close!', revived: 'Back on their feet!',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
     shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
@@ -294,6 +298,7 @@ export const en = {
     gains: {
       distance: 'Distance', area: 'Area', damage: 'Damage', toughness: 'Toughness', duration: 'Lasts', safe: 'Invulnerable', stun: 'Stuns for',
       trail: 'Fire burns', loaded: 'Loads both guns', heals: 'Heals up to', skeletons: 'Skeletons, at most', colossus: 'Bone colossus',
+      revive: 'Reviving takes', health: 'Health after reviving', healing: 'Heals',
     } satisfies Record<Gain, string>,
     seconds: (s: string) => `${s} s`,
     attack: (damage: string, rate: string, dps: string) => `${damage} damage, ${rate}/s, that is ${dps} per second.`,
@@ -320,7 +325,7 @@ export const en = {
     lifesteal: 'Healed by lifesteal', regen: 'Healed by regeneration', medkit: 'Healed by first aid',
     crits: 'Critical hits', biggest: 'Biggest hit', coins: 'Coins earned',
     alive: 'Time alive', aliveValue: (alive: string, all: string) => `${alive} of ${all}`,
-    downs: 'Times down',
+    downs: 'Times down', revived: 'Friends revived',
   },
 
   settings: {
@@ -396,7 +401,7 @@ export const en = {
       close: 'Close',
       tabs: { character: 'Characters', weapon: 'Weapons', ability: 'Abilities', item: 'Items' },
       categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields' },
-      scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', duel: 'Opponent' },
+      scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', rescue: 'Rescue', duel: 'Opponent' },
       tryIt: (scene: string) => `▶ Try it: ${scene}`,
       demo: '🎬 Demo',
       demoHint: 'The computer is playing. Press any key to take over.',

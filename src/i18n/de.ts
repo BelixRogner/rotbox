@@ -67,6 +67,8 @@ export const de: Messages = {
     sic: { name: 'Fass!', desc: 'Der Hund springt den an, auf den du zielst, hält ihn fest und zerbeißt ihn.' },
     inferno: { name: 'Inferno', desc: 'Ein Feuerring, der sich von dir aus ausbreitet.' },
     bloodnova: { name: 'Blutwelle', desc: 'Kostet 15 % deines Lebens, saugt dann alle in der Nähe aus und heilt dich für jeden.' },
+    medpack: { name: 'Verbandspäckchen', desc: 'Lässt ein Päckchen fallen, das den ersten Verletzten heilt, der drauftritt. Dich selbst nur halb so viel.' },
+    defib: { name: 'Defibrillator', desc: 'Neben einem gefallenen Freund halten, um ihn zurückzuholen. Jeder Treffer und jeder Zombie, der nahe kommt, bricht es ab. Liegt niemand da: ein Stromschlag, der ringsum verletzt und betäubt.' },
   },
   characters: {
     survivor: { name: 'Allrounder', desc: 'Von allem etwas.', plus: ['Pistole und Schläger', 'Bekommt mehr Münzen'], minus: ['Keine besondere Stärke'] },
@@ -80,6 +82,7 @@ export const de: Messages = {
     necromancer: { name: 'Totenbeschwörer', desc: 'Die Toten arbeiten mit.', plus: ['Skelette kämpfen mit', 'Kills geben Seelen'], minus: ['Wenig Leben', 'Nur Magie und Klingen'] },
     hunter: { name: 'Jäger', desc: 'Nie allein.', plus: ['Ein Hund kämpft mit', 'Starke Schüsse von weit weg'], minus: ['Langsame Schüsse', 'Keine Feuerwaffen'] },
     pyro: { name: 'Pyromane', desc: 'Alles brennt.', plus: ['Feuer springt von Zombie zu Zombie', 'Feuer macht nichts aus'], minus: ['Nur Feuer- und Wurfwaffen', 'Kurze Reichweite'] },
+    medic: { name: 'Sanitäter', desc: 'Keiner bleibt zurück.', plus: ['Holt Freunde mitten in der Welle zurück', 'Erste Hilfe für alle'], minus: ['Weniger Schaden', 'Mit Freunden besser als allein'] },
     vampire: { name: 'Vampir', desc: 'Lebt von anderen.', plus: ['Heilt durch Schaden und Töten', 'Je weniger Leben, desto stärker'], minus: ['Verliert in Wellen Leben', 'Verbandskästen wirken kaum'] },
   },
   passives: {
@@ -94,6 +97,7 @@ export const de: Messages = {
     souls: { name: 'Seelen', desc: 'Jeder Kill in deiner Nähe gibt eine Seele, höchstens 6. Jede Seele erweckt ein Skelett.' },
     companion: { name: 'Begleiter', desc: 'Ein Hund folgt dir und kämpft für dich.' },
     fireproof: { name: 'Feuerfest', desc: 'Explosionen und Feuer tun dir nichts, Fässer und Platzer nur wenig. 30% mehr Schaden an brennenden Zombies.' },
+    bedside: { name: 'Fürsorge', desc: 'Du heilst langsam, und Freunde in deiner Nähe auch.' },
     thirst: { name: 'Durst', desc: 'In einer Welle schwindet dein Leben. Verletzen und Töten aus der Nähe heilt dich. Je weniger Leben, desto schneller und stärker bist du.' },
   },
   items: {
@@ -227,6 +231,7 @@ export const de: Messages = {
     left: (n) => `${n} übrig`,
     cleared: 'Geschafft!',
     down: 'Gefallen, zurück nach der Welle',
+    downMedic: 'Am Boden, ein Sanitäter kann helfen', tooClose: 'Zombies zu nah!', revived: 'Wieder auf den Beinen!',
     zombies: (n) => `${n} Zombies`,
     boss: 'Der Kasten kommt!',
     shopOpens: 'Der Shop öffnet', fury: 'Jetzt reicht’s ihnen', furyHint: 'Die Zombies werden schneller',
@@ -269,6 +274,7 @@ export const de: Messages = {
     gains: {
       distance: 'Strecke', area: 'Fläche', damage: 'Schaden', toughness: 'Haltbarkeit', duration: 'Dauer', safe: 'Unverwundbar', stun: 'Betäubt',
       trail: 'Feuer brennt', loaded: 'Lädt beide Waffen', heals: 'Heilt bis zu', skeletons: 'Skelette, höchstens', colossus: 'Knochenkoloss',
+      revive: 'Zurückholen dauert', health: 'Leben danach', healing: 'Heilt',
     },
     seconds: (s) => `${s} s`,
     attack: (damage, rate, dps) => `${damage} Schaden, ${rate}/s, das sind ${dps} pro Sekunde.`,
@@ -294,7 +300,7 @@ export const de: Messages = {
     lifesteal: 'Geheilt durch Lebensraub', regen: 'Geheilt durch Regeneration', medkit: 'Geheilt durch Verbandskasten',
     crits: 'Kritische Treffer', biggest: 'Größter Treffer', coins: 'Verdiente Münzen',
     alive: 'Am Leben', aliveValue: (alive, all) => `${alive} von ${all}`,
-    downs: 'Gefallen',
+    downs: 'Gefallen', revived: 'Freunde zurückgeholt',
   },
 
   settings: {
@@ -369,7 +375,7 @@ export const de: Messages = {
       close: 'Schließen',
       tabs: { character: 'Charaktere', weapon: 'Waffen', ability: 'Fähigkeiten', item: 'Gegenstände' },
       categories: { gun: 'Schusswaffen', fire: 'Feuer', bow: 'Bögen', magic: 'Magie', thrown: 'Wurfwaffen', blade: 'Klingen', heavy: 'Schweres', shield: 'Schilde' },
-      scenes: { crowd: 'Horde', spitters: 'Spucker', brute: 'Brocken', mixed: 'Gemischt', targets: 'Puppen', duel: 'Gegner' },
+      scenes: { crowd: 'Horde', spitters: 'Spucker', brute: 'Brocken', mixed: 'Gemischt', targets: 'Puppen', rescue: 'Rettung', duel: 'Gegner' },
       tryIt: (scene: string) => `▶ Ausprobieren: ${scene}`,
       demo: '🎬 Vorführen',
       demoHint: 'Der Computer spielt. Drück eine Taste, um zu übernehmen.',

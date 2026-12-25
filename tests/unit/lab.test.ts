@@ -68,13 +68,13 @@ describe('Lab', () => {
 
   it('every ability works at every tier', () => {
     // Those that do more than damage have tests of their own in tests/unit/kits/
-    const own = new Set<AbilityId>(['bash', 'taunt', 'clone', 'wall', 'wraith', 'raise', 'leap', 'sic', 'firedash', 'bats', 'trap']);
+    const own = new Set<AbilityId>(['bash', 'taunt', 'clone', 'wall', 'wraith', 'raise', 'leap', 'sic', 'firedash', 'bats', 'trap', 'medpack']);
     for (const id of (Object.keys(ABILITIES) as AbilityId[]).filter((a) => !own.has(a)))
       for (let tier = 1; tier <= MAX_ABILITY_TIER; tier++) {
         const s = arena(), p = s.players[0]!, x = p.x;
         const slot = abilitySlot(id);
         giveAbility(s, 0, id, tier);
-        target(s, Z_BRUTE, id === 'grenade' ? 200 : 100);
+        target(s, Z_BRUTE, ({ grenade: 200, defib: 60 } as Partial<Record<AbilityId, number>>)[id] ?? 100);
         run(s, 1, { ...idle, buttons: slot ? BTN_ABILITY2 : BTN_ABILITY1 });
         if (id === 'grenade') run(s, 1); // thrown when the key is released
         expect(p.abilityCd[slot], id).toBeGreaterThan(0);
