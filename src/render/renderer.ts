@@ -1,6 +1,6 @@
 import type { GraphicsSettings } from '../graphics';
 import {
-  Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, TextStyle, Texture,
+  Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, TextStyle, Texture, type RenderOptions,
 } from 'pixi.js';
 import { t } from '../i18n';
 import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, hopping, rollTumble, throwDistance, unit, weapon, weaponOf, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
@@ -121,7 +121,12 @@ const TRAIL_TINT: Record<TrailLook, number> = {
   sword: 0xfff2d0, hammer: 0xffc890, torch: 0xff8a28, claws: 0xffd0dc, scythe: 0xff5a6e,
 };
 
+/** Only in the build of the browser tests, see vite.config.ts */
+declare const __STILL__: boolean;
+
 export class Renderer {
+  /** false: everything is worked out as usual, but the graphics card gets nothing to do. Browser tests that look at the field ask for the picture, see draws() in tests/e2e/helpers.ts. */
+  private readonly draws = !__STILL__ || 'DRAWS' in window;
   atlas!: Atlas;
   private cone!: Texture;
   private readonly below = new Container();
@@ -202,6 +207,10 @@ export class Renderer {
     return this.app.renderer.name;
   }
 
+  private paint(what: RenderOptions): void {
+    if (this.draws) this.app.renderer.render(what);
+  }
+
   private init(): void {
     this.atlas = buildAtlas();
     this.cone = buildCone();
@@ -225,9 +234,8 @@ export class Renderer {
   /** Set up a new arena */
   reset(sim: Sim, seed: number): void {
     for (const s of [this.ground, this.props]) { const old = s.texture; s.texture = Texture.EMPTY; if (old !== Texture.EMPTY) old.destroy(true); }
-    this.ground.texture = buildGround(sim.map, seed);
-    this.props.texture = buildProps(sim.map, seed);
-    this.app.renderer.render({ container: new Container(), target: this.decalTex, clear: true, clearColor: [0, 0, 0, 0] });
+    if (this.draws) { this.ground.texture = buildGround(sim.map, seed); this.props.texture = buildProps(sim.map, seed); }
+    this.paint({ container: new Container(), target: this.decalTex, clear: true, clearColor: [0, 0, 0, 0] });
     this.players.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.cones.forEach((c) => c.destroy());
     this.cones = [];
@@ -716,7 +724,7 @@ export class Renderer {
     s.alpha = 0.4;
     const c = new Container();
     c.addChild(s);
-    this.app.renderer.render({ container: c, target: this.decalTex, clear: false });
+    this.paint({ container: c, target: this.decalTex, clear: false });
     c.destroy({ children: true });
   }
 
@@ -794,7 +802,7 @@ export class Renderer {
     for (const b of [this.shadows, this.zombies, this.things, this.fxBatch, this.glow, this.lights]) b.end();
     this.flushStamps();
     this.renderLight();
-    this.app.renderer.render(this.app.stage);
+    this.paint({ container: this.app.stage });
   }
 
   private drawBullet(sim: Sim, i: number, x: number, y: number, a: number): void {
@@ -1110,7 +1118,7 @@ export class Renderer {
 
   private flushStamps(): void {
     if (!this.stampCount) return;
-    this.app.renderer.render({ container: this.stamps, target: this.decalTex, clear: false });
+    this.paint({ container: this.stamps, target: this.decalTex, clear: false });
     this.stamps.removeChildren();
     this.stampCount = 0;
   }
@@ -1122,7 +1130,7 @@ export class Renderer {
     this.lightSprite.setSize(W, H);
     this.lightWorld.scale.set(this.below.scale.x * q);
     this.lightWorld.position.set(this.below.x * q, this.below.y * q);
-    this.app.renderer.render({ container: this.lightScene, target: this.lightTex, clear: true, clearColor: [0.43, 0.47, 0.6, 1] });
+    this.paint({ container: this.lightScene, target: this.lightTex, clear: true, clearColor: [0.43, 0.47, 0.6, 1] });
   }
 
   get effectCount(): number {

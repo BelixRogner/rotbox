@@ -341,9 +341,11 @@ describe('Whole runs', () => {
     const s = lab(4);
     s.god = true;
     for (let i = 0; i < 2000; i++) s.spawnZombie(i % 5, 60 + (i % 60) * 38, 60 + Math.floor(i / 60) * 42, 0);
-    const n = 300, t0 = performance.now();
+    // Only the time that this thread was really working, others may be using the machine as well
+    const spent = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+    const n = 300, t0 = spent();
     for (let i = 0; i < n; i++) { s.events = []; s.step(s.players.map(() => idle)); }
-    const ms = (performance.now() - t0) / n;
+    const ms = (spent() - t0) / n;
     console.log(`Simulation with 2,000 zombies: ${ms.toFixed(2)} ms per tick`);
     expect(ms).toBeLessThan(12);
   }, 30_000);
