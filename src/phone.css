@@ -168,10 +168,10 @@
   .touch .col:only-child { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) var(--side); }
   .touch .col:only-child nav button { flex: 1 0 min-content; padding: 2px; white-space: normal; font-size: 12px; line-height: 1.15; }
   .touch .col:only-child > header { margin-top: calc(var(--over) + var(--news, 0px)); }
-  .touch .col:only-child .load { row-gap: 0; } .touch .col:only-child .load em { --icon: 24px; }
+  .touch #shop .col:only-child .page { gap: 6px; } .touch .col:only-child .load { row-gap: 0; } .touch .col:only-child .load em { --icon: 24px; }
   .touch .col:only-child .page:not(.stats) .lines { display: block; columns: 2; column-gap: 8px; }
   .touch .col:only-child .page .lines > * { break-inside: avoid; margin-bottom: 8px; }
-  .touch .col:only-child .page .lines .row { gap: 8px; padding-block: 3px; } .touch .col:only-child .page .lines .row > em { --icon: 36px; } .touch .col:only-child .page .lines .row small { white-space: normal; }
+  .touch .col:only-child .page .lines .row { gap: 8px; padding-block: 2px; } .touch .col:only-child .page .lines .row > em { --icon: 36px; } .touch .col:only-child .page .lines .row small { white-space: normal; }
   .touch :is(#shop, .col:only-child) .change:not(:empty) { height: auto; min-height: 0; }
   .touch #catalogue > header { grid-template-columns: minmax(0, 1fr) auto; }
   .touch #catalogue h2 { display: none; }

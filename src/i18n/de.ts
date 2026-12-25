@@ -168,7 +168,7 @@ export const de: Messages = {
     dodge: 'Ausweichen', thorns: 'Stacheln', ambush: 'Schaden nach der Hilfsfähigkeit', recharge: 'Aufladung pro Kill', refund: 'Munition bei Kills', secondWind: 'Tödliche Treffer überlebt pro Welle',
     bulk: 'Lebensbonus', taken: 'Erlittener Schaden', reroll: 'Preis fürs Neuwürfeln',
   },
-  statsShort: { taken: 'Erlittener Schaden', reroll: 'Neu würfeln', ranged: 'Fernkampf', melee: 'Nahkampf', ambush: 'Hinterhalt', secondWind: 'Extraleben', refund: 'Munition/Kill', cooldown: 'Aufladetempo', recharge: 'Aufladung/Kill', endless: 'Nie nachladen' },
+  statsShort: { taken: 'Schaden an dir', reroll: 'Neu würfeln', ranged: 'Fernkampf', melee: 'Nahkampf', ambush: 'Hinterhalt', secondWind: 'Extraleben', refund: 'Munition/Kill', cooldown: 'Aufladetempo', recharge: 'Aufladung/Kill', endless: 'Nie nachladen' },
   effects: {
     maxHp: (bites) => `In der nächsten Welle muss dich ein Schlurfer ${bites}-mal beißen, bis du fällst.`,
     regen: (n, up) => (up ? `Du heilst ${n} Leben pro Minute.` : `Du verlierst ${n} Leben pro Minute. Daran stirbst du nicht.`),
