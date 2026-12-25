@@ -830,7 +830,7 @@ export const ARENA = {
   /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
   ring: { calm: 20, closing: 40, damage: 5, growth: 0.35 },
   /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader */
-  gold: { round: 42, kill: 22, win: 16, behind: 7, behindMost: 4 },
+  gold: { round: 48, kill: 20, win: 8, behind: 9, behindMost: 4 },
   /** All of it grows by this share of the first round with every further one */
   goldGrowth: 0.2,
   /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
