@@ -12,7 +12,7 @@ import { PLAYER_CSS, type Renderer } from '../render/renderer';
 import { createBot, type Bot } from '../sim/bot';
 import { helps } from '../sim/benefit';
 import {
-  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, WEAPONS, abilityCooldown, abilitySlot, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, RECOIL, WEAPONS, abilityCooldown, abilitySlot, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type Category, type CharacterId, type ItemId, type Stats, type WeaponId,
 } from '../sim/content';
 import { addItem, giveAbility, giveWeapon, opponents, removeItem, setCharacter } from '../sim/lab';
@@ -346,7 +346,9 @@ export class Showcase {
       if (def.kind === 'melee') rows.push([show.range, num(def.range!)], [show.arc, `${num((def.arc! * 180) / Math.PI, 0)}°`]);
       if (def.blast) rows.push([show.blast, num(def.blast)]);
       if (def.pierce && def.pierce < 99) rows.push([show.pierce, num(def.pierce)]);
-      rows.push([show.move, `${num(def.move * 100, 0)} %`], [show.price, `${d.price} 🪙`]);
+      rows.push([show.move, `${num(def.move * 100, 0)} %`]);
+      if (def.recoil) rows.push([show.recoil, show.recoils[def.recoil >= RECOIL.heavy ? 'heavy' : 'light']]);
+      rows.push([show.price, `${d.price} 🪙`]);
       const who = carriers(id).map((c) => `<span class="${c === p.char ? 'own' : ''}">${CHARACTERS[c].icon} ${t.characters[c].name} <small>${hands(c, id).join('+')}</small></span>`);
       return `<p>${t.weapons[id].desc}</p><dl>${rows.map(([k, value]) => `<dt>${k}</dt><dd>${value}</dd>`).join('')}</dl>
         <div class="row2">${button('hand', show.hand(1), 0, held === 0)}${button('hand', show.hand(2), 1, held === 1)}</div>

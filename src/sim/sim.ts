@@ -5,7 +5,7 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
@@ -524,12 +524,20 @@ export class Sim {
     p.buttons = inp.buttons;
 
     let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1);
-    if (p.using > 0) sp *= handling(p, inp.buttons);
     sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
+    const usual = sp;
+    if (p.using > 0) sp *= handling(p, inp.buttons);
     sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
     // A storm is fired standing firm: no walking, and nothing pushes
     if (p.storm > 0) sp = p.kx = p.ky = 0;
     let vx = mx * sp, vy = my * sp;
+    const kick = recoil(p, inp.buttons, rage);
+    if (kick > 0) {
+      vx -= Math.cos(p.face) * kick;
+      vy -= Math.sin(p.face) * kick;
+      const less = Math.min(1, Math.max(sp, usual * RECOIL.most) / Math.hypot(vx, vy));
+      vx *= less; vy *= less;
+    }
     if (p.dash > 0) {
       p.dash -= TICK;
       vx = Math.cos(p.dashA) * 820;
@@ -607,13 +615,13 @@ export class Sim {
     }
     if (p.swap > 0 || (size && p[timerOf(p, slot)] > 0)) return;
     // Carry over the remainder so fast weapons reach their real rate
-    const cd = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * (KITS[p.char]?.haste?.(p) ?? 1)));
-    if (p.weaponCd[slot] <= 0) {
-      p.weaponCd[slot] = Math.max(p.weaponCd[slot], -TICK) + cd;
+    // A hair of slack, so that the rounded numbers of a snapshot fire, and kick, in the same tick
+    if (p.weaponCd[slot] <= 1e-4) {
+      p.weaponCd[slot] = Math.max(p.weaponCd[slot], -TICK) + cooldownOf(p, slot, rage);
       this.attack(p, slot, aim);
       if (size) p.ammo[slot]--;
     }
-    p.using = 0.12;
+    p.using = Math.max(p.using, 0.12);
   }
 
   /** Bows: holding the button draws, letting go shoots. p.charge: 0 = not drawing, 1 = all the way. */
@@ -675,7 +683,7 @@ export class Sim {
     const dmg = this.damageOf(p, def.damage * boost * weaponTierFactor(w.tier), def.kind), source = from ?? SOURCE[w.id];
     const knock = def.knock * (1 + s.knock / 100);
     if (def.kind === 'melee') {
-      p.swing = Math.min(0.18, def.cooldown);
+      p.swing = p.using = Math.min(0.18, def.cooldown); // a single tap also slows for the whole swing
       p.swingDir = -p.swingDir;
       const hits = this.sweep(p, def, dmg, knock, source);
       this.countUse(p, source, 1, hits ? 1 : 0);
@@ -1797,6 +1805,23 @@ function handling(p: Player, buttons: number): number {
   const held = akimbo(p) ? buttons & BOTH : 0, move = (n: 0 | 1) => weapon(p.weapons[n].id).move;
   if (held === BOTH) return move(0) * move(1) * AKIMBO.move;
   return move(held === BTN_SECONDARY ? 1 : p.active);
+}
+
+/** Seconds between two attacks with the weapon in this slot */
+const cooldownOf = (p: Player, slot: 0 | 1, rage: number): number => {
+  const w = p.weapons[slot];
+  return Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(p.stats.attackSpeed) * (1 + 0.4 * rage) * (KITS[p.char]?.haste?.(p) ?? 1)));
+};
+/** How fast the guns push their owner backwards right now. Read off the running cooldowns, so there is nothing to save or send. */
+function recoil(p: Player, buttons: number, rage: number): number {
+  if (p.using <= 0 || !canFire(p)) return 0;
+  const kick = (slot: 0 | 1) => {
+    const { recoil: push = 0, cooldown } = weapon(p.weapons[slot].id);
+    if (!push || (!p.moving && push < RECOIL.heavy)) return 0;
+    const cd = cooldownOf(p, slot, rage), left = 1 - (cd - p.weaponCd[slot]) / RECOIL.seconds;
+    return push * Math.min(1, cd / cooldown) * Math.min(1, Math.max(0, left));
+  };
+  return Math.max(kick(0), kick(1)) * (akimbo(p) && (buttons & BOTH) === BOTH ? AKIMBO.recoil : 1);
 }
 
 /** How an attack differs from the usual one out of the hand: another gun, a fixed direction, the other hand, ... */
