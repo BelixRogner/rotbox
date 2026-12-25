@@ -80,6 +80,13 @@ export class TouchView {
     if (what === 'menu') this.touch.openMenu(); else this.panels = !this.panels;
   }
 
+  /** False if the panels of the lab are closed */
+  closePanels(): boolean {
+    const open = this.panels;
+    this.panels = false;
+    return open;
+  }
+
   /** Something in the settings has changed */
   changed(): void { this.frame = null; }
 
@@ -99,7 +106,9 @@ export class TouchView {
     if (!this.frame || !this.room) this.place();
     if (!on) return;
     this.root.classList.toggle('lab', lab);
-    this.root.querySelector('[data-do=panels]')!.classList.toggle('on', open);
+    const toggle = this.root.querySelector<HTMLElement>('[data-do=panels]')!;
+    toggle.classList.toggle('on', open);
+    fill(toggle, icon('ui', open ? 'cross' : 'sparkle'));
     this.show(sim!, p!);
   }
 

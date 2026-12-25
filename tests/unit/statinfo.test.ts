@@ -1,12 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
-import { BASE_STATS, ITEMS, WEAPONS, ZOMBIES, Z_WALKER, weapon, zombieDamageScale, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
+import { BASE_STATS, CHARACTERS, DODGE_MAX, ITEMS, STAT_FACTOR, STAT_LIMITS, WEAPONS, ZOMBIES, Z_WALKER, abilityCooldown, attackRate, characterStats, damageBoost, rarityWeights, weapon, zombieDamageScale, type CharacterId, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
 import { Sim } from '../../src/sim/sim';
-import { explain, statValue, statsWith, weaponPower } from '../../src/statinfo';
+import { STAT_GROUPS, explain, statLevel, statRow, statTable, statValue, statsWith, weaponPower } from '../../src/statinfo';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const say = (k: keyof Stats, value: number, wave = 1) => explain(en, k, { stats: { ...BASE_STATS, [k]: value }, abilities: [{ id: 'dash', tier: 3 }, { id: 'grenade', tier: 3 }] }, wave);
+
+describe('The table of all stats', () => {
+  it('has every stat exactly once', () => {
+    expect(STAT_GROUPS.flat().sort()).toEqual(Object.keys(BASE_STATS).sort());
+  });
+
+  it('starts with what the character starts with, and the change leads to what the game counts with', () => {
+    for (const char of Object.keys(CHARACTERS) as CharacterId[]) {
+      const s = new Sim(1, 1, { characters: [char] }), p = s.players[0]!;
+      expect(p.char).toBe(char);
+      expect(statTable(p).flat().every((r) => r.change === 0 && r.base === r.total)).toBe(true);
+      for (const id of ['coffee', 'coffee', 'heart', 'exo', 'supply', 'berserk', 'piggy'] as ItemId[]) s.giveItem(p, id);
+      for (const r of statTable(p).flat()) {
+        expect(r.base, r.stat).toBeCloseTo(characterStats(char)[r.stat], 6);
+        expect(r.base + r.change, r.stat).toBeCloseTo(p.stats[r.stat], 6);
+        if (!r.limit) expect(r.total, r.stat).toBeCloseTo(p.stats[r.stat], 6);
+      }
+    }
+  });
+
+  it('shows factors as a share of the normal value, everything else as it is', () => {
+    const s = new Sim(1, 1, { characters: ['knight'] }), p = s.players[0]!;
+    for (const id of ['boots', 'energy', 'supply'] as ItemId[]) s.giveItem(p, id);
+    const row = statRow('speed', p);
+    expect(row).toMatchObject({ base: -10, change: 11, total: 1 });
+    expect([statLevel(en, 'speed', row.base), statLevel(de, 'speed', row.total)]).toEqual(['90%', '101 %']);
+    expect(statLevel(en, 'crit', 5)).toBe('5%');
+    expect(statRow('endless', p)).toMatchObject({ base: 0, change: 1, total: 1 });
+    for (const k of STAT_FACTOR) expect(BASE_STATS[k], k).toBe(0);
+  });
+
+  it('stops where the game does', () => {
+    const p = { char: 'acrobat' as const, stats: { ...characterStats('acrobat'), dodge: 57, ranged: -140, crit: 100 } };
+    expect(statRow('dodge', p)).toEqual({ stat: 'dodge', base: 15, change: 42, total: DODGE_MAX, limit: 'max' });
+    expect(statRow('ranged', p)).toMatchObject({ change: -140, total: -90, limit: 'min' });
+    expect(statRow('crit', p)).toMatchObject({ total: 100, limit: 'max' });
+    // One more changes nothing at the limit, and one less does
+    const least = (k: keyof Stats) => STAT_LIMITS[k]!.min!;
+    for (const [k, f] of [['damage', damageBoost], ['attackSpeed', attackRate], ['luck', (v: number) => rarityWeights(9, v)[1]], ['cooldown', (v: number) => -abilityCooldown('dash', 3, v)]] as const) {
+      expect(f(least(k) - 30), k).toBeCloseTo(f(least(k)), 9);
+      expect(f(least(k) + 1), k).toBeGreaterThan(f(least(k)));
+    }
+  });
+});
 
 describe('Explained stats', () => {
   it('say what they do', () => {

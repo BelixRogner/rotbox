@@ -123,7 +123,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/focus.ts`, `src/osk.ts`, `src/padmenu.ts` | Menus with a controller: moving the selection, typing, explanations, the panels of the lab |
 | `src/audio.ts`, `src/mixer.ts` | What is heard when, and the volumes |
 | `src/sounds.ts`, `src/synth.ts`, `src/voices.ts` | The effects, all synthesized: what everything sounds like, the building blocks, and the playback with the level plan. Sounds of characters are in `src/render/looks/`. |
-| `src/music.ts`, `src/music/` | The music: which track plays when, loops and crossfades. `tools/music/build.sh` exchanges tracks, authors are in [docs/credits.md](docs/credits.md) |
+| `src/music.ts`, `src/music/` | The music: which track plays when, loops and crossfades, and the pieces that take turns in the menu. `tools/music/build.sh` exchanges tracks, authors are in [docs/credits.md](docs/credits.md) |
 | `src/ui.ts`, `src/shop.ts` | Lobby, HUD, menus, and the shop |
 | `src/statinfo.ts` | Explains stats, weapons and abilities in concrete numbers, with the formulas of the game |
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |

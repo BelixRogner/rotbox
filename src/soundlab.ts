@@ -10,7 +10,7 @@ import { icon } from './icons';
 import { SCROLL_SPEED, type Device, type MenuInput } from './input';
 import { clock, fill, named, num, text } from './markup';
 import { stepVolume, VOLUME_STEPS, type Bus } from './mixer';
-import { CREDITS, TRACKS, type Scene, type Track } from './music';
+import { CREDITS, TRACKS, isPiece, type Moment, type Scene, type Track } from './music';
 import { copyText } from './showcase/clipboard';
 import { NOTE_LENGTH, judgeKey, readJudgements, report, vote, write, type Judgements } from './showcase/judge';
 import { FIGHTS, FIGHT_SECONDS, Fight, type FightId } from './soundlabfight';
@@ -54,7 +54,7 @@ export class SoundLab {
   private due: number | null = null;
   private track: Track | null = null;
   /** The track to have ready while nothing plays */
-  private latest: Track = 'menu';
+  private latest: Track | Moment = 'menu';
   private fight: Fight | null = null;
   /** null: as in the fight */
   private intensity: number | null = 1;
@@ -70,7 +70,7 @@ export class SoundLab {
   private readonly sliders: Record<string, Slider>;
 
   constructor(private readonly root: HTMLElement, private readonly host: Host) {
-    this.focus = new Focus(() => [...root.querySelectorAll<HTMLElement>('button:not(.back), input')].filter(isShown), { instead: () => root.querySelector('nav .on') });
+    this.focus = new Focus(() => [...root.querySelectorAll<HTMLElement>('button, input')].filter(isShown), { instead: () => root.querySelector('nav .on') });
     const { sound } = host, percent = (v: number) => `${Math.round(v * 100)} %`;
     const volume = (bus: Bus): Slider => ({
       label: () => t.sound[bus], value: () => sound.volumes[bus] / VOLUME_STEPS, shown: percent,
@@ -99,14 +99,14 @@ export class SoundLab {
   // ── Opening and closing ──────────────────────────────────────────
 
   /** Call it after the screen has become visible. now: the track the game plays */
-  open(now: Track | null): void {
+  open(now: Scene['track']): void {
     const text = t.soundlab;
     this.host.sound.studio(true);
     this.latest = now ?? 'menu';
     this.last = performance.now();
     this.heard = [];
     this.played = false;
-    this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${SECTIONS.map((s) => button('section', text.sections[s], s)).join('')}</nav><button tabindex="-1" class="back" data-pad="back" data-a="back">${t.settings.back}</button></header>
+    this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${SECTIONS.map((s) => button('section', text.sections[s], s)).join('')}</nav></header>
       <div class="both"><div class="entries"></div><aside class="cards">
         <section class="picked"><h3></h3><div class="verdict">${button('up', named(icon('ui', 'thumb-up'), text.up))}${button('down', named(icon('ui', 'thumb-down'), text.down))}</div>
           <input type="text" maxlength="${NOTE_LENGTH}" autocomplete="off" placeholder="${t.lab.show.note}"></section>
@@ -147,6 +147,8 @@ export class SoundLab {
   update(now: number): void {
     const { sound } = this.host, dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000)), { fight } = this;
     this.last = now;
+    // A piece of the menu ends by itself and is back at its beginning
+    if (this.track && sound.tracks.isOver(this.track)) { sound.tracks.seek(this.track, 0); this.track = null; }
     if (fight) { const events = fight.step(dt); sound.aloud(() => sound.play(events, fight.sim.players, [0])); }
     const s = this.sample;
     while (s && this.due !== null && this.due <= now) {
@@ -231,10 +233,9 @@ export class SoundLab {
   private click(target: Element): void {
     const b = target.closest<HTMLElement>('[data-a]'), { sound } = this.host;
     if (!b) return;
-    if (b.dataset.a !== 'back') this.focus.set(b);
+    this.focus.set(b);
     const { a, v = '' } = b.dataset;
     const run: Record<string, () => void> = {
-      back: () => this.host.close(),
       section: () => this.turn(v as Section, false),
       track: () => this.playTrack(v as Track, this.track !== v),
       seam: () => { sound.tracks.seek(v as Track, CREDITS[v as Track].length - SEAM); this.playTrack(v as Track, true); },
@@ -332,8 +333,8 @@ export class SoundLab {
     const list = this.root.querySelector<HTMLElement>('.entries')!, words = t.soundlab;
     const changes = `<section class="changes"><h3>${words.changes}</h3>${slider('intensity')}${button('muffled', words.muffled)}<p class="note">${words.menuSame}</p></section>`;
     const kinds: Partial<Record<Section, () => string>> = {
-      music: () => `${TRACKS.map((id) => `<article data-track="${id}"><header><b>${CREDITS[id].title}</b><span class="mark"></span><span>${CREDITS[id].author}</span><small>${words.tracks[id]}</small></header>
-        ${slider(id)}<div class="row2">${button('track', '', id)}${button('seam', words.seam(SEAM), id)}</div><p class="bad" hidden>${words.missing}</p></article>`).join('')}${changes}`,
+      music: () => `${TRACKS.map((id) => `<article data-track="${id}"><header><b>${CREDITS[id].title}</b><span class="mark"></span><span>${CREDITS[id].author}</span><small>${words.tracks[CREDITS[id].slot as Moment]}</small></header>
+        ${slider(id)}<div class="row2">${button('track', '', id)}${isPiece(id) ? '' : button('seam', words.seam(SEAM), id)}</div><p class="bad" hidden>${words.missing}</p></article>`).join('')}${changes}`,
       fight: () => `<p class="note">${words.fightHint(FIGHT_SECONDS)}</p><div class="tiles">${FIGHTS.map((id) => tile('fight', id, icon('enemy', id === 'boss' ? 'boss' : 'walker'), words.fights[id])).join('')}</div>${changes}`,
     };
     list.innerHTML = (kinds[this.section] ?? (() => tiles(this.section as Group)))();

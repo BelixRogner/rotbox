@@ -217,6 +217,53 @@ test('the buttons overlap neither each other nor the displays, in every size', a
   await page.context().close();
 });
 
+/** Four at this screen: whoever holds the phone and three bots */
+async function team(page: Page, settings: object, mode4 = 'waves'): Promise<void> {
+  await page.evaluate(([s, m]) => {
+    localStorage.setItem('rotbox.touch', JSON.stringify(s));
+    localStorage.setItem('rotbox.setup', JSON.stringify({ mode: m, rounds: 5, friendlyFire: false, bots: ['tank', 'medic', 'ninja'].map((char) => ({ char, skill: 'easy' })) }));
+  }, [settings, mode4] as const);
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await play(page);
+  expect((await state(page)).players).toHaveLength(4);
+}
+test('with four players the displays stay small, and show who is weak, down or vanished', async ({ browser }) => {
+  const { page } = await phone(browser, '/?seed=5', { width: 832, height: 384 });
+  for (const kind of ['waves', 'arena']) for (const settings of [{}, { size: 140, second: true }, { size: 140, second: true, mirrored: true }]) {
+    await team(page, settings, kind);
+    await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].money = 12345; });
+    for (const [width, height] of [[832, 384], [740, 360], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await frames(page, 4);
+      const size = await page.locator('#players').evaluate((e) => { const all = [...e.querySelectorAll('.pl, .pl *')].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect()); return { w: Math.max(...all.map((r) => r.right)) - Math.min(...all.map((r) => r.left)), h: Math.max(...all.map((r) => r.bottom)) - Math.min(...all.map((r) => r.top)), touch: getComputedStyle(e).pointerEvents }; });
+      expect.soft(size.w, `${kind} ${width}`).toBeLessThanOrEqual(201);
+      expect.soft(size.h, `${kind} ${width}`).toBeLessThanOrEqual(48);
+      expect(size.touch).toBe('none');
+      expect.soft(await clashes(page), `${kind} ${width} x ${height} ${JSON.stringify(settings)}`).toEqual([]);
+    }
+    await page.setViewportSize({ width: 832, height: 384 });
+  }
+  await team(page, {});
+  const mate = (n: number) => page.locator('#players .far').nth(n), scale = (n: number) => mate(n).locator('.bar i').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a);
+  await expect(page.locator('#players .pl:not(.far) .bar span')).toHaveText(/^\d+ \/ \d+$/);
+  await page.evaluate(() => {
+    const s = (window as any).__ROTBOX__.sim, [, weak, down, gone] = s.players;
+    s.step = () => {}; // nobody heals or acts meanwhile
+    weak.hp = weak.stats.maxHp * 0.2; down.alive = false; down.hp = 0; gone.vanish = 3;
+  });
+  await expect(mate(0)).toHaveClass(/low/);
+  await expect.poll(() => scale(0)).toBeCloseTo(0.2, 1);
+  await expect(mate(1).locator('.mate svg')).toBeVisible();
+  await expect(mate(2).locator('.mate img')).toBeVisible();
+  await expect(mate(0).locator('.mate')).toBeEmpty();
+  await page.evaluate(() => { const p = (window as any).__ROTBOX__.sim.players[0]; p.alive = false; });
+  const own = page.locator('#players .pl:not(.far) .bar span');
+  await expect(own).toContainText('Down');
+  expect(await own.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.context().close();
+});
+
 test('the player stays between the thumbs, also in the corners of the map', async ({ browser }) => {
   const { page } = await phone(browser);
   await play(page);

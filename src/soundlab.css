@@ -34,6 +34,7 @@
 #soundlab article header small { margin-left: auto; font-size: 13px; }
 #soundlab .row2, #soundlab .verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #soundlab .row4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+#soundlab .row2 > :only-child { grid-column: 1 / -1; }
 #soundlab aside .row2 .named { white-space: normal; }
 #soundlab .row4 button { padding-inline: 2px; }
 

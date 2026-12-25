@@ -108,7 +108,9 @@ export class PadMenu {
     if (!all.length) { this.host.sound('no'); return; }
     const focus = new Focus(() => this.things(d), { mark: 'look' }), scope = this.host.scope(d);
     const selected = shown(scope.split(',').map((s) => `${s} .cur`).join())[0];
-    const start = selected && (all.find((e) => e === selected || selected.contains(e)) ?? nearest(selected, all));
+    // A page can say where to begin: with the first line that is in sight
+    const first = all.find((e) => { const box = e.closest('[data-look]')?.closest(SCROLLERS); return !!box && e.getBoundingClientRect().top >= box.getBoundingClientRect().top - 1; });
+    const start = first ?? (selected && (all.find((e) => e === selected || selected.contains(e)) ?? nearest(selected, all)));
     focus.set(start ?? all[0]!, all);
     this.looking.set(d, { focus, box: new PadInfo(this.host.describe, this.host.colour(d)) });
     this.host.sound('ok');
@@ -199,6 +201,16 @@ export class PadMenu {
     }
     for (const d of this.typing.keys()) if (!d.connected) this.finish(d, true);
     if (this.by) this.panels.update();
+  }
+
+  /** Like the button for back of whoever types, looks around or uses the panels. False if nobody does. */
+  stepBack(): boolean {
+    const [typing] = this.typing.keys(), [looking] = this.looking.keys();
+    if (typing) { this.finish(typing, false); return true; }
+    if (looking) { this.stopLooking(looking); return true; }
+    if (!this.by) return false;
+    this.leavePanels();
+    return true;
   }
 
   /** This device leaves, or everybody goes to another screen. What has been typed is kept. */

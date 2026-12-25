@@ -222,6 +222,13 @@ export class InfoBox {
     this.hide();
   }
 
+  /** Going back closes what a finger has opened. False if there is nothing. */
+  close(): boolean {
+    if (!this.shown || !byTouch()) return false;
+    this.hide();
+    return true;
+  }
+
   private hide(): void {
     this.drop();
     clearTimeout(this.closing);

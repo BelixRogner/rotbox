@@ -54,6 +54,18 @@ describe('Info box', () => {
     expect(info.describe(ref('stat', 'maxHp', 0), () => ({ gear, wave: 1 }))).toMatch(new RegExp(`Everybody</dt><dd>${BASE_STATS.maxHp}<.*Acrobat</dt><dd>-30<.*Old Steak ×2</span></dt><dd>\\+${ITEMS.steak.mods.maxHp * 2}<`, 's'));
   });
 
+  it('says the same numbers as the table of all stats', () => {
+    setLang('en');
+    const gear = { ...info.starter('knight'), items: { boots: 2, supply: 1, feather: 9 } as Partial<Record<ItemId, number>> };
+    for (const [id, n] of Object.entries(gear.items) as [ItemId, number][]) for (const [k, v] of Object.entries(ITEMS[id].mods) as [keyof Stats, number][]) gear.stats[k] += v * n;
+    const say = (k: keyof Stats) => info.describe(ref('stat', k, 0), () => ({ gear, wave: 1 })).replace(/<img[^>]*>/g, '');
+    expect(say('speed')).toMatch(/Everybody<\/dt><dd>100%<.*Knight<\/dt><dd>-10%<.*Running Shoes ×2<\/span><\/dt><dd>\+10%<.*Total<\/dt><dd><b>100%</s);
+    expect(info.statTotal('speed', gear.stats.speed)).toBe('100%');
+    expect(say('dodge')).toMatch(/\+54%<.*Total<\/dt><dd><b><small>max\.<\/small> 50%</s);
+    expect(say('endless')).toMatch(/never run empty.*Total<\/dt><dd><b><svg/s);
+    expect(info.describe(ref('stat', 'endless', 0), () => ({ gear: info.starter('knight'), wave: 1 }))).toContain('have to be reloaded');
+  });
+
   it('stays inside of the window and off what it is about, wherever that is', () => {
     const size = { width: 320, height: 210 };
     for (const view of [{ width: 1920, height: 1080 }, { width: 1280, height: 640 }, { width: 700, height: 400 }, { width: 340, height: 300 }])

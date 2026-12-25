@@ -46,17 +46,29 @@
 @media (orientation: portrait) and (max-width: 700px) { #thumbs .turn { display: block; } }
 @keyframes turn { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
-/* The displays leave the lower half to the thumbs */
-.touchplay #players { top: 8px; bottom: auto; left: 10px; right: auto; flex-direction: column; gap: 5px; width: clamp(150px, calc(50vw - 100px), 250px); }
-.touchplay #players .pl { flex: none; align-self: stretch; padding: 4px 7px; border-top-width: 2px; border-radius: 9px; }
-.touchplay .pl .top { gap: 6px; font-size: 13px; }
-.touchplay .pl.far { font-size: 12px; } .touchplay .pl.far small { display: none; }
-.touchplay .pl.touched .cells, .touchplay .cell > span, .touchplay .cell kbd { display: none; }
-.touchplay .pl.dead u { display: none; }
+/* The displays leave the field to the players: one slim bar for whoever plays, and below it a short name and a thin bar for each of the others */
+.touchplay #players { top: 8px; bottom: auto; left: 10px; right: auto; flex-flow: row wrap; justify-content: flex-start; gap: 4px 6px; width: 200px; pointer-events: none; }
+.touchplay #players .pl { flex: 0 0 100%; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.touchplay .pl .top { gap: 5px; font-size: 12px; line-height: 17px; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+.touchplay .pl .bar { flex: 0 1 152px; height: 17px; box-shadow: 0 1px 4px rgba(0, 0, 0, .7); } .touchplay .pl .bar span { font-size: 12px; line-height: 17px; white-space: nowrap; }
+.touchplay .pl:not(.far) .top b { display: none; }
+/* Two people at one tablet have to know which bar is whose */
+.touchplay .pl:not(.far) .bar { border-left: 4px solid var(--c); }
+.touchplay #players .pl.far { flex: 0 0 62px; }
+.touchplay .pl.far .top { flex-wrap: wrap; gap: 1px 3px; line-height: 13px; }
+.touchplay .pl.far .top b { flex: 0 1 auto; max-width: 46px; }
+.touchplay .pl.far .mate { display: flex; --icon: 12px; color: #fff; }
+.touchplay .pl.far .mate .icon { width: 12px; height: 12px; margin: 0; }
+.touchplay .pl.far .bar { flex: 0 0 60px; height: 6px; border-radius: 3px; } .touchplay .pl.far .bar :is(span, .icon) { display: none; }
+.touchplay .pl.far small, .touchplay .pl.touched .cells, .touchplay .cell > span, .touchplay .cell kbd { display: none; }
+.touchplay .pl.far.dead { opacity: .8; filter: none; } .touchplay .pl.far.dead .top b { color: #b9bec8; }
+.touchplay .pl.far.dead .bar i { visibility: hidden; }
+.touchplay .pl.far.low .bar i { background: #ffcf63; }
+/* Whoever is down reads there what happens next */
+.touchplay .pl.dead u { display: none; } .touchplay .pl.dead:not(.far) { opacity: .85; } .touchplay .pl.dead:not(.far) .bar { flex-basis: 100%; } .touchplay .pl.dead:not(.far) .bar span { font-size: 11px; }
 .touchplay .cells { margin-top: 3px; gap: 3px; }
 .touchplay .cell { padding: 1px; border-radius: 6px; } .touchplay .cell em { --icon: 20px; margin: 0; } .touchplay .cell .ammo { height: 13px; margin: 0; font-size: 10.5px; } .touchplay .cell .ammo .icon { display: none; }
-.touchplay .bar { height: 17px; } .touchplay .bar span { font-size: 11.5px; line-height: 17px; white-space: nowrap; }
-.touchplay #waveBox { top: 8px; } .touchplay #waveBox b { font-size: 21px; } .touchplay #waveBox span { font-size: 13px; }
+.touchplay #waveBox { top: 8px; max-width: calc(100% - 432px); } .touchplay #waveBox b { font-size: 21px; } .touchplay #waveBox span { font-size: 13px; }
 .touchplay #waveBox #score { flex-wrap: wrap; gap: 4px; margin-top: 4px; } .touchplay #waveBox #score span { padding: 1px 7px; } .touchplay #waveBox #score b { font-size: 13px; }
 .touchplay #feed { top: 62px; right: 10px; } .touchplay #feed div { padding: 3px 9px; font-size: 13px; }
 .touchplay[data-screen=game] #toasts { top: calc(env(safe-area-inset-top) + 62px); }
@@ -64,7 +76,7 @@
 /* A phone is small, and the player is right below */
 .touchplay #banner { top: 17%; } .touchplay #banner b { font-size: clamp(26px, 5vw, 60px); } .touchplay #banner span { font-size: 15px; }
 /* A narrow window has no room for the wave next to them */
-@media (max-width: 560px) { .touchplay #waveBox { top: 62px; } .touchplay #players { width: min(250px, calc(100vw - 90px)); } .touchplay.panels #waveBox { visibility: hidden; } }
+@media (max-width: 560px) { .touchplay #waveBox { top: 62px; max-width: none; } .touchplay.panels #waveBox { visibility: hidden; } }
 
 [data-screen=touch] #touch, [data-screen=arrange] #arrange { display: flex; }
 #touchList { width: min(480px, 94vw); }

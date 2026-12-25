@@ -47,6 +47,9 @@ export const STAT_PERCENT = new Set<keyof Stats>([
   'dodge', 'thorns', 'ambush', 'recharge', 'refund',
 ]);
 
+/** Percentages that are a difference to the normal value: 15 means 115 % of it. All others are chances and shares. */
+export const STAT_FACTOR = new Set<keyof Stats>(['speed', 'damage', 'ranged', 'melee', 'attackSpeed', 'cooldown', 'pickup', 'greed', 'knock']);
+
 /** Nobody dodges more often than this, in percent */
 export const DODGE_MAX = 50;
 /** What 100 % thorns do to every zombie this close to a player who gets hurt. The damage grows with their health. */
@@ -61,13 +64,22 @@ export const SECOND_WIND = { health: 0.3, invuln: 1.5 };
 // What stats do. The simulation and the explanations in the shop share these.
 /** Share of a hit that gets through the armor */
 export const armorFactor = (armor: number) => (armor >= 0 ? 15 / (15 + armor) : 1 - armor / 15);
-export const damageBoost = (percent: number) => Math.max(0.1, 1 + percent / 100);
-export const attackRate = (percent: number) => Math.max(0.2, 1 + percent / 100);
+/** What is always left of the normal value, however much is taken away */
+const LEAST = { damage: 0.1, attackSpeed: 0.2, luck: 0.2, cooldown: 0.5 };
+export const damageBoost = (percent: number) => Math.max(LEAST.damage, 1 + percent / 100);
+export const attackRate = (percent: number) => Math.max(LEAST.attackSpeed, 1 + percent / 100);
+const lowest = (share: number) => ({ min: Math.round((share - 1) * 100) });
+/** Beyond these values more or less of a stat changes nothing */
+export const STAT_LIMITS: Partial<Record<keyof Stats, { min?: number; max?: number }>> = {
+  damage: lowest(LEAST.damage), ranged: lowest(LEAST.damage), melee: lowest(LEAST.damage), attackSpeed: lowest(LEAST.attackSpeed), luck: lowest(LEAST.luck), cooldown: lowest(LEAST.cooldown),
+  crit: { min: 0, max: 100 }, dodge: { min: 0, max: DODGE_MAX }, refund: { min: 0, max: 100 },
+  lifesteal: { min: 0 }, thorns: { min: 0 }, ambush: { min: 0 }, recharge: { min: 0 }, secondWind: { min: 0 },
+};
 /** No weapon attacks faster than this, in seconds */
 export const MIN_COOLDOWN = 0.03;
 /** How often each rarity is offered in the shop after a wave */
 export const rarityWeights = (wave: number, luckPercent: number): [number, number, number, number] => {
-  const luck = Math.max(0.2, 1 + luckPercent / 100);
+  const luck = Math.max(LEAST.luck, 1 + luckPercent / 100);
   return [10, (1.5 + wave * 0.7) * luck, (wave - 1) * 0.42 * luck, Math.max(0, wave - 4) * 0.16 * luck];
 };
 /** Share of the full health a first aid kit restores */
@@ -291,7 +303,7 @@ export const abilityPower = (tier: number) => nth(POWER, tier);
 export const byTier = (at: number, per: number, tier: number) =>
   // In hundredths, like times travel to the clients: otherwise their prediction ends on another tick
   Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
-const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * (100 / (100 + Math.max(STAT_LIMITS.cooldown!.min!, cdr)));
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) => recharge(ABILITIES[id].cooldown, tier, cdr);
 /** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
 export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
