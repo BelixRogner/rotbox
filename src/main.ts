@@ -448,6 +448,7 @@ async function boot(): Promise<void> {
       joined = devices;
       shopWave = 0; // resuming in the shop has to build it again
       showSim(saved, run.seed);
+      if (touch.active) takeSeatByTouch();
       openMenu(null);
       return true;
     } catch {
@@ -633,6 +634,11 @@ async function boot(): Promise<void> {
   /** Another device takes over the seat, also in the middle of a game */
   function changeDevice(i: number, step: number): void {
     const old = joined[i]!, all = choosable(old), next = all[(all.indexOf(old) + step + all.length) % all.length]!;
+    giveSeat(i, next);
+    next.rumble(0.4, 90);
+  }
+  function giveSeat(i: number, next: Device): void {
+    const old = joined[i]!;
     // The name goes along. Devices that were only passed on the way get back the one they had.
     const name = lent?.seat === i ? lent.name : deviceName(old);
     if (name && lent?.seat === i) rename(lent.device, lent.before);
@@ -640,8 +646,15 @@ async function boot(): Promise<void> {
     if (name) rename(next, name);
     joined[i] = next;
     sendProfile(next);
-    next.rumble(0.4, 90);
     saveRun();
+  }
+  /**
+   * There are only fingers, but the seat belongs to a keyboard that nobody has used: a run saved by a version without
+   * touch, or on another day with a keyboard. Without this there would be nothing to play with.
+   */
+  function takeSeatByTouch(): void {
+    const i = joined.indexOf(inputs.keyboard);
+    if (i >= 0 && !joined.includes(touch) && !inputs.keyboard.used) giveSeat(i, touch);
   }
   function deviceEntry(i: number, label: string): Entry {
     const d = joined[i]!;
@@ -1152,7 +1165,10 @@ async function boot(): Promise<void> {
   addEventListener('scroll', () => scrollTo(0, 0));
   // Phones only allow sound when the finger lifts
   for (const type of ['pointerdown', 'touchend', 'click']) addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
-  onTouch(noKeyboardLeft);
+  onTouch((target) => {
+    noKeyboardLeft(target);
+    if (mode === 'game' && !demo && target?.closest('#stage')) takeSeatByTouch();
+  });
   addEventListener('keydown', () => sound.unlock());
   addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
   // Online a bot takes over while the tab is hidden, a local game has to wait

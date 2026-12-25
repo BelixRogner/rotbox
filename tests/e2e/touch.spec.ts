@@ -329,3 +329,48 @@ test('online: others see who plays by touch, walking works through the server, t
   await expect(guest.locator('#hold')).toBeVisible();
   await guest.context().close(); await page.context().close();
 });
+
+/** The run is saved as if somebody had played it with the keyboard, like versions without touch did */
+const keyboardRun = async (page: Page) => {
+  await page.evaluate(() => {
+    const run = JSON.parse(localStorage.getItem('rotbox.run')!), set = Storage.prototype.setItem;
+    localStorage.setItem('rotbox.name.kb1', 'Max');
+    localStorage.setItem('rotbox.run', JSON.stringify({ ...run, devices: ['kb1'] }));
+    Storage.prototype.setItem = function (k, v) { if (k !== 'rotbox.run') set.call(this, k, v); }; // leaving the page does not save again
+  });
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await mode(page).toBe('pause');
+};
+test('a run that was played with the keyboard goes on by touch on a phone, with the same name', async ({ browser }) => {
+  const { page, hand } = await phone(browser, '/');
+  await play(page);
+  await keyboardRun(page);
+  await expect(page.locator('#pauseList [data-i="0"]')).toContainText('Touch');
+  await page.locator('#pauseList button', { hasText: 'Resume' }).tap();
+  await mode(page).toBe('game');
+  await expect(page.locator('#players')).toContainText('Max');
+  const x = async () => (await state(page)).players[0].x, before = await x();
+  await hand.down(1, 120, 290);
+  await hand.drag(1, 60, 0);
+  await expect.poll(x).toBeGreaterThan(before + 20);
+});
+test('a computer with a touch screen: a tap on the field takes the seat only if nobody uses the keyboard', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 }, hasTouch: true })).newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  // The browser would say that there is nothing but fingers. Some phones wrongly say the opposite, they get here as well.
+  await page.addInitScript(() => { const ask = matchMedia; window.matchMedia = (q) => ask.call(window, q.includes('coarse') ? 'not all' : q); });
+  await page.goto('/');
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await play(page);
+  for (const keys of [true, false]) {
+    await keyboardRun(page);
+    await expect(page.locator('#pauseList [data-i="0"]')).toContainText('Keyboard');
+    if (keys) await page.keyboard.press('KeyD', { delay: 60 });
+    await page.locator('#pauseList button', { hasText: 'Resume' }).tap();
+    await mode(page).toBe('game');
+    await page.touchscreen.tap(400, 300);
+    await frames(page, 4);
+    await expect(page.locator('#thumbs')).toBeVisible({ visible: !keys });
+  }
+});

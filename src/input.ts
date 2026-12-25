@@ -182,6 +182,8 @@ export class Keyboard extends Device {
   /** Where the player stands in the window, the aim goes from there to the mouse */
   origin: Point | null = null;
   mouseAims = false;
+  /** A key or the mouse has been used since the page was loaded. On phones there is none of them. */
+  used = false;
   private pointer: Point | null = null;
   /** Position on the screen: now, and where the current movement has started */
   private at: Point | null = null;
@@ -224,10 +226,12 @@ export class Keyboard extends Device {
   }
   /** Call for every key pressed */
   pressed(key: string): void {
+    this.used = true;
     if (AIMING.some((a) => this.layout[a]!.includes(key))) this.aimByKeys();
   }
   /** Call for every movement and click. field: on the playing field, not on a menu */
   mouse(e: MouseEvent, field: boolean): void {
+    this.used = true;
     const now = performance.now(), at = { x: e.screenX, y: e.screenY };
     if (!this.from || now - this.movedAt > MOUSE_BREAK) this.from = this.at ?? at;
     this.at = at;
