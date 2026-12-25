@@ -1,0 +1,102 @@
+/** Fire: burning zombies, and what fire weapons leave behind. Numbers in BURN, FIRE and ZONES in content.ts. */
+import { BURN, FIRE, WEAPONS, ZOMBIES, damageBoost, weaponTierFactor, zombieHpScale, type WeaponDef, type WeaponId } from './content';
+import { SOURCE, SOURCES } from './tally';
+import { KITS } from './kits';
+import { addZone } from './units';
+import { TICK, visible, type Player, type Sim } from './sim';
+
+/** The weapon a bullet came from, undefined for those of abilities */
+export const shotDef = (source: number): WeaponDef | undefined => (WEAPONS as Record<string, WeaponDef>)[SOURCES[source]!];
+
+/** Sets zombie i on fire, or keeps it burning. spread: how often the fire may still be passed on. */
+export function ignite(sim: Sim, i: number, seconds: number, dps: number, owner: number, source: number, spread: number): void {
+  if (sim.replica || sim.zhp[i]! <= 0) return;
+  const lit = sim.zburn[i]! > 0;
+  // The strongest fire counts, and it gets the numbers
+  if (!lit || dps >= sim.zbdps[i]!) { sim.zbdps[i] = dps; sim.zbown[i] = owner; sim.zbsrc[i] = source; }
+  sim.zbgen[i] = lit ? Math.max(sim.zbgen[i]!, spread) : spread;
+  sim.zburn[i] = Math.max(sim.zburn[i]!, seconds);
+}
+
+/** A hit: fire weapons and fire abilities set alight */
+export function struck(sim: Sim, i: number, owner: number, source: number): void {
+  if (searing) return;
+  const id = SOURCES[source]!, b = BURN[id as WeaponId], p = sim.players[owner];
+  if (!b || !p) return;
+  const tier = p.weapons.find((w) => w.id === id)?.tier ?? 1;
+  ignite(sim, i, b.seconds, b.dps * weaponTierFactor(tier) * damageBoost(p.stats.damage) * zombieHpScale(sim.wave), owner, source, FIRE.spread);
+}
+
+/** The damage being dealt right now is that of the burning itself. Only ever set during one call. */
+let searing = false;
+
+/** Damage every few ticks, and passing it on */
+export function stepBurn(sim: Sim): void {
+  const bite = (sim.tick & 7) === 0, every = Math.round(FIRE.every / TICK);
+  for (let i = 0; i < sim.zn; i++) {
+    if (sim.zburn[i]! <= 0 || sim.zhp[i]! <= 0) continue;
+    sim.zburn[i] = Math.max(0, sim.zburn[i]! - TICK);
+    if (sim.zbgen[i]! > 0 && (sim.tick + sim.zid[i]!) % every === 0) pass(sim, i);
+    if (!bite) continue;
+    // Burning is no hit: it neither flashes nor lights anew
+    const flash = sim.zflash[i]!;
+    searing = true;
+    sim.hurtZombie(i, sim.zbdps[i]! * 8 * TICK, 0, 0, sim.zbown[i]!, false, true, sim.zbsrc[i]!);
+    searing = false;
+    sim.zflash[i] = flash;
+  }
+}
+
+function pass(sim: Sim, i: number): void {
+  let left = 2;
+  sim.forNear(sim.zx[i]!, sim.zy[i]!, ZOMBIES[sim.ztype[i]!]!.radius + FIRE.reach, (j) => {
+    if (j === i || left <= 0 || sim.zburn[j]! > 0) return;
+    left--;
+    const seconds = BURN[SOURCES[sim.zbsrc[i]!] as WeaponId]?.seconds ?? 2;
+    ignite(sim, j, seconds, sim.zbdps[i]! * FIRE.passed, sim.zbown[i]!, sim.zbsrc[i]!, sim.zbgen[i]! - 1);
+  });
+}
+
+/** Seconds a thrown bottle flies: as far as whoever it is aimed at, otherwise all the way */
+export function lobLife(sim: Sim, p: Player, aim: number, def: WeaponDef): number {
+  const max = def.speed! * def.life!, cx = Math.cos(aim), cy = Math.sin(aim);
+  let near = max;
+  const consider = (x: number, y: number) => {
+    const dx = x - p.x, dy = y - p.y, along = dx * cx + dy * cy;
+    if (along > 0 && Math.abs(dx * cy - dy * cx) < 45) near = Math.min(near, along);
+  };
+  sim.forNear(p.x + cx * max * 0.5, p.y + cy * max * 0.5, max * 0.55, (i) => consider(sim.zx[i]!, sim.zy[i]!));
+  for (const o of sim.players) if (o !== p && visible(o) && (o.team !== p.team || sim.friendlyFire)) consider(o.x, o.y);
+  return Math.max(90, near) / def.speed!;
+}
+
+/** Bullet i leaves fire on its way */
+export function shotTrail(sim: Sim, i: number, def: WeaponDef): void {
+  if ((sim.tick + i) % 7 === 0) addZone(sim, sim.players[sim.bowner[i]!]!, def.trail!, sim.bx[i]!, sim.by[i]!, weaponPower(sim, i));
+}
+
+const weaponPower = (sim: Sim, i: number): number => {
+  const p = sim.players[sim.bowner[i]!]!, id = SOURCES[sim.bsource[i]!];
+  return weaponTierFactor(p.weapons.find((w) => w.id === id)?.tier ?? 1);
+};
+
+/** Bullet i comes down: everything around catches fire and the ground keeps burning. True if it hurt a zombie. */
+export function burstShot(sim: Sim, i: number, def: WeaponDef): boolean {
+  if (sim.replica) return false;
+  // Back out of the wall it may have flown into
+  const inWall = sim.map.isSolid(sim.bx[i]!, sim.by[i]!), x = inWall ? sim.bpx[i]! : sim.bx[i]!, y = inWall ? sim.bpy[i]! : sim.by[i]!;
+  const owner = sim.bowner[i]!, source = sim.bsource[i]!, r = def.blast ?? 70, dmg = sim.bdmg[i]!;
+  let hit = false;
+  sim.forNear(x, y, r, (z) => {
+    hit = true;
+    const a = Math.atan2(sim.zy[z]! - y, sim.zx[z]! - x);
+    // Weaker towards the edge, like an explosion
+    const f = 1 - 0.3 * Math.min(1, Math.hypot(sim.zx[z]! - x, sim.zy[z]! - y) / r);
+    sim.hurtZombie(z, dmg * f, Math.cos(a) * def.knock, Math.sin(a) * def.knock, owner, false, true, source);
+  });
+  for (const b of sim.barrels) if (Math.hypot(b.x - x, b.y - y) < r) { b.hp -= dmg; if (!b.keg) b.by = owner; }
+  for (const p of sim.players) if (KITS[p.char]?.fireproof === undefined && Math.hypot(p.x - x, p.y - y) < r) sim.strike(p, owner, dmg * 0.6, x, y);
+  addZone(sim, sim.players[owner]!, def.burst!, x, y, weaponPower(sim, i));
+  sim.events.push({ t: 'ignite', x, y, r, big: source !== SOURCE.flaregun });
+  return hit;
+}

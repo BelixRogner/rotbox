@@ -23,6 +23,12 @@ export interface Kit {
   melee?: (sim: Sim, p: Player, def: WeaponDef, i: number, damage: number) => number;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
+  /** Both weapons at once, one button each, each with its own reload (reload and reload2 of the player) */
+  akimbo?: boolean;
+  /** An ability has just been used, whichever it was */
+  used?: (sim: Sim, p: Player, id: AbilityId, tier: number) => void;
+  /** Every tick for every living player, whoever they are: for abilities that last. Also part of the prediction. */
+  lasting?: (sim: Sim, p: Player) => void;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */
@@ -31,6 +37,10 @@ export interface Kit {
   reap?: (sim: Sim, p: Player, x: number, y: number) => void;
   /** Like step, but for whoever has the ability, for what goes on after it was used */
   steps?: Partial<Record<AbilityId, NonNullable<Kit['step']>>>;
+  /** Damage of an own attack on zombie i. Returns what it does, e.g. more against some */
+  deal?: (sim: Sim, p: Player, i: number, damage: number) => number;
+  /** Explosions and fire do not hurt. The number is the share of barrels and bloaters that still gets through. */
+  fireproof?: number;
   /** Damage about to be taken from this direction. Returns what is left of it, 0 = nothing happened. by: player, -1 = zombie */
   hurt?: (sim: Sim, p: Player, damage: number, fromX: number, fromY: number, by: number) => number;
 }

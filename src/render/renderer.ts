@@ -7,9 +7,10 @@ import { AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, 
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
-import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
+import { reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
+import { FIRE_ZONES, burning, burst } from './fire';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -368,6 +369,7 @@ export class Renderer {
           this.puff(e.x, e.y);
           for (let i = 0; i < 8; i++) this.dust(e.x, e.y);
           break;
+        case 'ignite': burst(this, e.x, e.y, e.r, e.big); break;
         case 'windup': this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.5, size: (e.r / 30) * 1.6, grow: -1.6, tint: 0xff4030, glow: true }); break;
         case 'spawn':
           for (let i = 0; i < 4 * busy; i++) this.emit({ tex: A.smoke, x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vy: rand(-20, 6), life: rand(0.5, 0.9), size: rand(0.4, 0.8), grow: 0.5, tint: 0x5a4a3a, alpha: 0.7 });
@@ -381,12 +383,8 @@ export class Renderer {
   /** The ground as it burns or bristles */
   private drawZone(z: Zone): void {
     const A = this.atlas, fade = Math.min(1, z.life * 2);
-    if (z.kind === 'fire') {
-      this.lights.put(A.glow, z.x, z.y, 0, z.r / 18, z.r / 18, 0xff8a30, 0.7 * fade);
-      this.glow.put(A.glow, z.x, z.y, 0, z.r / 50, z.r / 50, 0xff5a1a, (0.45 + 0.1 * Math.sin(this.time * 17 + z.x)) * fade);
-      if (Math.random() < (this.lowEffects ? 0.1 : 0.4)) this.emit({ tex: A.glow, x: z.x + rand(-z.r, z.r) * 0.6, y: z.y + rand(-z.r, z.r) * 0.6, vy: rand(-70, -30), life: rand(0.25, 0.5), size: rand(0.15, 0.32), tint: 0xff9a30, glow: true });
-      return;
-    }
+    const fire = FIRE_ZONES[z.kind];
+    if (fire) { fire(this, z); return; }
     // Always the same places, worked out from where it lies
     const count = z.kind === 'spikes' ? 18 : 12;
     for (let i = 0; i < count; i++) {
@@ -490,11 +488,12 @@ export class Renderer {
       const flash = sim.zflash[i]! > 0, wind = sim.zstate[i] === 1 ? 1 + 0.07 * Math.sin(this.time * 50) : 1;
       const v = 0.93 + ((sim.zid[i]! * 7919) % 100) / 700, s = v * up * wind * (flash ? 1.1 : 1);
       this.shadows.put(A.shadow, x + 5, y + 7, 0, (r / 20) * up);
-      const tint = flash ? 0xff9a90 : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : 0xffffff;
+      const tint = flash ? 0xff9a90 : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : sim.zburn[i]! > 0 ? 0xffa45c : 0xffffff;
       this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, y, rot, s, s, tint, up);
       const h = type === Z_BOSS ? 16 : type === Z_BRUTE ? 11 : 7;
       if (up === 1) this.glow.put(A.eyes, x + Math.cos(rot) * h, y + Math.sin(rot) * h, rot, h / 7, h / 7, type === 2 ? 0xb8ff30 : sim.zstate[i] ? 0xff2010 : 0xff9a20, 0.75);
       if (flash) this.glow.put(A.glow, x, y, 0, r / 42, r / 42, 0xffffff, 0.35);
+      if (sim.zburn[i]! > 0 && up === 1) burning(this, x, y, r, sim.zid[i]!);
     }
 
     // Objects
@@ -534,11 +533,11 @@ export class Renderer {
         const f = 1 - sim.blife[i]! / sim.bmax[i]!;
         this.glow.put(A.glow, x, y, 0, 0.22 + f * 0.75, 0.22 + f * 0.75, f < 0.35 ? 0xffd070 : f < 0.7 ? 0xff7a20 : 0xc03010, 0.6 * (1 - f * 0.7));
         if (i % 4 === 0) this.lights.put(A.glow, x, y, 0, 2.6, 2.6, 0xff8a30, 0.35);
-      } else if (sim.bblast[i]) {
+      } else if (sim.bblast[i] && !BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]) {
         this.fxBatch.put(A.grenade, x, y, this.time * 20, 1.1);
         this.glow.put(A.bullet, x, y, a, 1, 1.6, 0xffa040, 0.8, 1);
       } else if (BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]) {
-        BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]!(this, x, y, a);
+        BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]!(this, x, y, a, 1 - sim.blife[i]! / sim.bmax[i]!);
       } else if (isKnife(sim, i)) {
         const spin = this.time * 28 + i * 2.1;
         this.fxBatch.put(A.knife, x, y, spin, 1.2);
@@ -623,7 +622,9 @@ export class Renderer {
       const v = this.views[i]!, { x, y } = pos[i]!;
       const own = this.isOwn(p), hidden = p.vanish > 0, see = !hidden ? 1 : own ? UNSEEN_OWN : UNSEEN_OTHER;
       v.root.visible = p.alive;
-      v.note.visible = p.alive && p.reload > 0 && !!weapon(p.weapons[p.active].id).feed && (own || !hidden);
+      // Somebody with two guns may be reloading both
+      const loading = ([0, 1] as const).filter((n) => reloadOf(p, n) > 0 && !!weapon(p.weapons[n].id).feed);
+      v.note.visible = p.alive && loading.length > 0 && (own || !hidden);
       // The reload note takes the place of the name
       if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden;
       if (!p.alive) return;
@@ -667,7 +668,10 @@ export class Renderer {
       }
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: colorOf(p), glow: true, alpha: 0.5 });
 
-      if (p.reload > 0 && gun.feed) this.drawReload(v.note, x, y, gun, p.ammo[p.active], done);
+      loading.forEach((n, row) => {
+        const d = weapon(p.weapons[n].id);
+        this.drawReload(v.note, x, y - row * 10, d, p.ammo[n], Math.min(1, Math.max(0, 1 - reloadOf(p, n) / d.reload!)));
+      });
 
       // Health ring around the feet
       const col = colorOf(p), hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;

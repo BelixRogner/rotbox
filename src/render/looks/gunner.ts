@@ -1,3 +1,99 @@
+import { FEEDS, STORM, weapon } from '../../sim/content';
+import { reloadOf } from '../../sim/sim';
+import { stormAngle } from '../../sim/kits/gunner';
+import { S } from '../atlas';
+import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
 import type { Look } from './types';
 
-export const gunner: Look = {};
+/** Seen from above: a wide brim is what nobody else has */
+function hat(g: Ctx): void {
+  // Arms spread wide, a glove on each grip
+  for (const s of [-1, 1]) {
+    g.save(); g.rotate(s * 0.62); rr(g, 4, -3, 14, 6, 3, '#8f2f2a', undefined, 1.2); g.restore();
+    circle(g, 15.5, s * 11.5, 3.4, '#e8b48a', 1.2);
+  }
+  // Two belts of cartridges crossed over the back
+  for (const s of [-1, 1]) {
+    g.save(); g.rotate(s * 0.62); rr(g, -13, -2.6, 9, 5.2, 1.5, '#3a2415', undefined, 1); g.restore();
+    for (let i = 0; i < 4; i++) rr(g, -15 + i * 1.3, s * (3 + i * 3.2) - 1.3, 3.4, 2.6, 0.8, '#f2c25a', undefined, 0.8);
+  }
+  face(g); eyes(g);
+  g.beginPath(); g.ellipse(-1, 0, 12.5, 14.5, 0, 0, 7); g.fillStyle = shade(g, 17, '#e2b777', '#8d5a2e'); g.fill(); g.lineWidth = 1.7; g.strokeStyle = 'rgba(8,8,12,.9)'; g.stroke();
+  // The front of the brim, turned up a little
+  g.beginPath(); g.ellipse(-1, 0, 10.5, 12.5, 0, -0.9, 0.9); g.lineWidth = 2; g.strokeStyle = '#ffdca0'; g.stroke();
+  g.beginPath(); g.ellipse(-2, 0, 7.6, 8.4, 0, 0, 7); g.fillStyle = '#c8372f'; g.fill();
+  g.beginPath(); g.ellipse(-2, 0, 5.8, 6.6, 0, 0, 7); g.fillStyle = shade(g, 9, '#c98f52', '#7a4a24'); g.fill();
+  rr(g, -6, -1.1, 8, 2.2, 1.1, '#3f2410', '', 0);
+  circle(g, 3.6, 0, 1.6, '#ffe28a', 0.8);
+}
+
+/** When a gun has just fired, it kicks back and flashes */
+const fired = (cd: number, full: number) => cd > full * 0.55;
+
+export const gunner: Look = {
+  character: { build: [14, 15, 0], head: hat },
+  // A gun in each hand, all the time. The first is in the right one.
+  frame(r, _sim, p, v, x, y) {
+    const storming = p.storm > 0, spin = storming ? stormAngle(p) : 0;
+    v.off.visible = true;
+    v.body.rotation = 0;
+    if (storming) {
+      v.root.rotation = spin;
+      // A turning halo of smoke and fire marks the ground it holds
+      r.glow.put(r.atlas.ring, x, y, 0, 0.8, 0.8, 0xffb030, 0.3 + 0.15 * Math.sin(r.time * 30));
+      r.glow.put(r.atlas.glow, x, y, 0, 0.7, 0.7, 0xff9020, 0.2);
+      for (const turn of [0, Math.PI]) r.glow.put(r.atlas.slash, x, y, spin + turn - 0.7, 1, 1, 0xffd27a, 0.45);
+    }
+    for (const slot of [0, 1] as const) {
+      const sprite = slot ? v.off : v.weapon, side = slot ? -1 : 1, w = p.weapons[slot], gun = weapon(w.id), texture = r.atlas.weapons[w.id];
+      if (sprite.texture !== texture) sprite.texture = texture;
+      // Held out and drawn large, so that both are seen from far above
+      sprite.scale.set(1.3 / S);
+      const reload = reloadOf(p, slot);
+      const kick = fired(p.weaponCd[slot], storming ? gun.cooldown * STORM.rate : gun.cooldown) ? 4 : 0;
+      // In a storm the arms are stretched out to both sides of the turn
+      if (storming) {
+        const way = slot ? -1 : 1;
+        sprite.position.set((15 - kick) * way, 0); sprite.rotation = slot ? Math.PI : 0;
+        continue;
+      }
+      if (reload > 0 && gun.feed) {
+        // Lowered and turned out to its side, while the other hand goes on shooting
+        const done = Math.min(1, Math.max(0, 1 - reload / gun.reload!)), single = FEEDS[gun.feed].single;
+        const push = single ? Math.sin(done * Math.PI) : 0, deep = single ? 1 : Math.min(1, done * 6, (1 - done) * 6);
+        sprite.position.set(16 - 4 * deep - 3 * push, side * (12 + 8 * deep)); sprite.rotation = side * (0.3 + 1.1 * deep + (single ? 0 : done * deep * Math.PI * 2));
+        continue;
+      }
+      sprite.position.set(17 - kick, side * 12); sprite.rotation = side * 0.05;
+    }
+  },
+  abilities: {
+    storm(r, e) {
+      const A = r.atlas;
+      r.shake = Math.min(18, r.shake + 6);
+      r.light(e.x, e.y, 620, 0xffc060, 0.5);
+      for (const [size, grow] of [[0.3, 7], [0.2, 4]] as const) r.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.4, size, grow, tint: 0xffd060, glow: true });
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        r.emit({ tex: A.shell, x: e.x, y: e.y, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, rot: a, vr: 16, life: 0.55, drag: 5, stain: true });
+      }
+    },
+    // The roll of the gunner slaps fresh rounds in: brass flies off
+    roll(r, e, p) {
+      if (p.char !== 'gunner') return;
+      for (let i = 0; i < 8; i++) {
+        const a = p.dashA + Math.PI + (i - 3.5) * 0.28;
+        r.emit({ tex: r.atlas.shell, x: e.x, y: e.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, rot: a, vr: 18, life: 0.5, size: 1.2, drag: 5, stain: true });
+      }
+      r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.3, size: 0.9, grow: -2, tint: 0xffd763, glow: true });
+    },
+  },
+  sounds: {
+    // The cylinders spin up, then it lets loose
+    storm(s) {
+      for (let i = 0; i < 9; i++) s.burst(0.03, 0.3, 'bandpass', 1400 + i * 260, 900 + i * 200, 4, i * (0.05 - i * 0.003));
+      s.tone('sawtooth', 110, 520, 0.4, 0.2); s.tone('square', 220, 660, 0.3, 0.08, 0.1);
+      s.burst(0.5, 0.45, 'lowpass', 3000, 200, 1, 0.32); s.tone('sine', 140, 40, 0.4, 0.5, 0.32);
+    },
+  },
+};
