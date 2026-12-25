@@ -8,7 +8,7 @@ import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
-import { ABILITY_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
+import { ABILITY_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -217,7 +217,7 @@ export class Renderer {
     s.texture = tex; s.position.set(x, y); s.rotation = rot; s.scale.set(scale * K); s.tint = tint; s.alpha = alpha;
     this.stamps.addChild(s);
   }
-  private label(text: string, x: number, y: number, color: number, size: number): void {
+  label(text: string, x: number, y: number, color: number, size: number): void {
     if (this.labels.length > 36) return;
     const t = new BitmapText({ text, style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
     t.anchor.set(0.5); t.scale.set(size / 40); t.tint = color; t.position.set(x + rand(-8, 8), y - 14);
@@ -317,6 +317,11 @@ export class Renderer {
         case 'appear': {
           const p = sim.players[e.player]!;
           this.puff(p.x, p.y);
+          break;
+        }
+        case 'block': {
+          const p = sim.players[e.player]!;
+          LOOKS[p.char]?.blocked?.(this, p, e.how);
           break;
         }
         case 'dodge': {
@@ -498,7 +503,7 @@ export class Renderer {
       this.glow.put(A.glow, x, y, 0, 0.16, 0.16, 0xffc93a, 0.35);
     }
     for (const b of sim.barrels) { this.shadows.put(A.shadow, b.x + 6, b.y + 8, 0, 0.75); this.things.put(A.barrel, b.x, b.y); }
-    for (const z of sim.zones) this.drawZone(z);
+    for (const z of sim.zones) (ZONE_LOOKS[z.kind] ?? ((_, zone) => this.drawZone(zone)))(this, z, sim);
     for (const u of sim.units) {
       const x = lerp(u.px, u.x), y = lerp(u.py, u.y), d = unit(u.kind), left = u.hp / u.max;
       this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);

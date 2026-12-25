@@ -2,6 +2,7 @@
 import type { GameEvent } from './sim/sim';
 import { weapon, type Feed } from './sim/content';
 import { ABILITY_SOUNDS, SHOT_SOUNDS } from './render/looks';
+import { blockSound } from './render/looks/knight';
 
 interface FeedSounds { reload: () => void; insert?: () => void; reloaded: () => void }
 
@@ -112,6 +113,7 @@ export class Sound {
         case 'dodge': if (this.gate(`dodge${e.player}`, 90)) this.burst(0.11, 0.24, 'highpass', 1600, 5200, 0.8); break;
         case 'saved': [330, 494, 659, 988].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.5, 0.24, i * 0.07)); this.burst(0.6, 0.18, 'highpass', 900, 6000); break;
         case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
+        case 'block': if (this.gate(`block${e.player}${e.how}`, 90)) blockSound(this, e.how); break;
         case 'ability':
           if (ABILITY_SOUNDS[e.id]) { ABILITY_SOUNDS[e.id]!(this); break; }
           switch (e.id) {

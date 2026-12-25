@@ -19,6 +19,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
+- The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
 
 ### Characters
 
@@ -30,6 +31,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Gunner | Dive Roll | Adrenaline | Scavenger: kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
 | Ninja | Vanish: unseen, but cannot attack | Throwing Knives | Ambush: double damage after showing up again |
+| Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
 
 The shop sells other utilities and specials, and items that add passive effects.
 

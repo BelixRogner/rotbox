@@ -13,6 +13,10 @@ export interface Kit {
   abilities: Partial<Record<AbilityId, (sim: Sim, p: Player, tier: number, power: number) => void>>;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
+  /** Factor on the walking speed. Part of the prediction. */
+  speed?: (sim: Sim, p: Player) => number;
+  /** Buttons a computer player holds besides the attack. face: where it is looking */
+  bot?: (sim: Sim, p: Player, face: number) => number;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */

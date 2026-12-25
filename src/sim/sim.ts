@@ -16,7 +16,7 @@ import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
 import { KITS, KIT_ABILITIES } from './kits';
-import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
+import { addUnit, baits, hurtUnit, lurer, pushOut, refitUnits, stepUnits, stepZones, zoneArmor, type Unit, type Zone } from './units';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -153,6 +153,8 @@ export type GameEvent =
   | { t: 'dash'; player: number }
   /** Something of a player was destroyed or is over */
   | { t: 'broken'; kind: UnitKind; x: number; y: number }
+  /** A shield took a hit. how: 0 = blocked, 1 = perfectly, 2 = it broke */
+  | { t: 'block'; player: number; how: 0 | 1 | 2 }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
   | { t: 'dodge' | 'saved' | 'appear'; player: number }
   /** The wave takes too long, the zombies speed up */
@@ -461,13 +463,14 @@ export class Sim {
     if (p.windup > 0) this.prepareThrow(p, inp.buttons);
     if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) p.reload = 0;
 
-    // Only one weapon at a time, the one pressed last wins.
+    // Only one weapon at a time, the one pressed last wins. A shield never takes the place of the weapon in hand.
+    const shields = shieldButtons(p), held = inp.buttons & ~shields, fresh = pressed & ~shields;
     let slot: 0 | 1 | -1 = -1;
-    if (pressed & BTN_PRIMARY) slot = 0;
-    else if (pressed & BTN_SECONDARY) slot = 1;
-    else if (inp.buttons & (p.active ? BTN_SECONDARY : BTN_PRIMARY)) slot = p.active;
-    else if (inp.buttons & BTN_PRIMARY) slot = 0;
-    else if (inp.buttons & BTN_SECONDARY) slot = 1;
+    if (fresh & BTN_PRIMARY) slot = 0;
+    else if (fresh & BTN_SECONDARY) slot = 1;
+    else if (held & (p.active ? BTN_SECONDARY : BTN_PRIMARY)) slot = p.active;
+    else if (held & BTN_PRIMARY) slot = 0;
+    else if (held & BTN_SECONDARY) slot = 1;
     // With a melee weapon in hand, the reload button takes out the gun
     const other = p.active ? 0 : 1;
     if (slot < 0 && pressed & BTN_RELOAD && !moving(p) && !capacity(p.weapons[p.active].id) && p.ammo[other] < capacity(p.weapons[other].id)) { p.active = other; p.swap = 0.1; }
@@ -499,6 +502,7 @@ export class Sim {
 
     let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1);
     if (p.using > 0) sp *= weapon(p.weapons[p.active].id).move;
+    sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
     sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
     let vx = mx * sp, vy = my * sp;
     if (p.dash > 0) {
@@ -567,7 +571,7 @@ export class Sim {
 
   attack(p: Player): void {
     const w = p.weapons[p.active], def = weaponAt(w.id, w.tier), s = p.stats;
-    if (def.kind === 'shield') return; // see kits/knight.ts
+    if (def.kind === 'shield') return; // raised by its button, see kits/knight.ts
     const dmg = this.damageOf(p, def.damage * weaponTierFactor(w.tier), def.kind);
     const knock = def.knock * (1 + s.knock / 100);
     if (def.kind === 'melee') {
@@ -823,7 +827,7 @@ export class Sim {
     }
     const rest = KITS[p.char]?.hurt?.(this, p, dmg, fx, fy, by) ?? dmg;
     if (rest <= 0) return;
-    const real = Math.max(1, rest * armorFactor(p.stats.armor));
+    const real = Math.max(1, rest * armorFactor(p.stats.armor + zoneArmor(this, p)));
     if (this.lab && by >= 0) labDuel(this, p, by, Math.min(real, p.hp));
     p.round.taken += Math.min(real, p.hp);
     p.round.hurt++;
@@ -984,6 +988,9 @@ export class Sim {
         const d = Math.hypot(u.x - x, u.y - y);
         if (d < td) { td = d; tp = u; }
       }
+      // A challenge beats everything closer by
+      const challenger = lurer(this, x, y);
+      if (challenger) { tp = challenger; td = Math.hypot(challenger.x - x, challenger.y - y); }
       let vx = 0, vy = 0;
       if (zstun[i]! > 0) zstun[i]! -= TICK;
       else if (tp) {
@@ -1519,6 +1526,10 @@ function hitBarrel(b: Barrel, dmg: number, by: number): void {
 
 /** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
+
+/** The buttons whose place holds a shield: they raise it instead of attacking */
+const shieldButtons = (p: Player): number =>
+  (weapon(p.weapons[0].id).kind === 'shield' ? BTN_PRIMARY : 0) | (weapon(p.weapons[1].id).kind === 'shield' ? BTN_SECONDARY : 0);
 
 /** In the middle of a dash, dive roll or ram: no attacks, no reloading */
 export const moving = (p: Player): boolean => p.dash > 0 || p.roll > 0 || p.ram > 0;

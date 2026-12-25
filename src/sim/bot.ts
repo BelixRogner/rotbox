@@ -3,6 +3,7 @@ import {
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
+import { KITS } from './kits';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, angleDiff, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
@@ -179,13 +180,20 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   mine: (s) => s.crowd >= 3,
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
   turret: (s) => s.around >= 5 || s.boss,
-  bash: escape,
+  // It goes where the bot looks: into whoever stands in front
+  bash: (s) => !!s.target && s.target.d < 150 && (s.crowd >= 2 || s.danger || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player),
   wall: escape,
   wraith: escape,
   leap: escape,
   firedash: escape,
   bats: escape,
-  taunt: (s) => s.around >= 5,
+  // Also to get zombies off a friend, or to get the shield back
+  taunt: (s) => s.around >= 5 || (s.around >= 3 && s.p.guard < 10) || mates(s.sim, s.p).some((o) => {
+    if (Math.hypot(o.x - s.p.x, o.y - s.p.y) > 320) return false;
+    let n = 0;
+    s.sim.forNear(o.x, o.y, 90, () => n++);
+    return n >= 3;
+  }),
   clone: (s) => s.crowd >= 3,
   trap: (s) => s.around >= 4,
   raise: (s) => s.around >= 3,
@@ -309,6 +317,7 @@ class SkillBot implements Bot {
     // Pulling the trigger would cancel the reload: only worth it when somebody is close
     const busy = plan.slot === p.active && p.reload > 0 && (p.ammo[p.active] <= 0 || dist > INTERRUPT);
     if (t && p.vanish <= 0 && dist < reach && lined && !unsafe && !busy && !isEmpty(p, plan.slot)) buttons |= plan.slot ? BTN_SECONDARY : BTN_PRIMARY;
+    buttons |= KITS[p.char]?.bot?.(sim, p, face) ?? 0;
     return { mx: plan.mx, my: plan.my, ax: Math.cos(face), ay: Math.sin(face), buttons };
   }
 

@@ -168,7 +168,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'block'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -188,6 +188,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); w.u8(Math.round(e.strength * 255)); break;
     case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
     case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
+    case 'block': w.u8(e.player); w.u8(e.how); break;
     case 'broken': w.u8(UNIT_KINDS.indexOf(e.kind)); w.coord(e.x); w.coord(e.y); break;
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
     case 'cleared': w.u16(e.n); break;
@@ -212,6 +213,7 @@ function readEvent(r: Reader): GameEvent {
     case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord(), strength: r.u8() / 255 };
     case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
+    case 'block': return { t, player: r.u8(), how: r.u8() as 0 | 1 | 2 };
     case 'broken': return { t, kind: UNIT_KINDS[r.u8()]!, x: r.coord(), y: r.coord() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
     case 'cleared': return { t, n: r.u16() };

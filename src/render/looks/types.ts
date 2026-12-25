@@ -1,6 +1,6 @@
-import type { AbilityId, UnitKind, WeaponId } from '../../sim/content';
+import type { AbilityId, UnitKind, WeaponId, ZoneKind } from '../../sim/content';
 import type { Player, Sim } from '../../sim/sim';
-import type { Unit } from '../../sim/units';
+import type { Unit, Zone } from '../../sim/units';
 import type { Sound } from '../../audio';
 import type { CharacterArt, Ctx } from '../draw';
 import type { PlayerView, Renderer } from '../renderer';
@@ -13,6 +13,10 @@ export interface Look {
   /** Further graphics as [width, height, draw], origin in the middle. Found at atlas.extra[name], so the names have to be unique. */
   textures?: Record<string, [number, number, (g: Ctx) => void]>;
   units?: Partial<Record<UnitKind, (r: Renderer, u: Unit, x: number, y: number) => void>>;
+  /** Instead of the usual drawing of something on the ground, every frame */
+  zones?: Partial<Record<ZoneKind, (r: Renderer, z: Zone, sim: Sim) => void>>;
+  /** A shield of this character took a hit, how: see the block event */
+  blocked?: (r: Renderer, p: Player, how: 0 | 1 | 2) => void;
   /** Effects at the moment an ability is used */
   abilities?: Partial<Record<AbilityId, (r: Renderer, e: { x: number; y: number }, p: Player) => void>>;
   sounds?: Partial<Record<AbilityId, (s: Sound) => void>>;
