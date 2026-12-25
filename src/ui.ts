@@ -4,10 +4,10 @@ import type { Device, Labels } from './input';
 import { icon } from './icons';
 import { about } from './info';
 import { byId, clock, fill, key, keys, name, named, num, playerName, roman, supply, fullSupply, text } from './markup';
-import { CODE_LENGTH, NAME_LENGTH, type Profile, type Seat } from './net/protocol';
+import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
@@ -21,10 +21,10 @@ function downText(sim: Sim, p: Player): string {
 }
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
-/** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
-function character(id: CharacterId, seat: number, own: boolean): string {
+/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here */
+function character(id: CharacterId, seat: number, arrows: string | null): string {
   const c = CHARACTERS[id], text = t.characters[id];
-  const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}">${label}</button>` : '');
+  const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}">${label}</button>` : '');
   const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
   const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
   const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
@@ -42,13 +42,22 @@ function ammo(id: WeaponId): string {
   return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
-export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
+export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
 
 /** A device with its picture */
 const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind === 'pad' ? 'controller' : 'keyboard'), name);
+
+/**
+ * The bots on the overview of the players. change: whether this screen decides about them. at: the bot the cursor is
+ * on, the one after the last is the button for another bot, below 0: the cursor is in the menu. by: whose cursor it is.
+ */
+export interface Team { bots: readonly BotChoice[]; change: boolean; at: number; by: Device | null }
+
+const leftRight = () => `${key('ArrowLeft')} ${key('ArrowRight')}`, upDown = () => `${key('ArrowUp')} ${key('ArrowDown')}`;
+const hints = (...all: string[]) => `<small>${all.map((s) => `<span>${s}</span>`).join('')}</small>`;
 
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
@@ -81,7 +90,7 @@ export class Ui {
 
   /** Replaces only the slots that changed, otherwise somebody joining would interrupt others typing their name. */
   private slots(id: string, list: readonly string[]): void {
-    const box = $(id);
+    const box = $(id), before = box.querySelector('.cur');
     list.forEach((html, i) => {
       const old = box.children[i], k = `${id}${i}`;
       if (old && this.slotHtml.get(k) === html) return;
@@ -92,6 +101,9 @@ export class Ui {
       // Whoever joins or changes their character sees it, also in a small window
       if (html.includes('data-step')) box.children[i]!.scrollIntoView({ block: 'nearest' });
     });
+    // The cursor is more important than whatever else has changed
+    const cursor = box.querySelector('.cur');
+    if (cursor !== before) cursor?.scrollIntoView({ block: 'nearest' });
   }
   /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
   private fillNames(id: string, devices: readonly Device[]): void {
@@ -143,12 +155,12 @@ export class Ui {
 
   // ── Title and lobby ──────────────────────────────────────────────
 
-  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], best: number, entries: readonly string[], layouts: Layouts): void {
-    this.slots('slots', [0, 1, 2, 3].map((i) => {
+  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], team: Team, best: number, entries: readonly string[], layouts: Layouts): void {
+    // The first seat always waits for a person
+    const people = Math.max(1, joined.length);
+    this.slots('slots', Array.from({ length: MAX_PLAYERS }, (_, i) => {
       const d = joined[i];
-      return d
-        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
-        : `<div class="slot"><b>${t.title.free}</b><span>${this.joinHint(joined)}</span></div>`;
+      return d ? this.own(d, i, chars[i]!, team, true) : this.open(i, i - people, MAX_PLAYERS - people, team, joined);
     }));
     this.fillNames('slots', joined);
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
@@ -156,6 +168,33 @@ export class Ui {
     text($('best'), best ? t.title.best(best) : '');
     this.list('titleList', entries);
     this.keysTable(layouts);
+  }
+
+  /** Somebody at this screen */
+  private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
+    // Left and right belong to a bot as long as the cursor of this player is there
+    const keys = team.by === d && team.at >= 0 ? [`${upDown()} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.menuLabels[2])} ${t.title.leave}`] : [])];
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
+  }
+
+  /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
+  private open(seat: number, n: number, all: number, team: Team, joined: readonly Device[], how = this.joinHint(joined)): string {
+    const bot = team.bots[n], here = team.at === n && n >= 0, next = n === team.bots.length;
+    if (bot) return this.bot(seat, n, bot, team, team.bots.length === all && n === all - 1 ? `${this.joinHint(joined)} ${t.setup.joinInstead}` : '');
+    const label = here ? ` ${key(team.by!.menuLabels[0])}` : next && joined.length ? ` ${key('ArrowUp')}` : '';
+    const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add">+ ${t.setup.addBot}${label}</button>` : '';
+    return `<div class="slot"><b>${t.title.free}</b><span>${how}</span>${add}</div>`;
+  }
+
+  /** join: how a person takes this seat, empty if there are free ones */
+  private bot(seat: number, n: number, { char, skill }: BotChoice, { change, at, by }: Team, join: string): string {
+    const here = at === n && by, off = change ? '' : ' disabled';
+    const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
+    const keys = here
+      ? [`${leftRight()} ${t.setup.character}`, `${key(by.menuLabels[0])} ${t.setup.skill}`, `${key(by.menuLabels[2])} ${t.setup.remove}`]
+      : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
+    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
+      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null)}${hints(...keys)}</div>`;
   }
 
   private keysTable(layouts: Layouts): void {
@@ -170,25 +209,22 @@ export class Ui {
     }).join(''));
   }
 
-  setup(entries: readonly string[]): void {
-    this.list('setupList', entries);
-  }
-
   code(letters: string, cursor: number): void {
     this.set('codeBoxes', Array.from({ length: CODE_LENGTH }, (_, i) => `<i class="${i === cursor ? 'cur' : ''}">${letters[i] ?? ''}</i>`).join(''));
   }
 
   /** summary: the settings as text, for those who cannot change them */
-  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], profiles: readonly Profile[], locals: readonly LocalPlayer[], entries: readonly string[], summary: string): void {
+  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], profiles: readonly Profile[], locals: readonly LocalPlayer[], team: Team, entries: readonly string[], summary: string): void {
     text($('lobbyCode'), code);
     text($('lobbySettings'), summary);
-    this.slots('lobbySeats', seats.slice(0, 4).map((s, i) => {
-      if (s === 'bot') return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${t.hud.bot}</span></div>`;
-      if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint}<br>${this.joinHint(locals.map((l) => l.device))}</span></div>`;
-      const d = locals.find((l) => l.pid === i)?.device, kind = d?.kind ?? profiles[i]?.device, device = kind ? deviceTag(kind, d ? d.name : t.devices[kind]) : '';
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${d ? t.hud.player(i + 1) : this.name(i)}</b>${d ? this.nameInput(d) : ''}<span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, !!d)}${device ? `<small>${device}</small>` : ''}</div>`;
+    const devices = locals.map((l) => l.device), open = seats.flatMap((s, i) => (isOpen(s) ? [i] : []));
+    this.slots('lobbySeats', seats.slice(0, MAX_PLAYERS).map((s, i) => {
+      if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `${t.online.addHint}<br>${this.joinHint(devices)}`);
+      const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
+      if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null)}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
     }));
-    this.fillNames('lobbySeats', locals.map((l) => l.device));
+    this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);
   }
 

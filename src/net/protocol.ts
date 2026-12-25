@@ -3,7 +3,7 @@
  * Rare messages (lobby, shop, inventories) are JSON text frames. Inputs and snapshots are compact binary frames.
  */
 import type { BotSkill } from '../sim/bot';
-import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import { ABILITIES, BOT_SKILLS, WEAPONS, toCharacter, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
 import { rising, type Corpse } from '../sim/corpses';
 import { roundTally } from '../sim/tally';
 import { UNIT_KINDS, ZONE_KINDS, type Unit, type Zone } from '../sim/units';
@@ -17,23 +17,27 @@ export const CODE_LENGTH = 4;
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const normalizeCode = (s: string) => [...s.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('').slice(0, CODE_LENGTH);
 
+/** A computer player as people have set it up */
+export interface BotChoice { char: CharacterId; skill: BotSkill }
 /** What can be chosen before a game, on one screen and in the online lobby */
 export interface MatchSettings extends Pick<GameSetup, 'friendlyFire'> {
-  /** Computer players wanted. There are never more than MAX_PLAYERS altogether. */
-  bots: number;
-  skill: BotSkill;
+  /** In the order of their seats, after the people. Whoever finds no seat waits until people leave: the last ones first. */
+  bots: BotChoice[];
 }
-export const DEFAULT_SETTINGS: MatchSettings = { friendlyFire: false, bots: 0, skill: 'normal' };
+export const DEFAULT_SETTINGS: MatchSettings = { friendlyFire: false, bots: [] };
 
+const record = (v: unknown) => (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+function readBot(v: unknown): BotChoice {
+  const { char, skill } = record(v);
+  return { char: toCharacter(char), skill: typeof skill === 'string' && Object.hasOwn(BOT_SKILLS, skill) ? (skill as BotSkill) : 'normal' };
+}
 /** Settings from outside, a client or the browser storage: whatever is not valid gets its default. */
 export function readSettings(v: unknown): MatchSettings {
-  const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
-  const { friendlyFire, bots, skill } = o;
-  return {
-    friendlyFire: friendlyFire === true,
-    bots: typeof bots === 'number' && Number.isInteger(bots) && bots >= 0 && bots < MAX_PLAYERS ? bots : DEFAULT_SETTINGS.bots,
-    skill: typeof skill === 'string' && Object.hasOwn(BOT_SKILLS, skill) ? (skill as BotSkill) : DEFAULT_SETTINGS.skill,
-  };
+  const { friendlyFire, bots, skill } = record(v);
+  // Older versions only stored how many bots there are, with one skill for all of them
+  const count = typeof bots === 'number' && bots < MAX_PLAYERS ? bots : 0;
+  const all: unknown[] = Array.isArray(bots) ? bots.slice(0, MAX_PLAYERS - 1) : Array.from({ length: count }, () => ({ skill }));
+  return { friendlyFire: friendlyFire === true, bots: all.map(readBot) };
 }
 
 export const NAME_LENGTH = 12;
@@ -67,6 +71,8 @@ export function slowState(p: Player, withScore: boolean): SlowState {
 
 /** bot: a computer player, or in the lobby a seat one will take. A person can still have it. */
 export type Seat = 'here' | 'remote' | 'away' | 'bot' | 'empty';
+/** A lobby seat that a person can still take */
+export const isOpen = (s: Seat): boolean => s === 'empty' || s === 'bot';
 
 export type ClientMessage =
   | { t: 'create'; players: number; chars?: CharacterId[]; profiles?: Profile[]; build: string }

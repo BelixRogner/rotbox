@@ -237,9 +237,9 @@ export class Room {
     for (const m of this.members) m.own = m.own.map((pid) => { chars[next] = toCharacter(this.chars[pid]); return next++; });
     this.chars = chars;
     this.seed = this.makeSeed();
-    const { friendlyFire, bots, skill } = this.settings;
-    this.sim = new Sim(this.seed, Math.min(MAX_PLAYERS, next + bots), { characters: chars, friendlyFire });
-    for (const p of this.sim.players.slice(next)) p.cpu = skill;
+    const bots = this.settings.bots.slice(0, MAX_PLAYERS - next);
+    this.sim = new Sim(this.seed, next + bots.length, { characters: [...chars, ...bots.map((b) => b.char)], friendlyFire: this.settings.friendlyFire });
+    bots.forEach((b, i) => { this.sim!.players[next + i]!.cpu = b.skill; });
     this.bots = new Bots(this.seed);
     this.shopTicks = 0;
     this.pause = null;
@@ -326,13 +326,14 @@ export class Room {
   private sendSeats(): void {
     const count = Math.max(MAX_PLAYERS, this.sim?.players.length ?? 0), host = this.host;
     // Before the start: the seats the bots are going to take
-    const bots = this.sim ? this.sim.players.filter((p) => p.cpu && !p.gone).map((p) => p.id) : this.freeSeats().slice(0, this.settings.bots);
+    const free = this.freeSeats().slice(0, this.settings.bots.length);
+    const bots = this.sim ? this.sim.players.filter((p) => p.cpu && !p.gone).map((p) => p.id) : free;
     const profiles = Array.from({ length: count }, () => cleanProfile(null));
     for (const m of this.members) m.own.forEach((pid, i) => { profiles[pid] = m.profiles[i]!; });
     for (const m of this.members) {
       const seats: Seat[] = Array.from({ length: count }, (_, i) => (bots.includes(i) ? 'bot' : 'empty'));
       for (const o of this.members) for (const pid of o.own) seats[pid] = o === m ? 'here' : o.link ? 'remote' : 'away';
-      const chars = seats.map((_, i) => toCharacter(this.sim?.players[i]?.char ?? this.chars[i]));
+      const chars = seats.map((_, i) => toCharacter(this.sim?.players[i]?.char ?? this.settings.bots[free.indexOf(i)]?.char ?? this.chars[i]));
       this.send(m, { t: 'seats', seats, chars, profiles, own: m.own, running: !!this.sim, settings: this.settings, host: m === host });
     }
   }

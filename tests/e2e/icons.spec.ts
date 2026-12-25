@@ -97,7 +97,14 @@ for (const lang of ['en', 'de'] as const) {
     await check(page, 'title', 12);
     // Every character once
     for (let i = 0; i < 13; i++) { await page.locator('#slots .slot').first().locator('[data-step="1"]').click(); await check(page, `character-${i}`, 12); }
-    await expect(page.locator('#slots .slot').nth(1).locator('kbd svg')).toBeVisible();
+    await expect(page.locator('#slots .slot').nth(1).locator('kbd svg').last()).toBeVisible();
+
+    await page.locator('#slots .add').first().click();
+    await press(page, 0, 12); await press(page, 0, 12);
+    await expect(page.locator('#slots .bot')).toHaveClass(/cur/);
+    await check(page, 'title-bot', 12);
+    await press(page, 0, 1);
+    await expect(page.locator('#slots .bot')).toHaveCount(0);
 
     await click(page, '#titleList', en ? 'Settings' : 'Einstellungen');
     await mode(page).toBe('settings');
@@ -114,8 +121,6 @@ for (const lang of ['en', 'de'] as const) {
     await page.locator('#settingsList button').last().click();
 
     await page.locator('#titleList button').first().click();
-    await check(page, 'setup', 0);
-    await page.locator('#setupList button').first().click();
     await mode(page).toBe('game');
     await check(page, 'hud', 10);
     await press(page, 0, 9);
@@ -193,7 +198,6 @@ test('icons keep their place with four players in a small window', async ({ page
   await expect(page.locator('#slots .slot.on')).toHaveCount(4);
   await check(page, 'small-title', 24);
   await page.locator('#titleList button').first().click();
-  await page.locator('#setupList button').first().click();
   await mode(page).toBe('game');
   await check(page, 'small-hud', 16);
   // With the longest names

@@ -24,9 +24,6 @@ async function startWithKeyboard(page: Page): Promise<void> {
   await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('setup');
-  await frames(page);
-  await page.keyboard.press('Enter', { delay: 60 }); // start is highlighted
   await mode(page).toBe('game');
   await frames(page); // the game has to see Enter released before the next key
 }
@@ -58,9 +55,6 @@ test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page
 test('walk backwards: WASD moves, arrows aim, space and V attack; nobody aims for the player', async ({ page }) => {
   await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
-  await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('setup');
-  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   const before = (await state(page)).players[0];
@@ -174,7 +168,6 @@ test('a mouse that lies around or gets a bump does not take over the aim', async
   await page.locator('#pauseList button', { hasText: 'Main menu' }).click();
   await mode(page).toBe('title');
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await frames(page);
   await expect(labels(page).first()).toHaveText('Space');
@@ -185,16 +178,15 @@ test('the keyboard and the mouse are one player, a click on a free slot is the s
   await page.keyboard.press('Space', { delay: 60 });
   await expect(seats).toHaveCount(1);
   await expect(seats.locator('span').first()).toHaveText('Keyboard');
-  await expect(page.locator('#slots .slot').nth(1)).toHaveText(/^Free\s*A Controller$/); // not offered a second time
-  for (const i of [1, 3]) { await page.locator('#slots .slot').nth(i).click(); await frames(page); }
+  await expect(page.locator('#slots .slot').nth(1)).toHaveText(/^Free\s*A Controller\s*\+ Add a bot\s*$/); // not offered a second time
+  for (const i of [1, 3]) { await page.locator('#slots .slot').nth(i).click({ position: { x: 20, y: 20 } }); await frames(page); }
   await expect(seats).toHaveCount(1);
   await mode(page).toBe('title');
   await page.keyboard.press('KeyQ', { delay: 60 });
   await expect(seats).toHaveCount(0);
-  await page.locator('#slots .slot').nth(1).click();
+  await page.locator('#slots .slot').nth(1).click({ position: { x: 20, y: 20 } });
   await expect(seats).toHaveCount(1);
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   expect((await state(page)).players).toHaveLength(1);
 
@@ -210,11 +202,8 @@ test('the keyboard and the mouse are one player, a click on a free slot is the s
 test('keyboard: the menu opens while a controller is missing', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 1; });
   await press(page, 0, 0);
-  await page.locator('#slots .slot').nth(1).click();
+  await page.locator('#slots .slot').nth(1).click({ position: { x: 20, y: 20 } });
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
-  await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('setup');
-  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).padCount = 0; });
@@ -245,8 +234,6 @@ test('names can be typed in the slot, are shown in the game and remembered', asy
   await expect(page.locator('#slots .slot.on')).toHaveCount(1); // a click into the field is no request to join
   await page.keyboard.type('Q <b>x');
   await press(page, 0, 0);
-  await mode(page).toBe('setup');
-  await press(page, 0, 0);
   await mode(page).toBe('game'); // starting from the controller keeps what was typed
   await expect(page.locator('#players .top b')).toHaveText('Q <b>x');
   await openShop(page, 100);
@@ -274,8 +261,6 @@ test('controller: the right stick aims, RT shoots', async ({ page }) => {
   await press(page, 0, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await press(page, 0, 9);
-  await mode(page).toBe('setup');
-  await press(page, 0, 9);
   await mode(page).toBe('game');
   const before = (await state(page)).players[0];
   await page.evaluate(() => { const g = (window as any).pads[0]; g.axes = [-1, 0, 1, 0]; g.buttons[7].pressed = true; });
@@ -288,8 +273,6 @@ test('four controllers play at once and shop separately', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 4; });
   for (let i = 0; i < 4; i++) await press(page, i, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(4);
-  await press(page, 0, 9);
-  await mode(page).toBe('setup');
   await press(page, 0, 9);
   await mode(page).toBe('game');
   const a = await state(page);
@@ -314,7 +297,6 @@ test('four controllers play at once and shop separately', async ({ page }) => {
 
 test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page }) => {
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await openShop(page, 500);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].offers[2] = { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }; });
@@ -401,7 +383,7 @@ test('defeat shows the result and allows a restart', async ({ page }) => {
 });
 
 test('language can be switched and is remembered', async ({ page }) => {
-  const entry = page.locator('#titleList [data-i="3"]');
+  const entry = page.locator('#titleList [data-i="4"]');
   await expect(entry).toHaveText('Language: English');
   await entry.click();
   await expect(entry).toHaveText('Sprache: Deutsch');
@@ -410,7 +392,6 @@ test('language can be switched and is remembered', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.lead')).toContainText('Laufen');
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await expect(page.locator('#wave')).toHaveText('Welle 1');
   await openShop(page, 100);
@@ -420,7 +401,7 @@ test('language can be switched and is remembered', async ({ page }) => {
 
 test('lab: pick a weapon and an enemy with the mouse, attack with Space', async ({ page }) => {
   await expect(page.locator('#lab')).toBeHidden();
-  await page.locator('#titleList [data-i="4"]').click();
+  await page.locator('#titleList [data-i="5"]').click();
   await mode(page).toBe('game');
   const panel = page.locator('#lab'), total = panel.locator('[data-n="total"]');
   await expect(panel).toBeVisible();
@@ -544,8 +525,6 @@ test('a controller that is not reported after a reload keeps its seat, the keybo
   await open(page);
   await page.evaluate(() => { (window as any).padCount = 1; });
   await press(page, 0, 0);
-  await press(page, 0, 9);
-  await mode(page).toBe('setup');
   await press(page, 0, 9);
   await mode(page).toBe('game');
   await reload(page); // the fake starts without controllers again

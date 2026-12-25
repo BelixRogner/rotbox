@@ -51,7 +51,6 @@ test('title screen: abilities and characters are explained, and the box goes whe
 test('in a wave it takes a moment longer, never with a mouse button held, and clicks reach the field', async ({ page }) => {
   await open(page, '/?seed=5');
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   const cell = '#players [data-info^="weapon:pistol"]';
@@ -81,7 +80,6 @@ test('in a wave it takes a moment longer, never with a mouse button held, and cl
 test('shop: items, stats and own abilities, and the box survives a rebuilt column', async ({ page }) => {
   await open(page, '/?seed=5');
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await page.evaluate(() => {
     const s = (window as any).__ROTBOX__.sim, p = s.players[0];

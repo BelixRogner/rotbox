@@ -27,9 +27,6 @@ test('the ninja vanishes and shows up again', async ({ page }) => {
   await expect(name).toHaveText('Ninja');
   await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
-  await expect.poll(async () => (await state(page)).mode).toBe('setup');
-  await frames(page);
-  await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).mode).toBe('game');
   await frames(page);
   const left = page.locator('.cell .left').nth(0), vanished = () => page.evaluate(() => (window as unknown as { __ROTBOX__: { sim: { players: { vanish: number }[] } } }).__ROTBOX__.sim.players[0]!.vanish > 0);
@@ -59,9 +56,6 @@ test('choose a character with keys and mouse, play it, and find it again after a
   await expect(name).toHaveText('Acrobat');
   await shot(page, 'characters');
 
-  await page.keyboard.press('Enter', { delay: 60 });
-  await expect.poll(async () => (await state(page)).mode).toBe('setup');
-  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await expect.poll(async () => (await state(page)).mode).toBe('game');
   await frames(page);

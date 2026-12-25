@@ -366,7 +366,7 @@ export class Inputs {
       if (this.question?.from(this.keyboard)) this.cancel(); // a click somewhere else means something else
       const field = track(e);
       if (!button) return;
-      if (button === 'MouseLeft' && target instanceof Element && target.closest('.slot:not(.on)')) tapped.add(SEAT_CLICK);
+      if (button === 'MouseLeft' && target instanceof Element && target.closest('.slot:not(.on)') && !target.closest('button')) tapped.add(SEAT_CLICK);
       if (!field) return;
       if (button === 'MouseMiddle') e.preventDefault(); // no scrolling
       held.add(button);
