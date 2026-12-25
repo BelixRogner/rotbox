@@ -341,7 +341,7 @@ export class Showcase {
         rows.push([show.damage, `${num(power.hit, 0)}${power.pellets > 1 ? ` × ${power.pellets}` : ''}`], [show.rate, num(power.rate)], [show.dps, num(power.dps, 0)]);
       }
       if (def.feed) rows.push([show.ammo, t.feeds[def.feed].amount(supply(def, def.capacity!))], [show.reload, s(num(def.reload!, 2))]);
-      if (def.kind === 'ranged') rows.push([show.range, num(def.speed! * def.life!, 0)]);
+      if (def.kind === 'ranged') rows.push([show.range, num(def.speed! * (def.returns ?? def.life!), 0)]);
       if (def.kind === 'melee') rows.push([show.range, num(def.range!)], [show.arc, `${num((def.arc! * 180) / Math.PI, 0)}°`]);
       if (def.blast) rows.push([show.blast, num(def.blast)]);
       if (def.pierce && def.pierce < 99) rows.push([show.pierce, num(def.pierce)]);
