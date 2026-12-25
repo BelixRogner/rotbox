@@ -30,6 +30,7 @@ The other mode, chosen on the title screen or by whoever created an online game:
 - Every round pays everybody some coins, a kill and winning the round pay more, and whoever is behind gets a little extra. Between rounds you go shopping as usual. Everybody starts the next round healthy.
 - After 20 seconds a ring closes in. Outside of it you lose health, more and more.
 - Weapons and abilities do less damage to players than to zombies, stuns are short. Fire burns, traps slow down, stabs from behind hurt more, and the Necromancer finds old graves to raise the dead from.
+- Metal gets hot: armor softens every hit except fire, which hurts more. Dashing, rolling, ramming or leaping puts out the flames.
 - Nobody plays for somebody who is gone: whoever loses the connection is out after 5 seconds and back in the next round.
 
 ### Characters
