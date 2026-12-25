@@ -8,7 +8,7 @@ import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
-import { ABILITY_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
+import { ABILITY_LOOKS, BULLET_LOOKS, DRAW_LOOKS, EVENT_LOOKS, FORM_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -234,6 +234,7 @@ export class Renderer {
   handle(events: readonly GameEvent[], sim: Sim): void {
     const A = this.atlas, busy = events.length > 160 ? 0.35 : 1;
     for (const e of events) {
+      for (const look of EVENT_LOOKS) look(this, sim, e);
       switch (e.t) {
         case 'shot': {
           const w = weapon(e.weapon), big = w.damage * (w.pellets ?? 1) > 30;
@@ -623,6 +624,7 @@ export class Renderer {
       if (v.char !== p.char) {
         const art = this.atlas.characters[p.char];
         v.body.texture = art.body; v.head.texture = art.head; v.char = p.char;
+        v.off.scale.set(K);
       }
       const air = this.pose(v, p, x, y, dt);
       v.root.alpha = see * (p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && p.ram <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1);
@@ -649,6 +651,7 @@ export class Renderer {
       }
       v.off.visible = false;
       LOOKS[p.char]?.frame?.(this, sim, p, v, x, y, dt);
+      if (p.form > 0) FORM_LOOKS[p.abilities[0].id]?.(this, sim, p, v, x, y);
       this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air, 0.8 - 0.25 * air, 0xffffff, see);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, (0.35 + 0.15 * Math.sin(this.time * 20)) * see);
       // Red edge while the extra damage of an ambush lasts
@@ -682,6 +685,7 @@ export class Renderer {
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
       g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 * see });
     });
+    for (const draw of DRAW_LOOKS) draw(this, sim, pos, dt);
     this.slashes = this.slashes.filter((s) => {
       s.t -= dt;
       if (s.t <= 0) return false;

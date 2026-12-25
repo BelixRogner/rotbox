@@ -17,4 +17,7 @@ export const ABILITY_SOUNDS: NonNullable<Look['sounds']> = Object.assign({}, ...
 export const SHOT_LOOKS: NonNullable<Look['shots']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.shots)) as NonNullable<Look['shots']>;
 export const SHOT_SOUNDS: NonNullable<Look['shotSounds']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.shotSounds)) as NonNullable<Look['shotSounds']>;
 export const BULLET_LOOKS: NonNullable<Look['bullets']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.bullets)) as NonNullable<Look['bullets']>;
+export const FORM_LOOKS: NonNullable<Look['forms']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.forms)) as NonNullable<Look['forms']>;
+export const EVENT_LOOKS = Object.values(LOOKS).flatMap((l) => l.events ?? []);
+export const DRAW_LOOKS = Object.values(LOOKS).flatMap((l) => l.draw ?? []);
 export const UNIT_LOOKS: NonNullable<Look['units']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.units)) as NonNullable<Look['units']>;

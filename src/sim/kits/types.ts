@@ -13,6 +13,13 @@ export interface Kit {
   abilities: Partial<Record<AbilityId, (sim: Sim, p: Player, tier: number, power: number) => void>>;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
+  /**
+   * While p.form > 0 and this is the utility in use: instead of walking, attacking and the special. It moves the player
+   * itself and runs the timer down. Like abilities it belongs to whoever has bought the ability.
+   */
+  forms?: Partial<Record<AbilityId, (sim: Sim, p: Player, mx: number, my: number, pressed: number) => void>>;
+  /** Factors on walking speed, attack rate and damage of this character. Only from the player: also part of the prediction. */
+  vigor?: (p: Player) => { speed: number; attack: number; damage: number };
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */

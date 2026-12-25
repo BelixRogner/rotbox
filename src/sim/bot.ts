@@ -1,4 +1,4 @@
-import {
+import { MEDKIT_HEAL, medkitShare,
   ABILITIES, BLINK, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
@@ -191,7 +191,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   raise: (s) => s.around >= 3,
   sic: (s) => !!s.target,
   inferno: (s) => s.crowd >= 4,
-  bloodnova: (s) => s.crowd >= 3,
+  // It costs health: worth it with a crowd, earlier when the health is missing
+  bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
 };
 
 /** How crowded a place is: 0 = nobody within reach */
@@ -475,7 +476,7 @@ const ITEM_WORTH: Record<ItemId, number> = {
 };
 
 function worth(p: Player, o: Offer): number {
-  if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400;
+  if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
   if (o.kind === 'item') return ITEM_WORTH[o.id];
   if (o.kind === 'ability') {
     const own = p.abilities.find((a) => a.id === o.id);

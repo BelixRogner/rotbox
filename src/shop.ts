@@ -4,7 +4,7 @@ import type { Labels, MenuInput } from './input';
 import { byId, clock, fill, fullSupply, key, kindIcon, name, num, roman, sign, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type ItemId, type Stats, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
@@ -254,7 +254,7 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
 
 function card(o: Offer, p: Player): Card {
   switch (o.kind) {
-    case 'medkit': return { icon: '⛑️', ...t.shop.medkit };
+    case 'medkit': return { icon: '⛑️', ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(Math.round(medkitShare(p.char) * 100)) }) };
     case 'item': return {
       icon: ITEMS[o.id].icon, name: t.items[o.id], tag: t.rarity[o.rarity]!,
       desc: mods(o.id).map(([k, n]) => `<span class="${n < 0 ? 'neg' : 'pos'}">${`${sign(k, n)} ${t.stats[k]}`.trim()}</span>`).join(', '),
@@ -293,7 +293,7 @@ const changeLine = (what: string, now: string, after: string, better: boolean, w
 /** What buying it would change, now and afterwards */
 function change(sim: Sim, o: Offer, p: Player, slot: 0 | 1): string {
   switch (o.kind) {
-    case 'medkit': return changeLine(t.shop.medkit.tag, num(Math.ceil(p.hp), 0), num(Math.ceil(Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * MEDKIT_HEAL)), 0), true);
+    case 'medkit': return changeLine(t.shop.medkit.tag, num(Math.ceil(p.hp), 0), num(Math.ceil(Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char))), 0), true);
     case 'item': return itemChange(sim, o.id, p);
     case 'weapon': return weaponChange(o.id, p, slot);
     case 'ability': return abilityChange(o.id, p);

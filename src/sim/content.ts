@@ -128,6 +128,8 @@ export interface WeaponDef {
   // Melee
   range?: number;
   arc?: number;
+  /** Drags zombies towards the attacker instead of knocking them away */
+  pull?: number;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
   tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock'>>[];
 }
@@ -168,6 +170,7 @@ export const WEAPONS = {
   flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60 },
   // Vampire
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
+  scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.95, range: 90, arc: 3.6, pull: 330 },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
@@ -384,7 +387,7 @@ export const PASSIVES = {
   souls: { icon: '👻', mods: {} },
   companion: { icon: '🐾', mods: {} },
   fireproof: { icon: '🧯', mods: {} },
-  thirst: { icon: '🧛', mods: { lifesteal: 3 } },
+  thirst: { icon: '🧛', mods: { lifesteal: 2 } },
 } as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
 export type PassiveId = keyof typeof PASSIVES;
 
@@ -400,6 +403,8 @@ export interface CharacterDef {
   /** Utility and special */
   abilities: readonly [AbilityId, AbilityId];
   passive: PassiveId;
+  /** Share of the usual effect that the first aid kit of the shop has, 1 if left out */
+  medkit?: number;
 }
 export const CHARACTERS = {
   survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
@@ -413,9 +418,21 @@ export const CHARACTERS = {
   necromancer: { icon: '💀', stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
   hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['flaregun', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
-  vampire: { icon: '🧛', stats: { regen: -0.4, speed: 6 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst' },
+  vampire: { icon: '🧛', stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
+/** Share of the maximum health that the first aid kit of the shop restores for this character */
+export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARACTERS[char] as CharacterDef).medkit ?? 1);
+
+/** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
+export const THIRST = { drain: 1.5, killHeal: 1.6, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };
+/** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
+export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
+export const batSeconds = (tier: number): number => BATS.seconds + BATS.perTier * (tier - 1);
+/** How much health is missing: 0 = none, 1 = all of it. The vampire is faster and stronger with it. */
+export const bloodlust = (p: { hp: number; stats: Stats }): number => Math.min(1, Math.max(0, 1 - p.hp / p.stats.maxHp));
+/** Blood nova. cost: share of the current health. heal: share of the maximum health per victim, up to `victims` of them. */
+export const NOVA = { radius: 160, perTier: 18, damage: 26, pull: 460, cost: 0.15, heal: 0.04, victims: 8, victimsPerTier: 2 };
 export const DEFAULT_CHARACTER: CharacterId = 'survivor';
 /** Anything from outside, a browser or a message, becomes a character */
 export const toCharacter = (v: unknown): CharacterId =>

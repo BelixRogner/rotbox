@@ -8,14 +8,14 @@ import {
   ABILITIES, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, BLINK, fits, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, abilitySlot, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, zombieDamageScale, zombieHpScale,
-  MEDKIT_HEAL, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
+  MIN_COOLDOWN, medkitShare, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
 import type { BotSkill } from './bot';
 import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
-import { KITS, KIT_ABILITIES } from './kits';
+import { KITS, FORMS, KIT_ABILITIES } from './kits';
 import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
 
 export const TICK = 1 / 60;
@@ -151,6 +151,8 @@ export type GameEvent =
   | { t: 'drop'; id: number; x: number; y: number; vx: number; vy: number; value: number }
   | { t: 'coin'; id: number; x: number; y: number; value: number }
   | { t: 'dash'; player: number }
+  /** Blood flows from this place to the player, who is healed by it */
+  | { t: 'leech'; player: number; x: number; y: number }
   /** Something of a player was destroyed or is over */
   | { t: 'broken'; kind: UnitKind; x: number; y: number }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
@@ -457,6 +459,10 @@ export class Sim {
     if (p.hp <= 0) p.hp = 1; // negative regeneration does not kill
 
     KITS[p.char]?.step?.(this, p, inp, pressed);
+    // In another form there is no walking, attacking or special
+    const form = p.form > 0 ? FORMS[p.abilities[0].id] : undefined;
+    if (form) { p.buttons = inp.buttons; form(this, p, mx, my, pressed); return; }
+    const vigor = KITS[p.char]?.vigor?.(p);
     // Doing anything cancels a reload, walking and aiming do not count
     if (p.windup > 0) this.prepareThrow(p, inp.buttons);
     if (pressed & BTN_ABILITY2 && this.startAbility(p, 1)) p.reload = 0;
@@ -486,7 +492,7 @@ export class Sim {
       } else if (p.swap <= 0 && (!size || p.reload <= 0)) {
         // Carry over the remainder so fast weapons reach their real rate
         const w = p.weapons[p.active];
-        const cd = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(s.attackSpeed) * (1 + 0.4 * rage)));
+        const cd = Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (attackRate(s.attackSpeed) * (1 + 0.4 * rage) * (vigor?.attack ?? 1)));
         if (p.weaponCd[p.active] <= 0) {
           p.weaponCd[p.active] = Math.max(p.weaponCd[p.active], -TICK) + cd;
           this.attack(p);
@@ -497,7 +503,7 @@ export class Sim {
     }
     p.buttons = inp.buttons;
 
-    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1);
+    let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (vigor?.speed ?? 1);
     if (p.using > 0) sp *= weapon(p.weapons[p.active].id).move;
     sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
     let vx = mx * sp, vy = my * sp;
@@ -562,7 +568,7 @@ export class Sim {
   damageOf(p: Player, base: number, kind: 'ranged' | 'melee' | 'other'): number {
     const s = p.stats;
     const k = kind === 'ranged' ? s.ranged : kind === 'melee' ? s.melee : 0;
-    return base * (p.ambush > 0 ? 1 + s.ambush / 100 : 1) * damageBoost(s.damage) * damageBoost(k);
+    return base * (p.ambush > 0 ? 1 + s.ambush / 100 : 1) * damageBoost(s.damage) * damageBoost(k) * (KITS[p.char]?.vigor?.(p).damage ?? 1);
   }
 
   attack(p: Player): void {
@@ -596,7 +602,7 @@ export class Sim {
   /** Melee hit in an arc in front of the player. Returns the number of zombies hit. */
   sweep(p: Player, def: WeaponDef, dmg: number, knock: number, source: number): number {
     // At least 1, so that blood flies the right way even without knockback
-    const range = def.range! + PLAYER_RADIUS, half = def.arc! / 2, push = Math.max(1, knock);
+    const range = def.range! + PLAYER_RADIUS, half = def.arc! / 2, push = def.pull ? -def.pull : Math.max(1, knock);
     let hits = 0;
     this.forNear(p.x, p.y, range, (i, d) => {
       const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
@@ -1398,7 +1404,7 @@ export class Sim {
     if (o.kind === 'medkit') {
       if (p.hp >= p.stats.maxHp) return false;
       const hp = p.hp;
-      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * MEDKIT_HEAL);
+      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char));
       // The wave is over, but this is where the player looks at its numbers
       p.last.medkit += p.hp - hp;
       p.total.medkit += p.hp - hp;

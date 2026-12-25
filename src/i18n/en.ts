@@ -52,6 +52,7 @@ const weapons: Record<WeaponId, Described> = {
   torch: { name: 'Torch', desc: 'Hits and burns.' },
   flaregun: { name: 'Flare Gun', desc: 'Bursts into flames where it hits.' },
   claws: { name: 'Claws', desc: 'Very fast, very close.' },
+    scythe: { name: 'Scythe', desc: 'A wide sweep that drags enemies towards you.' },
 };
 
 const abilities: Record<AbilityId, Described> = {
@@ -71,14 +72,14 @@ const abilities: Record<AbilityId, Described> = {
   wraith: { name: 'Wraith Walk', desc: 'Become a ghost for a moment and walk right through them.' },
   leap: { name: 'Leap', desc: 'Jump away and leave caltrops behind.' },
   firedash: { name: 'Fire Dash', desc: 'A dash that leaves burning ground behind.' },
-  bats: { name: 'Bat Form', desc: 'Scatter into bats and fly over everything.' },
+  bats: { name: 'Bat Form', desc: 'Scatter into bats and fly over everything. Press again to land.' },
   taunt: { name: 'Challenge', desc: 'Everybody comes for you, and you can take more for a while.' },
   clone: { name: 'Shadow Clone', desc: 'A copy of you draws the zombies and bursts in the end.' },
   trap: { name: 'Spike Trap', desc: 'Spikes on the ground hurt and slow down whoever walks over them.' },
   raise: { name: 'Raise Dead', desc: 'Skeletons rise and fight for you.' },
   sic: { name: 'Fetch!', desc: 'Send the dog at whoever you are aiming at.' },
   inferno: { name: 'Inferno', desc: 'A ring of fire around you.' },
-  bloodnova: { name: 'Blood Nova', desc: 'Drains everybody close by and heals you.' },
+  bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of your health, then drains everybody close by and heals you for each.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -93,7 +94,7 @@ const characters: Record<CharacterId, Profile> = {
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Skeletons fight along', 'Kills give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Burning ground', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
-  vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting', 'Flies over crowds'], minus: ['Loses health all the time', 'Only blades and magic'] },
+  vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting and killing', 'The less health, the stronger'], minus: ['Loses health during a wave', 'First aid kits hardly work'] },
 };
 
 const passives: Record<PassiveId, Described> = {
@@ -108,7 +109,7 @@ const passives: Record<PassiveId, Described> = {
   souls: { name: 'Souls', desc: 'Kills give souls, souls make your skeletons stronger.' },
   companion: { name: 'Companion', desc: 'A dog follows you and fights for you.' },
   fireproof: { name: 'Fireproof', desc: 'Explosions and fire do not hurt you.' },
-  thirst: { name: 'Thirst', desc: 'You heal by hurting others.' },
+  thirst: { name: 'Thirst', desc: 'Your health drains in a wave. Hurting and killing up close heals you. The less health, the faster and stronger you are.' },
 };
 
 const items: Record<ItemId, string> = {
@@ -260,6 +261,7 @@ export const en = {
     shield: 'Shield',
     replaces: (what: string) => `replaces ${what}`,
     medkit: { name: 'First Aid Kit', tag: 'Health', desc: 'Restores 35% of your health.' },
+    medkitWeak: (percent: number) => `Dead blood does little for you: restores only ${percent}% of your health.`,
     melee: 'Melee', ranged: 'Ranged', ability: 'Ability',
     upgrade: 'Upgrade.',
     weaponStats: (damage: string, rate: string) => `${damage} damage, ${rate}/s`,
