@@ -1,12 +1,15 @@
-import { byTier, MEDKIT_HEAL, medkitShare, raiseMost,
+import { ARENA, byTier, MEDKIT_HEAL, medkitShare, raiseMost,
   BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
+import { beyondRing, ringRadius } from './arena';
+import { foes } from './duel';
 import { KITS } from './kits';
+import { isClone } from './kits/ninja';
 import { fallen, patient } from './kits/medic';
 import { rising } from './corpses';
-import { WORLD_H, WORLD_W } from './map';
+import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
@@ -139,6 +142,8 @@ interface Enemy {
   /** Winding up or charging towards this direction */
   charge: number | null;
   player: boolean;
+  /** Nobody is there, it is only a place to go to */
+  way?: boolean;
 }
 
 /** What the bot has decided, carried out after its reaction time */
@@ -160,6 +165,8 @@ interface Plan {
 interface Scene {
   sim: Sim;
   p: Player;
+  /** The weapon at hand */
+  slot: 0 | 1;
   target: Enemy | null;
   /** Distance to the nearest enemy */
   near: number;
@@ -223,6 +230,34 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
   // Next to somebody who is down it revives
   defib: (s) => !!patient(s.sim, s.p) || s.crowd >= 3 || (s.danger && s.crowd >= 2),
+};
+
+/** Too far away for the weapon at hand, but a dash would get there */
+const closing = (s: Scene) => { const w = s.p.weapons[s.slot]; return s.target!.d < 360 && s.target!.d > 90 && s.target!.d > weapon(w.id).range! + 25; };
+const facing = (reach: number) => (s: Scene) => s.target!.d < reach;
+/** The same against a single player in the arena, where there never is a crowd. The others stay as they are. */
+const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
+  dash: (s) => (s.danger && s.health < 0.8) || closing(s),
+  // Also to load the guns
+  roll: (s) => s.danger || (s.dry && s.p.stats.endless <= 0),
+  blink: (s) => s.danger && (s.health < 0.6 || s.dry),
+  vanish: (s) => s.target!.d < 420 && (s.danger || s.target!.d > 130),
+  ram: facing(210),
+  shockwave: facing(140),
+  storm: facing(270),
+  turret: facing(420),
+  wall: (s) => s.danger && s.health < 0.7 && s.target!.d > 160,
+  wraith: (s) => s.danger && s.health < 0.55,
+  leap: (s) => s.danger && s.target!.d < 170,
+  firedash: closing,
+  bats: (s) => (s.danger && s.health < 0.4) || closing(s),
+  taunt: facing(280),
+  clone: facing(260),
+  trap: facing(150),
+  raise: (s) => s.target!.d < 380 && rising(s.sim, s.p).length > 0,
+  inferno: facing(190),
+  bloodnova: (s) => s.target!.d < 150 && s.health < 0.9,
+  defib: facing(120),
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
@@ -307,6 +342,11 @@ class SkillBot implements Bot {
   private heading = { x: 0, y: 0 };
   /** Holds the grenade key until then */
   private throwUntil = 0;
+  // Only in the arena: where it thinks somebody is, the way there, the side it steps to, and its health at the last look
+  private clue: { x: number; y: number; until: number } | null = null;
+  private readonly flow = new Int16Array(COLS * ROWS);
+  private side = { sign: 1, until: 0 };
+  private felt = 0;
 
   constructor(private readonly pid: number, private readonly skill: BotSkill, private readonly rng: Rng) {
     this.limits = BOT_SKILLS[skill];
@@ -380,10 +420,13 @@ class SkillBot implements Bot {
       seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false });
     }
     for (const o of sim.players) {
-      if (!visible(o) || o.team === p.team) continue;
+      if (!visible(o) || o.team === p.team || (sim.arena && !notices(sim, p, o))) continue;
       const vx = (o.x - o.px) / TICK, vy = (o.y - o.py) / TICK;
       seen.push({ x: o.x, y: o.y, d: Math.hypot(o.x - p.x, o.y - p.y), type: -1, r: 14, vx, vy, charge: null, player: true });
     }
+    // A clone looks just like whoever left it there
+    if (sim.arena) for (const u of sim.units)
+      if (isClone(u.kind) && u.owner !== p.id && notices(sim, p, u)) seen.push({ x: u.x, y: u.y, d: Math.hypot(u.x - p.x, u.y - p.y), type: -1, r: 14, vx: 0, vy: 0, charge: null, player: true });
     seen.sort((a, b) => a.d - b.d);
     // Opponents of the lab hunt the players and only care about zombies that get close
     const worth = (e: Enemy) => e.d + (p.team && !e.player && e.d > 140 ? 2000 : 0);
@@ -393,15 +436,17 @@ class SkillBot implements Bot {
       target = e;
     }
     // Nothing in sight: walk towards the nearest one anyway
-    const goal = target ?? seen.find((e) => e.player) ?? seen[0] ?? null;
+    const goal = sim.arena ? this.search(sim, p, target) : target ?? seen.find((e) => e.player) ?? seen[0] ?? null;
 
     const slot = this.pickSlot(p, target);
     const threats = seen.filter((e) => e.d < 330).slice(0, 40);
     const near = seen[0]?.d ?? 1e9;
     if (p.vanish > 0) return this.hide(sim, p, target, threats, slot, near);
     let move: Way & { danger: boolean } = this.walk(sim, p, goal, threats, slot);
+    const hit = !!sim.arena && p.hp < this.felt - p.stats.maxHp * 0.06;
+    this.felt = p.hp;
     const scene: Scene = {
-      sim, p, target, near, danger: move.danger,
+      sim, p, slot, target, near, danger: move.danger || hit,
       crowd: threats.filter((e) => e.d < 170).length, around: threats.length,
       cluster: target ? seen.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 110).length : 0,
       boss: threats.some((e) => e.type === Z_BOSS),
@@ -409,7 +454,8 @@ class SkillBot implements Bot {
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
-      const wanted = abilityWait(p, i as 0 | 1) > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
+      const use = (sim.arena && target && DUELS[a.id]) || USE[a.id];
+      const wanted = abilityWait(p, i as 0 | 1) > l.reaction ? RECAST[a.id]?.(scene) : use(scene);
       if (!wanted || this.rng.next() >= l.abilities) return;
       const search = WAYS[a.id], way = search?.(sim, p, seen, this.rng, l.clumsy);
       if (search && !way) return;
@@ -419,7 +465,38 @@ class SkillBot implements Bot {
     // The button of two guns reloads both and stops both, so only when there is time
     const reload = akimbo(p) ? near > 400 && ([0, 1] as const).some((n) => this.wantsReload(p, n, near)) : this.wantsReload(p, slot, near);
     if (reload) press |= BTN_RELOAD;
-    return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal, error: this.rng.range(-l.error, l.error), slot, press, hidden: false };
+    return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal?.way ? null : goal, error: this.rng.range(-l.error, l.error) * (sim.arena ? ARENA.aim[this.skill] : 1), slot, press, hidden: false };
+  }
+
+  /** In the arena: whoever is in sight, otherwise the way to where somebody was seen or heard, otherwise somewhere else */
+  private search(sim: Sim, p: Player, target: Enemy | null): Enemy {
+    const now = sim.time, arena = sim.arena!, rng = this.rng;
+    if (target) {
+      this.clue = { x: target.x + target.vx * 0.4, y: target.y + target.vy * 0.4, until: now + 5 };
+      return target;
+    }
+    const heard = closest(sim.players.filter((o) => foes(o, p) && visible(o) && o.using > 0), p, ARENA.hearing);
+    if (heard) this.clue = { x: heard.x + rng.range(-90, 90), y: heard.y + rng.range(-90, 90), until: now + 4 };
+    const lost = !this.clue || now > this.clue.until || Math.hypot(this.clue.x - p.x, this.clue.y - p.y) < 60 || beyondRing(arena, this.clue.x, this.clue.y) > -60;
+    if (lost) {
+      const a = rng.range(0, Math.PI * 2), d = Math.min(700, ringRadius(arena)) * rng.range(0, 0.8);
+      const inside = (v: number, size: number) => Math.min(size - 130, Math.max(130, v));
+      sim.map.collide(inside(arena.x + Math.cos(a) * d, WORLD_W), inside(arena.y + Math.sin(a) * d, WORLD_H), 20);
+      this.clue = { x: sim.map.ox, y: sim.map.oy, until: now + 9 };
+    }
+    let { x, y } = this.clue!;
+    if (!sim.map.lineOfSight(p.x, p.y, x, y)) {
+      sim.map.updateFlow([{ x, y }], this.flow);
+      sim.map.steer(p.x, p.y, this.flow);
+      x = sim.map.ox; y = sim.map.oy;
+    }
+    return { x, y, d: Math.hypot(x - p.x, y - p.y), type: -1, r: 0, vx: 0, vy: 0, charge: null, player: false, way: true };
+  }
+
+  /** Steps to one side for a while, then to the other */
+  private weave(sim: Sim): number {
+    if (sim.time > this.side.until) this.side = { sign: this.rng.next() < 0.5 ? -1 : 1, until: sim.time + this.rng.range(0.5, 1.5) };
+    return this.side.sign * this.limits.dodge * 1.6;
   }
 
   /** Invisible: get away and reload. With enough health, walk up to somebody instead and strike with the bonus. */
@@ -450,7 +527,7 @@ class SkillBot implements Bot {
     if (ranged < 0) return melee as 0 | 1;
     const r = p.weapons[ranged as 0 | 1], m = p.weapons[melee as 0 | 1];
     // Melee only when it is about to be bitten anyway. Never a swing at a bloater, which explodes.
-    const close = !!target && target.d - target.r < 45 && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
+    const close = !!target && target.d - target.r < (target.player ? 75 : 45) && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
     return (close ? melee : ranged) as 0 | 1;
   }
 
@@ -466,6 +543,7 @@ class SkillBot implements Bot {
     // A first aid pack for the hurt, and whoever a medic can bring back
     const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
     const down = p.abilities[1].id === 'defib' && p.abilityCd[1] < 3 ? closest(fallen(sim, p), p, 1e9) : null;
+    const { arena } = sim, weave = arena && goal?.player ? this.weave(sim) : 0;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
       const a = (k / 16) * Math.PI * 2, dx = k < 16 ? Math.cos(a) : 0, dy = k < 16 ? Math.sin(a) : 0;
@@ -490,7 +568,10 @@ class SkillBot implements Bot {
         score -= l.dodge * 7 * (1 - at);
         if (k === 16 && at < 0.3) danger = true;
       }
-      if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
+      if (goal?.way) score += towards(p, goal, dx, dy) * 2;
+      else if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
+      if (arena) score -= Math.max(0, beyondRing(arena, x, y) + 70) / 25;
+      if (weave) score += weave * towards(p, { x: p.x - (goal!.y - p.y), y: p.y + (goal!.x - p.x) }, dx, dy);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
       if (aid) score += towards(p, aid, dx, dy) * 1.5;
       if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 2.2;
@@ -508,6 +589,9 @@ class SkillBot implements Bot {
     SHOP[this.skill](sim, this.pid, this.rng);
   }
 }
+
+/** In the arena computer players see no further and no better than people: not through walls, and not beyond their screen */
+const notices = (sim: Sim, p: Player, o: Point): boolean => Math.hypot(o.x - p.x, o.y - p.y) < ARENA.sight && sim.map.lineOfSight(p.x, p.y, o.x, o.y);
 
 type Point = { x: number; y: number };
 function closest<T extends Point>(list: readonly T[], p: Point, range: number): T | null {

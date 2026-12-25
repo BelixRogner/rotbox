@@ -12,7 +12,7 @@ function scorch(sim: Sim, p: Player): void {
 
 export const pyro: Kit = {
   fireproof: FIRE.proof,
-  deal: (sim, _p, i, damage) => (sim.zburn[i]! > 0 ? damage * FIRE.bonus : damage),
+  deal: (_p, damage, burning) => (burning ? damage * FIRE.bonus : damage),
   abilities: {
     // The trail is laid in steps, as long as the dash lasts
     firedash(sim, p, tier) {

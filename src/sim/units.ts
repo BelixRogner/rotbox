@@ -3,6 +3,7 @@ import { BURN, RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, flight, unit, weapon, zombi
 import { SOURCE } from './tally';
 import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
+import { foes, passRing, tread } from './duel';
 import type { GameMap } from './map';
 import { TICK, visible, type Player, type Sim } from './sim';
 import { actDog } from './kits/hunter';
@@ -201,10 +202,10 @@ function hunt(sim: Sim, u: Unit): void {
     return;
   }
   if (prey.i >= 0) sim.hurtZombie(prey.i, sim.damageOf(p, d.damage! * u.power * zombieHpScale(sim.wave), 'other'), Math.cos(u.face) * 60, Math.sin(u.face) * 60, u.owner, false, false, SOURCE[d.source]);
-  else sim.strike(sim.players[-prey.i - 1]!, u.owner, d.damage! * u.power, u.x, u.y);
+  else sim.strike(sim.players[-prey.i - 1]!, u.owner, d.damage! * u.power, u.x, u.y, { source: SOURCE[d.source], knock: 60 });
 }
 
-/** Closest zombie or opponent of the lab that this unit can see. i: zombie, or -(player + 1) */
+/** Closest zombie or enemy that this unit can see. i: zombie, or -(player + 1) */
 function nearest(sim: Sim, u: Unit, x: number, y: number, range: number): { x: number; y: number; r: number; i: number } | null {
   let best = 1e9, found: { x: number; y: number; r: number; i: number } | null = null;
   const consider = (tx: number, ty: number, r: number, i: number) => {
@@ -212,19 +213,21 @@ function nearest(sim: Sim, u: Unit, x: number, y: number, range: number): { x: n
     if (d < best && sim.map.lineOfSight(u.x, u.y, tx, ty)) { best = d; found = { x: tx, y: ty, r, i }; }
   };
   sim.forNear(x, y, range, (i) => consider(sim.zx[i]!, sim.zy[i]!, ZOMBIES[sim.ztype[i]!]!.radius, i));
-  for (const o of sim.players) if (visible(o) && o.team !== sim.players[u.owner]!.team && Math.hypot(o.x - x, o.y - y) <= range) consider(o.x, o.y, 14, -(o.id + 1));
+  for (const o of sim.players) if (visible(o) && foes(o, sim.players[u.owner]!) && Math.hypot(o.x - x, o.y - y) <= range) consider(o.x, o.y, 14, -(o.id + 1));
   return found;
 }
 
 /** Damage and slowing of everything on the ground. zslow only lives for this tick. */
 export function stepZones(sim: Sim): void {
   sim.zslow.fill(0, 0, sim.zn);
+  for (const p of sim.players) p.slow = 0;
   for (const z of sim.zones) {
     const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
     if (!d.stays) z.life -= TICK;
     if (d.heals) { pickUp(sim, z); continue; }
     if (d.grow) { sweepRing(sim, z, p, d); continue; }
     if (d.lure) { z.x = p.x; z.y = p.y; if (!p.alive) z.life = 0; }
+    tread(sim, z, d);
     const bite = d.damage > 0 && (sim.tick & 7) === 0;
     sim.forNear(z.x, z.y, z.r, (i) => {
       sim.zslow[i] = Math.max(sim.zslow[i]!, sim.ztype[i] === Z_BOSS ? d.slow / 2 : d.slow);
@@ -240,6 +243,7 @@ export function stepZones(sim: Sim): void {
 function sweepRing(sim: Sim, z: Zone, p: Player, d: ZoneDef): void {
   const from = z.r;
   z.r += d.grow! * TICK;
+  passRing(sim, z, d, from);
   sim.forNear(z.x, z.y, z.r, (i, dist) => {
     // What it already reached on the last tick has had its share
     if (dist - ZOMBIES[sim.ztype[i]!]!.radius <= from && from > d.radius) return;

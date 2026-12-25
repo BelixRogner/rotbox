@@ -8,9 +8,12 @@ import {
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player } from './sim';
+import type { Arena } from './arena';
 import type { Corpse } from './corpses';
 import { walls, type Unit, type Zone } from './units';
 
+/** One for each of four players in the arena, see sideOf */
+const MAX_SIDES = 5;
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
 
@@ -23,14 +26,14 @@ export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', '
 export function saveSim(sim: Sim) {
   const rows = <K extends (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number]>(names: readonly K[], n: number) =>
     Object.fromEntries(names.map((k) => [k, Array.from(sim[k].subarray(0, n))])) as Record<K, number[]>;
-  const { phase, wave, tick, time, god, friendlyFire, toSpawn, players, shots, grenades, units, zones, corpses, barrels, coins } = sim;
+  const { phase, wave, tick, time, god, friendlyFire, toSpawn, arena, players, shots, grenades, units, zones, corpses, barrels, coins } = sim;
   const { solid, props, lamps, dist } = sim.map;
   return {
     version: SAVE_VERSION,
     // Without it: from when abilities had three levels and began with what is level III now
     levels: MAX_ABILITY_TIER,
     rng: sim.rng.state,
-    phase, wave, tick, time, god, friendlyFire, toSpawn,
+    phase, wave, tick, time, god, friendlyFire, toSpawn, arena,
     ...sim.internals,
     map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
     players, shots, grenades, units, zones, corpses, barrels, coins,
@@ -114,7 +117,7 @@ function player(v: unknown, fresh: Player): Player {
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats: stats(characterStats(char)), items, offers: list(offer),
-    team: int(0, 1),
+    team: int(0, MAX_SIDES),
     cpu: (c) => (c === null ? null : id(BOT_SKILLS)(c)),
   };
   const p = Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
@@ -131,6 +134,13 @@ function player(v: unknown, fresh: Player): Player {
   if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];
   return p;
 }
+
+/** null: a run against zombies, also in every save from before there was an arena */
+const arena = (players: number): Check<Arena | null> => (v) => {
+  if (v === undefined || v === null) return null;
+  const pid = int(0, players - 1), last: Check<Arena['hits'][number]> = (h) => (h === null ? null : shape<{ by: number; at: number }>({ by: pid, at: num })(h));
+  return shape<Arena>({ rounds: int(1, 99), wins: list(int(0), players, players), winner: int(-1, players - 1), t: num, x: num, y: num, hits: list(last, players, players) })(v);
+};
 
 function read(data: unknown): Sim {
   const o = obj(data);
@@ -151,6 +161,7 @@ function read(data: unknown): Sim {
   sim.god = bool(o.god);
   // Older saves do not have it
   sim.friendlyFire = o.friendlyFire === undefined ? false : bool(o.friendlyFire);
+  sim.arena = arena(saved.length)(o.arena);
   sim.toSpawn = int(0)(o.toSpawn);
   sim.events = [];
 

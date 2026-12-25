@@ -1,6 +1,6 @@
 /** Hunter: see CHARACTERS in content.ts */
 import type { Kit } from './types';
-import { byTier, LEAP, DOG, DOG_STATE, UNITS, ZOMBIES, Z_BOSS, Z_BRUTE, zombieHpScale } from '../content';
+import { byTier, LEAP, DOG, DOG_STATE, DUEL, UNITS, ZOMBIES, Z_BOSS, Z_BRUTE, zombieHpScale } from '../content';
 import { TICK, angleDiff, visible, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addUnit, addZone, type Unit } from '../units';
@@ -83,7 +83,7 @@ function aimedAt(sim: Sim, p: Player): number | null {
 
 function bite(sim: Sim, u: Unit, t: Prey, damage: number, knock: number): void {
   const p = sim.players[u.owner]!, a = Math.atan2(t.y - u.y, t.x - u.x);
-  if (t.i < 0) { sim.strike(sim.players[-t.i - 1]!, u.owner, damage * u.power, u.x, u.y); return; }
+  if (t.i < 0) { sim.strike(sim.players[-t.i - 1]!, u.owner, damage * u.power, u.x, u.y, { source: SOURCE.sic, stun: damage === DOG.pounce ? DUEL.pounce / DUEL.stun : 0 }); return; }
   sim.hurtZombie(t.i, sim.damageOf(p, damage * u.power * zombieHpScale(sim.wave), 'other'), Math.cos(a) * knock, Math.sin(a) * knock, u.owner, false, false, SOURCE.sic);
 }
 
@@ -142,6 +142,7 @@ function holding(sim: Sim, u: Unit): void {
   u.y = t.y - Math.sin(u.face) * (t.r + 4);
   u.hp = Math.min(u.max, u.hp + u.max * DOG.grit * TICK);
   const total = DOG.hold + DOG.holdPerPower * (u.power - 1);
+  if (t.i < 0 && total - u.life > DUEL.hold) { done(sim, u); return; }
   if (t.i >= 0 && total - u.life < total * (STUN[sim.ztype[t.i]!] ?? 1)) {
     sim.zstun[t.i] = Math.max(sim.zstun[t.i]!, 0.1);
     sim.zstate[t.i] = 0;

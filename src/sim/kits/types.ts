@@ -2,6 +2,9 @@ import type { AbilityId, UnitKind, WeaponDef } from '../content';
 import type { Unit } from '../units';
 import type { Player, PlayerInput, Sim } from '../sim';
 
+/** Somebody a blade is about to hit. factor: of a stab from behind */
+export interface Target { x: number; y: number; face: number; r: number; factor: number }
+
 /**
  * What makes a character special beyond numbers. Each has its own file next to this one.
  * Abilities belong to whoever has bought them. The hooks belong to the character.
@@ -21,8 +24,8 @@ export interface Kit {
   recasts?: Partial<Record<AbilityId, (sim: Sim, p: Player) => boolean>>;
   /** A unit of this kind is destroyed or its time is up. Server and local games only, belongs to the kind. */
   ends?: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>>;
-  /** A swing of the character is about to hit zombie i with this damage. Returns the factor on it. */
-  melee?: (sim: Sim, p: Player, def: WeaponDef, i: number, damage: number) => number;
+  /** A swing of the character is about to hit a zombie or an enemy with this damage. Returns the factor on it. */
+  melee?: (sim: Sim, p: Player, def: WeaponDef, target: Target, damage: number) => number;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
   /**
@@ -50,8 +53,8 @@ export interface Kit {
   reap?: (sim: Sim, p: Player, x: number, y: number) => void;
   /** Like step, but for whoever has the ability, for what goes on after it was used */
   steps?: Partial<Record<AbilityId, NonNullable<Kit['step']>>>;
-  /** Damage of an own attack on zombie i. Returns what it does, e.g. more against some */
-  deal?: (sim: Sim, p: Player, i: number, damage: number) => number;
+  /** Damage of an own attack. burning: whoever it hits is on fire. Returns what it does, e.g. more against some */
+  deal?: (p: Player, damage: number, burning: boolean) => number;
   /** Explosions and fire do not hurt. The number is the share of barrels and bloaters that still gets through. */
   fireproof?: number;
   /** Damage about to be taken from this direction. Returns what is left of it, 0 = nothing happened. by: player, -1 = zombie */

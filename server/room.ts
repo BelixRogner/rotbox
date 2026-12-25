@@ -1,6 +1,7 @@
 /** One online session. The server owns the game state, so the run goes on no matter who disconnects. */
+import { forfeit } from '../src/sim/arena';
 import { Bots, botInput, botShop } from '../src/sim/bot';
-import { toCharacter, type CharacterId } from '../src/sim/content';
+import { ARENA, toCharacter, type CharacterId } from '../src/sim/content';
 import { WORLD_H, WORLD_W } from '../src/sim/map';
 import { BTN_ALL, Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
 import {
@@ -17,6 +18,8 @@ export const SHOP_SECONDS = 60;
 const BOT_SHOP_SECONDS = 1.5;
 /** From closing the menu until the game goes on */
 export const COUNTDOWN_SECONDS = 3;
+/** Whoever is not there any more loses the round after this time. Nobody plays for them in the arena. */
+export const FORFEIT_SECONDS = 5;
 const HZ = 60;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -55,8 +58,10 @@ export class Room {
   private frame = 0;
   private emptyFor = 0;
   private shopTicks = 0;
-  /** Somebody has opened their menu. left: ticks until the game goes on, null while the menu is still open */
-  private pause: { member: Member; pid: number; left: number | null } | null = null;
+  /** The round in the arena that has had its countdown */
+  private counted = 0;
+  /** Somebody has opened their menu. left: ticks until the game goes on, null while the menu is still open. member: null at the start of a round */
+  private pause: { member: Member | null; pid: number; left: number | null } | null = null;
   /** Chosen character by player id */
   private chars: CharacterId[] = [];
   private settings: MatchSettings = DEFAULT_SETTINGS;
@@ -231,17 +236,20 @@ export class Room {
   }
 
   private start(): void {
+    // Nobody can fight alone. The lobby says so.
+    if (this.settings.mode === 'arena' && this.taken().size + this.settings.bots.length < 2) return;
     // Close gaps so that player ids start at 0 again
     let next = 0;
     const chars: CharacterId[] = [];
     for (const m of this.members) m.own = m.own.map((pid) => { chars[next] = toCharacter(this.chars[pid]); return next++; });
     this.chars = chars;
     this.seed = this.makeSeed();
-    const bots = this.settings.bots.slice(0, MAX_PLAYERS - next);
-    this.sim = new Sim(this.seed, next + bots.length, { characters: [...chars, ...bots.map((b) => b.char)], friendlyFire: this.settings.friendlyFire });
+    const { mode, rounds, friendlyFire } = this.settings, bots = this.settings.bots.slice(0, MAX_PLAYERS - next);
+    this.sim = new Sim(this.seed, next + bots.length, { characters: [...chars, ...bots.map((b) => b.char)], mode, rounds, friendlyFire });
     bots.forEach((b, i) => { this.sim!.players[next + i]!.cpu = b.skill; });
     this.bots = new Bots(this.seed);
     this.shopTicks = 0;
+    this.counted = 0;
     this.pause = null;
     for (const m of this.members) { m.sentSlow = []; m.queue = []; m.last = []; m.ack = 0; m.events = []; m.silent = 0; }
     this.sendSeats();
@@ -259,6 +267,10 @@ export class Room {
     if (!sim) return;
 
     if (this.pause?.left === 0 || sim.phase === 'over') this.pause = null;
+    if (sim.arena && sim.phase === 'wave' && this.counted !== sim.wave) {
+      this.counted = sim.wave;
+      this.pause ??= { member: null, pid: 0, left: ARENA.countdown * HZ };
+    }
     if (this.pause) {
       if (this.pause.left) this.pause.left--;
       for (const m of this.members) this.discard(m);
@@ -298,17 +310,26 @@ export class Room {
     }
     // Disconnected, or the browser tab is in the background: a bot keeps the character alive
     const bot = this.isBot(m);
+    if (sim.arena && Math.max(m.silent, m.awayFor) > FORFEIT_SECONDS * HZ) for (const pid of m.own) forfeit(sim, sim.players[pid]!);
     m.own.forEach((pid, i) => { inputs[pid] = bot ? botInput(sim, pid) : m.silent > 20 ? NEUTRAL : m.last[i] ?? NEUTRAL; });
   }
 
+  /** In the arena nobody plays for somebody else */
   private isBot(m: Member): boolean {
+    if (this.sim?.arena) return false;
     return !m.link || m.silent > 3 * HZ;
+  }
+
+  /** Shopping for somebody who is not there. In the arena they keep their gold. */
+  private standIn(sim: Sim, pid: number): void {
+    if (sim.arena) sim.setReady(pid, true);
+    else botShop(sim, pid);
   }
 
   private shop(sim: Sim): void {
     if (this.shopTicks === 0) for (const m of this.members) m.silent = 0;
     this.shopTicks++;
-    for (const m of this.members) if (!m.link && this.shopTicks > HZ * 2) m.own.forEach((pid) => { if (sim.phase === 'shop' && !sim.players[pid]!.ready) botShop(sim, pid); });
+    for (const m of this.members) if (!m.link && this.shopTicks > HZ * 2) m.own.forEach((pid) => { if (sim.phase === 'shop' && !sim.players[pid]!.ready) this.standIn(sim, pid); });
     if (this.shopTicks > BOT_SHOP_SECONDS * HZ) this.bots.shop(sim);
     if (this.shopTicks > SHOP_SECONDS * HZ) for (const p of sim.players) if (sim.phase === 'shop') sim.setReady(p.id, true);
   }
@@ -341,7 +362,7 @@ export class Room {
   private sendRun(m: Member): void {
     const sim = this.sim!;
     m.sentSlow = [];
-    this.send(m, { t: 'run', seed: this.seed, count: sim.players.length, friendlyFire: sim.friendlyFire, coins: sim.coins.map(({ id, x, y, value }) => ({ id, x, y, value })) });
+    this.send(m, { t: 'run', seed: this.seed, count: sim.players.length, mode: sim.arena ? 'arena' : 'waves', rounds: sim.arena?.rounds ?? 0, friendlyFire: sim.friendlyFire, coins: sim.coins.map(({ id, x, y, value }) => ({ id, x, y, value })) });
     this.sendSlow(m, sim);
   }
 

@@ -782,6 +782,76 @@ export const AUTO_AIM = {
   turn: 3.6,
 };
 
+/**
+ * What a hit does between players of different sides, in the arena and against the opponents of the lab, beyond the damage:
+ * shares of what a zombie would get. Players do not get to be held for long.
+ */
+export const DUEL = {
+  /** Longest stun in seconds, the share of the usual one, and for how long nobody can be stunned again afterwards */
+  stunMost: 0.8,
+  stun: 0.6,
+  steady: 2,
+  slow: 0.7,
+  /** A challenge cannot tell anybody where to go, so it holds on to them instead */
+  challenge: 0.45,
+  knock: 0.8,
+  /** Shots that turn towards their target follow a player only this well, so that stepping aside helps */
+  seek: 0.3,
+  /** Seconds between two bites of fire, spikes and caltrops */
+  bite: 0.5,
+  /** Seconds that nobody can be hit again after a ram has thrown them over */
+  thrown: 0.25,
+  /** A blade from behind, against players instead of BACKSTAB.factor */
+  stab: 1.5,
+  /** Fetch! holds a player for so many seconds at most, and stuns with the leap */
+  hold: 1.4,
+  pounce: 0.5,
+  /** Share of a hit that thorns give back per 100 of the stat, to whoever stands this close */
+  thorns: 0.25,
+  thornsReach: 120,
+};
+
+/** The arena: everybody against everybody over a number of rounds, see arena.ts */
+export const ARENA = {
+  /** Rounds to choose from */
+  rounds: [3, 5, 7, 10],
+  usual: 7,
+  /** Seconds before a round begins, without damage after that, and from the decision to the shop */
+  countdown: 3,
+  shelter: 1.5,
+  ending: 2.6,
+  /** Share of the usual damage, so that a fight is more than one burst. Shrinks a bit every round, because weapons grow faster than health. */
+  damage: 0.56,
+  tougher: 0.05,
+  /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
+  power: { hunter: 0.57, knight: 0.8, gunner: 0.7, tank: 0.93, medic: 1.25, survivor: 1.04, engineer: 1.32, ninja: 1.61, vampire: 1.4, necromancer: 1.46, builder: 1.3, pyro: 1.31, acrobat: 1.11 } as Partial<Record<CharacterId, number>>,
+  /** Further share for what was made for crowds or never misses */
+  share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
+  /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
+  ring: { calm: 20, closing: 40, damage: 5, growth: 0.35 },
+  /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader */
+  gold: { round: 42, kill: 22, win: 16, behind: 7, behindMost: 4 },
+  /** All of it grows by this share of the first round with every further one */
+  goldGrowth: 0.2,
+  /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
+  credit: 5,
+  /** A player counts like so many zombies for what a kill gives: recharging, refilling, healing */
+  prey: 8,
+  /** Share of the thirst of a vampire, who has nobody to bite most of the time */
+  thirst: 0.25,
+  /** Nobody has died here before, so Raise Dead finds old graves: [type of zombie, how many] by level */
+  graves: [[[0, 2]], [[0, 2], [1, 1]], [[0, 3], [1, 1]], [[0, 3], [1, 1], [2, 1]], [[0, 3], [2, 2], [4, 1]]] as readonly (readonly (readonly [number, number])[])[],
+  /** Items that do nothing here */
+  without: ['magnet'] as readonly string[],
+  /** Computer players aim this much worse than at zombies: one of them alone should not decide a round for somebody who plays now and then */
+  aim: { easy: 1.7, normal: 1.4, hard: 1 },
+  /** How far computer players see and hear */
+  sight: 750,
+  hearing: 650,
+};
+/** Gold of a round grows, because the prices do */
+export const arenaGold = (base: number, round: number) => Math.round(base * (1 + ARENA.goldGrowth * (round - 1)));
+
 /** Share of the damage that players deal to each other when friendly fire is on */
 export const FRIENDLY_FIRE = 0.35;
 /** Push of a hit by a player, far less than the 230 of a zombie */

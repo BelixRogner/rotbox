@@ -39,6 +39,15 @@ export const newTally = (): Tally => ({ ...ZERO, by: {} });
 /** The numbers of one source, created when it is used for the first time */
 export const from = (t: Tally, source: number): SourceTally => (t.by[SOURCES[source]!] ??= { ...NOTHING });
 
+/** A hit that did damage. killed: it was the last one */
+export function countHit(t: Tally, source: number, dealt: number, crit: boolean, killed: boolean): void {
+  const row = from(t, source);
+  row.damage += dealt;
+  if (killed) row.kills++;
+  if (crit) t.crits++;
+  if (dealt > t.biggest) t.biggest = dealt;
+}
+
 const numbers = Object.keys(ZERO) as (keyof Numbers)[], columns = Object.keys(NOTHING) as (keyof SourceTally)[];
 
 export function addTally(sum: Tally, t: Tally): void {

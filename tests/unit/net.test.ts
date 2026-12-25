@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COUNTDOWN_SECONDS, Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
 import { NetGame, type SocketHandlers } from '../../src/net/client';
 import {
-  Writer, cleanName, cleanProfile, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage, type Pause, type Profile,
+  DEFAULT_SETTINGS, Writer, cleanName, cleanProfile, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage, type Pause, type Profile,
   readSettings, type BotChoice,
 } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
@@ -386,12 +386,12 @@ describe('Online game', () => {
     a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2);
     expect([a.net.host, b.net.host]).toEqual([true, false]);
     const bots: BotChoice[] = [{ char: 'ninja', skill: 'hard' }, { char: 'medic', skill: 'easy' }, { char: 'knight', skill: 'normal' }];
-    b.net.send({ t: 'settings', settings: { friendlyFire: true, bots } }); w.run(0.2);
-    expect(a.net.settings).toEqual({ friendlyFire: false, bots: [] });
+    b.net.send({ t: 'settings', settings: { ...DEFAULT_SETTINGS, friendlyFire: true, bots } }); w.run(0.2);
+    expect(a.net.settings).toEqual(DEFAULT_SETTINGS);
     a.net.send({ t: 'settings', settings: { friendlyFire: 'yes', bots: [{ char: '__proto__', skill: 'toString' }, null, 7, ...bots] } as never }); w.run(0.2);
-    expect(a.net.settings).toEqual({ friendlyFire: false, bots: Array(3).fill({ char: 'survivor', skill: 'normal' }) });
-    a.net.send({ t: 'settings', settings: { friendlyFire: true, bots } }); w.run(0.2);
-    expect(b.net.settings).toEqual({ friendlyFire: true, bots });
+    expect(a.net.settings).toEqual({ ...DEFAULT_SETTINGS, bots: Array(3).fill({ char: 'survivor', skill: 'normal' }) });
+    a.net.send({ t: 'settings', settings: { ...DEFAULT_SETTINGS, friendlyFire: true, bots } }); w.run(0.2);
+    expect(b.net.settings).toEqual({ ...DEFAULT_SETTINGS, friendlyFire: true, bots });
     expect(b.net.seats).toEqual(['remote', 'here', 'bot', 'bot']);
     expect(b.net.chars.slice(2)).toEqual(['ninja', 'medic']); // no seat for the last one
     a.net.leave(); w.run(0.3);
@@ -402,12 +402,12 @@ describe('Online game', () => {
     expect([s.friendlyFire, s.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'easy', 'normal']]);
     expect([b.net.sim!.friendlyFire, b.net.sim!.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'easy', 'normal']]);
     expect(s.players.slice(1).map((p) => p.char)).toEqual(['ninja', 'medic', 'knight']);
-    b.net.send({ t: 'settings', settings: { friendlyFire: false, bots: [] } }); w.run(0.2);
+    b.net.send({ t: 'settings', settings: DEFAULT_SETTINGS }); w.run(0.2);
     expect(b.net.settings.bots).toEqual(bots); // not during a run
   });
 
   it('settings of older versions become as many bots of that skill', () => {
-    expect(readSettings({ friendlyFire: true, bots: 2, skill: 'hard' })).toEqual({ friendlyFire: true, bots: Array(2).fill({ char: 'survivor', skill: 'hard' }) });
+    expect(readSettings({ friendlyFire: true, bots: 2, skill: 'hard' })).toEqual({ ...DEFAULT_SETTINGS, friendlyFire: true, bots: Array(2).fill({ char: 'survivor', skill: 'hard' }) });
     for (const bots of [99, -1, 'x', null, NaN]) expect(readSettings({ bots, skill: 'hard' }).bots).toEqual([]);
   });
 

@@ -114,15 +114,16 @@ export class GameMap {
     return true;
   }
 
-  updateFlow(targets: readonly { x: number; y: number }[]): void {
-    const { dist, queue, solid } = this;
+  /** dist: where the result goes, for those who look for a way of their own */
+  updateFlow(targets: readonly { x: number; y: number }[], dist = this.dist): void {
+    const { queue, solid } = this;
     dist.fill(-1);
     let head = 0, tail = 0;
     for (const t of targets) {
       const i = Math.floor(t.y / TILE) * COLS + Math.floor(t.x / TILE);
       if (dist[i] === -1) { dist[i] = 0; queue[tail++] = i; }
     }
-    if (this.walls) { this.flowThroughWalls(tail); return; }
+    if (this.walls) { this.flowThroughWalls(tail, dist); return; }
     while (head < tail) {
       const i = queue[head++]!, c = i % COLS, d = dist[i]! + 1;
       if (c > 0 && dist[i - 1] === -1 && !solid[i - 1]) { dist[i - 1] = d; queue[tail++] = i - 1; }
@@ -133,8 +134,8 @@ export class GameMap {
   }
 
   /** The same where walls can be broken through: entering one costs as much as a detour of BREACH tiles */
-  private flowThroughWalls(targets: number): void {
-    const { dist, queue, solid, blocked } = this;
+  private flowThroughWalls(targets: number, dist: Int16Array): void {
+    const { queue, solid, blocked } = this;
     // One list per distance still to be worked on, used round robin: no step is longer than BREACH + 1
     const lists: number[][] = Array.from({ length: BREACH + 2 }, () => []);
     for (let k = 0; k < targets; k++) lists[0]!.push(queue[k]!);
@@ -164,15 +165,15 @@ export class GameMap {
   }
 
   /** Next waypoint towards a player, result in ox/oy. */
-  steer(x: number, y: number): void {
+  steer(x: number, y: number, dist = this.dist): void {
     const c = Math.min(COLS - 1, Math.max(0, Math.floor(x / TILE))), r = Math.min(ROWS - 1, Math.max(0, Math.floor(y / TILE)));
-    let best = this.dist[r * COLS + c]!, bc = c, br = r;
+    let best = dist[r * COLS + c]!, bc = c, br = r;
     if (best < 0) best = 32767;
     for (let dr = -1; dr <= 1; dr++)
       for (let dc = -1; dc <= 1; dc++) {
         const nc = c + dc, nr = r + dr;
         if ((!dc && !dr) || nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS) continue;
-        const d = this.dist[nr * COLS + nc]!;
+        const d = dist[nr * COLS + nc]!;
         if (d < 0 || d >= best) continue;
         if (dc && dr && (this.solid[r * COLS + nc] || this.solid[nr * COLS + c] || this.blocked[r * COLS + nc] || this.blocked[nr * COLS + c])) continue;
         best = d; bc = nc; br = nr;
