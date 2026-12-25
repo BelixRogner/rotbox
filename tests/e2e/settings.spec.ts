@@ -19,7 +19,6 @@ const row = (page: Page, text: string) => page.locator('#controlsList button', {
 /** Starts with a click, that means with the keyboard */
 async function start(page: Page): Promise<void> {
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await frames(page);
@@ -110,7 +109,7 @@ test('mouse buttons can be used, the click does nothing else', async ({ page }) 
 
 test('change a button with the controller alone', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 1; });
-  for (let i = 0; i < 3; i++) await press(page, 0, 0); // join, on to the setup, start
+  for (let i = 0; i < 2; i++) await press(page, 0, 0); // join, start
   await mode(page).toBe('game');
   // The press that opens the question is not the answer
   await press(page, 0, 9); await mode(page).toBe('pause');

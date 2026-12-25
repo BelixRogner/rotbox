@@ -10,7 +10,7 @@ h1, h2 { font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight:
 h2 { font-size: clamp(26px, 3.4vw, 46px); }
 
 .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; background: rgba(8, 9, 12, .72); overflow: auto; }
-[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=controls] #controls, [data-screen=over] #over { display: flex; }
+[data-screen=title] #title, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=controls] #controls, [data-screen=over] #over { display: flex; }
 #hud, #banner { visibility: hidden; }
 [data-screen=game] #hud, [data-screen=game] #banner, [data-screen=pause] #hud, [data-screen=over] #hud { visibility: visible; }
 
@@ -19,12 +19,25 @@ h2 { font-size: clamp(26px, 3.4vw, 46px); }
 h1 { font-size: clamp(64px, 13vw, 170px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
 .lead { font-size: 18px; color: #d5d9e0; }
-.slots { display: grid; grid-template-columns: repeat(4, minmax(150px, 215px)); gap: 12px; }
-.slot { min-height: 116px; padding: 14px; border: 2px dashed rgba(255, 255, 255, .22); border-radius: 12px; background: rgba(16, 18, 23, .66); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--dim); cursor: pointer; }
+.slots { display: grid; grid-template-columns: repeat(4, minmax(150px, 290px)); gap: 12px; }
+.slot { position: relative; min-height: 116px; padding: 14px; border: 2px dashed rgba(255, 255, 255, .22); border-radius: 12px; background: rgba(16, 18, 23, .66); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--dim); cursor: pointer; }
 .slot b { font-size: 16px; }
 .slot.on { border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 17%, #101217); color: var(--ink); }
 .slot.on b { color: var(--c); }
 .slot small { margin-top: auto; }
+.slot small span { display: inline-block; margin-right: 10px; }
+.slot button { cursor: pointer; }
+.slot .add { margin: auto 0; padding: 10px 6px; border: 2px solid var(--line); border-radius: 9px; background: rgba(255, 255, 255, .1); color: var(--ink); font-size: 14px; font-weight: 700; line-height: 1.4; }
+.slot button:enabled:hover { background: rgba(255, 255, 255, .24); }
+.slot .add.cur { border-color: var(--red); background: #33191a; }
+.slot.bot { cursor: default; }
+.slot.bot.cur { border-color: #fff; box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--c), 0 0 26px var(--c); }
+.slot .tag { margin-left: 4px; padding: 1px 7px; border-radius: 6px; background: var(--c); color: #101217; font-style: normal; font-size: 12px; font-weight: 800; }
+.slot .remove { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255, 255, 255, .1); line-height: 1; }
+.slot .skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.slot .skills button { padding: 3px 0; border: 1px solid var(--line); border-radius: 7px; background: rgba(0, 0, 0, .3); color: var(--dim); font-size: 12.5px; line-height: 1.5; }
+.slot .skills button.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 45%, #101217); color: #fff; font-weight: 700; }
+.slot button:disabled { cursor: default; }
 .slot .who { display: flex; justify-content: center; align-items: center; gap: 14px; }
 .slot .who em { font-style: normal; font-size: 34px; line-height: 1.2; }
 .slot .who button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .1); }
@@ -289,7 +302,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 @media (max-width: 1400px) { .col nav button { padding: 4px 2px; font-size: 12px; } .col .btn { gap: 6px; } }
 @media (max-width: 900px) { .slots { grid-template-columns: repeat(2, minmax(140px, 1fr)); } .keys { display: none; } .cell span { display: none; } }
 /* The character profiles make the title screen and the lobby tall */
-@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } #title .list { gap: 5px; } #title .list button { padding: 10px; } #lobby .slot ul { display: none; } }
+@media (max-height: 1190px) { #title { gap: 12px; } #title h1 { font-size: 84px; } #title .keys { display: none; } #title .list { gap: 5px; } #title .list button { padding: 5px; } #lobby .slot ul { display: none; } }
 @media (max-height: 860px) {
   #title { gap: 8px; padding: 8px; }
   #title h1 { font-size: 60px; }
@@ -309,7 +322,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
   #title .list button, #lobby .list button { padding: 6px; font-size: 15px; }
 }
 @media (max-height: 760px) {
-  h1 { font-size: 84px; } .screen { gap: 11px; } .row p { font-size: 12px; } #title .list { gap: 3px; } #title .list button { padding: 4px; }
+  h1 { font-size: 84px; } .screen { gap: 11px; } .row p { font-size: 12px; } #title .list { gap: 2px; } #title .list button { padding: 3px; } #title h1 { font-size: 40px; }
   #shop { gap: 2px; padding: 8px; } #shop h2 { font-size: 22px; } #shopSub, #shopTeam { font-size: 12.5px; }
   .col { padding: 8px; gap: 4px; } .col header { font-size: 15px; } .row { padding: 4px 8px; } .foot .row { font-size: 13px; }
   .page { gap: 4px; } .change { min-height: 84px; font-size: 12px; line-height: 1.25; } .change i { margin-bottom: 1px; }

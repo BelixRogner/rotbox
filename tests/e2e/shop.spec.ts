@@ -44,8 +44,6 @@ async function openShop(page: Page): Promise<void> {
 async function startWithKeyboard(page: Page): Promise<void> {
   await tap(page, 'Space');
   await tap(page, 'Enter');
-  await mode(page).toBe('setup');
-  await tap(page, 'Enter');
   await mode(page).toBe('game');
 }
 const current = (page: Page) => page.locator('#shopCols .cur');
@@ -134,7 +132,6 @@ test('Tab turns the pages: own stats and the last round', async ({ page }) => {
 
 test('pointing at an offer shows what it changes without buying it', async ({ page }) => {
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await openShop(page);
   await page.locator('[data-row="3"]').hover();
@@ -149,8 +146,6 @@ test('controllers and the keyboard turn pages for themselves, also while waiting
   await press(page, 0, 0);
   await tap(page, 'Space');
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
-  await press(page, 0, 9);
-  await mode(page).toBe('setup');
   await press(page, 0, 9);
   await mode(page).toBe('game');
   await openShop(page);
@@ -180,7 +175,6 @@ test('fits on small and large screens with one to four players', async ({ page }
     await page.evaluate(() => { (window as any).padCount = 4; });
     for (let i = 0; i < n; i++) await press(page, i, 0);
     await page.locator('#titleList [data-i="0"]').click();
-    await page.locator('#setupList [data-i="0"]').click();
     await mode(page).toBe('game');
     await openShop(page);
     for (const [width, height] of [[1280, 640], [1920, 1080]] as const) {
@@ -211,7 +205,6 @@ test('names, tiers and one decimal: the card shows what an upgrade changes', asy
   await page.locator('#slots .slot').first().click();
   await page.locator('#slots .name').fill('<b>Max');
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await openShop(page);
   await page.evaluate(() => {

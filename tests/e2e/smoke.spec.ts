@@ -23,8 +23,6 @@ const click = (page: Page, list: string, i: number) => page.locator(`#${list} [d
 test('a local game starts and runs', async ({ page }) => {
   const errors = await open(page, '/?seed=5');
   await click(page, 'titleList', 0);
-  await mode(page).toBe('setup');
-  await click(page, 'setupList', 0);
   await mode(page).toBe('game');
   await expect.poll(async () => (await state(page)).time, slow).toBeGreaterThan(1);
   expect((await state(page)).players[0].alive).toBe(true);
