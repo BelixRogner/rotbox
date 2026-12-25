@@ -6,11 +6,13 @@
  *   --team 2             so many bots play together, 1 to 4
  *   --runs 100           runs per skill, --first 1000 is the first seed. The characters take turns.
  *   --set LATE.hp=0.02   try out other numbers from content.ts without changing the file
+ *   --with bell          the first player of every run is offered this item in every second shop on top (--every 2) and buys it when
+ *                        there is enough money, at most --most 99 times. For items with a catch, which computer players leave alone.
  *   --waves              a line for every wave as well
  *   --json               one line per run, for further calculations
  */
 import { Bots, type BotSkill } from '../../src/sim/bot';
-import { BOT_SKILLS, CHARACTERS, ZOMBIES, type CharacterId } from '../../src/sim/content';
+import { BOT_SKILLS, CHARACTERS, ITEMS, ZOMBIES, item, priceScale, type CharacterId, type ItemId } from '../../src/sim/content';
 import { Sim, TICK, type Player } from '../../src/sim/sim';
 import { applyChanges, arg, listed } from './options';
 
@@ -35,7 +37,7 @@ interface Round {
   by: Record<string, number>;
   kinds: number[];
 }
-interface Run { seed: number; chars: CharacterId[]; wave: number; minutes: number; rounds: Round[]; killer: string }
+interface Run { seed: number; chars: CharacterId[]; wave: number; minutes: number; rounds: Round[]; killer: string; bought: number; won: number; downs: number }
 
 const cast = Object.keys(CHARACTERS) as CharacterId[];
 
@@ -48,7 +50,7 @@ function culprit(sim: Sim, x: number, y: number): string {
 function play(chars: CharacterId[], skill: BotSkill, seed: number): Run {
   const sim = new Sim(seed, chars.length, { characters: chars }), bots = new Bots(seed), rounds: Round[] = [];
   for (const p of sim.players) p.cpu = skill;
-  let now!: Round, still = 0, killer = '';
+  let now!: Round, still = 0, killer = '', bought = 0, won = 0;
   const begin = () => { now = { wave: sim.wave, seconds: 0, quiet: 0, gap: 0, lost: 0, coins: 0, medkit: 0, by: {}, kinds: ZOMBIES.map(() => 0) }; still = 0; rounds.push(now); };
   const hurt = sim.hurtPlayer.bind(sim);
   sim.hurtPlayer = (p: Player, dmg, x, y, by) => {
@@ -63,12 +65,14 @@ function play(chars: CharacterId[], skill: BotSkill, seed: number): Run {
       now.lost = sim.players.reduce((n, p) => n + p.last.taken / p.stats.maxHp, 0) / chars.length;
       now.coins = sim.players.reduce((n, p) => n + p.last.coins, 0) / chars.length;
       now.medkit = sim.medkitPrice(sim.players[0]!);
+      if (extra && sim.wave % EVERY === 1 % EVERY && bought < MOST && buyExtra(sim, extra)) bought++;
       bots.shop(sim);
       begin();
       continue;
     }
     sim.step(bots.drive(sim, sim.players.map(() => ({ mx: 0, my: 0, buttons: 0 }))));
     for (const e of sim.events) if (e.t === 'spawn') now.kinds[e.type]!++;
+    won += sim.events.filter((e) => e.t === 'bet' && e.won).length;
     sim.events = [];
     if (sim.phase !== 'wave') continue;
     now.seconds += TICK;
@@ -77,7 +81,16 @@ function play(chars: CharacterId[], skill: BotSkill, seed: number): Run {
     now.gap = Math.max(now.gap, still);
     if (now.seconds > MAX_WAVE_SECONDS) { killer = 'nobody, stalled'; break; }
   }
-  return { seed, chars, wave: sim.wave, minutes: sim.time / 60, rounds, killer };
+  return { seed, chars, wave: sim.wave, minutes: sim.time / 60, rounds, killer, bought, won, downs: sim.players.reduce((n, p) => n + p.total.downs, 0) };
+}
+
+/** A shop does not always have what is to be measured */
+function buyExtra(sim: Sim, id: ItemId): boolean {
+  const p = sim.players[0]!, d = item(id);
+  p.offers.push({ kind: 'item', id, rarity: d.rarity, price: Math.round(d.price * priceScale(sim.wave)), sold: false });
+  const ok = sim.buy(0, p.offers.length - 1);
+  p.offers.pop();
+  return ok;
 }
 
 function close(sim: Sim): boolean {
@@ -107,6 +120,7 @@ function report(skill: string, runs: Run[]): void {
 }
 
 applyChanges();
+const extra = Object.hasOwn(ITEMS, arg('with', '')) ? (arg('with', '') as ItemId) : null, EVERY = Number(arg('every', '2')), MOST = Number(arg('most', '99'));
 const runs = Number(arg('runs', '48')), first = Number(arg('first', '1000')), team = Number(arg('team', '1'));
 for (const skill of listed('skills', Object.keys(BOT_SKILLS) as BotSkill[])) {
   // Different neighbours every time around, so that not the same characters always play together

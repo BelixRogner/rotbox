@@ -14,6 +14,8 @@ import {
 } from './sim/content';
 import { SCENES, type Scene, type SceneId } from './sim/scenes';
 import type { Player } from './sim/sim';
+import { itemEffects } from './omentext';
+import { brief, given } from './sim/omens';
 import { counted, explain, statLevel } from './statinfo';
 import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
 import { words } from './words';
@@ -25,7 +27,7 @@ export type NoteId = keyof typeof t.info.notes;
 /** Marks an element. pid: whose thing it is, so that the values and the key are theirs. tier: if it is not the one they have. instead: the hand whose weapon it would replace */
 export const about = (kind: InfoKind, id: string | number, pid?: number, tier?: number, instead?: number): string => ` data-info="${kind}:${id}:${pid ?? ''}:${tier ?? ''}${instead === undefined ? '' : `:${instead}`}"`;
 
-type Gear = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items'>;
+type Gear = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items'> & Partial<Pick<Player, 'fresh' | 'grown'>>;
 /** labels: their keys, if they play at this screen. through: only in the arena, see shareOf */
 export interface Owner { gear: Gear; labels?: Labels; wave: number; through?: number }
 /** The texts that are true for them */
@@ -92,13 +94,17 @@ export function statTotal(k: keyof Stats, value: number): string {
 }
 
 /** Where the value of a stat comes from */
-function sources(k: keyof Stats, { char, items, stats }: Gear): [string, string][] {
-  const c = CHARACTERS[char], from = (label: string, m: Partial<Stats>, n = 1): [string, number] => [label, (m[k] ?? 0) * n];
-  const all = [
-    from(t.characters[char].name, c.stats), from(t.passives[c.passive].name, PASSIVES[c.passive].mods),
-    ...(Object.entries(items) as [ItemId, number][]).map(([id, n]) => from(named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`), ITEMS[id].mods, n)),
+function sources(k: keyof Stats, { char, items, fresh = {}, grown = {}, stats }: Gear, { omens }: typeof t): [string, string][] {
+  const c = CHARACTERS[char], own = { items, fresh, grown };
+  const value = (label: string, stat: keyof Stats, n = 0): [string, string][] => (n ? [[label, STAT_FLAG.has(stat) ? icon('ui', 'check') : sign(stat, n)]] : []);
+  const changes = [
+    ...value(t.characters[char].name, k, c.stats[k as keyof typeof c.stats]), ...value(t.passives[c.passive].name, k, (PASSIVES[c.passive].mods as Partial<Stats>)[k]),
+    ...(Object.entries(items) as [ItemId, number][]).flatMap(([id, n]) => {
+      const label = named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`);
+      // Percent of the health are part of the health, and what ends with the wave stands on its own
+      return [...value(label, k, given(own, id, k)), ...(k === 'maxHp' ? value(label, 'bulk', given(own, id, 'bulk')) : []), ...value(`${label} <i class="brief">${omens.brief}</i>`, k, brief(own, id, k))];
+    }),
   ];
-  const changes = all.filter(([, n]) => n).map(([label, n]): [string, string] => [label, STAT_FLAG.has(k) ? icon('ui', 'check') : sign(k, n)]);
   const everybody: [string, string][] = BASE_STATS[k] || STAT_FACTOR.has(k) ? [[t.info.everybody, statLevel(t, k, BASE_STATS[k])]] : [], total = statTotal(k, stats[k]);
   return [...everybody, ...changes, ...(total ? [[t.shop.table.total, `<b>${total}</b>`] as [string, string]] : [])];
 }
@@ -121,12 +127,12 @@ const DESCRIBE: Record<InfoKind, Describe> = {
   },
   item: (at, owner) => {
     const id = at as ItemId, n = owner?.gear.items[id] ?? 0;
-    return { picture: icon('item', id), name: t.items[id], tags: [t.rarity[ITEMS[id].rarity]!, ...(n ? [t.lab.show.have(n)] : [])], desc: say(owner).itemDescs[id], more: mods(ITEMS[id].mods, owner) };
+    return { picture: icon('item', id), name: t.items[id], tags: [t.rarity[ITEMS[id].rarity]!, ...(n ? [t.lab.show.have(n)] : [])], desc: say(owner).itemDescs[id], more: `<p class="mods">${itemEffects(id, say(owner), owner?.wave).join('')}</p>` };
   },
   enemy: (id) => ({ picture: icon('enemy', ENEMIES[Number(id)]!), name: t.enemies[Number(id)], desc: t.enemyDescs[Number(id)], rows: rows(enemyValues(Number(id)), 1), more: `<p class="dim">${t.catalogue.notes.enemies}</p>` }),
   stat: (id, owner) => {
     const k = id as keyof Stats;
-    return { name: say(owner).stats[k], desc: owner ? explain(say(owner), k, owner.gear, owner.wave, owner.through !== undefined) : '', rows: owner ? sources(k, owner.gear) : [] };
+    return { name: say(owner).stats[k], desc: owner ? explain(say(owner), k, owner.gear, owner.wave, owner.through !== undefined) : '', rows: owner ? sources(k, owner.gear, say(owner)) : [] };
   },
   note: (id) => ({ desc: t.info.notes[id as NoteId] }),
   scene: (id) => sceneInfo(id as SceneId),

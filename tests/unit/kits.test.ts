@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Writer, decodeSnapshot, encodeSnapshot } from '../../src/net/protocol';
 import {
-  ABILITIES, AMBUSH_SECONDS, BLINK, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, SECOND_WIND, VANISH, Z_BRUTE, Z_RUNNER, Z_WALKER, abilityCooldown, abilitySlot, weapon, type AbilityId, type CharacterId,
+  ABILITIES, AMBUSH_SECONDS, BLINK, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, SECOND_WIND, VANISH, Z_BRUTE, Z_RUNNER, Z_WALKER, abilityCooldown, abilitySlot, isGood, weapon, type AbilityId, type CharacterId, type Stats,
 } from '../../src/sim/content';
 import { addItem, addOpponent, giveAbility, openLab } from '../../src/sim/lab';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+import { usual } from './usual';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 const UTILITY: PlayerInput = { mx: 1, my: 0, buttons: BTN_ABILITY1 }, SPECIAL: PlayerInput = { ...idle, buttons: BTN_ABILITY2 };
@@ -73,12 +74,12 @@ describe('Utility and special', () => {
       s.wave = 8;
       s.openShop();
       const offered = () => p.offers.flatMap((o) => (o.kind === 'ability' || (o.kind === 'weapon' && o.id === tool?.id) ? [o.id as string] : []));
-      for (let i = 0; i < 60; i++) { p.money = 1e9; s.reroll(0); expect(offered().length, char).toBe(1); seen.add(offered()[0]!); expect(p.offers.length, char).toBe(5); }
+      for (let i = 0; i < 60; i++) { p.money = 1e9; s.reroll(0); expect(offered().length, char).toBe(1); seen.add(offered()[0]!); expect(usual(p), char).toHaveLength(5); }
       expect([...seen].sort(), char).toEqual([...CHARACTERS[char].abilities, ...(tool ? [tool.id] : [])].sort());
       for (const a of p.abilities) a.tier = MAX_ABILITY_TIER;
       if (tool) tool.tier = MAX_WEAPON_TIER;
       s.reroll(0);
-      expect([offered(), p.offers.length], char).toEqual([[], 5]);
+      expect([offered(), usual(p).length], char).toEqual([[], 5]);
     }
   });
 
@@ -238,7 +239,7 @@ describe('Passive effects', () => {
   });
 
   it('every item still does something', () => {
-    for (const [id, d] of Object.entries(ITEMS)) expect(Object.values(d.mods).some((v) => v > 0), id).toBe(true);
+    for (const [id, d] of Object.entries(ITEMS)) expect([d.mods, d.next, d.grows, d.wins?.mods].some((m) => (Object.entries(m ?? {}) as [keyof Stats, number][]).some(([k, v]) => isGood(k, v))) || !!(d.coins || d.wins?.coins), id).toBe(true);
   });
 });
 
