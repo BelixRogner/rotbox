@@ -318,7 +318,7 @@ test('shop with the keyboard: Esc opens the menu, Enter picks there and is not r
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('pause');
   // In the menu, Enter picks the highlighted entry instead of always resuming
-  await page.keyboard.press('KeyS', { delay: 60 });
+  for (let i = 0; i < 2; i++) { await page.keyboard.press('KeyS', { delay: 60 }); await frames(page); }
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('settings');
   await frames(page);

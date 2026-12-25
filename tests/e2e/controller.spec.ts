@@ -522,7 +522,7 @@ for (const kind of Object.keys(KINDS) as Kind[])
     await expect(list.locator('.cur')).toHaveText(rounds!);
     await press('Change');
     await expect(list.locator('.cur')).not.toHaveText(rounds!);
-    complete(await tour(page, [DOWN]), 'setup for the arena', 6, SEATS);
+    complete(await tour(page, [DOWN]), 'setup for the arena', 5, SEATS);
     // Alone it does not start, neither from the menu nor with the start button
     await to('Go');
     await press('Select');

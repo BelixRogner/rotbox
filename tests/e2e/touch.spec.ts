@@ -251,7 +251,7 @@ test('the buttons overlap neither each other nor the displays, in every size', a
       await page.setViewportSize({ width, height });
       await frames(page, 4);
       expect.soft(await clashes(page), `${width} x ${height} ${JSON.stringify(settings)}`).toEqual([]);
-      await expect(page.locator('.turn')).toBeVisible({ visible: width < height });
+      await expect(page.locator('p.turn')).toBeVisible({ visible: width < height });
       await shot(page, `touch-${width}-${JSON.stringify(settings).length}`);
     }
   }
@@ -448,6 +448,8 @@ test('a computer with a touch screen: a tap on the field takes the seat only if 
   await page.addInitScript(() => { const ask = matchMedia; window.matchMedia = (q) => ask.call(window, q.includes('coarse') ? 'not all' : q); });
   await page.goto('/');
   await expect(page.locator('body')).toHaveClass(/loaded/);
+  await page.locator('#titleList [data-i="0"]').tap(); // from now on this is played by touch
+  await mode(page).toBe('setup');
   await play(page);
   for (const keys of [true, false]) {
     await keyboardRun(page);

@@ -778,8 +778,8 @@ async function boot(): Promise<void> {
     store.set('touch', JSON.stringify(fingers));
     touchView.changed();
   }
-  function openControls(): void {
-    const d = joined[Math.max(0, menuSeat())];
+  function openControls(by?: Device): void {
+    const d = by ?? joined[Math.max(0, menuSeat())];
     if (d && d.kind !== 'touch') editing = d.kind;
     setMode('controls');
   }
@@ -1455,7 +1455,12 @@ async function boot(): Promise<void> {
   document.getElementById('codeBack')!.addEventListener('click', steps.code.back);
   document.getElementById('codeErase')!.addEventListener('click', () => { codeLetters(letters.slice(0, -1)); sound.ui('move'); });
   document.getElementById('connectingBack')!.addEventListener('click', steps.connecting.back);
-  addEventListener('hashchange', () => { if (!net) { invited = normalizeCode(location.hash.slice(1)); if (isInvited() && (mode === 'title' || mode === 'setup' || mode === 'online')) openOnlineMenu(joinGame); } });
+  addEventListener('hashchange', () => {
+    const code = normalizeCode(location.hash.slice(1));
+    if (net || code === invited) return; // a step back between two addresses, nobody has typed anything
+    invited = code;
+    if (isInvited() && (mode === 'title' || mode === 'setup' || mode === 'online')) openOnlineMenu(joinGame);
+  });
 
   // ── Main loop ────────────────────────────────────────────────────
 

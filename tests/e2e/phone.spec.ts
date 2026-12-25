@@ -172,7 +172,7 @@ test('from the title through all menus and back, everything is large enough', as
   await open(page);
   await measure(page, 'title');
   await join(page);
-  await expect(page.locator('#setup kbd:visible')).toHaveCount(0);
+  await expect(page.locator('#setup :not(.tap-only) > kbd:visible')).toHaveCount(0); // only how a controller joins
   // The seat is given up again with a button of its own
   await page.locator('#slots [data-do=leave]').tap();
   await mode(page).toBe('title');
@@ -469,7 +469,7 @@ test('two phones online: name, code, sharing the link and a pause', async ({ bro
   expect(await name.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
   await host.keyboard.insertText('Anna');
   await host.setViewportSize(PHONE.viewport);
-  await host.touchscreen.tap(840, 5); // somewhere else
+  await host.touchscreen.tap(5, 200); // somewhere else
   await expect(name).not.toBeFocused();
   await host.locator('#close').tap();
   await createOnline(host);

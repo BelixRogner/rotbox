@@ -127,9 +127,9 @@ for (const lang of ['en', 'de'] as const) {
     await check(page, 'steering', 1);
     await click(page, '#steeringList', en ? 'Change keys' : 'Tasten ändern');
     await mode(page).toBe('controls');
-    await check(page, 'keys-pad', 2);
-    await page.locator('#controlsList button').first().click();
     await check(page, 'keys-keyboard', 6); // with the arrow keys
+    await page.locator('#controlsList button').first().click();
+    await check(page, 'keys-pad', 2);
     await page.locator('#controlsList button').last().click();
     await click(page, '#steeringList', en ? 'Test controllers' : 'Controller testen');
     await mode(page).toBe('pads');
