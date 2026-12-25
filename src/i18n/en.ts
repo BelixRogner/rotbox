@@ -502,6 +502,30 @@ export const en = {
     },
   },
 
+  /** The box next to the mouse */
+  info: {
+    everybody: 'Everybody',
+    refill: 'One more piece every',
+    plain: 'Your items are only counted in the waiting time.',
+    scene: 'Clears the arena, heals you and brings these enemies. Killed ones come back.',
+    patient: 'A friend lies there and needs a medic.',
+    notes: {
+      skill: 'How well the next opponent you add plays: how fast it reacts and how precisely it aims.',
+      amount: 'How many enemies a click on one of the names below brings.',
+      wave: 'Enemies get the health, damage and speed they have in this wave, also those already there.',
+      frozen: 'Enemies stand still and do not attack.',
+      endless: 'Killed enemies come back, so there are always as many as now.',
+      unlimited: 'Your weapons stay full, so you never have to reload.',
+      refill: 'Full health and ammunition, all abilities ready.',
+      resetLab: 'Removes all enemies and opponents, switches everything off and goes back to wave 1. You get back the start gear, without items.',
+      allWeapons: 'Also lists the weapons this character could never buy.',
+      demo: 'The computer plays your character and shows what it can do. Any key takes over again.',
+      resetScene: 'Starts the scene that fits the selected card from the beginning.',
+      vote: 'Your verdict. It is only kept in this browser, the button at the bottom copies all of them as text.',
+      copy: 'Copies all your thumbs and notes as text, ready to paste into a message.',
+    },
+  },
+
   fail: {
     title: 'Rotbox could not start',
     text: 'Your browser needs WebGL. Turn on hardware acceleration or try a current version of Chrome, Edge or Firefox.',

@@ -5,16 +5,15 @@
 import './catalogue.css';
 import { t } from './i18n';
 import { icon, type IconKind } from './icons';
+import { about } from './info';
 import type { MenuInput } from './input';
 import { modifiers, num, roman } from './markup';
-import { walkingSpeed } from './measure';
 import {
-  ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BOSS, abilitySlot, isBossWave, weapon,
-  type AbilityId, type Category, type CharacterId, type ItemId, type Rarity, type WeaponId, type ZombieDef,
+  ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, abilitySlot, weapon,
+  type AbilityId, type Category, type CharacterId, type ItemId, type Rarity, type WeaponId,
 } from './sim/content';
 import { PLAYER_RADIUS } from './sim/sim';
-import { percent } from './statinfo';
-import { abilityValues, cooldownText, weaponValues, type Value } from './values';
+import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
 
 // ── Rows ───────────────────────────────────────────────────────────
 
@@ -47,11 +46,11 @@ const entry = (kind: IconKind, id: string, picture: string, p: Parts): Entry => 
 function characterEntry(id: CharacterId): Entry {
   const c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
-  const chip = (picture: string, name: string) => `<span>${picture} ${name}</span>`;
+  const chip = (kind: 'weapon' | 'ability', of: WeaponId | AbilityId, picture: string, name: string) => `<span${about(kind, of)}>${picture} ${name}</span>`;
   // One line per button: what it starts with, and what else fits there
-  const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${chip(icon('weapon', w), t.weapons[w].name)}</dd></div>
+  const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${chip('weapon', w, icon('weapon', w), t.weapons[w].name)}</dd></div>
     <div><dt>${t.catalogue.carries}</dt><dd>${(c.slots[n] as readonly Category[]).map((k) => t.categories[k]).join(', ')}</dd></div>`);
-  const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${chip(icon('ability', a), t.abilities[a].name)}</dd></div>`);
+  const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${chip('ability', a, icon('ability', a), t.abilities[a].name)}</dd></div>`);
   return entry('character', id, icon('character', id), {
     name: text.name, desc: text.desc,
     below: `<p class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</p><dl class="gear">${hands.join('')}${abilities.join('')}</dl>`,
@@ -88,19 +87,8 @@ function itemEntry(id: ItemId): Entry {
   });
 }
 
-function enemyEntry(d: ZombieDef, i: number): Entry {
-  const v = t.catalogue.values;
-  // The boss has its own waves instead of a first one
-  const bossWaves = Array.from({ length: 30 }, (_, w) => w + 1).filter(isBossWave).slice(0, 3);
-  const { facts } = values([
-    { label: v.health, at: () => num(d.hp, 0) },
-    { label: t.stats.damage, at: () => num(d.damage) },
-    { label: t.stats.speed, at: () => t.catalogue.ofYours(percent(t, (d.speed / walkingSpeed()) * 100)) },
-    { label: v.coins, at: () => `${d.coins} 🪙` },
-    { label: v.knocked, at: () => percent(t, d.push * 100) },
-    { label: i === Z_BOSS ? v.waves : v.from, at: () => (i === Z_BOSS ? `${bossWaves.join(', ')} …` : num(d.from)) },
-  ], 1);
-  return entry('enemy', String(i), icon('enemy', i), { name: t.enemies[i] ?? `#${i}`, desc: t.enemyDescs[i] ?? '', beside: facts });
+function enemyEntry(_: unknown, i: number): Entry {
+  return entry('enemy', String(i), icon('enemy', i), { name: t.enemies[i] ?? `#${i}`, desc: t.enemyDescs[i] ?? '', beside: values(enemyValues(i), 1).facts });
 }
 
 /** Common things first, otherwise in the order of content.ts */
