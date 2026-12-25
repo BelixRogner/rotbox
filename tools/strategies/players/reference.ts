@@ -88,7 +88,8 @@ function shop(sim: Sim, main: readonly WeaponId[]): void {
       if (o.kind === 'weapon') { const at = main.indexOf(o.id); rank = at >= 0 && (mine < 0 || at <= mine) ? -1 : -9; }
       if (rank > -9 && (o.kind === 'weapon' ? rank === -1 : rank >= 0) && rank < best) { best = rank; pick = i; }
     });
-    if (pick >= 0) { if (!sim.buy(0, pick, 0)) break; } else if (p.money < sim.rerollPrice(p) * 3 || !sim.reroll(0)) break;
+    if (pick >= 0) { if (!sim.buy(0, pick, 0)) break; continue; }
+    if (p.money < sim.rerollPrice(p) * 3 || !sim.reroll(0)) break;
   }
 }
 
