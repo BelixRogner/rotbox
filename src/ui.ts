@@ -4,6 +4,7 @@ import { t } from './i18n';
 import type { Messages } from './i18n/en';
 import { keyLabel, type Device, type Labels, type MenuButton, type Pad } from './input';
 import { icon } from './icons';
+import { formIcon, formName } from './levelwords';
 import { about } from './info';
 import { byId, clock, either, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
 import { creditLines } from './music';
@@ -11,7 +12,7 @@ import type { Osk } from './osk';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, rescuer, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, rescuer, reviveSeconds, stockOf, weapon, weaponOf, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
 import { opposes } from './sim/lab';
 import { toolWait } from './sim/tools';
@@ -134,7 +135,7 @@ export class Ui {
   private hudKey = '';
   private bannerTimer = 0;
   menuIndex = 0;
-  sound: (k: 'move' | 'ok' | 'no') => void = () => {};
+  sound: (k: 'move' | 'ok' | 'no' | 'level' | 'lastLevel') => void = () => {};
   /** Chosen names as plain text, empty if there is none */
   deviceName: (d: Device) => string = () => '';
   /** Whether the match being prepared is one in the arena. Set by main.ts. */
@@ -372,8 +373,8 @@ export class Ui {
         if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}<em class="mate"></em>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
         return `<div class="pl${touched.has(p.id) ? ' touched' : ''}" style="--c:${PLAYER_CSS[p.id]}">${rush}<div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
-          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>${w.id === 'defib' ? `<b class="mend" hidden>${icon('ui', 'heart')}<i></i></b><b class="left"></b>` : ''}`)).join('')}${
-          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
+          p.weapons.map((w, n) => cell('weapon', w.id, formIcon(w.id, w.tier), formName(w.id, w.tier), w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>${w.id === 'defib' ? `<b class="mend" hidden>${icon('ui', 'heart')}<i></i></b><b class="left"></b>` : ''}`)).join('')}${
+          p.abilities.map((a, n) => cell('ability', a.id, formIcon(a.id, a.tier), formName(a.id, a.tier), a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -404,10 +405,10 @@ export class Ui {
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
         if (w.id === 'defib') { reviving(sim, p, w.id, h.cells[n]!); text(h.cells[n]!.querySelector<HTMLElement>('.left')!, reviveLeft(p)); }
-        const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
+        const d = weaponOf(w), endless = p.stats.endless > 0, left = p.ammo[n]!;
         const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0, tool = d.kind === 'tool', wait = tool ? toolWait(w.id, w.tier, p.stats.cooldown) : d.reload ?? 0;
         text(h.ammo[n]!, !d.feed ? '' : endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d)));
-        text(h.names[n]!, busy && !tool ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
+        text(h.names[n]!, busy && !tool ? t.feeds[d.feed!].reloading : title(formName(w.id, w.tier), w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
         // Single rounds fill the bar in steps, everything else in one long go. One more for a tool takes so long that it has a bar of its own.
         const done = !busy ? 0 : FEEDS[d.feed!].single && !tool ? left / d.capacity! : 1 - reload / wait;

@@ -14,7 +14,7 @@ import { CREDITS, TRACKS, isPiece, type Moment, type Scene, type Track } from '.
 import { copyText } from './showcase/clipboard';
 import { NOTE_LENGTH, judgeKey, readJudgements, report, vote, write, type Judgements } from './showcase/judge';
 import { FIGHTS, FIGHT_SECONDS, Fight, type FightId } from './soundlabfight';
-import { GROUPS, samples, type At, type Group, type Sample } from './soundlablist';
+import { GROUPS, held, samples, type At, type Group, type Sample } from './soundlablist';
 
 type Section = 'music' | 'fight' | Group;
 const SECTIONS: readonly Section[] = ['music', 'fight', ...GROUPS];
@@ -296,10 +296,10 @@ export class SoundLab {
   }
   private again(): void { if (this.sample) this.sing(this.sample); }
   /** The way of the game: an event, or a sound of the menu */
-  private sing({ play }: Sample): void {
-    const { sound } = this.host, me = PLACES.near, other = PLACES[this.place];
+  private sing(s: Sample): void {
+    const { play } = s, { sound } = this.host, me = PLACES.near, other = PLACES[this.place];
     this.played = true;
-    sound.aloud(() => ('ui' in play ? sound.ui(play.ui) : sound.play([play.event(other)], [{ ...me, alive: true }, { ...other, alive: true }], [0])));
+    sound.aloud(() => ('ui' in play ? sound.ui(play.ui) : sound.play([play.event(other)], [{ ...me, alive: true }, { ...other, alive: true, ...held(s) }], [0])));
   }
 
   // ── Judging ──────────────────────────────────────────────────────

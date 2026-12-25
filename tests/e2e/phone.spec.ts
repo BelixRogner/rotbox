@@ -372,6 +372,53 @@ test('shop: the first tap shows, the second one or the button buys, scrolling bu
   await mode(page).toBe('title');
 });
 
+test('a level-up is in nobody\'s way: not of the next tap, the menu or the back gesture, and the round buttons show the form', async ({ page }) => {
+  await open(page);
+  await startLocal(page);
+  await openShop(page);
+  const stock = (tier: number) => page.evaluate((n) => {
+    const p = (window as any).__ROTBOX__.sim.players[0];
+    p.abilities[1] = { id: 'turret', tier: n };
+    p.offers = [{ kind: 'ability', id: 'turret', rarity: 0, price: 10, sold: false }, { kind: 'item', id: 'coffee', rarity: 0, price: 10, sold: false }];
+  }, tier);
+  const title = (n: number) => page.locator(`.page [data-row="${n}"] b`).first(), moment = page.locator('.levelup');
+  await stock(2);
+  await expect(title(0)).toContainText('Rocket Tower');
+  await title(0).tap(); await title(0).tap();
+  await expect(moment).toContainText('Rocket Tower');
+  // It lies over the column on purpose, but no finger may hit it
+  expect((await problems(page)).filter((p) => !/ and div\.levelup.* overlap$/.test(p))).toEqual([]);
+  // The next one is bought at once, with two taps like always, and then it is out of the way
+  await title(1).tap();
+  await expect(page.locator('.page [data-row="1"]')).toHaveClass(/cur/);
+  expect((await me(page)).items.coffee ?? 0).toBe(0);
+  await title(1).tap();
+  await expect.poll(async () => (await me(page)).items.coffee).toBe(1);
+  await expect(moment).toHaveCount(0, { timeout: 900 });
+  // One step back leads into the menu as always, and the moment does not begin again behind it
+  await stock(4);
+  await expect(title(0)).toContainText('Bastion');
+  await title(0).tap(); await title(0).tap();
+  await expect(moment).toContainText('Bastion');
+  await page.goBack({ waitUntil: 'commit' });
+  await mode(page).toBe('pause');
+  await page.goBack({ waitUntil: 'commit' });
+  await mode(page).toBe('shop');
+  await expect(moment).toHaveCount(0, { timeout: 300 });
+  // The same with the button in the corner
+  await stock(3);
+  await expect(title(0)).toContainText('Storm Tower');
+  await title(0).tap(); await title(0).tap();
+  await expect(moment).toContainText('Storm Tower');
+  await page.locator('#shopMenu').tap();
+  await mode(page).toBe('pause');
+  await entry(page, 'pauseList', 'Resume').tap();
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].weapons = [{ id: 'pistol', tier: 4 }, { id: 'sword', tier: 3 }]; });
+  await page.locator('.foot .go').tap();
+  await mode(page).toBe('game');
+  for (const src of ['ability-turret-4', 'weapon-pistol-4', 'weapon-sword-3']) await expect(page.locator(`#thumbs img[src*="${src}"]:visible`).first()).toBeVisible();
+});
+
 test('holding a finger explains, clicks nothing, and the next tap only closes', async ({ page }) => {
   await open(page);
   await join(page);

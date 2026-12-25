@@ -39,16 +39,21 @@ function find(files: ReadonlyMap<string, string>, name: string): string {
 
 const picture = (name: string) => `<img class="icon" src="${find(PICTURES, name)}" alt="" draggable="false" decoding="sync">`;
 const sign = (name: string) => find(DRAWN, name).replace('<svg ', '<svg class="icon sign" aria-hidden="true" ').trim();
+/** The file of a level is called <kind>-<id>-<level>.svg. Levels without one look like the last one before that has it. */
+function ofLevel(name: string, tier: number): string {
+  for (let n = tier; n > 1; n--) if (PICTURES.has(`${name}-${n}`)) return `${name}-${n}`;
+  return name;
+}
 const made = new Map<string, string>();
 
 /**
  * The icon of a thing as HTML, because all menus are built from strings. The style decides about the size: --icon, see
- * style.css. It is decoration for screen readers, so its name has to stand next to it.
+ * style.css. tier: the level of a weapon or an ability. It is decoration for screen readers, so its name has to stand next to it.
  */
-export function icon<K extends IconKind>(kind: K, id: Ids[K]): string {
-  const name = `${kind}-${id}`;
-  let html = made.get(name);
-  if (!html) made.set(name, html = kind === 'ui' ? sign(name) : picture(name));
+export function icon<K extends IconKind>(kind: K, id: Ids[K], tier = 1): string {
+  const name = `${kind}-${id}`, asked = `${name} ${tier}`;
+  let html = made.get(asked);
+  if (!html) made.set(asked, html = kind === 'ui' ? sign(name) : picture(ofLevel(name, tier)));
   return html;
 }
 

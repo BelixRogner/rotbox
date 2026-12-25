@@ -1,0 +1,65 @@
+/** What the levels of weapons and abilities change in the rules. The idea of every level is in docs/levels.md. */
+import { abilityPower, setLevels, unit, type AbilityId, type WeaponId } from '../content';
+import type { Source } from '../tally';
+import type { Player, Sim } from '../sim';
+import type { Unit } from '../units';
+import * as blades from './blades';
+import * as fire from './fire';
+import * as guns from './guns';
+import * as heavy from './heavy';
+import * as hunt from './hunt';
+import * as pistol from './pistol';
+import * as shields from './shields';
+import * as support from './support';
+import * as sword from './sword';
+import * as turret from './turret';
+import * as undead from './undead';
+import { BUILT, show } from './toolbox';
+import type { AbilityLevels, AbilityRules, WeaponLevels, WeaponRules } from './types';
+
+export interface Family { weapons?: Partial<Record<WeaponId, WeaponLevels>>; abilities?: Partial<Record<AbilityId, AbilityLevels>> }
+
+type Rules = WeaponRules & AbilityRules;
+interface Book { weapons: Partial<Record<string, WeaponLevels>>; abilities: Partial<Record<string, AbilityLevels>>; rules: Map<string, Rules[]> }
+let book: Book | null = null;
+/** Put together when it is needed for the first time: these files import each other in a circle */
+function open(): Book {
+  if (book) return book;
+  const all: Family[] = [pistol, sword, turret, guns, heavy, shields, blades, fire, undead, hunt, support];
+  return (book = { weapons: Object.assign({}, ...all.map((f) => f.weapons)), abilities: Object.assign({}, ...all.map((f) => f.abilities)), rules: new Map() });
+}
+setLevels((id) => open().weapons[id]?.levels ?? []);
+
+const NONE: Rules = {};
+/** The rules of a weapon or an ability at a level, those of the levels before included */
+export function rulesOf(id: Source | WeaponId | AbilityId, tier: number): Rules {
+  const { weapons, abilities, rules } = open(), levels = (weapons[id] ?? abilities[id])?.levels as readonly Rules[] | undefined;
+  if (!levels) return NONE;
+  const known = rules.get(id) ?? rules.set(id, []).get(id)!;
+  return (known[tier] ??= Object.assign({}, ...levels.slice(0, tier)) as Rules);
+}
+export const replayOf = (id: Source) => (open().weapons[id] ?? open().abilities[id])?.replay;
+/** A new wave: what still stands gets the level its owner has bought in the meantime */
+export function renew(sim: Sim, u: Unit): void {
+  const { source } = unit(u.kind), tier = sim.players[u.owner]?.abilities.find((a) => a.id === source)?.tier ?? 0;
+  if (tier <= unitLevel(sim, u, source) || !rulesOf(source, tier).act) return;
+  u.state = (u.state ?? 0) & ~LEVEL | tier;
+  u.power = abilityPower(tier);
+  show(sim, source, tier, BUILT, u);
+}
+/** For tests and tools: the entries as they are written down, nothing for whatever has no levels of its own */
+export const levelsOf = (id: WeaponId | AbilityId): readonly object[] => (open().weapons[id] ?? open().abilities[id])?.levels ?? [];
+
+/** Every tick for every living player: what weapons and abilities do just by being carried */
+export function stepCarried(sim: Sim, p: Player): void {
+  for (const slot of [0, 1] as const) {
+    const w = p.weapons[slot], a = p.abilities[slot];
+    rulesOf(w.id, w.tier).carried?.(sim, p, slot);
+    rulesOf(a.id, a.tier).carried?.(sim, p, slot);
+  }
+}
+
+/** Bits of a unit's state that hold its level, the others are free for what it is doing */
+const LEVEL = 7;
+/** The level of something that was built or called. In state, which clients know. Older saves do not have it, there it is the level of the owner. */
+export const unitLevel = (sim: Sim, u: Unit, id: AbilityId): number => ((u.state ?? 0) & LEVEL) || (sim.players[u.owner]?.abilities.find((a) => a.id === id)?.tier ?? 1);

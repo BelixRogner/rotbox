@@ -136,7 +136,7 @@ describe('Teams', () => {
   it('meet more zombies, but nobody in them earns more than alone', () => {
     for (const w of [1, 8, 20]) for (const players of [2, 3, 4]) {
       expect(waveCount(w, players)).toBeGreaterThan(waveCount(w, players - 1));
-      expect(waveCount(w, players) * coinShare(players) / waveCount(w, 1)).toBeCloseTo(1, 1);
+      expect(waveCount(w, players) * coinShare(players, w) / waveCount(w, 1) / coinShare(1, w)).toBeCloseTo(1, 1);
     }
   });
 });
@@ -151,7 +151,7 @@ describe('Late waves', () => {
   });
 
   it('do not let the income run away from the prices', () => {
-    const worth = (w: number) => waveCount(w, 1) / priceScale(w);
+    const worth = (w: number) => waveCount(w, 1) * coinShare(1, w) / priceScale(w);
     // Before, a wave paid for ten times as much in the end as the first shop
     for (let w = 10; w <= 30; w++) expect(worth(w) / worth(LATE.from), `wave ${w}`).toBeLessThan(2);
   });

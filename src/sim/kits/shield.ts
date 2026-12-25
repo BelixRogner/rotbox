@@ -1,11 +1,11 @@
 /** What everybody may ask about a shield. No import of the simulation, so menus and looks can use it on their own. */
-import { weapon, weaponAt, weaponTierFactor, type WeaponDef, type WeaponId } from '../content';
+import { weapon, weaponAt, levelPower, type WeaponDef, type WeaponId } from '../content';
 import type { Player } from '../sim';
 
 export interface Shield { slot: 0 | 1; id: WeaponId; tier: number; def: WeaponDef; max: number }
 
 /** Damage a shield takes at this tier before it breaks */
-export const shieldStrength = (id: WeaponId, tier: number): number => Math.round((weapon(id).block ?? 0) * weaponTierFactor(tier));
+export const shieldStrength = (id: WeaponId, tier: number): number => Math.round((weapon(id).block ?? 0) * levelPower(id, tier));
 
 export function shieldOf(p: Player): Shield | null {
   const slot = p.weapons.findIndex((w) => weapon(w.id).kind === 'shield');

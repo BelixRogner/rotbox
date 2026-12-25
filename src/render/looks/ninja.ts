@@ -1,4 +1,4 @@
-import { flight, AMBUSH_SECONDS, CLONE, WEAPONS } from '../../sim/content';
+import { flight, AMBUSH_SECONDS, CLONE, weaponOf } from '../../sim/content';
 import { opposes } from '../../sim/lab';
 import type { Sim } from '../../sim/sim';
 import { effect } from '../../voices';
@@ -64,10 +64,10 @@ const figures = new Map<string, Part[]>();
 
 /** Draws the clone like the player themselves: standing with the weapon in hand, ring and arrow */
 function clone(r: Renderer, u: Unit, x: number, y: number, sim: Sim): void {
-  const p = sim.players[u.owner]!, A = r.atlas, color = r.colorOf(p), w = p.weapons[p.active].id, other = p.weapons[p.active ? 0 : 1].id, key = `${p.char} ${w} ${other}`;
+  const p = sim.players[u.owner]!, A = r.atlas, color = r.colorOf(p), { id: w, tier } = p.weapons[p.active], { id: other, tier: second } = p.weapons[p.active ? 0 : 1], key = `${p.char} ${w} ${tier} ${other} ${second}`;
   const c = Math.cos(u.face), s = Math.sin(u.face), at = (fx: number, fy: number) => [x + c * fx - s * fy, y + s * fx + c * fy] as const;
   let parts = figures.get(key);
-  if (!parts) figures.set(key, (parts = figure(A, p.char, w, other)));
+  if (!parts) figures.set(key, (parts = figure(A, p.char, w, other, [tier, second])));
   for (const q of parts) r.fxBatch.put(q.tex, ...at(q.x, q.y), u.face + partAngle(q, r.time), q.sx, q.sy, !q.tinted ? 0xffffff : opposes(p) ? 0x6a5670 : color, 1, q.ax);
   r.fxBatch.put(A.extra.ninjaRing!, x, y, 0, 1, 1, color, 0.95);
   const [ax, ay] = at(33, 0);
@@ -209,7 +209,7 @@ export const ninja: Look = {
     tails(r, x, y, p.face, p.moving, v.root.alpha);
     // The giant shuriken is gone from the hand while it flies
     let away = false;
-    if (p.weapons[p.active].id === 'fuma') for (let i = 0; i < sim.bn && !away; i++) away = sim.bowner[i] === p.id && sim.bmax[i] === Math.fround(flight(WEAPONS.fuma));
+    if (p.weapons[p.active].id === 'fuma') for (let i = 0; i < sim.bn && !away; i++) away = sim.bowner[i] === p.id && sim.bmax[i] === Math.fround(flight(weaponOf(p.weapons[p.active])));
     if (away) v.weapon.visible = false;
     if (hidden && r.isOwn(p) && Math.random() < 0.2) r.emit({ tex: r.atlas.smoke, x: x + rand(-10, 10), y: y + rand(-10, 10), life: 0.5, size: 0.35, grow: 0.8, alpha: 0.3, tint: 0x6a5c9a });
     // Ready to strike: the blade flashes

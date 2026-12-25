@@ -1,6 +1,6 @@
 # Rotbox: rules for agents
 
-- Everything in this repository is in English: code, comments, docs, tests, commit messages, pull requests. Only `src/i18n/de.ts` contains German.
+- Everything in this repository is in English: code, comments, docs, tests, commit messages, pull requests. Only `src/i18n/de.ts` and `src/i18n/levels/de/` contain German.
 - No visible text outside `src/i18n/`. New texts go into `en.ts` and every other language.
 - No emojis and no symbol characters (arrows, check marks, shapes) anywhere, a test looks for them. Pictures come only from `icon()` in `src/icons.ts`. Whatever is added to `content.ts` needs an SVG of its own in `src/icons/`, drawn after `docs/icon-style.md`.
 - `src/sim/` stays free of DOM, Pixi, `Math.random()` and the clock. Randomness only through `sim.rng`, otherwise determinism and the online mode break.
@@ -14,7 +14,8 @@
 - Every effect in `src/sounds.ts` shows up in the sound lab by itself, a test fails if one has no name there.
 - Hints name buttons by what they do, `device.sign('confirm')`, never by a letter: it differs between controllers. A hint is only visible while its button works, or the button says why not.
 - No `else if` chains, a test looks for them: use tables, `switch` or early returns.
-- Balancing only in `src/sim/content.ts`.
+- Balancing only in `src/sim/content.ts`. Exception: the numbers of what a level changes stand at the head of its file in `src/sim/levels/`.
+- A level is more than a number: what each one is stands in `docs/levels.md`, with how to add one. Rules in `src/sim/levels/`, looks and sounds in `src/render/levels/`, texts in `src/i18n/levels/`, tests in `tests/unit/levels/`. A level inherits everything it does not set from the one before.
 - Online: the server decides, clients predict. New state that clients need goes into `src/net/protocol.ts` (encoder and decoder). New events need an entry in `EVENTS`. Code behind `replica` must never change health, money or phases.
 - `stepPlayer()` runs on the server and as prediction in the browser. It may only depend on the player, the input, the map and the barrels.
 - Before every commit: `npm run build && npm test`. Also `npm run test:e2e` after changes to input, interface or netcode.
