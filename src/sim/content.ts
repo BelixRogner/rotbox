@@ -385,13 +385,31 @@ export const throwStrength = (distance: number) => {
 export const grenadeRadius = (power: number) => (power < 1 ? 85 + 50 * power : 125 + 10 * power);
 /** Whom bullets that seek turn to: this close, and at most this far off their way (rad) */
 export const SEEK = { range: 170, cone: 0.9 };
-/** Passive of the necromancer: a soul for every zombie that dies this close */
-export const SOULS = { max: 6, range: 380 };
-/** A ghost that nothing can hurt and that cannot attack. Skeletons this close get back a share of their health per second. */
-export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25 };
-/** Raise Dead: as many skeletons as souls, at least one and at most as many as the level allows. They need a moment to climb out. At the last level a bone colossus comes along. */
-export const RAISE = { rise: 0.7, ring: 62, most: [2, 3, 4, 5, 6], colossusTier: 5 };
+/** Passive of the necromancer: a soul for every zombie that dies this close. Raise Dead spends them, each makes the raised this much stronger. */
+export const SOULS = { max: 6, range: 380, power: 0.1 };
+/** A ghost that nothing can hurt and that cannot attack. The raised this close get back a share of their health per second, but altogether never more than `most` of it: it buys them time, not eternity. */
+export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25, most: 0.5 };
+/**
+ * Raise Dead: whatever died a moment ago close by gets up again where it fell, as what it was, see RISEN. By level: how far
+ * away and how many seconds ago it may have died, how many can stand at once, and
+ * for how many seconds full health lasts: it runs down by itself, and every hit makes that quicker.
+ */
+export const RAISE = {
+  /** Seconds to climb out of the ground */
+  rise: 0.7,
+  /** Share of the range of its weapon from which a raised spitter shoots */
+  aimed: 0.7,
+  /** The dead that are remembered altogether, the oldest are forgotten first */
+  remember: 96,
+  reach: [130, 160, 190, 225, 260],
+  window: [4, 5, 6, 8, 10],
+  most: [2, 4, 6, 9, 12],
+  seconds: [6, 7.5, 9, 11, 13],
+};
+export const raiseReach = (tier: number) => nth(RAISE.reach, tier);
+export const raiseWindow = (tier: number) => nth(RAISE.window, tier);
 export const raiseMost = (tier: number) => nth(RAISE.most, tier);
+export const raiseSeconds = (tier: number) => nth(RAISE.seconds, tier);
 export const wraithSeconds = (tier: number) => byTier(WRAITH.seconds, WRAITH.perTier, tier);
 /** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
 export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
@@ -461,6 +479,12 @@ export interface UnitDef {
   damage?: number;
   cooldown?: number;
   range?: number;
+  /** Shoots what this weapon shoots instead of biting, with its own damage */
+  shoots?: WeaponId;
+  /** Its health runs down by itself, see RAISE. When it is gone, so is the unit. Not taken along into the next wave. */
+  drains?: true;
+  /** Bursts at its end, and as soon as it gets to an enemy: radius, the damage is the one above */
+  bursts?: number;
   /** Counts for the statistics as this */
   source: AbilityId;
 }
@@ -474,10 +498,18 @@ export const UNITS = {
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   dog: { hp: 130, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
-  skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
-  colossus: { hp: 220, radius: 20, solid: false, cover: false, bait: true, life: 18, limit: 1, speed: 110, damage: 30, cooldown: 0.9, range: 420, source: 'raise' },
+  // The raised dead. RAISE says how many there are and how fast their health runs down
+  risenWalker: { hp: 42, radius: 13, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 125, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
+  risenRunner: { hp: 28, radius: 12, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 215, damage: 7, cooldown: 0.35, range: 420, source: 'raise' },
+  risenSpitter: { hp: 30, radius: 13, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 105, damage: 15, cooldown: 1, range: 420, shoots: 'wand', source: 'raise' },
+  risenBloater: { hp: 55, radius: 18, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 100, damage: 38, cooldown: 0, range: 420, bursts: 95, source: 'raise' },
+  risenBrute: { hp: 170, radius: 22, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 80, damage: 42, cooldown: 1.1, range: 420, source: 'raise' },
+  // What is left of a boss
+  colossus: { hp: 320, radius: 20, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 1, speed: 105, damage: 45, cooldown: 0.9, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
 export type UnitKind = keyof typeof UNITS;
+/** What a dead zombie comes back as, by its type */
+export const RISEN: readonly UnitKind[] = ['risenWalker', 'risenRunner', 'risenSpitter', 'risenBloater', 'risenBrute', 'colossus'];
 /** What the dog is up to. The renderer poses it after this, so it is part of the snapshot. */
 export const DOG_STATE = { run: 0, leap: 1, hold: 2, hurt: 3, bite: 4, sit: 5 } as const;
 /** The hunter's dog. Its bites, speed and health are in UNITS. */

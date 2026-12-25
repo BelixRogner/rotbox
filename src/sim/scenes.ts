@@ -14,6 +14,8 @@ export interface Scene {
   opponent?: BotSkill;
   /** A friend lies there and needs a medic */
   patient?: boolean;
+  /** Like spawn, but they lie there dead, and new ones follow */
+  graves?: readonly (readonly [number, number])[];
   /** Enemies stand still and do not attack */
   frozen?: boolean;
 }
@@ -25,6 +27,7 @@ export const SCENES = {
   mixed: { spawn: [[Z_WALKER, 10], [Z_RUNNER, 5], [Z_SPITTER, 2], [Z_BRUTE, 1]] },
   targets: { spawn: [[Z_WALKER, 12]], frozen: true },
   rescue: { spawn: [[Z_WALKER, 5]], patient: true },
+  graveyard: { spawn: [[Z_WALKER, 14], [Z_RUNNER, 4], [Z_BRUTE, 1]], graves: [[Z_WALKER, 4], [Z_RUNNER, 3], [Z_SPITTER, 2], [Z_BLOATER, 1], [Z_BRUTE, 1]] },
   duel: { spawn: [], opponent: 'normal' },
 } as const satisfies Record<string, Scene>;
 export type SceneId = keyof typeof SCENES;
@@ -42,6 +45,7 @@ export function playScene(sim: Sim, pid: number, id: SceneId): void {
   sim.coins = [];
   refill(sim, pid);
   for (const [type, amount] of scene.spawn) spawnGroup(sim, pid, type, amount);
+  sim.lab!.graves = scene.graves ?? [];
   setFrozen(sim, !!scene.frozen);
   sim.lab!.endless = true;
   if (scene.opponent) addOpponent(sim, scene.opponent);
@@ -61,11 +65,13 @@ export function weaponScene(id: WeaponId): SceneId {
 /** Utilities are for getting away, so something has to be after the player */
 export function abilityScene(id: AbilityId): SceneId {
   if (id === 'defib') return 'rescue';
+  if (id === 'raise') return 'graveyard';
   if (abilitySlot(id) === 0) return ABILITIES[id].icon === '🛡️' ? 'spitters' : 'mixed';
   return 'crowd';
 }
 
 export function characterScene(id: CharacterId): SceneId {
   if (id === 'medic') return 'rescue';
+  if (id === 'necromancer') return 'graveyard';
   return (CHARACTERS[id].slots[1] as readonly string[]).includes('shield') ? 'spitters' : 'mixed';
 }

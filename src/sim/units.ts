@@ -1,5 +1,5 @@
 /** Allies, structures and effects on the ground. Only the server and local games run this, clients get the result. */
-import { BURN, RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
+import { BURN, RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, flight, unit, weapon, zombieDamageScale, zombieHpScale, type UnitKind, type ZoneDef, type ZoneKind } from './content';
 import { SOURCE } from './tally';
 import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
@@ -16,7 +16,7 @@ export interface Unit {
   id: number; kind: UnitKind; owner: number;
   x: number; y: number; px: number; py: number; face: number;
   hp: number; max: number;
-  /** Seconds left, Infinity is stored as 0 in `life` of UNITS and never counts down */
+  /** Seconds left, Infinity is stored as 0 in `life` of UNITS and never counts down. For those that drain: seconds that full health lasts. */
   life: number;
   /** Seconds until the next attack */
   cd: number;
@@ -24,6 +24,8 @@ export interface Unit {
   /** What it is doing, for those that have more than one thing to do, and whom it is after */
   state?: number;
   aim?: number;
+  /** Health it got back so far, where there is a limit to that */
+  mended?: number;
 }
 export interface Zone { kind: ZoneKind; owner: number; x: number; y: number; r: number; life: number; power: number }
 
@@ -59,7 +61,7 @@ export function hurtUnit(sim: Sim, u: Unit, damage: number): void {
 
 /** At the start of a wave: as strong as the wave asks for, with the same share of health */
 export function refitUnits(sim: Sim): void {
-  sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !sim.players[u.owner]?.gone);
+  sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !unit(u.kind).drains && !sim.players[u.owner]?.gone);
   for (const u of sim.units) { const share = u.hp / u.max; u.max = strength(sim, u); u.hp = u.max * share; }
   sim.zones = sim.zones.filter((z) => (ZONES[z.kind] as ZoneDef).stays && !sim.players[z.owner]?.gone);
 }
@@ -152,27 +154,52 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
   },
   site: (sim, u) => finish(sim, u),
   dog: (sim, u) => actDog(sim, u),
-  skeleton: risen,
+  risenWalker: risen,
+  risenRunner: risen,
+  risenSpitter: risen,
+  risenBloater: risen,
+  risenBrute: risen,
   colossus: risen,
 };
 
-/** Still climbing out of the ground: nothing to do yet */
+/** state: ticks until it has climbed out of the ground, nothing to do before that */
 function risen(sim: Sim, u: Unit): void {
-  if (unit(u.kind).life - u.life >= RAISE.rise) hunt(sim, u);
+  if (u.state) { u.state--; return; }
+  u.hp -= (u.max * TICK) / Math.max(TICK, u.life);
+  if (u.hp <= 0) return;
+  hunt(sim, u);
+  // Beside each other instead of in one heap
+  let { x, y } = u;
+  for (const o of sim.units) {
+    if (o === u || ACT[o.kind] !== risen) continue;
+    const dx = x - o.x, dy = y - o.y, d = Math.hypot(dx, dy), gap = unit(u.kind).radius + unit(o.kind).radius - d;
+    if (gap > 0 && d > 0.01) { x += (dx / d) * gap * 0.2; y += (dy / d) * gap * 0.2; }
+  }
+  sim.map.collide(x, y, unit(u.kind).radius);
+  u.x = sim.map.ox; u.y = sim.map.oy;
 }
 
-/** Runs to the closest zombie around the owner and bites it, otherwise stays with the owner */
+/** Goes to the closest zombie around the owner and attacks it, otherwise stays with the owner */
 function hunt(sim: Sim, u: Unit): void {
   const d = unit(u.kind), p = sim.players[u.owner]!, prey = nearest(sim, u, p.x, p.y, d.range!), to = prey ?? p;
-  const dist = Math.hypot(to.x - u.x, to.y - u.y);
-  if (dist > (prey ? d.radius + prey.r : 55)) {
+  const dist = Math.hypot(to.x - u.x, to.y - u.y), gun = d.shoots && weapon(d.shoots), touch = prey ? d.radius + prey.r : 55;
+  if (dist > (prey && gun ? gun.range! * RAISE.aimed : touch)) {
     const step = Math.min(dist, d.speed! * TICK);
     sim.map.collide(u.x + ((to.x - u.x) / dist) * step, u.y + ((to.y - u.y) / dist) * step, d.radius);
     u.x = sim.map.ox; u.y = sim.map.oy;
     u.face = Math.atan2(to.y - u.y, to.x - u.x);
   }
-  if (!prey || u.cd > 0 || dist > d.radius + prey.r + 8) return;
+  if (!prey || u.cd > 0 || dist > (gun ? gun.range! * RAISE.aimed : touch) + 8) return;
+  // Its end does the damage, see KIT_ENDS
+  if (d.bursts) { u.hp = 0; return; }
   u.cd = d.cooldown!;
+  if (d.shoots && gun) {
+    u.face = Math.atan2(prey.y - u.y, prey.x - u.x);
+    const x = u.x + Math.cos(u.face) * d.radius, y = u.y + Math.sin(u.face) * d.radius;
+    sim.spawnBullet(x, y, u.face, gun.speed!, flight(gun), sim.damageOf(p, d.damage! * u.power * zombieHpScale(sim.wave), 'other'), gun.knock, 0, 0, u.owner, false, false, SOURCE[d.source]);
+    sim.events.push({ t: 'shot', x, y, a: u.face, weapon: d.shoots, player: -1 });
+    return;
+  }
   if (prey.i >= 0) sim.hurtZombie(prey.i, sim.damageOf(p, d.damage! * u.power * zombieHpScale(sim.wave), 'other'), Math.cos(u.face) * 60, Math.sin(u.face) * 60, u.owner, false, false, SOURCE[d.source]);
   else sim.strike(sim.players[-prey.i - 1]!, u.owner, d.damage! * u.power, u.x, u.y);
 }

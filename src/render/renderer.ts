@@ -129,8 +129,8 @@ export class Renderer {
   /** Pose of the gun in hand and place of what belongs to the weapon, only for calculating */
   private readonly gun: Pose = gunPose();
   private readonly spare: Extra = { x: 0, y: 0, rot: 0, sx: 1, sy: 1, ax: 0.5 };
-  /** Health bars of units that have taken damage, drawn on top of everything */
-  private damaged: { x: number; y: number; left: number }[] = [];
+  /** Health bars of units that have taken damage, and of the raised, whose health is the time they have left, drawn on top of everything */
+  private damaged: { x: number; y: number; left: number; soul: boolean }[] = [];
   private cam = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1, init: false };
   time = 0;
   /** Where the players were drawn in the last frame */
@@ -690,7 +690,7 @@ export class Renderer {
       // Walls fill their tile, bring their own shadow and show their damage themselves
       if (!d.block) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
       UNIT_LOOKS[u.kind]?.(this, u, x, y, sim);
-      if (left < 0.995 && !d.block) this.damaged.push({ x, y: y - d.radius - 12, left });
+      if ((left < 0.995 && !d.block) || d.drains) this.damaged.push({ x, y: y - d.radius - 12, left, soul: !!d.drains });
     }
     for (const g of sim.grenades) {
       const x = lerp(g.px, g.x), y = lerp(g.py, g.y), hgt = Math.sin(Math.min(1, g.t / 0.75) * Math.PI) * 26;
@@ -890,7 +890,12 @@ export class Renderer {
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
       g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 * see });
     });
-    for (const { x, y, left } of this.damaged) g.rect(x - 17, y, 34, 5).fill({ color: 0x000000, alpha: 0.65 }).rect(x - 16, y + 1, 32 * Math.max(0, left), 3).fill(left < 0.35 ? 0xff5a3a : 0x8fe06a);
+    for (const { x, y, left, soul } of this.damaged) {
+      // Those of the raised keep the colour of soul fire and have a pale edge
+      const color = soul ? 0x5dffa0 : left < 0.35 ? 0xff5a3a : 0x8fe06a;
+      if (soul) g.rect(x - 18, y - 1, 36, 7).fill({ color: 0xd8ffe8, alpha: 0.55 });
+      g.rect(x - 17, y, 34, 5).fill({ color: 0x000000, alpha: soul ? 0.9 : 0.65 }).rect(x - 16, y + 1, 32 * Math.max(0, left), 3).fill(color);
+    }
     this.damaged = [];
     // Boss health above the head
     for (let i = 0; i < sim.zn; i++) {
