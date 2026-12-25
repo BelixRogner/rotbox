@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { frames, shot, state } from './helpers';
+import { createOnline, frames, joinOnline, shot, startLocal, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -28,7 +28,7 @@ async function wellPlaced(page: Page, what: string): Promise<void> {
   expect(b.x >= a.x + a.width || b.x + b.width <= a.x || b.y >= a.y + a.height || b.y + b.height <= a.y).toBe(true);
 }
 
-test('title screen: abilities and characters are explained, and the box goes when its element does', async ({ page }) => {
+test('cards of the players: abilities and characters are explained, and the box goes when its element does', async ({ page }) => {
   await open(page, '/?seed=5');
   await page.keyboard.press('Space', { delay: 60 });
   for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 640 }]) {
@@ -50,8 +50,7 @@ test('title screen: abilities and characters are explained, and the box goes whe
 
 test('in a wave it takes a moment longer, never with a mouse button held, and clicks reach the field', async ({ page }) => {
   await open(page, '/?seed=5');
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   const cell = '#players [data-info^="weapon:pistol"]';
   await page.mouse.move(960, 400);
@@ -79,8 +78,7 @@ test('in a wave it takes a moment longer, never with a mouse button held, and cl
 
 test('shop: items, stats and own abilities, and the box survives a rebuilt column', async ({ page }) => {
   await open(page, '/?seed=5');
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await page.evaluate(() => {
     const s = (window as any).__ROTBOX__.sim, p = s.players[0];
     p.items = { clover: 2 };
@@ -104,8 +102,7 @@ test('shop: items, stats and own abilities, and the box survives a rebuilt colum
 
 test('shop: every spot of an offer opens the box, also with a mouse that keeps moving, and the next one follows at once', async ({ page }) => {
   await open(page, '/?seed=5');
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await page.evaluate(() => (window as any).__ROTBOX__.sim.openShop());
   await mode(page).toBe('shop');
   const offers = page.locator('.row[data-info]');
@@ -126,13 +123,12 @@ test('shop: every spot of an offer opens the box, also with a mouse that keeps m
 test('online lobby: the cards of others too, and their names stay text', async ({ browser }) => {
   const [a, b] = await Promise.all([0, 1].map(async () => (await browser.newContext()).newPage())) as [Page, Page];
   await open(a, '/');
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a);
   await open(b, `/#${(await state(a)).code}`);
-  await b.keyboard.press('Space', { delay: 60 });
-  await b.locator('#slots .name').fill('<img src=x>');
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b);
   await mode(b).toBe('lobby');
+  await b.locator('#lobbySeats .name').fill('<img src=x>');
+  await b.keyboard.press('Enter');
   await expect(a.locator('#lobbySeats .on')).toHaveCount(2);
   await pointAt(a, '#lobbySeats .on:nth-child(2) [data-info^="ability"]');
   await expect(box(a)).toContainText('Cooldown');

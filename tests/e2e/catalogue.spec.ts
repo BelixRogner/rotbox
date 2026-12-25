@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { fakePads, frames, go, press, shot, state } from './helpers';
 
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -18,13 +18,15 @@ const tab = (page: Page) => page.locator('#catalogue nav .cur');
 const row = (page: Page, name: string) => page.locator('#catalogue .row', { has: page.locator(`div > b:text-is("${name}")`) });
 const current = (page: Page) => page.locator('#catalogue .row.cur > div > b');
 const last = (page: Page) => page.locator('#catalogue .row').last();
-const entry = (page: Page) => page.locator('#titleList').getByRole('button', { name: /^[CK]atalog$/ });
+const enter = (page: Page) => go(page, 'Dev', /[CK]atalog/);
 
 test('keyboard: open the catalogue, change sections, go down to the last entry and back', async ({ page }) => {
-  await tap(page, 'Space');
-  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
-  for (let i = 0; i < 7; i++) await tap(page, 'ArrowDown');
-  await expect(entry(page)).toHaveClass('cur');
+  for (let i = 0; i < 3; i++) await tap(page, 'ArrowDown');
+  await expect(page.locator('#titleCorners .cur')).toHaveText('Dev');
+  await tap(page, 'Enter');
+  await mode(page).toBe('dev');
+  for (let i = 0; i < 2; i++) await tap(page, 'ArrowDown');
+  await expect(page.locator('#devList .cur')).toHaveText('Catalog');
   await tap(page, 'Enter');
   await mode(page).toBe('catalogue');
   await expect(tab(page)).toHaveText('Characters');
@@ -52,13 +54,12 @@ test('keyboard: open the catalogue, change sections, go down to the last entry a
   await mode(page).toBe('catalogue');
 
   await tap(page, 'Escape');
-  await mode(page).toBe('title');
-  await expect(entry(page)).toHaveClass('cur');
-  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await mode(page).toBe('dev');
+  await expect(page.locator('#devList .cur')).toHaveText('Catalog');
 });
 
-test('mouse: open the catalogue without joining, jump, turn the wheel to the last entry and go back', async ({ page }) => {
-  await entry(page).click();
+test('mouse: open the catalogue, jump, turn the wheel to the last entry and go back', async ({ page }) => {
+  await enter(page);
   await mode(page).toBe('catalogue');
   await page.locator('#catalogue nav').getByRole('button', { name: 'Items' }).click();
   await expect(tab(page)).toHaveText('Items');
@@ -76,12 +77,11 @@ test('mouse: open the catalogue without joining, jump, turn the wheel to the las
   await expect(current(page)).toHaveCount(0); // the selection is for the keys
 
   await page.getByRole('button', { name: 'Close' }).click();
-  await mode(page).toBe('title');
-  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
+  await mode(page).toBe('dev');
 });
 
 test('controller: sections with left and right, B goes back', async ({ page }) => {
-  await entry(page).click();
+  await enter(page);
   await mode(page).toBe('catalogue');
   await press(page, 0, 15);
   await press(page, 0, 15);
@@ -89,14 +89,14 @@ test('controller: sections with left and right, B goes back', async ({ page }) =
   await press(page, 0, 13);
   await expect(current(page)).toHaveText('Dive Roll');
   await press(page, 0, 1);
-  await mode(page).toBe('title');
+  await mode(page).toBe('dev');
 });
 
 test('nothing sticks out in either language, whatever the window looks like', async ({ page }) => {
   for (const lang of ['en', 'de']) {
     await page.goto(`/?seed=5&lang=${lang}`);
     await expect(page.locator('body')).toHaveClass(/loaded/);
-    await entry(page).click();
+    await enter(page);
     await mode(page).toBe('catalogue');
     for (const [width, height] of [[1920, 1080], [1280, 720], [820, 900], [420, 800]] as const) {
       await page.setViewportSize({ width, height });

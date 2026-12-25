@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { createOnline, fakePads, frames, go, joinOnline, press, shot, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -91,10 +91,10 @@ for (const lang of ['en', 'de'] as const) {
   test(`no emojis from the title to the end of a run, all pictures load (${lang})`, async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, `/?seed=5&lang=${lang}`);
-    await check(page, 'title-empty', 4);
+    await check(page, 'title', 2);
     await press(page, 0, 0); await press(page, 1, 0);
     await expect(page.locator('#slots .slot.on')).toHaveCount(2);
-    await check(page, 'title', 12);
+    await check(page, 'setup', 12);
     // Every character once
     for (let i = 0; i < 13; i++) { await page.locator('#slots .slot').first().locator('[data-step="1"]').click(); await check(page, `character-${i}`, 12); }
     await expect(page.locator('#slots .slot').nth(1).locator('kbd svg').last()).toBeVisible();
@@ -102,10 +102,18 @@ for (const lang of ['en', 'de'] as const) {
     await page.locator('#slots .add').first().click();
     await press(page, 0, 12); await press(page, 0, 12);
     await expect(page.locator('#slots .bot')).toHaveClass(/cur/);
-    await check(page, 'title-bot', 12);
+    await check(page, 'setup-bot', 12);
     await press(page, 0, 3);
     await expect(page.locator('#slots .bot')).toHaveCount(0);
 
+    await page.locator('#close').click();
+    await mode(page).toBe('title');
+    await click(page, '#titleList', 'Online');
+    await check(page, 'online', 1);
+    await page.locator('#onlineList button').last().click();
+    await go(page, 'Dev');
+    await check(page, 'dev', 1);
+    await page.locator('#devList button').last().click();
     await click(page, '#titleList', en ? 'Settings' : 'Einstellungen');
     await mode(page).toBe('settings');
     await check(page, 'settings', 2);
@@ -115,21 +123,27 @@ for (const lang of ['en', 'de'] as const) {
     await click(page, '#settingsList', en ? 'Sound' : 'Ton');
     await check(page, 'sound', 4);
     await page.locator('#soundList button').last().click();
-    await page.locator('#settingsList button').nth(2).click();
+    await click(page, '#settingsList', en ? 'Controls' : 'Steuerung');
+    await check(page, 'steering', 1);
+    await click(page, '#steeringList', en ? 'Change keys' : 'Tasten ändern');
     await mode(page).toBe('controls');
-    await check(page, 'keys-pad', 2);
-    await page.locator('#controlsList button').first().click();
     await check(page, 'keys-keyboard', 6); // with the arrow keys
+    await page.locator('#controlsList button').first().click();
+    await check(page, 'keys-pad', 2);
     await page.locator('#controlsList button').last().click();
-    await click(page, '#settingsList', en ? 'Test controllers' : 'Controller testen');
+    await click(page, '#steeringList', en ? 'Test controllers' : 'Controller testen');
     await mode(page).toBe('pads');
     await check(page, 'pads', 8);
     await page.locator('.pad-card [data-do=teach]').first().click();
     await check(page, 'pads-teaching', 7);
     await page.locator('#pads .back').click();
+    await page.locator('#steeringList button').last().click();
     await page.locator('#settingsList button').last().click();
 
-    await page.locator('#titleList button').first().click();
+    await press(page, 0, 12); await press(page, 0, 12); // from the settings up to Play
+    await press(page, 0, 0); await press(page, 1, 0);
+    await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+    await page.locator('#setupList button').first().click();
     await mode(page).toBe('game');
     await check(page, 'hud', 10);
     await press(page, 0, 9);
@@ -175,7 +189,7 @@ for (const lang of ['en', 'de'] as const) {
   test(`no emojis in the catalogue, the lab and online, all pictures load (${lang})`, async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, `/?seed=5&lang=${lang}`);
-    await click(page, '#titleList', en ? 'Catalog' : 'Katalog');
+    await go(page, 'Dev', en ? 'Catalog' : 'Katalog');
     const tabs = await page.locator('#catalogue nav button').count();
     expect(tabs).toBe(5);
     for (let i = 0; i < tabs; i++) { await page.locator('#catalogue nav button').nth(i).click(); await page.waitForTimeout(600); await check(page, `catalogue-${i}`, 100); }
@@ -192,9 +206,7 @@ for (const lang of ['en', 'de'] as const) {
     await check(page, 'lab-closed', 40);
 
     await open(page, `/?lang=${lang}`);
-    await press(page, 0, 0);
-    await page.locator('#titleList button').nth(1).click();
-    await mode(page).toBe('lobby');
+    await createOnline(page, 1);
     await expect(page.locator('#lobbySeats .slot')).toHaveCount(4);
     await check(page, 'lobby', 12);
 
@@ -203,8 +215,7 @@ for (const lang of ['en', 'de'] as const) {
     await fakePads(guest, 2);
     await guest.addInitScript(() => { (window as any).pads[1].id = 'DualSense Wireless Controller (Vendor: 054c)'; });
     await open(guest, `/?lang=${lang}#${(await state(page)).code}`);
-    await press(guest, 1, 0);
-    await guest.locator('#titleList button').nth(2).click();
+    await joinOnline(guest, 1);
     await mode(guest).toBe('lobby');
     await page.locator('#lobbyList button').first().click();
     await mode(page).toBe('game');
@@ -222,8 +233,8 @@ test('icons keep their place with four players in a small window', async ({ page
   await open(page, '/?seed=5&lang=de');
   for (const pad of [0, 1, 2, 3]) await press(page, pad, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(4);
-  await check(page, 'small-title', 24);
-  await page.locator('#titleList button').first().click();
+  await check(page, 'small-setup', 24);
+  await page.locator('#setupList button').first().click();
   await mode(page).toBe('game');
   await check(page, 'small-hud', 16);
   // With the longest names
@@ -254,7 +265,8 @@ test('pictures are loaded once and are there at once when a menu is rebuilt', as
       return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done([...document.images].every((i) => i.complete && i.naturalWidth > 0)))));
     })).toBe(true);
   }
-  await click(page, '#titleList', 'Catalog');
+  await page.locator('#close').click();
+  await go(page, 'Dev', 'Catalog');
   await frames(page);
   expect(asked.length).toBe(before);
 });

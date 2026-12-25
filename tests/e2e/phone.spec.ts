@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { calm, frames, shot, state } from './helpers';
+import { calm, createOnline, frames, go, seats, shot, startLocal, state } from './helpers';
 
 /**
  * Menus on a phone, with nothing but fingers: no key, no mouse and no controller is used in here. Every screen is
@@ -26,7 +26,7 @@ async function open(page: Page, path = '/?seed=5'): Promise<void> {
 }
 const entry = (page: Page, list: string, text: string) => page.locator(`#${list} button`, { hasText: text });
 async function join(page: Page): Promise<void> {
-  await page.locator('#slots .slot').first().tap();
+  await seats(page);
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
 }
 async function openShop(page: Page): Promise<void> {
@@ -139,7 +139,7 @@ async function atFirstSight(page: Page, at: string, seats: string, list: string)
   expect.soft(found, at).toEqual([]);
 }
 
-test('one player by touch sees the whole card and the start button at once, in the title and in the lobby', async ({ browser }) => {
+test('one player by touch sees the whole card and the start button at once, before a game and in the lobby', async ({ browser }) => {
   for (const locale of ['de-DE', 'en-US']) {
     const page = await (await browser.newContext({ ...PHONE, locale })).newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -156,15 +156,15 @@ test('one player by touch sees the whole card and the start button at once, in t
         }
       }
     };
-    await everySize('slots', 'titleList');
+    await everySize('slots', 'setupList');
     // With a bot the seats scroll, but each card still fits as a whole
     await page.setViewportSize({ width: 740, height: 360 });
     await page.locator('#slots .add').first().tap();
     await expect(page.locator('#slots .slot.bot')).toHaveCount(1);
     expect(await page.locator('#slots').evaluate((box) => [...box.querySelectorAll('.slot.on')].every((e) => e.getBoundingClientRect().height <= box.clientHeight))).toBe(true);
     await page.locator('#slots .bot .remove').tap();
-    await page.locator('#titleList [data-i="1"]').tap();
-    await mode(page).toBe('lobby');
+    await page.locator('#close').tap();
+    await createOnline(page);
     await everySize('lobbySeats', 'lobbyList');
     await page.context().close();
   }
@@ -173,13 +173,13 @@ test('one player by touch sees the whole card and the start button at once, in t
 test('from the title through all menus and back, everything is large enough', async ({ page }) => {
   await page.routeWebSocket('**/ws', () => {}); // never answers
   await open(page);
-  await expect(page.locator('#slots')).toContainText('Tap here to join');
-  await expect(page.locator('#slots kbd:visible')).toHaveCount(0);
   await measure(page, 'title');
   await join(page);
+  await expect(page.locator('#setup :not(.tap-only) > kbd:visible')).toHaveCount(0); // only how a controller joins
   // The seat is given up again with a button of its own
   await page.locator('#slots [data-do=leave]').tap();
-  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
+  await mode(page).toBe('title');
+  await frames(page);
   await join(page);
   await expect(page.locator('#slots .slot.on')).toContainText('Touch');
   const who = page.locator('#slots .slot.on strong'), first = await who.textContent();
@@ -189,24 +189,20 @@ test('from the title through all menus and back, everything is large enough', as
   await expect(page.locator('#slots .bot')).toHaveCount(1);
   await page.locator('#slots .bot [data-skill=hard]').tap();
   await expect(page.locator('#slots .bot [data-skill=hard]')).toHaveClass(/on/);
-  await measure(page, 'title-joined');
+  await measure(page, 'setup');
   await page.locator('#slots .bot .remove').tap();
   await expect(page.locator('#slots .bot')).toHaveCount(0);
+  await entry(page, 'setupList', 'Back').tap();
+  await mode(page).toBe('title');
 
   await entry(page, 'titleList', 'Settings').tap();
   await mode(page).toBe('settings');
   await measure(page, 'settings');
-  for (const [text, name] of [['Graphics', 'graphics'], ['Sound', 'sound'], ['Change keys', 'controls'], ['Touch controls', 'touch']] as const) {
+  for (const [text, name] of [['Graphics', 'graphics'], ['Sound', 'sound']] as const) {
     await entry(page, 'settingsList', text).tap();
     await mode(page).toBe(name);
     await measure(page, name);
     if (name === 'sound') {
-      await entry(page, 'soundList', 'Sound lab').tap();
-      await mode(page).toBe('soundlab');
-      await measure(page, 'soundlab');
-      await page.locator('#close').tap();
-      await mode(page).toBe('sound');
-      await frames(page); // the list is drawn again after coming back
       // Values go up, and down again on the arrow at their left
       const music = page.locator('#soundList button').first(), before = await music.textContent();
       const arrow = (await music.locator('.choice').boundingBox())!;
@@ -218,25 +214,51 @@ test('from the title through all menus and back, everything is large enough', as
     await entry(page, `${name}List`, 'Back').tap();
     await mode(page).toBe('settings');
   }
-  await entry(page, 'settingsList', 'Test controllers').tap();
+  await entry(page, 'settingsList', 'Controls').tap();
+  await mode(page).toBe('steering');
+  await measure(page, 'steering');
+  for (const [text, name] of [['Change keys', 'controls'], ['Touch controls', 'touch']] as const) {
+    await entry(page, 'steeringList', text).tap();
+    await mode(page).toBe(name);
+    await measure(page, name);
+    await entry(page, `${name}List`, 'Back').tap();
+    await mode(page).toBe('steering');
+  }
+  await entry(page, 'steeringList', 'Test controllers').tap();
   await mode(page).toBe('pads');
   await measure(page, 'pads');
   await page.locator('#pads .back').tap();
+  await entry(page, 'steeringList', 'Back').tap();
   await entry(page, 'settingsList', 'Back').tap();
   await mode(page).toBe('title');
 
-  await entry(page, 'titleList', 'Catalog').tap();
+  await go(page, 'Dev');
+  await mode(page).toBe('dev');
+  await measure(page, 'dev');
+  await go(page, 'Sound lab');
+  await mode(page).toBe('soundlab');
+  await measure(page, 'soundlab');
+  await page.locator('#close').tap();
+  await mode(page).toBe('dev');
+  await go(page, 'Catalog');
   await mode(page).toBe('catalogue');
   await measure(page, 'catalogue');
   await page.locator('#catalogue nav button').nth(3).tap();
   await expect(page.locator('#catalogue nav .cur')).toHaveText('Items');
   await page.locator('#close').tap();
+  await mode(page).toBe('dev');
+  await entry(page, 'devList', 'Back').tap();
   await mode(page).toBe('title');
 
-  await entry(page, 'titleList', 'Create online game').tap();
+  await entry(page, 'titleList', 'Online').tap();
+  await mode(page).toBe('online');
+  await measure(page, 'online');
+  await entry(page, 'onlineList', 'Create a game').tap();
   await mode(page).toBe('connecting');
   await measure(page, 'connecting');
   await page.locator('#connectingBack').tap();
+  await mode(page).toBe('online');
+  await entry(page, 'onlineList', 'Back').tap();
   await mode(page).toBe('title');
 });
 
@@ -272,16 +294,21 @@ test('menus at a glance: short lists do not scroll, long ones say so, everything
   };
   const visit = async (list: string, text: string, name: string, scrolls = false) => { await entry(page, list, text).tap(); await look(name, scrolls); };
   const close = () => page.locator('#close').tap();
+  await look('title');
   await visit('titleList', 'Settings', 'settings');
   await visit('settingsList', 'Graphics', 'graphics'); await close();
-  await visit('settingsList', 'Change keys', 'controls', true); await close();
-  await visit('settingsList', 'Test controllers', 'pads'); await close();
-  await visit('settingsList', 'Touch controls', 'touch'); await visit('touchList', 'Arrange buttons', 'arrange'); await close(); await close();
-  await visit('settingsList', 'Sound', 'sound'); await visit('soundList', 'Sound lab', 'soundlab', true); await close(); await close(); await close();
-  await visit('titleList', 'Catalog', 'catalogue', true); await close();
-  await visit('titleList', 'Join online game', 'code'); await close();
-  await entry(page, 'titleList', 'Play on this screen').tap();
-  await mode(page).toBe('game');
+  await visit('settingsList', 'Sound', 'sound'); await close();
+  await visit('settingsList', 'Controls', 'steering');
+  await visit('steeringList', 'Change keys', 'controls', true); await close();
+  await visit('steeringList', 'Test controllers', 'pads'); await close();
+  await visit('steeringList', 'Touch controls', 'touch'); await visit('touchList', 'Arrange buttons', 'arrange');
+  for (let i = 0; i < 4; i++) await close();
+  await visit('titleCorners', 'Dev', 'dev');
+  await visit('devList', 'Sound lab', 'soundlab', true); await close();
+  await visit('devList', 'Catalog', 'catalogue', true); await close(); await close();
+  await visit('titleList', 'Online', 'online');
+  await visit('onlineList', 'Join with a code', 'code'); await close(); await close();
+  await startLocal(page);
   await page.locator('#thumbs [data-do=menu]').tap();
   await look('pause');
   await entry(page, 'pauseList', 'Resume').tap();
@@ -292,9 +319,7 @@ test('menus at a glance: short lists do not scroll, long ones say so, everything
 
 test('shop: the first tap shows, the second one or the button buys, scrolling buys nothing', async ({ page }) => {
   await open(page);
-  await join(page);
-  await entry(page, 'titleList', 'Play on this screen').tap();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await openShop(page);
   await measure(page, 'shop');
   const row = (n: number) => page.locator(`.page [data-row="${n}"]`), title = (n: number) => row(n).locator('b').first();
@@ -352,9 +377,7 @@ test('shop: the first tap shows, the second one or the button buys, scrolling bu
 
 test('a level-up is in nobody\'s way: not of the next tap, the menu or the back gesture, and the round buttons show the form', async ({ page }) => {
   await open(page);
-  await join(page);
-  await entry(page, 'titleList', 'Play on this screen').tap();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await openShop(page);
   const stock = (tier: number) => page.evaluate((n) => {
     const p = (window as any).__ROTBOX__.sim.players[0];
@@ -414,11 +437,11 @@ test('holding a finger explains, clicks nothing, and the next tap only closes', 
   await page.waitForTimeout(600);
   await expect(box).toBeVisible();
   await shot(page, 'phone-info');
-  await entry(page, 'titleList', 'Play on this screen').tap();
+  await entry(page, 'setupList', 'Go').tap();
   await expect(box).toBeHidden();
   await page.waitForTimeout(200);
-  expect((await state(page)).mode).toBe('title');
-  await entry(page, 'titleList', 'Play on this screen').tap();
+  expect((await state(page)).mode).toBe('setup');
+  await entry(page, 'setupList', 'Go').tap();
   await mode(page).toBe('game');
   await openShop(page);
   const offer = page.locator('.page [data-row="4"]');
@@ -444,8 +467,7 @@ test('holding a finger explains, clicks nothing, and the next tap only closes', 
 
 test('the panels of the lab open, everything in them can be tapped, and close again', async ({ page }) => {
   await open(page);
-  await join(page);
-  await entry(page, 'titleList', 'Lab').tap();
+  await go(page, 'Dev', 'Lab');
   await mode(page).toBe('game');
   await expect(page.locator('#showcase')).toBeHidden();
   await expect(page.locator('#lab')).toBeHidden();
@@ -464,14 +486,15 @@ test('the panels of the lab open, everything in them can be tapped, and close ag
 test('lists follow the finger, the page does not', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await open(page);
-  const list = page.locator('#titleList'), top = () => list.evaluate((e) => e.scrollTop);
-  await finger(page, entry(page, 'titleList', 'Create online game'), { dy: -90 });
-  await expect.poll(top).toBeGreaterThan(30);
-  expect((await state(page)).mode).toBe('title');
   await finger(page, page.locator('#title h1'), { dy: -90 });
   expect(await page.evaluate(() => [scrollX, scrollY, document.getElementById('title')!.scrollTop])).toEqual([0, 0, 0]);
-  await entry(page, 'titleList', 'Catalog').tap();
-  await mode(page).toBe('catalogue');
+  await go(page, 'Settings', 'Controls', 'Change keys');
+  const list = page.locator('#controlsList'), top = () => list.evaluate((e) => e.scrollTop);
+  await finger(page, list.locator('button').nth(3), { dy: -90 });
+  await expect.poll(top).toBeGreaterThan(30);
+  await expect(list).not.toContainText('press a'); // no key is asked for
+  await open(page);
+  await go(page, 'Dev', 'Catalog');
   const entries = page.locator('#catalogue .entries');
   await finger(page, entries, { dy: -120 });
   await expect.poll(() => entries.evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
@@ -498,17 +521,17 @@ test('two phones online: name, code, sharing the link and a pause', async ({ bro
   expect(await name.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
   await host.keyboard.insertText('Anna');
   await host.setViewportSize(PHONE.viewport);
-  await host.touchscreen.tap(840, 5); // somewhere else
+  await host.touchscreen.tap(5, 200); // somewhere else
   await expect(name).not.toBeFocused();
-  await entry(host, 'titleList', 'Create online game').tap();
-  await mode(host).toBe('lobby');
+  await host.locator('#close').tap();
+  await createOnline(host);
   await expect(host.locator('#lobbySeats .name')).toHaveValue('Anna');
   await entry(host, 'lobbyList', 'Share link').tap();
   const { code } = await state(host);
   expect(await host.evaluate(() => (window as any).shared.url)).toContain(`#${code}`);
 
   await open(guest);
-  await entry(guest, 'titleList', 'Join online game').tap(); // without a seat it takes one
+  await go(guest, 'Online', 'Join with a code'); // without a seat it takes one
   await mode(guest).toBe('code');
   await expect(guest.locator('#codeInput')).not.toBeFocused();
   await measure(guest, 'code');
@@ -537,8 +560,7 @@ test('fullscreen turns to the side, and without fullscreen it says what to do', 
   });
   const press = async () => {
     await entry(page, 'titleList', 'Settings').tap();
-    await entry(page, 'settingsList', 'Graphics').tap();
-    await entry(page, 'graphicsList', 'Fullscreen').tap();
+    await entry(page, 'settingsList', 'Fullscreen').tap();
   };
   await open(page);
   await press();
