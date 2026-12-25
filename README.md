@@ -29,9 +29,9 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 
 Everyone joins on the title screen with their primary weapon button; for keyboard + mouse, click on one of the player slots. It uses the same keys as keyboard 1, so only one of the two can play: joining with the other one takes over the seat. Starting a game with a click and without joining also means keyboard + mouse. In menus the mouse clicks, and Space and V work as on keyboard 1.
 
-Keyboard 1 can also use J, K, L and I. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
+Keyboard 1 can also use J, K, L and I. These are the defaults: every key and button can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. There, players can also switch to another device in the middle of a game. In menus the default keys always work. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. The menu has an FPS counter. The interface is available in English and German.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. The settings have an FPS counter. The interface is available in English and German.
 
 The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
 

@@ -1,8 +1,9 @@
 import './style.css';
 import 'pixi.js/unsafe-eval'; // allows a strict Content-Security-Policy without eval
 import { Sound } from './audio';
+import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type LayoutId } from './controls';
 import { applyStatic, nextLang, t } from './i18n';
-import { Inputs, KeyboardMouse, Pad, type Device, type MenuInput } from './input';
+import { Inputs, KeyboardMouse, Pad, keyLabel, layoutOf, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { NetGame, webSocketConnect } from './net/client';
 import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, readSettings, type MatchSettings, type Seat } from './net/protocol';
@@ -13,7 +14,7 @@ import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/con
 import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
-import { Ui, type LocalPlayer, type Screen, type ShopActions } from './ui';
+import { Ui, layoutName, type LocalPlayer, type Screen, type ShopActions } from './ui';
 
 declare const __BUILD__: string;
 
@@ -27,6 +28,8 @@ const SAVE_EVERY = 2000;
 /** Computer players buy this many milliseconds after the shop has opened */
 const BOT_SHOP_MS = 1500;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
+/** Screens that hold a local run while they are open. The settings can also be opened from the title screen. */
+const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'controls']);
 const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
   get: (k: string) => localStorage.getItem(`rotbox.${k}`),
@@ -36,7 +39,8 @@ const store = {
 
 async function boot(): Promise<void> {
   applyStatic();
-  const ui = new Ui(), sound = new Sound(), inputs = new Inputs();
+  const layouts = readLayouts(store.get('keys'));
+  const ui = new Ui(), sound = new Sound(), inputs = new Inputs(layouts);
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
   ui.sound = (k) => sound.ui(k);
@@ -63,10 +67,12 @@ async function boot(): Promise<void> {
   let letters = '', cursor = 0;
   let debug = stress > 0, simMs = 0, drawMs = 0, fps = 60;
   let autoAim = store.get('autoaim') === '1', showFps = store.get('fps') === '1', frames = 0, framesSince = last;
+  /** Keys on display in the settings, and the action that waits for a new one */
+  let editing: LayoutId = 'kbm', asking: Action | null = null;
   const aimers = new Map<Device, AutoAim>();
   const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
 
-  const setMode = (m: Screen) => { mode = m; ui.show(m); };
+  const setMode = (m: Screen) => { inputs.cancel(); mode = m; ui.show(m); };
   const playing = () => !demo;
   /** Lab runs are for trying things out: they never count as a record and are nothing to keep. */
   const isLabRun = () => sim.lab !== null;
@@ -165,7 +171,7 @@ async function boot(): Promise<void> {
         renderer.focus = new Set(game.own);
         shopWave = 0;
         sound.ui('start');
-        if (mode !== 'pause') setMode('game');
+        if (!PAUSED.has(mode)) setMode('game');
       },
       notice: (kind, pid) => ui.toast(t.online[kind](pid + 1)),
       status: (s) => ui.status(s === 'reconnecting' ? t.online.reconnecting : null),
@@ -228,13 +234,14 @@ async function boot(): Promise<void> {
       if (free) joined[i] = free;
     });
   }
-  /** Who may pause and use the pause menu. Keyboard 1 helps out while a controller of a local run is missing. */
+  /** Who may pause. Keyboard 1 always can, so the settings are in reach when a controller is missing or gets swapped. */
   function stewards(): Device[] {
-    const missing = !demo && !net && joined.some((d) => !d.connected);
     const kb1 = inputs.devices[0]!;
     // With the mouse the same keys are already taking part, twice would open and close the menu at once
-    return missing && !joined.includes(inputs.twin(kb1)!) ? [...new Set([kb1, ...joined])] : joined;
+    return joined.includes(inputs.twin(kb1)!) ? joined : [...new Set([...joined, kb1])];
   }
+  /** Who may use the pause menu and the settings: all controllers, too, otherwise nobody could swap back to one */
+  const operators = () => [...new Set([...stewards(), ...inputs.devices.filter((d) => d instanceof Pad && d.connected)])];
 
   /** Keyboard 1 can take up the mouse or put it away without leaving: the seat stays the same. */
   function swapTwin(list: Device[], d: Device): boolean {
@@ -304,8 +311,56 @@ async function boot(): Promise<void> {
     store.set('fps', showFps ? '1' : '0');
   }
   const language: Entry = ['', () => { nextLang(); ui.refresh(); }];
+  const openSettings: Entry = ['', () => setMode('settings')];
+
+  /** Everything this player could switch to: what is there and not in use by somebody else */
+  const choosable = (d: Device) => inputs.devices.filter((x) => x === d || (x.connected && !joined.includes(x) && !joined.some((o) => o !== d && inputs.twin(o) === x)));
+  /** Another device takes over the seat, also in the middle of a game */
+  function changeDevice(i: number, step: number): void {
+    const all = choosable(joined[i]!), next = all[(all.indexOf(joined[i]!) + step + all.length) % all.length]!;
+    joined[i] = next;
+    next.rumble(0.4, 90);
+    saveRun();
+  }
+  function closeSettings(): void {
+    setMode(demo ? 'title' : 'pause');
+    ui.menuIndex = entries().indexOf(openSettings);
+  }
+  function openControls(): void {
+    if (joined[0]) editing = layoutOf(joined[0]);
+    setMode('controls');
+  }
+  function closeControls(): void {
+    setMode('settings');
+    ui.menuIndex = joined.length; // the entry below the players
+  }
+  function keepLayout(next: typeof layouts[LayoutId]): void {
+    layouts[editing] = next;
+    store.set('keys', JSON.stringify(layouts));
+  }
+  function askKey(action: Action): void {
+    const id = editing;
+    inputs.ask({
+      id,
+      refuse: () => { sound.ui('no'); ui.toast(t.settings.refused); },
+      answer: (key) => {
+        asking = null;
+        if (key === null) return;
+        // Aiming keys give way to a second player at the keyboard by themselves
+        const rival = action.startsWith('aim') ? null : inputs.rival(id, key, joined);
+        if (rival) { sound.ui('no'); ui.toast(t.settings.rival(keyLabel(key), rival.name)); return; }
+        keepLayout(rebind(layouts[id], action, key));
+        sound.ui('ok');
+      },
+    });
+    asking = action;
+  }
+  /** What Escape or the back button does */
+  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), setup: () => setMode('title'), settings: closeSettings, controls: closeControls };
+
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
+    openSettings[0] = t.settings.title;
     switch (mode) {
       case 'title': return [
         [t.title.playLocal, () => setMode('setup')],
@@ -313,6 +368,7 @@ async function boot(): Promise<void> {
         [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
         [t.title.lab, startLab],
+        openSettings,
       ];
       case 'setup': return [
         [t.setup.start, startLocal],
@@ -327,14 +383,29 @@ async function boot(): Promise<void> {
       ];
       case 'pause': return [
         [t.menu.resume, () => setMode('game')],
+        openSettings,
+        net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
+      ];
+      case 'settings': return [
+        ...locals().map(({ pid, device }, i): Entry => [`${t.settings.plays(t.hud.player(pid + 1))}: ◀ ${device.name} ▶`, () => changeDevice(i, 1), (step) => changeDevice(i, step)]),
+        [t.settings.keys, openControls],
         [`${t.menu.aim}: ${autoAim ? t.menu.aimAuto : t.menu.aimManual}`, toggleAim],
         [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
         [`${t.menu.shake}: ${onOff(renderer.shakeOn)}`, () => { renderer.shakeOn = !renderer.shakeOn; store.set('shake', renderer.shakeOn ? '1' : '0'); }],
         [`${t.menu.fps}: ${onOff(showFps)}`, toggleFps],
         [t.menu.fullscreen, fullscreen],
         language,
-        net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
+        [t.settings.back, closeSettings],
       ];
+      case 'controls': {
+        const change = (step: number) => { editing = LAYOUT_IDS[(LAYOUT_IDS.indexOf(editing) + step + LAYOUT_IDS.length) % LAYOUT_IDS.length]!; };
+        return [
+          [`${t.settings.keysFor}: ◀ ${layoutName(editing)} ▶`, () => change(1), change],
+          ...actionsOf(DEFAULTS[editing]).map((a): Entry => ['', () => askKey(a)]),
+          [t.settings.reset, () => keepLayout(DEFAULTS[editing])],
+          [t.settings.back, closeControls],
+        ];
+      }
       case 'over': return [
         [t.menu.again, () => (net ? net.send({ t: 'start' }) : startLocal())],
         net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
@@ -345,7 +416,7 @@ async function boot(): Promise<void> {
   function pick(i: number): void {
     // Clicking without having joined means: play with mouse and keyboard
     const entry = entries()[i];
-    if (mode === 'title' && !joined.length && entry && entry !== language) joined = [inputs.clicked];
+    if (mode === 'title' && !joined.length && entry && entry !== language && entry !== openSettings) joined = [inputs.clicked];
     sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
     entry?.[1]();
@@ -364,11 +435,15 @@ async function boot(): Promise<void> {
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
   function pause(): void {
-    if (mode === 'game' || mode === 'shop') setMode('pause');
+    if (mode !== 'game' && mode !== 'shop') return;
+    // Whatever somebody holds down right now must not press an entry of the menu
+    for (const d of inputs.devices) d.menu(performance.now());
+    setMode('pause');
   }
 
   function menus(now: number): void {
     const read = new Map<Device, MenuInput>(inputs.devices.map((d) => [d, d.menu(now)]));
+    if (inputs.asking) { draw(); return; }
     if (mode === 'title') {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
@@ -417,21 +492,28 @@ async function boot(): Promise<void> {
       return;
     }
 
-    for (const d of mode === 'pause' ? stewards() : joined) {
+    const exit = exits[mode];
+    for (const d of PAUSED.has(mode) ? operators() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
-      if (m.start && !m.enter && mode === 'pause') { setMode('game'); return; }
+      // On a controller Start begins the game, everywhere else it goes back like Escape
+      const leaves = (m.start && !m.enter && !(mode === 'setup' && d instanceof Pad)) || (m.back && mode !== 'pause');
+      if (exit && leaves) { exit(); break; }
       const change = entries()[ui.menuIndex]?.[2];
       if (change && (m.left || m.right)) { change(m.right ? 1 : -1); sound.ui('move'); }
-      // Escape, or the back button, leaves the setup
-      if (mode === 'setup' && (m.back || (m.start && !m.enter && !(d instanceof Pad)))) { setMode('title'); break; }
       // Short lock so that holding fire while dying does not restart right away
       if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex); break; }
+      if (m.up || m.down || m.left || m.right) break; // two devices can share a key
     }
+    draw();
+  }
+
+  /** Shows the entries of the current menu */
+  function draw(): void {
     const labels = entries().map((e) => e[0]);
     switch (mode) {
-      case 'title': ui.title(joined, inputs.devices, choices(), best, labels); break;
+      case 'title': ui.title(joined, inputs.devices, choices(), best, labels, layouts); break;
       case 'setup': ui.setup(labels); break;
       case 'lobby': {
         if (!net) break;
@@ -440,6 +522,8 @@ async function boot(): Promise<void> {
         break;
       }
       case 'pause': ui.pause(!!net, labels); break;
+      case 'settings': ui.settings(labels, inputs.devices.filter((d) => d instanceof Pad && d.connected).length); break;
+      case 'controls': ui.controls(editing, layouts, asking, labels[0]!, labels.slice(-2)); break;
       case 'over': ui.over(sim, record, labels); break;
     }
   }
@@ -491,16 +575,20 @@ async function boot(): Promise<void> {
   });
   addEventListener('pagehide', saveRun);
   inputs.onKey = (code) => {
+    // A key that somebody plays with does nothing else
+    if (inputs.binds(joined, code)) return;
     if (code === 'F3') { debug = !debug; debugEl.textContent = ''; }
     if (code === 'KeyM') sound.toggle();
     if (code === 'KeyF') fullscreen();
   };
-  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'overList'])
+  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
       b.blur(); // Space and Enter belong to the game, not to the button clicked last
-      pick(Number(b.dataset.i));
+      const i = Number(b.dataset.i);
+      if (PAUSED.has(mode)) ui.menuIndex = i; // go on from there with the keys
+      pick(i);
     });
   // The arrows of a character: on the title screen seats are this screen's players, in the lobby player ids
   for (const id of ['slots', 'lobbySeats'])
@@ -561,7 +649,7 @@ async function boot(): Promise<void> {
     simMs += (performance.now() - t0 - simMs) * 0.05;
 
     const t1 = performance.now();
-    renderer.render(sim, alpha, mode === 'pause' && !net ? 0 : dt);
+    renderer.render(sim, alpha, playing() && PAUSED.has(mode) && !net ? 0 : dt);
     drawMs += (performance.now() - t1 - drawMs) * 0.05;
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);

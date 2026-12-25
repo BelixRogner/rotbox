@@ -1,5 +1,6 @@
+import { DEFAULTS, LAYOUT_IDS, actionsOf, type Action, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
-import type { Device, Labels, MenuInput } from './input';
+import { keyLabel, type Device, type Labels, type MenuInput } from './input';
 import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import {
@@ -10,7 +11,9 @@ import type { Offer, Player, Sim } from './sim/sim';
 
 const $ = (id: string) => document.getElementById(id)!;
 const roman = (n: number) => ['', 'I', 'II', 'III', 'IV'][n] ?? String(n);
-const key = (l: string) => `<kbd>${l}</kbd>`;
+// The name of a key can be a character like <
+const key = (l: string) => `<kbd>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</kbd>`;
+const keys = (codes: readonly string[]) => codes.map((k) => key(keyLabel(k))).join(' ');
 const kindIcon = (id: WeaponId) => (weapon(id).kind === 'melee' ? '🗡️' : '🔫');
 const num = (v: number, digits = 1) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
 const sign = (k: keyof Stats, v: number) => (STAT_FLAG.has(k) ? '' : `${v > 0 ? '+' : ''}${num(v)}${STAT_PERCENT.has(k) ? (t.locale.startsWith('de') ? ' %' : '%') : ''}`);
@@ -29,7 +32,7 @@ function profile(id: CharacterId, seat: number, own: boolean): string {
     <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
-export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'over';
+export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'controls' | 'over';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -90,17 +93,29 @@ export class Ui {
 
   // ── Title and lobby ──────────────────────────────────────────────
 
-  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], best: number, entries: readonly string[]): void {
+  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], best: number, entries: readonly string[], layouts: Layouts): void {
     this.set('slots', [0, 1, 2, 3].map((i) => {
       const d = joined[i];
       return d
         ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${d.name}</span>${profile(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
-        : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), key(t.keys.space), key('Num 1'))}<br>${t.title.joinMouse}</span></div>`;
+        : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), ...(['kb1', 'kb2'] as const).map((id) => key(devices.find((x) => x.id === id)!.menuLabels[0])) as [string, string])}<br>${t.title.joinMouse}</span></div>`;
     }).join(''));
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
     text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);
     text($('best'), best ? t.title.best(best) : '');
     this.list('titleList', entries);
+    this.keysTable(layouts);
+  }
+
+  private keysTable(layouts: Layouts): void {
+    const buttons: Action[] = ['primary', 'secondary', 'ability1', 'ability2', 'reload'];
+    const aim: Record<LayoutId, string> = { pad: t.keys.rightStick, kbm: t.keys.mouse, kb2: t.keys.facing, kb1: keys((['aimUp', 'aimLeft', 'aimDown', 'aimRight'] as const).map((a) => layouts.kb1[a]![0]!)) };
+    const pause: Record<LayoutId, string> = { pad: 'Start', kbm: 'Esc', kb1: 'Esc', kb2: 'Num Enter' };
+    const cells = (tag: string, all: string[]) => `<tr>${all.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
+    this.set('keysTable', cells('th', ['', t.keys.move, t.keys.aim, ...buttons.map((a) => t.actions[a]), t.keys.pause]) + LAYOUT_IDS.map((id) => {
+      const l = layouts[id], move = l.up ? keys([l.up, l.left!, l.down!, l.right!].map((k) => k[0]!)) : t.keys.leftStick;
+      return cells('td', [layoutName(id), move, aim[id], ...buttons.map((a) => key(keyLabel(l[a]![0]!))), key(pause[id])]);
+    }).join(''));
   }
 
   setup(entries: readonly string[]): void {
@@ -297,6 +312,21 @@ export class Ui {
     this.list('pauseList', entries);
   }
 
+  settings(entries: readonly string[], pads: number): void {
+    text($('settingsNote'), pads ? '' : t.title.noPads);
+    this.list('settingsList', entries);
+  }
+
+  /** The keys of one layout. asking: the action that waits for its new key */
+  controls(id: LayoutId, layouts: Layouts, asking: Action | null, before: string, after: readonly string[]): void {
+    const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : keys(layouts[id][a]!)}</span>`);
+    this.list('controlsList', [before, ...rows, ...after]);
+    if (this.shownRow === this.menuIndex) return;
+    this.shownRow = this.menuIndex;
+    $('controlsList').children[this.menuIndex]?.scrollIntoView({ block: 'nearest' });
+  }
+  private shownRow = -1;
+
   over(sim: Sim, record: boolean, entries: readonly string[]): void {
     const time = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`;
     const summary = t.over.summary(sim.wave, time);
@@ -305,6 +335,8 @@ export class Ui {
     this.list('overList', entries);
   }
 }
+
+export const layoutName = (id: LayoutId): string => (id === 'pad' ? t.keys.controller : t.devices[id]);
 
 function name(p: Player): string {
   return p.cpu ? `${t.hud.player(p.id + 1)} (${t.hud.bot})` : t.hud.player(p.id + 1);
