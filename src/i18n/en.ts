@@ -109,7 +109,7 @@ const characters: Record<CharacterId, Profile> = {
   engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Teleporter and turret', 'Kills recharge abilities'], minus: ['Attacks slower', 'Weak in melee'] },
   ninja: { name: 'Ninja', desc: 'Now you see me.', plus: ['Fast, strong in melee', 'Strikes hard after vanishing'], minus: ['Little health', 'Only blades and throwing weapons'] },
   knight: { name: 'Knight', desc: 'Sword and shield, nothing else.', plus: ['Shield blocks from the front', 'Tough'], minus: ['Only blades and shields', 'Slow'] },
-  builder: { name: 'Builder', desc: 'Builds a wall and hops over it.', plus: ['Tough walls only they can hop over', 'Spike traps at any time'], minus: ['Only one weapon, traps take the other place', 'Building takes time'] },
+  builder: { name: 'Builder', desc: 'Builds a wall and hops over it.', plus: ['Tough walls only they can hop over', 'Spike traps at any time'], minus: ['Only one weapon besides the traps', 'Building takes time'] },
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Raises the fallen to fight along', 'Deaths nearby give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
@@ -260,7 +260,7 @@ const arenaWords: ArenaWords = {
     knight: { minus: ['Only blades and shields, slow', 'Metal gets hot: fire hurts more'] },
     necromancer: { plus: ['Raises the dead to fight along', 'Opponents who fall nearby give souls'] },
     pyro: { plus: ['Sets opponents on fire', 'Fire cannot hurt them'] },
-    medic: { desc: 'Knows where it hurts.', plus: ['A bolt that stuns', 'Adrenaline makes them faster', 'Heals all the time'], minus: ['Less damage', 'Only one gun'] },
+    medic: { desc: 'Knows where it hurts.', plus: ['A bolt that stuns', 'Adrenaline makes them faster'], minus: ['Less damage', 'Only one gun'] },
     vampire: { minus: ['Loses health during a round'] },
   },
   passives: {

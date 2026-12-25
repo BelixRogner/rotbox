@@ -138,6 +138,15 @@ const everyCharacter = (page: Page) => page.evaluate(async () => {
   }
   return { places: [...places], wrong, seen: names.size };
 });
+/** The arena has texts of its own */
+async function inArena(page: Page, at: string): Promise<void> {
+  await page.locator('#titleList .modes').getByText('Arena').click();
+  await expect(page.locator('#titleList .modes .on')).toHaveText('Arena');
+  await frames(page);
+  const { places, wrong } = await everyCharacter(page);
+  expect.soft(wrong, `${at}, arena`).toEqual([]);
+  expect.soft(places, `${at}, arena`).toHaveLength(1);
+}
 async function visit(browser: Browser, options: BrowserContextOptions, pads = 0): Promise<Page> {
   const page = await (await browser.newContext(options)).newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -165,6 +174,7 @@ test('nothing moves and everything fits, for every character on both pages', asy
     expect.soft(places, at).toHaveLength(1);
     expect(seen).toBe(26);
     expect.soft(await page.evaluate(() => ['slots', 'titleList'].map((id) => { const e = document.getElementById(id)!; return e.scrollHeight - e.clientHeight; })), `${at}: nothing to scroll`).toEqual([0, 0]);
+    if (height === 720) await inArena(page, at);
     await page.context().close();
   }
 });
@@ -188,6 +198,7 @@ test('nothing moves and everything fits on a phone, lying and upright', async ({
     await turn.tap();
     await expect(things).toHaveCount(open);
     expect(await turn.boundingBox()).toEqual(at);
+    await inArena(page, `${width}`);
     await page.context().close();
   }
 });

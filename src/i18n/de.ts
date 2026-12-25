@@ -80,7 +80,7 @@ export const de: Messages = {
     engineer: { name: 'Tüftler', desc: 'Lässt die Maschinen arbeiten.', plus: ['Teleporter und Geschütz', 'Kills laden Fähigkeiten auf'], minus: ['Greift langsamer an', 'Schwach im Nahkampf'] },
     ninja: { name: 'Ninja', desc: 'Eben war ich noch da.', plus: ['Schnell, stark im Nahkampf', 'Schlägt nach dem Verschwinden hart zu'], minus: ['Wenig Leben', 'Nur Klingen und Wurfwaffen'] },
     knight: { name: 'Ritter', desc: 'Schwert und Schild, sonst nichts.', plus: ['Der Schild blockt von vorn', 'Zäh'], minus: ['Nur Klingen und Schilde', 'Langsam'] },
-    builder: { name: 'Baumeister', desc: 'Baut eine Mauer und springt drüber.', plus: ['Zähe Mauern, über die nur er springt', 'Jederzeit Stachelfallen'], minus: ['Nur eine Waffe, die Fallen belegen den anderen Platz', 'Bauen braucht Zeit'] },
+    builder: { name: 'Baumeister', desc: 'Baut eine Mauer und springt drüber.', plus: ['Zähe Mauern, über die nur er springt', 'Jederzeit Stachelfallen'], minus: ['Nur eine Waffe neben den Fallen', 'Bauen braucht Zeit'] },
     necromancer: { name: 'Totenbeschwörer', desc: 'Die Toten arbeiten mit.', plus: ['Erweckt Gefallene zum Mitkämpfen', 'Tode in der Nähe geben Seelen'], minus: ['Wenig Leben', 'Nur Magie und Klingen'] },
     hunter: { name: 'Jäger', desc: 'Nie allein.', plus: ['Ein Hund kämpft mit', 'Starke Schüsse von weit weg'], minus: ['Langsame Schüsse', 'Keine Feuerwaffen'] },
     pyro: { name: 'Pyromane', desc: 'Alles brennt.', plus: ['Feuer springt von Zombie zu Zombie', 'Feuer macht nichts aus'], minus: ['Nur Feuer- und Wurfwaffen', 'Kurze Reichweite'] },
@@ -344,7 +344,7 @@ export const de: Messages = {
         knight: { minus: ['Nur Klingen und Schilde, langsam', 'Metall wird heiß: Feuer schadet mehr'] },
         necromancer: { plus: ['Erweckt Tote zum Mitkämpfen', 'Gegner, die in der Nähe fallen, geben Seelen'] },
         pyro: { plus: ['Setzt Gegner in Brand', 'Feuer macht nichts aus'] },
-        medic: { desc: 'Weiß, wo es wehtut.', plus: ['Ein Blitz, der betäubt', 'Wird durch Adrenalin schneller', 'Heilt ständig'], minus: ['Weniger Schaden', 'Nur eine Schusswaffe'] },
+        medic: { desc: 'Weiß, wo es wehtut.', plus: ['Ein Blitz, der betäubt', 'Wird durch Adrenalin schneller'], minus: ['Weniger Schaden', 'Nur eine Schusswaffe'] },
         vampire: { minus: ['Verliert in Runden Leben'] },
       },
       passives: {
