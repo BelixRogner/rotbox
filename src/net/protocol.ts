@@ -8,6 +8,7 @@ import { ABILITIES, ARENA, BOT_SKILLS, WEAPONS, toCharacter, type AbilityId, typ
 import { rising, type Corpse } from '../sim/corpses';
 import { roundTally } from '../sim/tally';
 import { UNIT_KINDS, ZONE_KINDS, type Unit, type Zone } from '../sim/units';
+import type { HitKind } from '../sim/dealt';
 import { BTN_ALL, MODES, type Coin, type GameEvent, type GameSetup, type Mode, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
@@ -199,7 +200,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'bolt', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'healed', 'frag', 'touchdown', 'tool', 'surge', 'spared'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'bolt', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'healed', 'frag', 'touchdown', 'tool', 'surge', 'spared', 'dealt'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -207,6 +208,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
   w.u8(type);
   switch (e.t) {
     case 'shot': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.i8(e.player); w.u8(Math.round((e.draw ?? 1) * 255)); break;
+    case 'dealt': w.u8(e.player); w.coord(e.x); w.coord(e.y); w.u16(Math.min(65535, e.dmg)); w.u8(e.how); break;
     case 'swing': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.u8(Math.min(255, e.hits)); break;
     case 'kill': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(e.type); w.u16(Math.min(65535, e.force)); break;
     case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
@@ -242,6 +244,7 @@ function readEvent(r: Reader): GameEvent {
       const shot = { t, x: r.coord(), y: r.coord(), a: r.angle(), weapon: WEAPON_IDS[r.u8()]!, player: r.i8() }, draw = r.u8();
       return draw < 255 ? { ...shot, draw: draw / 255 } : shot;
     }
+    case 'dealt': return { t, player: r.u8(), x: r.coord(), y: r.coord(), dmg: r.u16(), how: r.u8() as HitKind };
     case 'swing': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]!, hits: r.u8() };
     case 'kill': return { t, x: r.coord(), y: r.coord(), a: r.angle(), type: r.u8(), force: r.u16() };
     case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };

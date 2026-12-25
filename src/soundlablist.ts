@@ -170,7 +170,7 @@ const EXAMPLES: Record<GameEvent['t'], readonly Example[] | null> = (() => {
     // From the tables
     shot: null, swing: null, reload: null, insert: null, reloaded: null, tool: null, ability: null, dash: null, broken: null, kill: null,
     // Silent, or a sound of the screen
-    landed: null, spark: null, drop: null, bolt: null, spawn: null, shop: null, buy: null, frag: null, surge: null,
+    landed: null, spark: null, drop: null, bolt: null, spawn: null, shop: null, buy: null, frag: null, surge: null, dealt: null,
   };
 })();
 const examples = (): Sample[] => Object.values(EXAMPLES).flatMap((all) => all ?? []).map(({ id, event, ...rest }) => sample({ ...rest, id, name: () => t.soundlab.effects[id], play: { event } }));
