@@ -111,7 +111,7 @@ export async function installTour(page: Page): Promise<void> {
 export interface Tour { missing: string[]; ugly: string[]; seen: number; steps: number; shortcuts: string[] }
 export const tour = (page: Page, order: number[] = [DOWN, RIGHT, UP, LEFT, 5, 4], pad = 0, most = 1500): Promise<Tour> => page.evaluate(([p, o, m]) => (window as any).tour(p, o, false, m), [pad, order, most] as const);
 /** The same for everything the info box explains. where: selector of the part that belongs to this player */
-export const lookAround = (page: Page, where: string, pad = 0): Promise<Tour> => page.evaluate(async ([p, s]) => { (window as any).lookIn = s; return (window as any).tour(p, [13, 15, 12, 14], true, 900); }, [pad, where] as const);
+export const lookAround = (page: Page, where: string, pad = 0): Promise<Tour> => page.evaluate(async ([p, s]) => { (window as any).lookIn = s; return (window as any).tour(p, [13, 15, 12, 14], true, 2500); }, [pad, where] as const);
 export const quick = (page: Page, pad: number, button: number): Promise<void> => page.evaluate(([p, b]) => (window as any).press(p, b), [pad, button]);
 /** Chooses something by its selector and confirms */
 export async function choose(page: Page, pad: number, selector: string, confirm = 0): Promise<void> {

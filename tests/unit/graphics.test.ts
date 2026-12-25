@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DEFAULT_GRAPHICS, FPS_LIMITS, FrameLimiter, next, readGraphics } from '../../src/graphics';
+import { DEFAULT_GRAPHICS, FPS_LIMITS, FrameLimiter, HANDHELD_GRAPHICS, next, readGraphics } from '../../src/graphics';
 
 const drawn = (hz: number, limit: number) => {
   const l = new FrameLimiter();
@@ -24,4 +24,10 @@ it('ignores a broken storage and steps through the options in both directions', 
   for (const s of [null, 'nonsense', '{"fps":7,"resolution":"x"}', '[]']) expect(readGraphics(s)).toEqual(DEFAULT_GRAPHICS);
   expect(readGraphics('{"fps":60,"resolution":50,"effects":"low"}')).toEqual({ fps: 60, resolution: 50, effects: 'low' });
   expect([next(FPS_LIMITS, 0, -1), next(FPS_LIMITS, 30, 1)]).toEqual([30, 0]);
+});
+
+it('phones start with fewer pixels, until somebody chooses', () => {
+  expect(readGraphics(null, HANDHELD_GRAPHICS).resolution).toBe(75);
+  expect(readGraphics('{"resolution":100}', HANDHELD_GRAPHICS).resolution).toBe(100);
+  expect(readGraphics(null).resolution).toBe(100);
 });

@@ -39,7 +39,9 @@ export const IDLE: Readonly<MenuInput> = {
 
 /** Only for menus, above the buttons of the simulation. SEAT is the press that joins: Space or A, whatever the keys have been changed to. */
 export const SEAT = 128;
-const START = 32, ENTER = 64, PAGE = 256, PREV = 512, NEXT = 1024, INFO = 2048;
+/** Opens the menu */
+export const START = 32;
+const ENTER = 64, PAGE = 256, PREV = 512, NEXT = 1024, INFO = 2048;
 
 /** Pixels per frame that the right stick moves long contents when pushed all the way */
 export const SCROLL_SPEED = 22;
@@ -405,7 +407,7 @@ export class Inputs {
     // Clicks on menus and on the panel of the lab are not shots, and moving there is not aiming
     const track = (e: MouseEvent): boolean => {
       if (this.touch?.active) return false; // after a tap browsers report a mouse that is not there
-      const field = this.keyboardPlays && e.target instanceof Element && !!e.target.closest('#stage');
+      const field = this.keyboardPlays && e.target instanceof Element && !!e.target.closest('#stage, #thumbs');
       this.keyboard.mouse(e, field);
       return field;
     };

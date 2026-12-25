@@ -137,7 +137,7 @@ test('title, code, connecting, settings, graphics, sound and keys', async ({ pag
   for (let i = 0; i < 3; i++) await page.locator('#slots .add').first().click();
   await tap(page, 'ArrowUp');
   await everySize(page, 'title-bots', () => walk(page, 'ArrowUp', 13));
-  for (let i = 0; i < 3; i++) await page.locator('#slots .remove').first().click();
+  for (let i = 0; i < 3; i++) await page.locator('#slots .bot .remove').first().click();
   await tap(page, 'KeyQ');
   await expect(page.locator('#slots .slot.on')).toHaveCount(0);
   await join(page, 4);
@@ -202,6 +202,33 @@ test('the controller test, with none, one and four of them, and while teaching',
   }
   await page.locator('.pad-card [data-do=teach]').nth(1).click();
   await everySize(page, 'pads-teaching');
+});
+
+test('touch controls and arranging them', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+  await open(page);
+  await entry(page, 'titleList', 'Settings').click();
+  await entry(page, 'settingsList', 'Touch controls').click();
+  await everySize(page, 'touch', seen(page));
+  await entry(page, 'touchList', 'Second fire button').click();
+  await entry(page, 'touchList', 'Arrange buttons').click();
+  await mode(page).toBe('arrange');
+  await everySize(page, 'arrange', () => walk(page, 'ArrowDown', 2));
+});
+
+test('all sections of the sound lab, with something picked', async ({ page }) => {
+  await open(page);
+  await entry(page, 'titleList', 'Settings').click();
+  await entry(page, 'settingsList', 'Sound').click();
+  await entry(page, 'soundList', 'Sound lab').click();
+  await mode(page).toBe('soundlab');
+  const tabs = page.locator('#soundlab nav button'), count = await tabs.count();
+  for (let i = 0; i < count; i++) {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await tabs.nth(i).click();
+    await page.locator('#soundlab .entries button').nth(1).click();
+    await everySize(page, `soundlab${i}`, () => walk(page, 'ArrowDown', 2));
+  }
 });
 
 test('all sections of the catalogue', async ({ page }) => {
@@ -296,6 +323,52 @@ test('online lobby, an online pause and messages', async ({ page, browser }) => 
   await everySize(page, 'messages');
   await page.evaluate(() => { document.getElementById('fail')!.hidden = false; });
   await everySize(page, 'fail');
+});
+
+test('a phone, by tapping only: menus, a fight, the shop and the lab', async ({ browser }) => {
+  const page = await (await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } })).newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  // The mouse and the keys of the other tests would make it a computer again
+  const check = async (screen: string) => {
+    await expect(page.locator('body')).toHaveClass(/touch/);
+    for (const [width, height] of [[390, 844], [844, 390]] as const) {
+      await page.setViewportSize({ width, height });
+      await frames(page, 3);
+      expect.soft(await problems(page), `${screen} at ${width} x ${height}, touch`).toEqual([]);
+      await shot(page, `vp-touch-${screen}-${width}`);
+    }
+  };
+  await open(page);
+  await check('title');
+  await page.locator('#slots .slot').first().tap();
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await check('title-joined');
+  for (const [text, list] of [['Settings', 'settingsList'], ['Graphics', 'graphicsList']] as const) {
+    await page.locator('.list button:visible', { hasText: text }).tap();
+    await check(list);
+  }
+  for (const list of ['graphicsList', 'settingsList']) await entry(page, list, 'Back').tap();
+  await entry(page, 'titleList', 'Catalog').tap();
+  await mode(page).toBe('catalogue');
+  await check('catalogue');
+  await page.locator('#catalogue .back').tap();
+  await entry(page, 'titleList', 'Play on this screen').tap();
+  await mode(page).toBe('game');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
+  await check('game');
+  await openShop(page);
+  await check('shop');
+  await page.locator('#shopMenu').tap();
+  await mode(page).toBe('pause');
+  await check('pause');
+  await entry(page, 'pauseList', 'Main menu').tap();
+  await entry(page, 'titleList', 'Lab').tap();
+  await mode(page).toBe('game');
+  await check('lab');
+  await page.locator('#thumbs [data-do=panels]').tap();
+  await expect(page.locator('#showcase')).toBeVisible();
+  await check('lab-panels');
+  await page.context().close();
 });
 
 test('the canvas covers the window with a fractional device scale and in fullscreen', async ({ browser }) => {
