@@ -1,5 +1,5 @@
 /** What a hit does to a player of another side, beyond the damage: in the arena and against the opponents of the lab. Numbers in DUEL in content.ts. */
-import { ARENA, BURN, DUEL, WEAPONS, arenaShare, armorFactor, damageBoost, heated, weaponTierFactor, type WeaponId, type ZoneDef } from './content';
+import { ARENA, BURN, DUEL, WEAPONS, arenaShare, armorFactor, damageBoost, heated, levelPower, type WeaponId, type ZoneDef } from './content';
 import { KITS } from './kits';
 import { SOURCE, SOURCES, countHit } from './tally';
 import { PLAYER_RADIUS, TICK, moving, type Player, type Sim } from './sim';
@@ -46,7 +46,7 @@ export function hit(sim: Sim, p: Player, by: Player, damage: number, fx: number,
   if (!p.alive) return;
   if (blow.stun) daze(p, blow.stun);
   const b = BURN[SOURCES[source] as WeaponId];
-  if (b && !seeping) scald(p, by, source, b.seconds, b.dps * weaponTierFactor(by.weapons.find((w) => w.id === SOURCES[source])?.tier ?? 1) * damageBoost(by.stats.damage));
+  if (b && !seeping) scald(p, by, source, b.seconds, b.dps * (Object.hasOwn(WEAPONS, SOURCES[source]!) ? levelPower(SOURCES[source] as WeaponId, by.weapons.find((w) => w.id === SOURCES[source])?.tier ?? 1) : 1) * damageBoost(by.stats.damage));
   if (p.stats.thorns > 0 && !seeping && source !== SOURCE.thorns && Math.hypot(by.x - p.x, by.y - p.y) < DUEL.thornsReach)
     hit(sim, by, p, (real / share(sim, p, SOURCE.thorns)) * DUEL.thorns * (p.stats.thorns / 100), p.x, p.y, { source: SOURCE.thorns });
 }

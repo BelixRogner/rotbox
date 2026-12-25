@@ -4,7 +4,7 @@ import { icon } from './icons';
 import { coins, feedText, num } from './markup';
 import { abilityEffect, meleeRange, shotRange, walkingSpeed, weaponDps, type Effect } from './measure';
 import {
-  ARENA, BASE_STATS, BURN, DUEL, MAX_ABILITY_TIER, PACK, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, raiseMost, reviveCooldown, reviveHealth, reviveSeconds, shockOf, throwDistance, trapPower, weapon, weaponAt, weaponTierFactor,
+  ARENA, BASE_STATS, BURN, DUEL, MAX_ABILITY_TIER, PACK, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, raiseMost, reviveCooldown, reviveHealth, reviveSeconds, shockOf, throwDistance, trapPower, weapon, weaponAt, levelPower,
   damageBoost, type AbilityId, type Stats, type WeaponDef, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { shieldStrength } from './sim/kits/shield';
@@ -13,7 +13,8 @@ import { percent, weaponPower } from './statinfo';
 import { words } from './words';
 
 /** A value for every tier. minor: only for lists with a lot of room */
-export interface Value { label: string; at: (tier: number) => string; minor?: true }
+/** raw: the plain number, where more is better. A new form can have less of something. */
+export interface Value { label: string; at: (tier: number) => string; minor?: true; raw?: (tier: number) => number }
 
 export const seconds = (v: number) => t.shop.seconds(num(v, v < 1 ? 2 : 1));
 const degrees = (rad: number) => `${num((rad * 180) / Math.PI, 0)}°`;
@@ -92,8 +93,8 @@ export function weaponValues(id: WeaponId, stats?: Stats, through?: number): Val
     { label: t.stats.damage, at: (n) => `${amount(d.damage * part)(power(n).hit)}${times(power(n).pellets)}` },
     { label: v.dps, at: (n) => num(stats ? power(n).dps : part * weaponDps(id, n), 0) },
     d.feed && { label: v.dpsReloading, at: (n) => num(part * weaponDps(id, n, true), 0), minor: true },
-    burn && { label: v.burning, at: (n) => num(part * burn.dps * weaponTierFactor(n), 0) },
-    ground && { label: v.ground, at: (n) => num(part * ground.damage * weaponTierFactor(n), 0) },
+    burn && { label: v.burning, at: (n) => num(part * burn.dps * levelPower(id, n), 0) },
+    ground && { label: v.ground, at: (n) => num(part * ground.damage * levelPower(id, n), 0) },
     { label: v.rate, at: (n) => num(power(n).rate) },
     d.draw && { label: v.draw, at: () => seconds(d.draw!) },
     { label: t.stats.knock, at: (n) => num(weaponAt(id, n).knock, 0), minor: true },
@@ -131,7 +132,7 @@ function amongPlayers(id: AbilityId, tier: number, through: number): Effect {
 /** Measured, without items and without the cooldown. The most important ones first. through: in the arena, see shareOf */
 export function abilityValues(id: AbilityId, through?: number): Value[] {
   const effect = (n: number) => (through === undefined ? abilityEffect(id, n) : amongPlayers(id, n, through)), v = t.catalogue.values, first = effect(1);
-  const shown = (key: keyof Effect, label: string, format: (x: number) => string): Value | false => first[key] > 0 && { label, at: (n) => format(effect(n)[key]) };
+  const shown = (key: keyof Effect, label: string, format: (x: number) => string): Value | false => first[key] > 0 && { label, at: (n) => format(effect(n)[key]), raw: (n) => effect(n)[key] };
   const whole = (x: number) => num(x, 0), more = (x: number) => change(x);
   return list([
     shown('mends', v.mends, whole),

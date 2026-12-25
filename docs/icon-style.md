@@ -5,7 +5,7 @@ There are two families:
 
 | Family | For | File | How it is made |
 |---|---|---|---|
-| Things | characters, weapons, abilities, items, passives, enemies, coins, ammunition | `src/icons/<kind>-<id>.svg` | drawn in code with the kit in `tools/icons` |
+| Things | characters, weapons, abilities, items, passives, enemies, coins, ammunition | `src/icons/<kind>-<id>.svg`, a level with a form of its own `src/icons/<kind>-<id>-<level>.svg` | drawn in code with the kit in `tools/icons` |
 | Signs | arrows, check marks, play, copy and other marks on buttons and in lines of text | `src/icons/ui-<id>.svg` | written by hand |
 
 The id is the one from `src/sim/content.ts`. A test fails when something in there has no icon.

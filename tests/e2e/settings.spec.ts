@@ -29,6 +29,27 @@ async function openSettings(page: Page): Promise<void> {
   await mode(page).toBe('settings');
 }
 
+test('in fullscreen Escape opens the menu instead of leaving it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const board = (navigator as any).keyboard, lock = board.lock.bind(board), unlock = board.unlock.bind(board);
+    (window as any).locked = null;
+    board.lock = async (codes: string[]) => { await lock(codes); (window as any).locked = codes; };
+    board.unlock = () => { unlock(); (window as any).locked = null; };
+  });
+  const locked = () => page.evaluate(() => (window as any).locked), full = () => page.evaluate(() => !!document.fullscreenElement);
+  await page.goto('/?seed=5');
+  await expect(page.locator('body')).toHaveClass(/loaded/);
+  await page.locator('#titleList [data-i="0"]').click();
+  await expect.poll(async () => (await state(page)).mode).toBe('game');
+  await page.keyboard.press('KeyF');
+  await expect.poll(locked).toEqual(['Escape']); // the browser has agreed
+  await page.keyboard.press('Escape', { delay: 100 });
+  await expect.poll(async () => (await state(page)).mode).toBe('pause');
+  expect(await full()).toBe(true);
+  await page.evaluate(() => document.exitFullscreen());
+  await expect.poll(locked).toBeNull();
+});
+
 test('change a key in the middle of a game: it works at once, is shown and remembered, the mouse button stays', async ({ page }) => {
   await start(page);
   await openSettings(page);

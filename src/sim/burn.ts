@@ -1,5 +1,5 @@
 /** Fire: burning zombies, and what fire weapons leave behind. Numbers in BURN, FIRE and ZONES in content.ts. */
-import { BURN, FIRE, WEAPONS, ZOMBIES, damageBoost, weaponTierFactor, zombieHpScale, type WeaponDef, type WeaponId } from './content';
+import { BURN, FIRE, WEAPONS, ZOMBIES, damageBoost, levelPower, weaponAt, zombieHpScale, type WeaponDef, type WeaponId } from './content';
 import { SOURCE, SOURCES } from './tally';
 import { KITS } from './kits';
 import { stepScalds } from './duel';
@@ -7,7 +7,7 @@ import { addZone } from './units';
 import { TICK, visible, type Player, type Sim } from './sim';
 
 /** The weapon a bullet came from, undefined for those of abilities */
-export const shotDef = (source: number): WeaponDef | undefined => (WEAPONS as Record<string, WeaponDef>)[SOURCES[source]!];
+export const shotDef = (source: number, level = 1): WeaponDef | undefined => (Object.hasOwn(WEAPONS, SOURCES[source]!) ? weaponAt(SOURCES[source] as WeaponId, level) : undefined);
 
 /** Sets zombie i on fire, or keeps it burning. spread: how often the fire may still be passed on. */
 export function ignite(sim: Sim, i: number, seconds: number, dps: number, owner: number, source: number, spread: number): void {
@@ -22,10 +22,10 @@ export function ignite(sim: Sim, i: number, seconds: number, dps: number, owner:
 /** A hit: fire weapons and fire abilities set alight */
 export function struck(sim: Sim, i: number, owner: number, source: number): void {
   if (searing) return;
-  const id = SOURCES[source]!, b = BURN[id as WeaponId], p = sim.players[owner];
+  const id = SOURCES[source] as WeaponId, b = BURN[id], p = sim.players[owner];
   if (!b || !p) return;
   const tier = p.weapons.find((w) => w.id === id)?.tier ?? 1;
-  ignite(sim, i, b.seconds, b.dps * weaponTierFactor(tier) * damageBoost(p.stats.damage) * zombieHpScale(sim.wave), owner, source, FIRE.spread);
+  ignite(sim, i, b.seconds, b.dps * (Object.hasOwn(WEAPONS, id) ? levelPower(id, tier) : 1) * damageBoost(p.stats.damage) * zombieHpScale(sim.wave), owner, source, FIRE.spread);
 }
 
 /** The damage being dealt right now is that of the burning itself. Only ever set during one call. */
@@ -78,8 +78,8 @@ export function shotTrail(sim: Sim, i: number, def: WeaponDef): void {
 }
 
 const weaponPower = (sim: Sim, i: number): number => {
-  const p = sim.players[sim.bowner[i]!]!, id = SOURCES[sim.bsource[i]!];
-  return weaponTierFactor(p.weapons.find((w) => w.id === id)?.tier ?? 1);
+  const id = SOURCES[sim.bsource[i]!] as WeaponId;
+  return levelPower(id, Math.max(1, sim.blevel[i]!));
 };
 
 /** Bullet i comes down: everything around catches fire and the ground keeps burning. True if it hurt a zombie. */

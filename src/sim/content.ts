@@ -171,12 +171,12 @@ export interface WeaponDef {
   /** Fire it leaves on the ground along the way, and where it ends. With `burst` it sets everything around on fire there instead of exploding. */
   trail?: ZoneKind;
   burst?: ZoneKind;
-  /** Different values from tier II on. Without this only the damage grows with the tier. */
+  /** Different values from tier II on, for weapons that have no levels of their own in src/sim/levels yet. */
   tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range' | 'reload'>>[];
 }
 
 export const WEAPONS = {
-  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, range: 340, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3, tiers: [{ range: 380 }, { range: 420 }, { range: 460 }] },
+  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, range: 340, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
   smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, recoil: 18, pellets: 1, spread: 0.13, speed: 880, range: 400, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
   shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, recoil: 300, pellets: 8, spread: 0.3, speed: 820, range: 290, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
   rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, recoil: 240, pellets: 1, spread: 0.01, speed: 1250, range: 1000, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
@@ -248,10 +248,32 @@ export function flight(def: WeaponDef): number {
   return def.flame ? Math.log(1 - wayOut(def) * 60 * (1 - FLAME_DRAG)) / Math.log(FLAME_DRAG) / 60 : wayOut(def);
 }
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
-/** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
-export const weaponAt = (id: WeaponId, tier: number): WeaponDef => ({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] });
+/** What a level may change about a weapon. Its slot, price and kind of ammunition stay. */
+export type LevelStats = Partial<Omit<WeaponDef, 'cat' | 'kind' | 'rarity' | 'price' | 'feed' | 'litres' | 'tiers'>>;
+/** The numbers of one level, see src/sim/levels. power: instead of weaponTierFactor */
+export interface LevelNumbers { stats?: LevelStats; power?: number }
+let levelsOf: ((id: WeaponId) => readonly LevelNumbers[]) | null = null;
+/** src/sim/levels hands its numbers over here, because this file must not import anything of the simulation */
+export const setLevels = (read: NonNullable<typeof levelsOf>): void => { levelsOf = read; };
+const merged = new Map<WeaponId, WeaponDef[]>();
+const numbersOf = (id: WeaponId) => {
+  if (!levelsOf) throw new Error('The levels are missing: import src/sim/levels first');
+  return levelsOf(id);
+};
+/**
+ * Values of a weapon at a tier, starting at 1: those in WEAPONS, changed by every level up to this one.
+ * Damage is scaled separately by levelPower. Always the same object, so copy it before changing anything.
+ */
+export function weaponAt(id: WeaponId, tier: number): WeaponDef {
+  const known = merged.get(id) ?? merged.set(id, []).get(id)!;
+  return (known[tier] ??= Object.assign({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] }, ...numbersOf(id).slice(0, tier).map((l) => l.stats)) as WeaponDef);
+}
+/** Factor on the damage of a weapon at a tier */
+export const levelPower = (id: WeaponId, tier: number): number => numbersOf(id).slice(0, tier).reduce((n, l) => l.power ?? n, weaponTierFactor(tier));
+/** A weapon somebody carries */
+export const weaponOf = (w: { id: WeaponId; tier: number }): WeaponDef => weaponAt(w.id, w.tier);
 /** Shots of a full weapon, 0 for melee weapons, which never run empty */
-export const capacity = (id: WeaponId) => weapon(id).capacity ?? 0;
+export const capacity = (id: WeaponId, tier = 1) => (tier === 1 ? weapon(id) : weaponAt(id, tier)).capacity ?? 0;
 /** A weapon with this share of its shots or less is almost empty */
 export const LOW_AMMO = 0.25;
 /** What that many shots are in the unit of the display: litres for a tank, otherwise rounds */
@@ -528,6 +550,8 @@ export interface UnitDef {
   /** Counts for the statistics as this */
   source: AbilityId;
 }
+/** Zombies do so many times their damage to a wall, finished or not: only few of them get at it at once */
+export const GNAW = 1.6;
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
@@ -591,7 +615,7 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
-  source: AbilityId | 'flaregun' | 'molotov' | 'dragon' | 'trap';
+  source: AbilityId | 'flaregun' | 'molotov' | 'dragon' | 'trap' | 'sword';
   /** It moves with its owner, and every zombie in it goes for them */
   lure?: boolean;
   /** Extra armor of the owner while it lasts */
@@ -619,6 +643,8 @@ export const ZONES = {
   nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
   spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, stays: true, source: 'trap' },
   caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
+  // Where the great sword of a Dawnbringer came down, see levels/sword.ts
+  hallow: { radius: 80, life: 3, damage: 0, slow: 0.35, source: 'sword' },
   challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
   medpack: { radius: 26, life: 20, damage: 0, slow: 0, source: 'medpack', heals: 30 },
 } as const satisfies Record<string, ZoneDef>;
@@ -780,7 +806,7 @@ export const rushRate = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALI
 export const BEDSIDE = { range: 150, heal: 1 };
 
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
-export const THIRST = { drain: 0.8, killHeal: 3.5, killReach: 130, speed: 0.25, attack: 0.35, damage: 0.3 };
+export const THIRST = { drain: 0.8, killHeal: 1.8, killReach: 130, speed: 0.25, attack: 0.35, damage: 0.3 };
 /** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
 export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
 export const batSeconds = (tier: number): number => byTier(BATS.seconds, BATS.perTier, tier);
@@ -820,11 +846,11 @@ export interface ZombieDef {
   weight: number;
 }
 export const ZOMBIES: readonly ZombieDef[] = [
-  { hp: 22, speed: 74, damage: 8, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
-  { hp: 15, speed: 158, damage: 6, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 26, speed: 72, damage: 7, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
-  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 1.3 }, // bloater
-  { hp: 190, speed: 56, damage: 15, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
+  { hp: 16, speed: 74, damage: 5, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
+  { hp: 11, speed: 158, damage: 4, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
+  { hp: 20, speed: 72, damage: 5, radius: 14, coins: 2, push: 1, from: 7, weight: 1 }, // spitter
+  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 0.8 }, // bloater
+  { hp: 190, speed: 56, damage: 13, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.4 }, // brute
   { hp: 1500, speed: 66, damage: 13, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
@@ -832,7 +858,11 @@ export const ZOMBIES: readonly ZombieDef[] = [
  * How many zombies a wave has: base + perWave * w + square * w².
  * For every further player there are perPlayer times as many on top, and the boss has bossPerPlayer times its health on top.
  */
-export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1 };
+export const WAVE = { base: 13, perWave: 2.7, square: 0.2, perPlayer: 1.5, bossPerPlayer: 1.5 };
+/** What all of them together are worth, in coins of a walker. Apart from their number, so that bigger waves make nobody richer. */
+export const PURSE = { base: 11, perWave: 1.5, square: 0.06 };
+/** Seconds within which they appear: base + perWave * w, at most so many */
+export const PACE = { base: 13, perWave: 1.2, most: 38 };
 export const BOSS_EVERY = 5;
 export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
 /**
@@ -841,9 +871,9 @@ export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
  */
 export const DEBUT = {
   /** Size of the wave compared to a usual one, with a new kind and with the first bosses */
-  size: 0.65, bossSize: [0.65, 0.75, 0.85],
+  size: 0.65, bossSize: [0.6, 0.65, 0.75],
   /** Share of the new kind in its first wave, and at least so many */
-  share: 0.15, least: 3,
+  share: 0.14, least: 3,
   /** Share of its weight in the waves after that, then all of it */
   ramp: [0.4, 0.7],
   /** Share of the health that the first bosses have, all later ones have all of it */
@@ -855,17 +885,18 @@ export const newKind = (w: number): number => Math.max(0, ZOMBIES.findIndex((z) 
 const bossShare = (list: readonly number[], w: number): number => (isBossWave(w) ? (list[w / BOSS_EVERY - 1] ?? 1) : 1);
 export const bossHealth = (w: number): number => bossShare(DEBUT.boss, w);
 
-const usualCount = (w: number) => WAVE.base + WAVE.perWave * w + WAVE.square * w * w;
+const curve = ({ base, perWave, square }: { base: number; perWave: number; square: number }, w: number) => base + perWave * w + square * w * w;
+const usualCount = (w: number) => curve(WAVE, w);
 const debutSize = (w: number): number => (newKind(w) ? DEBUT.size : bossShare(DEBUT.bossSize, w));
 /** So many times the zombies of a single player */
 const teamSize = (players: number): number => 1 + WAVE.perPlayer * Math.max(0, players - 1);
 export const waveCount = (w: number, players: number) =>
   Math.round(usualCount(w) * debutSize(w) * teamSize(players));
 /**
- * What a coin is worth. Every coin counts for everybody in the team and a team meets more zombies, so without this
+ * What a coin is worth in this wave. Every coin counts for everybody in the team and a team meets more zombies, so without this
  * everybody in it would be much richer than somebody alone.
  */
-export const coinShare = (players: number): number => 1 / teamSize(players);
+export const coinShare = (players: number, w: number): number => curve(PURSE, w) / usualCount(w) / teamSize(players);
 /** How often a kind comes in a wave compared to the others. The new one is not drawn, see newcomer. */
 export const spawnWeight = (kind: number, w: number): number => {
   const { from, weight } = ZOMBIES[kind]!;
@@ -879,7 +910,7 @@ export const newcomer = (w: number, n: number, total: number): number => {
 };
 /** The ring of acid at the end of every charge of the boss */
 export const BOSS_RING = { shots: 14, speed: 210, damage: 5 };
-export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
+export const waveSpawnSeconds = (w: number) => Math.min(PACE.most, PACE.base + PACE.perWave * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
 /** The kick of a gun fades within these seconds. Firing faster makes every kick weaker, so that together they push the same. */
@@ -1022,9 +1053,9 @@ export const BOT_SKILLS = {
  * Income grows with the number of zombies, and items add up: without this, a run that got past wave 16 could not be lost any more.
  * After wave `from`, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
  */
-export const LATE = { from: 16, hp: 0.07, damage: 0.035, price: 0.04 };
+export const LATE = { from: 17, hp: 0.07, damage: 0.035, price: 0.04 };
 /** What every wave adds, from the first one on */
-export const GROWTH = { hp: 0.05, damage: 0.01, price: 0.06 };
+export const GROWTH = { hp: 0.035, damage: 0.01, price: 0.06 };
 /** Coins for surviving a wave: base + perWave * w */
 export const BONUS = { base: 10, perWave: 3 };
 const late = (w: number) => Math.max(0, w - LATE.from) ** 2;

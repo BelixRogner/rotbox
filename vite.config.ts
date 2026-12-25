@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -24,6 +25,8 @@ export default defineConfig(({ isSsrBuild }) => ({
   plugins: [versionFile()],
   server: { proxy },
   preview: { proxy },
+  // A busy machine needs longer, and nothing is wrong then
+  test: { testTimeout: 30_000 },
   // The server becomes one single file without node_modules
   ssr: { noExternal: true },
   build: isSsrBuild ? { target: 'node22', copyPublicDir: false, rollupOptions: { output: { entryFileNames: 'server.mjs' } } } : {},

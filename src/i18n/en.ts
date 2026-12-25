@@ -1,4 +1,5 @@
 /** English texts. This file defines the shape every other language has to follow. */
+import { levels } from './levels/en';
 import type { BotSkill } from '../sim/bot';
 import type { Action } from '../controls';
 import type { AbilityId, CharacterId, Feed, ItemId, PassiveId, Stats, WeaponId } from '../sim/content';
@@ -299,6 +300,7 @@ const arenaWords: ArenaWords = {
 };
 
 export const en = {
+  levels,
   locale: 'en-US',
   languageName: 'English',
   weapons, abilities, characters, passives, items, itemDescs, stats, statsShort, effects, feeds,
@@ -514,7 +516,7 @@ export const en = {
   touch: {
     title: 'Touch controls',
     help: 'Aiming help', size: 'Size', opacity: 'Visibility', second: 'Second fire button', mirrored: 'Left-handed', arrange: 'Arrange buttons', back: 'Back',
-    hint: 'Hold the fire button and drag to aim. If you only hold it, the aiming help slowly turns you towards the nearest zombie, never towards other players.',
+    hint: 'Hold the fire button and drag to aim. If you only hold it, you fire where you walk. With the aiming help it slowly turns you towards the nearest zombie instead, never towards other players.',
     arrangeHint: 'Drag any button to where you want it. Tap it to change its size.',
     smaller: 'Smaller', larger: 'Larger', reset: 'Reset', done: 'Done',
     stick: 'Walking stick', secondShort: 'Second fire button',
@@ -582,7 +584,7 @@ export const en = {
     intensity: 'Intensity', muffled: 'Muffled as in a pause', menuSame: 'The intensity does not change the music of the menu.',
     fights: { wave: 'A wave', boss: 'A wave with The Box' },
     fightHint: (seconds: number) => `The computer plays a real fight with three players, the same ${seconds} seconds again and again. The music follows it until you change the intensity.`,
-    heads: { blasts: 'Explosions and fire', broken: 'Repaired and destroyed' },
+    heads: { levels: 'Higher levels', blasts: 'Explosions and fire', broken: 'Repaired and destroyed' },
     parts: { shot: 'Shot', used: 'Used', swing: 'Swing', strike: 'Swing and hit', reload: 'Start', insert: 'One piece', reloaded: 'Ready', again: 'Pressed again', broken: 'Destroyed', unfinished: 'Destroyed while building', kill: 'Dies' },
     effects: {
       hit: 'Hit', crit: 'Critical hit', stab: 'Stab in the back', spit: 'Spits', splash: 'Acid lands', windup: 'Winds up to charge', acid: 'Bloater bursts',
@@ -592,7 +594,7 @@ export const en = {
       wave: 'A wave begins', bossWave: 'The Box is coming', fury: 'Zombies get faster', cleared: 'Wave cleared', over: 'Overrun',
     },
     ui: {
-      move: 'Selection moves', ok: 'Confirmed', no: 'Refused', buy: 'Bought', start: 'Game starts', count: 'Countdown', fight: 'Round begins', ring: 'The ring closes', frag: 'Opponent beaten',
+      move: 'Selection moves', ok: 'Confirmed', no: 'Refused', buy: 'Bought', level: 'Level up', lastLevel: 'Last level', start: 'Game starts', count: 'Countdown', fight: 'Round begins', ring: 'The ring closes', frag: 'Opponent beaten',
       won: 'Round won', lost: 'Round lost', champion: 'Match won', beaten: 'Match lost',
     },
     nothing: 'Play something, then you can judge it here.',

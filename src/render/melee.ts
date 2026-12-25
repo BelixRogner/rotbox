@@ -69,7 +69,7 @@ function at(c: Curve, t: number): number {
 }
 
 /** One way to strike: from the rest pose through all key poses and back to it */
-interface Strike {
+export interface Strike {
   curves: Record<keyof Pose, Curve>;
   /** Seconds until the rest pose is reached again */
   end: number;
@@ -81,9 +81,9 @@ interface Strike {
   left?: boolean;
 }
 
-/** turn: full turns the weapon has made at the end, so that it can go on round the back instead of returning the way it came. */
-function strike(rest: Pose, s: { end: number; lands: number; trail: readonly [number, number]; turn?: number }, keys: readonly (readonly [t: number, p: Partial<Pose>])[]): Strike {
-  const last = { ...rest, a: rest.a + (s.turn ?? 0) * Math.PI * 2 };
+/** turn: full turns the weapon has made at the end, so that it can go on round the back instead of returning the way it came. spin: the same for the whole body. */
+export function strike(rest: Readonly<Pose>, s: { end: number; lands: number; trail: readonly [number, number]; turn?: number; spin?: number }, keys: readonly (readonly [t: number, p: Partial<Pose>])[]): Strike {
+  const last = { ...rest, a: rest.a + (s.turn ?? 0) * Math.PI * 2, twist: rest.twist + (s.spin ?? 0) * Math.PI * 2 };
   const curves = Object.fromEntries(KEYS.map((k) => [k, curve([
     [0, rest[k]], ...keys.flatMap(([t, p]) => (p[k] === undefined ? [] : [[t, p[k]] as const])), [s.end, last[k]],
   ])])) as Record<keyof Pose, Curve>;
@@ -95,20 +95,24 @@ function strike(rest: Pose, s: { end: number; lands: number; trail: readonly [nu
 /** Texture of a trail */
 export type TrailLook = 'bat' | 'machete' | 'smear' | 'wave' | 'saw' | 'katana' | 'sword' | 'hammer' | 'torch' | 'claws' | 'scythe';
 
+/** What a trail looks like. Levels change parts of it, see src/render/levels. */
+export interface TrailStyle {
+  look: TrailLook;
+  /** Part of the weapon that leaves it, measured from the grip */
+  from: number; to: number;
+  /** Seconds it stays visible behind the weapon */
+  keep: number;
+  alpha: number;
+  /** Colour, instead of the usual one of its look */
+  tint?: number;
+}
 interface Move {
   rest: Pose;
   /** The attack interval in seconds this is made for. Shorter ones play it faster. */
   pace: number;
   /** Taken in turns while attacks follow each other closely */
   strikes: readonly Strike[];
-  trail: {
-    look: TrailLook;
-    /** Part of the weapon that leaves it, measured from the grip */
-    from: number; to: number;
-    /** Seconds it stays visible behind the weapon */
-    keep: number;
-    alpha: number;
-  };
+  trail: TrailStyle;
 }
 
 /** Batter's stance: turned to the right, bat up behind the shoulder. A full swing round to the other shoulder, then over the head back. */
@@ -302,8 +306,11 @@ export interface Motion {
   /** Seconds since the last attack, and how much faster than normal it is played */
   t: number;
   rate: number;
-  /** Which of the strikes */
+  /** Which of the strikes, or one that only this level of the weapon has */
   turn: number;
+  own: Strike | null;
+  /** What this level of the weapon changes about the trail */
+  style: Partial<TrailStyle> | null;
   /** Chainsaw: seconds it goes on without another attack, how far it is pushed forward, and since when */
   hold: number;
   push: number;
@@ -316,7 +323,7 @@ export interface Motion {
 }
 
 export const createMotion = (): Motion => ({
-  pose: gunPose(), weapon: null, t: Infinity, rate: 1, turn: 0, hold: 0, push: 0, sawing: 0, clock: 0, gap: gunPose(), since: Infinity, fade: 1,
+  pose: gunPose(), weapon: null, t: Infinity, rate: 1, turn: 0, own: null, style: null, hold: 0, push: 0, sawing: 0, clock: 0, gap: gunPose(), since: Infinity, fade: 1,
 });
 
 /** Back to the rest pose at once, for somebody who was not on the screen. */
@@ -330,10 +337,12 @@ const ease = (s: number) => s * s * (3 - 2 * s);
 /** Share of the gap that is left */
 const remains = (m: Motion, since: number) => (since >= m.fade ? 0 : 1 - ease(since / m.fade));
 
+const strikeOf = (m: Motion, id: Exclude<MeleeId, 'chainsaw'>): Strike => m.own ?? MOVES[id].strikes[m.turn]!;
+
 /** Where the animation is without the gap */
 function target(m: Motion, k: keyof Pose, t: number): number {
   if (m.weapon === 'chainsaw') return sawAt(m, k, 0);
-  const s = MOVES[m.weapon as Exclude<MeleeId, 'chainsaw'>].strikes[m.turn]!;
+  const s = strikeOf(m, m.weapon as Exclude<MeleeId, 'chainsaw'>);
   return at(s.curves[k], Math.min(t * m.rate, s.end));
 }
 
@@ -356,7 +365,7 @@ function sawAt(m: Motion, k: keyof Pose, ago: number): number {
 function leave(m: Motion, seconds: number, gun?: Readonly<Pose>): void {
   for (const k of KEYS) m.gap[k] = m.pose[k] - (gun ? gun[k] : target(m, k, m.t));
   // The short way round
-  m.gap.a -= Math.round(m.gap.a / (Math.PI * 2)) * Math.PI * 2;
+  for (const k of ['a', 'twist'] as const) m.gap[k] -= Math.round(m.gap[k] / (Math.PI * 2)) * Math.PI * 2;
   m.since = 0;
   m.fade = seconds;
 }
@@ -367,6 +376,7 @@ function take(m: Motion, id: WeaponId, gun?: Readonly<Pose>): void {
   m.weapon = id;
   m.t = Infinity;
   m.turn = 0;
+  m.own = null;
   m.hold = m.push = m.sawing = 0;
   if (before === null) {
     m.since = Infinity;
@@ -376,14 +386,15 @@ function take(m: Motion, id: WeaponId, gun?: Readonly<Pose>): void {
   if (isMelee(before) || !gun) leave(m, CHANGE, gun);
 }
 
-/** The player attacks. interval: seconds until they can do it again. busy: the left hand holds something else, a shield */
-export function attack(m: Motion, id: WeaponId, interval: number, busy = false): void {
+/** The player attacks. interval: seconds until they can do it again. busy: the left hand holds something else, a shield. own: a strike that only this level of the weapon has */
+export function attack(m: Motion, id: WeaponId, interval: number, busy = false, own: Strike | null = null): void {
   if (!isMelee(id)) return;
   if (m.weapon !== id) take(m, id);
   if (id === 'chainsaw') { m.hold = Math.max(0.12, interval * 1.6); return; }
   const { pace, strikes } = MOVES[id];
   m.turn = m.t < interval * SERIES ? (m.turn + 1) % strikes.length : 0;
   if (busy && strikes[m.turn]!.left) m.turn = 0;
+  m.own = own;
   m.rate = Math.min(MAX_RATE, Math.max(1, pace / interval));
   m.t = 0;
   leave(m, CHAIN);
@@ -402,7 +413,7 @@ export function advance(m: Motion, id: WeaponId, dt: number, gun: Readonly<Pose>
   const w = remains(m, m.since);
   for (const k of KEYS) m.pose[k] = (melee ? target(m, k, m.t) : gun[k]) + (w ? m.gap[k] * w : 0);
   if (!melee || id === 'chainsaw') return false;
-  const { lands } = MOVES[id].strikes[m.turn]!;
+  const { lands } = strikeOf(m, id);
   return before < lands && m.t * m.rate >= lands;
 }
 
@@ -437,14 +448,14 @@ export function trail(m: Motion, out: Trail): void {
     if (m.push > 0) ribbon(out, 'saw', 0.5 * ease(m.push), 14, 53, (k, i) => sawAt(m, k, span * i));
     return;
   }
-  const move = MOVES[id], s = move.strikes[m.turn]!, now = m.t * m.rate;
+  const move = MOVES[id], s = strikeOf(m, id), now = m.t * m.rate;
   if (id === 'sledge' && now >= s.lands) {
     // The hammer comes down in one place, the shock wave shows how far it hits
     const k = (now - s.lands) / WAVE, r = reach(id) * (0.6 + 0.4 * (1 - (1 - Math.min(1, k)) ** 4));
     if (k < 1) fan(out, 'wave', WEAPONS.sledge.arc / 2, r - 30, r, 0.9 * (1 - k * k));
     return;
   }
-  const { look, from, to, keep, alpha } = move.trail, [start, stop] = s.trail;
+  const { look, from, to, keep, alpha } = { ...move.trail, ...m.style }, [start, stop] = s.trail;
   // At a high rate it stays as long as ever, otherwise nobody would see it
   const head = Math.min(now, stop), tail = Math.max(start, now - keep * m.rate);
   if (tail >= head) return;

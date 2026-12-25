@@ -30,6 +30,11 @@ describe('Moving by the place on the screen', () => {
     expect(go(grid, 1, 'up', true)).toBe(9);
     expect(go(grid, 10, 'down', true)).toBe(2);
   });
+  it('goes on at the other side with what the browser measures as well, which cannot be spread', () => {
+    class Measured { constructor(private readonly r: Stop['rect']) {} get left() { return this.r.left; } get right() { return this.r.right; } get top() { return this.r.top; } get bottom() { return this.r.bottom; } }
+    const real = grid.map((s) => ({ ...s, rect: new Measured(s.rect) }));
+    for (const dir of ['up', 'down', 'left', 'right'] as const) expect(real.map((_, i) => go(real, i, dir, true)), dir).toEqual(grid.map((_, i) => go(grid, i, dir, true)));
+  });
   it('finds a way between rows with different numbers of buttons', () => {
     const rows = [...Array.from({ length: 10 }, (_, i) => at(i * 22, 0, 20)), at(0, 24, 100), at(104, 24, 114), at(0, 48, 218)];
     expect(go(rows, 2, 'down')).toBe(10);
