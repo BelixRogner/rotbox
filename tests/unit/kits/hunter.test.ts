@@ -10,6 +10,7 @@ const hold = (buttons: number): PlayerInput => ({ mx: 0, my: 0, buttons });
 /** A wave in which nothing spawns, far from everything solid, aiming to the right */
 function arena(char: 'hunter' | 'survivor' = 'hunter'): Sim {
   const s = new Sim(3, 1, { characters: [char] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   s.barrels = [];
@@ -131,7 +132,7 @@ describe('dog', () => {
 });
 
 describe('Fetch!', () => {
-  const sic = (type: number, tier = 1) => {
+  const sic = (type: number, tier = 3) => {
     const s = arena();
     s.players[0]!.abilities[1] = { id: 'sic', tier };
     const i = zombie(s, type, 1150, 700);
@@ -155,7 +156,7 @@ describe('Fetch!', () => {
     expect(s.zstun[i]!).toBeLessThanOrEqual(0);
   });
   it('gets stronger with the tier', () => {
-    const a = sic(Z_WALKER, 1), b = sic(Z_WALKER, 3);
+    const a = sic(Z_WALKER, 3), b = sic(Z_WALKER, 5);
     run(a.s, 240); run(b.s, 240);
     expect(1e6 - b.s.zhp[b.i]!).toBeGreaterThan((1e6 - a.s.zhp[a.i]!) * 2);
   });
@@ -185,13 +186,13 @@ describe('Leap', () => {
     return { s, p };
   };
   it('jumps away from the aim, whatever the feet do, and leaves caltrops', () => {
-    const { s, p } = leap(1);
+    const { s, p } = leap(3);
     expect(p.x).toBeLessThan(750);
     expect(Math.abs(p.y - 700)).toBeLessThan(5);
     expect(s.zones).toMatchObject([{ kind: 'caltrops' }]);
   });
   it('goes further and leaves more with the tier', () => {
-    const a = leap(1), b = leap(3);
+    const a = leap(3), b = leap(5);
     expect(b.p.x).toBeLessThan(a.p.x - 20);
     expect(b.s.zones[0]!.r).toBeGreaterThan(a.s.zones[0]!.r);
   });

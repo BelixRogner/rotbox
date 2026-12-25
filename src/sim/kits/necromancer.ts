@@ -1,5 +1,5 @@
 /** Necromancer: see CHARACTERS in content.ts */
-import { RAISE, SOULS, WRAITH, unit, wraithSeconds } from '../content';
+import { raiseMost, RAISE, SOULS, WRAITH, unit, wraithSeconds } from '../content';
 import { BTN_ABILITY1, TICK } from '../sim';
 import { addUnit } from '../units';
 import type { Kit } from './types';
@@ -11,7 +11,7 @@ export const necromancer: Kit = {
       p.invuln = Math.max(p.invuln, p.form);
     },
     raise(sim, p, tier, power) {
-      const n = Math.min(SOULS.max, Math.max(tier, p.souls));
+      const n = Math.min(raiseMost(tier), Math.max(1, p.souls));
       p.souls = 0;
       for (let k = 0; k < n; k++) {
         const a = p.face + (k / n) * Math.PI * 2;

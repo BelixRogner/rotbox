@@ -1,5 +1,5 @@
 /** Gunner: two guns at once (see akimbo in sim.ts), a dive roll that loads them and the bullet storm */
-import { AKIMBO, MIN_COOLDOWN, STORM, abilityPower, attackRate, capacity, weapon, weaponAt } from '../content';
+import { byTier, AKIMBO, MIN_COOLDOWN, STORM, abilityPower, attackRate, capacity, weapon, weaponAt } from '../content';
 import { SOURCE } from '../tally';
 import { TICK, type Player, type Sim } from '../sim';
 import type { Kit } from './types';
@@ -33,7 +33,7 @@ export const gunner: Kit = {
   abilities: {
     // Comes out of it with both guns full
     storm: (sim, p, tier) => {
-      p.storm = STORM.seconds + STORM.perTier * (tier - 1);
+      p.storm = byTier(STORM.seconds, STORM.perTier, tier);
       p.weaponCd = [0, 0];
       sim.fillWeapons(p);
     },
@@ -44,7 +44,7 @@ export const gunner: Kit = {
     for (const slot of SLOTS) {
       const gun = p.weapons[slot].id, size = capacity(gun);
       if (p.ammo[slot] >= size) continue;
-      p.ammo[slot] = Math.min(size, p.ammo[slot] + Math.ceil(size * (AKIMBO.roll + AKIMBO.rollPerTier * (tier - 1))));
+      p.ammo[slot] = Math.min(size, p.ammo[slot] + Math.ceil(size * byTier(AKIMBO.roll, AKIMBO.rollPerTier, tier)));
       sim.events.push({ t: 'reloaded', player: p.id, weapon: gun });
     }
   },

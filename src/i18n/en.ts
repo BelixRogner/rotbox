@@ -2,6 +2,7 @@
 import type { BotSkill } from '../sim/bot';
 import type { Action } from '../controls';
 import type { AbilityId, CharacterId, Feed, ItemId, PassiveId, Stats, WeaponId } from '../sim/content';
+import type { Gain } from '../sim/levels';
 
 interface Described { name: string; desc: string }
 interface Profile extends Described { plus: string[]; minus: string[] }
@@ -16,6 +17,9 @@ const feeds: Record<Feed, FeedText> = {
   grenades: { reloading: 'Loading grenades', gauge, amount: (n) => `${n} grenades` },
   tank: { reloading: 'Changing tank', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
   belt: { reloading: 'New belt', gauge, amount: (n) => `${n}-round belt` },
+  blades: { reloading: 'Drawing blades', gauge, amount: (n) => `${n} throws` },
+  bottles: { reloading: 'Getting bottles', gauge, amount: (n) => `${n} bottles` },
+  mana: { reloading: 'Gathering magic', gauge, amount: (n) => `${n} spells` },
 };
 
 const actions: Record<Action, string> = {
@@ -68,12 +72,12 @@ const abilities: Record<AbilityId, Described> = {
   roll: { name: 'Dive Roll', desc: 'A long tumble where you are walking. Invulnerable at first, then you need a moment to get up.' },
   ram: { name: 'Ram', desc: 'Charge straight ahead and knock over everything in the way. You are invulnerable meanwhile.' },
   blink: { name: 'Teleporter', desc: 'Jump to another place in the direction you are walking, right through crowds and walls.' },
-  vanish: { name: 'Vanish', desc: 'Zombies cannot see you for 3 seconds, but you cannot attack. Press again to show up earlier.' },
+  vanish: { name: 'Vanish', desc: 'Zombies cannot see you for a moment, but you cannot attack. Press again to show up earlier.' },
   knives: { name: 'Throwing Knives', desc: 'A fan of seven knives. Counts as melee.' },
   grenade: { name: 'Grenade', desc: 'Tap for a short throw, hold the key to throw further.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
-  rage: { name: 'Adrenaline', desc: 'Move and attack faster for 5 seconds.' },
+  rage: { name: 'Adrenaline', desc: 'Move and attack faster for a while.' },
   storm: { name: 'Bullet Storm', desc: 'Stand firm and fire all around for a few seconds, without using ammunition. Half damage meanwhile, and both weapons come out full.' },
   turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush forward and stun whoever is in the way. Behind a shield nothing hurts you from the front.' },
@@ -85,7 +89,7 @@ const abilities: Record<AbilityId, Described> = {
   taunt: { name: 'Challenge', desc: 'All zombies around come for you, even off your friends. You take less damage and your shield is whole again.' },
   clone: { name: 'Shadow Clone', desc: 'A copy of you draws the zombies, then bursts and stuns. Press again to swap places once.' },
   trap: { name: 'Spike Trap', desc: 'Spikes on the ground hurt and slow down whoever walks over them. They wear out with use.' },
-  raise: { name: 'Raise Dead', desc: 'One skeleton per soul rises and fights for you. Tier III adds a bone colossus.' },
+  raise: { name: 'Raise Dead', desc: 'One skeleton per soul rises and fights for you, more with every level. The last level adds a bone colossus.' },
   sic: { name: 'Fetch!', desc: 'The dog leaps at whoever you are aiming at, holds them down and mauls them.' },
   inferno: { name: 'Inferno', desc: 'A ring of fire that spreads outwards from you.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of your health, then drains everybody close by and heals you for each.' },
@@ -286,6 +290,11 @@ export const en = {
     pages: { offers: 'Offers', stats: 'My stats', round: 'Last round' },
     dps: 'Damage per second',
     cooldownName: 'Cooldown',
+    level: (n: string, of: string) => `Level ${n} of ${of}`,
+    gains: {
+      distance: 'Distance', area: 'Area', damage: 'Damage', toughness: 'Toughness', duration: 'Lasts', safe: 'Invulnerable', stun: 'Stuns for',
+      trail: 'Fire burns', loaded: 'Loads both guns', heals: 'Heals up to', skeletons: 'Skeletons, at most', colossus: 'Bone colossus',
+    } satisfies Record<Gain, string>,
     seconds: (s: string) => `${s} s`,
     attack: (damage: string, rate: string, dps: string) => `${damage} damage, ${rate}/s, that is ${dps} per second.`,
     items: 'Your items',

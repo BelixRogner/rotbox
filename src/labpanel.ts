@@ -16,7 +16,7 @@ import type { Player, Sim } from './sim/sim';
 import type { LocalPlayer } from './ui';
 
 const AMOUNTS = [1, 5, 20, 100];
-const roman = (n: number) => ['', 'I', 'II', 'III', 'IV'][n] ?? String(n);
+const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n] ?? String(n);
 const num = (v: number, digits = 0) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
 const button = (action: string, label: string, value: string | number = '', slot: number | '' = '') =>
   `<button tabindex="-1" data-a="${action}" data-v="${value}" data-s="${slot}">${label}</button>`;

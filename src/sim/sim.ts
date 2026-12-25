@@ -5,9 +5,9 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  ABILITIES, AKIMBO, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, abilitySlot, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
@@ -798,24 +798,24 @@ export class Sim {
     if (!slot && p.stats.ambush > 0) p.ambush = AMBUSH_SECONDS;
     switch (id) {
       case 'dash':
-        p.dash = 0.17 + 0.03 * (tier - 1);
+        p.dash = byTier(DASH.seconds, DASH.perTier, tier);
         p.invuln = Math.max(p.invuln, p.dash + 0.12);
         this.events.push({ t: 'dash', player: p.id });
         break;
       case 'roll':
         p.roll = rollTumble(tier) + ROLL.recovery;
-        p.invuln = Math.max(p.invuln, ROLL.invuln + ROLL.invulnPerTier * (tier - 1));
+        p.invuln = Math.max(p.invuln, byTier(ROLL.invuln, ROLL.invulnPerTier, tier));
         break;
       case 'ram':
-        p.ram = RAM.seconds + RAM.perTier * (tier - 1);
+        p.ram = byTier(RAM.seconds, RAM.perTier, tier);
         p.invuln = Math.max(p.invuln, p.ram + 0.1);
         break;
       case 'blink':
-        this.blink(p, BLINK.distance + BLINK.perTier * (tier - 1));
+        this.blink(p, byTier(BLINK.distance, BLINK.perTier, tier));
         p.invuln = Math.max(p.invuln, BLINK.invuln);
         break;
       case 'vanish':
-        p.vanish = VANISH.seconds + VANISH.perTier * (tier - 1);
+        p.vanish = byTier(VANISH.seconds, VANISH.perTier, tier);
         p.ambush = 0; // starts when the player shows up again
         break;
       case 'knives':
@@ -825,16 +825,16 @@ export class Sim {
         this.throwGrenade(p, p.x, p.y, windupStrength(p), pow);
         break;
       case 'shockwave':
-        this.forNear(p.x, p.y, 190 + 20 * tier, (i) => {
+        this.forNear(p.x, p.y, byTier(SHOCKWAVE.radius, SHOCKWAVE.perTier, tier), (i) => {
           const a = Math.atan2(this.zy[i]! - p.y, this.zx[i]! - p.x);
           if (this.replica) return;
-          this.zstun[i] = Math.max(this.zstun[i]!, 0.9 * pow);
+          this.zstun[i] = Math.max(this.zstun[i]!, SHOCKWAVE.stun * pow);
           this.zstate[i] = 0;
           this.hurtZombie(i, this.damageOf(p, 14 * pow, 'other'), Math.cos(a) * 760, Math.sin(a) * 760, p.id, false, false, SOURCE.shockwave);
         });
         if (!this.replica) this.shots = this.shots.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) > 200);
         for (const o of this.players)
-          if (Math.hypot(o.x - p.x, o.y - p.y) < 190 + 20 * tier + PLAYER_RADIUS) this.strike(o, p.id, this.damageOf(p, 14 * pow, 'other'), p.x, p.y);
+          if (Math.hypot(o.x - p.x, o.y - p.y) < byTier(SHOCKWAVE.radius, SHOCKWAVE.perTier, tier) + PLAYER_RADIUS) this.strike(o, p.id, this.damageOf(p, 14 * pow, 'other'), p.x, p.y);
         break;
       case 'mine': {
         if (this.replica) break;
@@ -843,7 +843,7 @@ export class Sim {
         break;
       }
       case 'rage':
-        p.rage = 5 + (tier - 1) * 1.5;
+        p.rage = byTier(RAGE.seconds, RAGE.perTier, tier);
         break;
       case 'turret':
         addUnit(this, p, 'turret', p.x + cx * 34, p.y + cy * 34, pow);
@@ -1534,27 +1534,34 @@ export class Sim {
     p.offers = [{ kind: 'medkit', price: this.medkitPrice(p), sold: false }];
     const scale = priceScale(this.wave), weights = rarityWeights(this.wave, p.stats.luck);
     const used = new Set<string>();
-    for (let n = 0; n < 4; n++) {
+    // The abilities belong to the character, the shop makes them better: one of the two in every offer until both are perfect
+    const better = p.abilities.filter((a) => a.tier < MAX_ABILITY_TIER);
+    if (better.length) {
+      const own = this.rng.pick(better), d = ABILITIES[own.id];
+      p.offers.push({ kind: 'ability', id: own.id, rarity: d.rarity, price: Math.round(d.price * scale * this.rng.range(0.92, 1.08) * levelPrice(own.tier)), sold: false });
+    }
+    while (p.offers.length < 5) {
+      const before = p.offers.length;
       for (let tries = 0; tries < 40; tries++) {
-        const r = this.rng.next(), kind = r < 0.58 ? 'item' : r < 0.86 ? 'weapon' : 'ability';
+        const kind = this.rng.next() < 0.67 ? 'item' : 'weapon';
         let roll = this.rng.next() * weights.reduce((a, b) => a + b, 0), rarity = 0;
         while (rarity < 3 && (roll -= weights[rarity]!) > 0) rarity++;
-        const pool = kind === 'item' ? ITEMS : kind === 'weapon' ? WEAPONS : ABILITIES;
+        const pool = kind === 'item' ? ITEMS : WEAPONS;
         const ids = Object.entries(pool).filter(([id, d]) => d.rarity === rarity && !used.has(id)
           && !p.weapons.some((w) => w.id === id && w.tier >= MAX_WEAPON_TIER)
-          && !p.abilities.some((a) => a.id === id && a.tier >= MAX_ABILITY_TIER)
           && (kind !== 'weapon' || fits(p.char, 0, id as WeaponId) || fits(p.char, 1, id as WeaponId))
           // A second endless supply would do nothing
           && !(p.stats.endless > 0 && 'mods' in d && 'endless' in d.mods));
         if (!ids.length) continue;
         const [id, d] = this.rng.pick(ids);
         used.add(id);
-        // Upgrades of owned weapons and abilities get more expensive per tier
-        const own = kind === 'weapon' ? p.weapons.find((w) => w.id === id) : kind === 'ability' ? p.abilities.find((a) => a.id === id) : undefined;
+        // Upgrades of owned weapons get more expensive per tier, like those of abilities
+        const own = kind === 'weapon' ? p.weapons.find((w) => w.id === id) : undefined;
         const price = Math.round(d.price * scale * this.rng.range(0.92, 1.08) * (own ? 0.8 + 0.35 * own.tier : 1));
         p.offers.push({ kind, id, rarity: rarity as Rarity, price, sold: false } as Offer);
         break;
       }
+      if (p.offers.length === before) break;
     }
   }
 
@@ -1586,8 +1593,8 @@ export class Sim {
       this.fillWeapons(p);
     } else {
       const own = p.abilities.find((a) => a.id === o.id);
-      if (own) own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
-      else p.abilities[abilitySlot(o.id)] = { id: o.id, tier: 1 };
+      if (!own) return false;
+      own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
     }
     return true;
   }

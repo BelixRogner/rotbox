@@ -26,7 +26,8 @@ export function helps(p: Player, o: Offer): boolean {
   switch (o.kind) {
     case 'medkit': return p.hp < p.stats.maxHp;
     case 'item': return (Object.entries(ITEMS[o.id].mods) as [keyof Stats, number][]).some(([k, n]) => n > 0 && (HELPS[k]?.(p) ?? true));
-    case 'ability': return (p.abilities.find((a) => a.id === o.id)?.tier ?? 0) < MAX_ABILITY_TIER;
+    // Utility and special belong to the character: only what a player has gets better
+    case 'ability': return (p.abilities.find((a) => a.id === o.id)?.tier ?? MAX_ABILITY_TIER) < MAX_ABILITY_TIER;
     case 'weapon': {
       const own = p.weapons.find((w) => w.id === o.id);
       return own ? own.tier < MAX_WEAPON_TIER : CHARACTERS[p.char].slots.some((_, slot) => fits(p.char, slot as 0 | 1, o.id));

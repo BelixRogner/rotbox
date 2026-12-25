@@ -181,6 +181,22 @@ export class Sound {
       reload: () => { this.click(600, 0.4); this.tone('square', 140, 80, 0.12, 0.14, 0.1); },
       reloaded: () => { for (let i = 0; i < 4; i++) this.click(2000 + i * 200, 0.22, i * 0.05); this.click(700, 0.45, 0.26); },
     },
+    // Steel slides out of a sheath
+    blades: {
+      reload: () => this.burst(0.09, 0.14, 'highpass', 2600, 5200),
+      insert: () => { this.burst(0.05, 0.12, 'highpass', 4200, 6500); this.click(4600, 0.12); },
+      reloaded: () => { this.burst(0.12, 0.18, 'highpass', 3000, 7500); this.click(5200, 0.2, 0.05); },
+    },
+    bottles: {
+      reload: () => this.click(1500, 0.18),
+      insert: () => { this.tone('sine', 1250, 1100, 0.09, 0.16); this.click(2300, 0.14); },
+      reloaded: () => { this.tone('sine', 1500, 1350, 0.12, 0.18); this.burst(0.2, 0.12, 'highpass', 1800, 3800, 1, 0.06); },
+    },
+    mana: {
+      reload: () => this.tone('sine', 260, 390, 0.16, 0.1),
+      insert: () => this.tone('sine', 520, 780, 0.07, 0.07),
+      reloaded: () => { this.tone('sine', 520, 1040, 0.2, 0.14); this.tone('triangle', 780, 1560, 0.22, 0.07, 0.05); },
+    },
   };
 
   /** Simple driving beat that gets denser with the number of zombies. */

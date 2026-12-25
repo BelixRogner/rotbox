@@ -34,7 +34,7 @@ async function openShop(page: Page): Promise<void> {
       p.money = 500;
       p.offers = [
         { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'vest', rarity: 1, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
-        { kind: 'item', id: 'energy', rarity: 2, price: 50, sold: false }, { kind: 'ability', id: 'blink', rarity: 2, price: 48, sold: false },
+        { kind: 'item', id: 'energy', rarity: 2, price: 50, sold: false }, { kind: 'ability', id: p.abilities[0].id, rarity: 0, price: 48, sold: false },
       ];
     });
   });

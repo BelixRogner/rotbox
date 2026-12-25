@@ -1,5 +1,5 @@
-import { MEDKIT_HEAL, medkitShare,
-  ABILITIES, BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+import { byTier, MEDKIT_HEAL, medkitShare,
+  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
@@ -72,7 +72,6 @@ export function botShop(sim: Sim, pid: number): void {
     const i = p.offers.findIndex((o) => {
       if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
       if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (weapon(w.id).kind === weapon(o.id).kind && weapon(w.id).price < weapon(o.id).price));
-      if (o.kind === 'ability') return p.abilities.some((a) => a.id === o.id) || (ABILITIES[o.id].kind === 'special' && ABILITIES[o.id].rarity > ABILITIES[p.abilities[1].id].rarity);
       return true;
     });
     if (i < 0) {
@@ -249,7 +248,7 @@ type Way = { x: number; y: number };
 const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy[], rng: Rng, noise: number) => Way | null>> = {
   // To the emptiest place, and only if that is much better than here
   blink(sim, p, seen, rng, noise) {
-    const far = BLINK.distance + BLINK.perTier * (p.abilities[0].tier - 1);
+    const far = byTier(BLINK.distance, BLINK.perTier, p.abilities[0].tier);
     return bestWay(rng, noise, pressure(seen, p.x, p.y) * 0.6, (dx, dy) => {
       let d = far;
       while (d > 0 && sim.map.isSolid(p.x + dx * d, p.y + dy * d)) d -= 10;
@@ -258,7 +257,7 @@ const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy
   },
   // Out of the crowd, over as many as possible
   ram(sim, p, seen, rng, noise) {
-    const far = RAM.speed * (RAM.seconds + RAM.perTier * (p.abilities[0].tier - 1));
+    const far = RAM.speed * byTier(RAM.seconds, RAM.perTier, p.abilities[0].tier);
     return bestWay(rng, noise, 1e9, (dx, dy) => {
       let d = 0;
       while (d < far && !sim.map.isSolid(p.x + dx * (d + 20), p.y + dy * (d + 20))) d += 20;
@@ -531,11 +530,7 @@ const ITEM_WORTH: Record<ItemId, number> = {
 function worth(p: Player, o: Offer): number {
   if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
   if (o.kind === 'item') return ITEM_WORTH[o.id];
-  if (o.kind === 'ability') {
-    const own = p.abilities.find((a) => a.id === o.id);
-    // The utility stays, a rarer special is worth a change
-    return own ? 30 : abilitySlot(o.id) ? (ABILITIES[o.id].rarity - ABILITIES[p.abilities[1].id].rarity) * 30 : 0;
-  }
+  if (o.kind === 'ability') return 30;
   const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : 20;
   const own = p.weapons.find((w) => w.id === o.id);
   if (own) return own.tier < MAX_WEAPON_TIER ? share * 0.45 : 0;
@@ -543,9 +538,9 @@ function worth(p: Player, o: Offer): number {
   return cur ? Math.min(1.5, power(o.id, 1) / power(cur.id, cur.tier) - 1.1) * share : 0;
 }
 
-/** Puts a weapon where the weapon of the same kind is, a new ability into the second slot */
+/** Puts a weapon where the weapon of the same kind is */
 function slotFor(p: Player, o: Offer): 0 | 1 {
-  return o.kind === 'weapon' ? replaced(p, o.id) : o.kind === 'ability' ? 1 : 0;
+  return o.kind === 'weapon' ? replaced(p, o.id) : 0;
 }
 
 /** The slot a new weapon goes to: that of its kind. Of two guns at once the cheaper one. */

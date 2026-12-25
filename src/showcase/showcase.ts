@@ -18,7 +18,8 @@ import {
 import { addItem, giveAbility, giveWeapon, opponents, removeItem, setCharacter } from '../sim/lab';
 import { SCENES, abilityScene, characterScene, playScene, weaponScene, type SceneId } from '../sim/scenes';
 import type { Player, PlayerInput, Sim } from '../sim/sim';
-import { weaponPower } from '../statinfo';
+import { abilityLevel, gainsOf } from '../sim/levels';
+import { gainValue, weaponPower } from '../statinfo';
 import type { LocalPlayer } from '../ui';
 import { carriers, characterIds, hands, isNew, isReworked, itemOffer, slotFor, usefulFor, type Kind } from './catalog';
 import { judgeKey, readJudgements, report, vote, write, NOTE_LENGTH, type Judgements } from './judge';
@@ -359,9 +360,11 @@ export class Showcase {
     const { p } = v, show = t.lab.show, a = ABILITIES[id], slot = abilitySlot(id), have = p.abilities[slot].id === id, tier = have ? p.abilities[slot].tier : 1;
     const sub = `<span class="r${a.rarity}">${t.rarity[a.rarity]}</span>${have ? ` · ${key(v.labels[slot + 2]!)}` : ''}`;
     return this.card(v, 'ability', id, `<em class="icon">${a.icon}</em>`, sub, () => {
-      const cooldowns = Array.from({ length: MAX_ABILITY_TIER }, (_, i) => t.shop.seconds(num(abilityCooldown(id, i + 1, p.stats.cooldown))));
+      const tiers = Array.from({ length: MAX_ABILITY_TIER }, (_, i) => i + 1), levels = tiers.map((n) => abilityLevel(id, n, p.char));
+      const cooldowns = tiers.map((n) => t.shop.seconds(num(abilityCooldown(id, n, p.stats.cooldown))));
+      const gains = gainsOf(levels[0]!).map((k) => `<dt>${t.shop.gains[k]}</dt><dd>${levels.map((l) => gainValue(t, k, l[k]!)).join(' / ')}</dd>`).join('');
       const owners = characterIds().filter((c) => (CHARACTERS[c].abilities as readonly AbilityId[]).includes(id)).map((c) => `<span class="${c === p.char ? 'own' : ''}">${CHARACTERS[c].icon} ${t.characters[c].name}</span>`);
-      return `<p>${t.abilities[id].desc}</p><dl><dt>${show.cooldown} I / II / III</dt><dd>${cooldowns.join(' / ')}</dd><dt>${show.price}</dt><dd>${a.price} 🪙</dd></dl>
+      return `<p>${t.abilities[id].desc}</p><dl><dt>${show.cooldown} I – ${roman(MAX_ABILITY_TIER)}</dt><dd>${cooldowns.join(' / ')}</dd>${gains}<dt>${show.price}</dt><dd>${a.price} 🪙</dd></dl>
         ${have ? this.tiers('abilityTier', MAX_ABILITY_TIER, tier) : ''}
         <b class="sub">${show.owners}</b><div class="who">${owners.join('') || show.nobody}</div>${this.tryIt(abilityScene(id))}`;
     });

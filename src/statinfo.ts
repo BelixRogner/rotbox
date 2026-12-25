@@ -4,10 +4,19 @@ import {
   AMBUSH_SECONDS, DODGE_MAX, ITEMS, REFUND, SECOND_WIND, THORNS, ZOMBIES, Z_WALKER, MIN_COOLDOWN, STAT_FLAG, STAT_PERCENT, abilityCooldown, armorFactor, attackRate, damageBoost, rarityWeights, weaponAt,
   weaponTierFactor, zombieDamageScale, zombieHpScale, type ItemId, type Stats, type WeaponId,
 } from './sim/content';
+import { GAINS, type Gain } from './sim/levels';
 import type { Player } from './sim/sim';
 
 export const number = (t: Messages, v: number, digits = 1) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
 export const percent = (t: Messages, v: number, digits = 0) => `${number(t, v, digits)}${t.locale.startsWith('de') ? ' %' : '%'}`;
+/** What a level of an ability brings, see src/sim/levels.ts */
+export function gainValue(t: Messages, k: Gain, v: number): string {
+  switch (GAINS[k]) {
+    case 'percent': case 'share': return percent(t, v);
+    case 'seconds': return t.shop.seconds(number(t, v, 2));
+    case 'count': return number(t, v);
+  }
+}
 /** The value of a stat as it is, without a sign for a plus */
 export const statValue = (t: Messages, k: keyof Stats, v: number) => (STAT_FLAG.has(k) ? '' : STAT_PERCENT.has(k) ? percent(t, v, 1) : number(t, v));
 

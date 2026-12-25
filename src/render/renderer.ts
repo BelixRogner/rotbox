@@ -3,7 +3,7 @@ import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
-import { AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
+import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
@@ -750,7 +750,7 @@ export class Renderer {
 
   /** A small ring around a vanished player that runs out with the time */
   private drawVanishTime(p: Player, x: number, y: number): void {
-    const tier = p.abilities.find((a) => a.id === 'vanish')?.tier ?? 1, left = Math.min(1, p.vanish / (VANISH.seconds + VANISH.perTier * (tier - 1)));
+    const tier = p.abilities.find((a) => a.id === 'vanish')?.tier ?? 1, left = Math.min(1, p.vanish / byTier(VANISH.seconds, VANISH.perTier, tier));
     const a0 = -Math.PI / 2;
     this.hud.moveTo(x, y - 18).arc(x, y, 18, a0, a0 + Math.PI * 2 * Math.min(0.9999, left)).stroke({ width: 2.5, color: 0xd6c8ff, alpha: 0.9 });
   }

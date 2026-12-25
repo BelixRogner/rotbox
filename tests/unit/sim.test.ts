@@ -11,6 +11,7 @@ const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 /** Empty arena without reinforcements, so single rules can be checked. */
 function lab(players = 1): Sim {
   const s = new Sim(1, players);
+  for (const p of s.players) for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.map.solid.fill(0);
   s.barrels = [];
   s.toSpawn = 1e6;

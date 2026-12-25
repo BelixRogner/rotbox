@@ -23,6 +23,7 @@ function arena(gun: WeaponId = 'pistol'): Sim {
   s.toSpawn = 1e6;
   (s as unknown as { spawnStep: () => void }).spawnStep = () => {};
   me(s).weapons[0] = { id: gun, tier: 1 };
+  for (const a of me(s).abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.fillWeapons(me(s));
   run(s, 1); // release the buttons held at the start of the wave
   return s;
@@ -57,15 +58,15 @@ describe('Supplies', () => {
   it('every ranged weapon has a kind, a capacity and a reload time, melee weapons have none', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const w = weapon(id);
-      if (w.kind !== 'ranged' || w.cat !== 'gun' && w.cat !== 'fire' || id === 'flaregun') expect([w.feed, w.capacity, w.reload], id).toEqual([undefined, undefined, undefined]);
+      if (w.kind !== 'ranged' || w.cat === 'bow' || w.returns) expect([w.feed, w.capacity, w.reload], id).toEqual([undefined, undefined, undefined]);
       else expect([w.feed! in FEEDS, w.capacity! > 0, w.reload! > 0], id).toEqual([true, true, true]);
     }
-    expect(RANGED.map((id) => weapon(id).feed)).toEqual(['magazine', 'magazine', 'shells', 'rounds', 'tank', 'grenades', 'belt', 'tank', 'tank']);
+    expect(RANGED.map((id) => weapon(id).feed)).toEqual(['magazine', 'magazine', 'shells', 'rounds', 'tank', 'grenades', 'belt', 'blades', 'blades', 'blades', 'mana', 'mana', 'mana', 'rounds', 'tank', 'bottles', 'tank']);
     for (const texts of [en.feeds, de.feeds]) expect(Object.keys(texts).sort()).toEqual(Object.keys(FEEDS).sort());
   });
 
   it('a full reload from empty takes about as long as planned, for every kind', () => {
-    const planned: Partial<Record<WeaponId, number>> = { pistol: 1.3, smg: 1.9, shotgun: 2.6, rifle: 2.3, flamer: 2.8, launcher: 3, minigun: 4.2, sprayer: 2, dragon: 2.8 };
+    const planned: Partial<Record<WeaponId, number>> = { pistol: 1.3, smg: 1.9, shotgun: 2.6, rifle: 2.3, flamer: 2.8, launcher: 3, minigun: 4.2, sprayer: 2, dragon: 2.8, shuriken: 2.24, kunai: 2.4, axe: 2.25, flaregun: 2.5, wand: 2.4, skullstaff: 2.68, soulstorm: 3, molotov: 2.85 };
     for (const id of RANGED) {
       const s = arena(id), p = me(s);
       p.ammo[0] = 0;

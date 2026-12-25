@@ -74,7 +74,7 @@ describe('Lab', () => {
         const s = arena(), p = s.players[0]!, x = p.x;
         const slot = abilitySlot(id);
         giveAbility(s, 0, id, tier);
-        target(s, Z_BRUTE, id === 'grenade' ? 250 : 100);
+        target(s, Z_BRUTE, id === 'grenade' ? 200 : 100);
         run(s, 1, { ...idle, buttons: slot ? BTN_ABILITY2 : BTN_ABILITY1 });
         if (id === 'grenade') run(s, 1); // thrown when the key is released
         expect(p.abilityCd[slot], id).toBeGreaterThan(0);

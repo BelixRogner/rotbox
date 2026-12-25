@@ -15,8 +15,8 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
 - The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on keyboard 2 it is Num +, on a controller Back. Enter buys whatever is selected, left and right choose the slot of a new weapon.
-- Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
-- Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
+- Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. Throwing weapons and magic staffs work the same way, with blades, bottles and mana; bows take their time with every arrow, and the giant shuriken has to come back first. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
+- Health does not come back by itself. Buying a weapon you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 - The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
@@ -34,7 +34,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul | Souls: deaths nearby give souls |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
 
-The shop sells other utilities and specials, and items that add passive effects.
+Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. Items add passive effects.
 
 ### Controls
 

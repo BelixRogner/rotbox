@@ -117,6 +117,14 @@ describe('Saved runs', () => {
     expect(old('survivor', [['dash', 2], ['turret', 3]])).toEqual(['dash2', 'turret3']);
   });
 
+  it('from when abilities had three levels are not weaker afterwards', () => {
+    const data = json(new Sim(1, 1));
+    data.players[0].abilities = [{ id: 'dash', tier: 1 }, { id: 'grenade', tier: 3 }];
+    expect(loadSim(data)!.players[0]!.abilities.map((a) => a.tier)).toEqual([1, 3]);
+    delete data.levels;
+    expect(loadSim(data)!.players[0]!.abilities.map((a) => a.tier)).toEqual([3, 5]);
+  });
+
   it('are rejected when malformed, unknown or from another version', () => {
     const s = busy(), good = json(s);
     expect(loadSim(good)).not.toBeNull();

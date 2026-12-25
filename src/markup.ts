@@ -6,7 +6,7 @@ import { CATEGORIES, STAT_FLAG, STAT_PERCENT, supplyAmount, weapon, type Stats, 
 import type { Player } from './sim/sim';
 
 export const byId = (id: string) => document.getElementById(id)!;
-export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV'][n] ?? String(n);
+export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n] ?? String(n);
 // The name of a key can be a character like <
 export const key = (l: string) => `<kbd>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</kbd>`;
 export const keys = (codes: readonly string[]) => codes.map((k) => key(keyLabel(k))).join(' ');

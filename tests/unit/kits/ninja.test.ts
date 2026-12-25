@@ -8,6 +8,7 @@ const press = (buttons: number): PlayerInput => ({ ...IDLE, buttons });
 /** A ninja in a wave in which nothing spawns, far from everything solid, looking right */
 function arena(): Sim {
   const s = new Sim(3, 1, { characters: ['ninja'] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   p.x = p.px = 900; p.y = p.py = 700; p.face = 0;

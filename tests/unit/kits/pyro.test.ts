@@ -10,6 +10,7 @@ const IDLE = { mx: 0, my: 0, buttons: 0 };
 /** A wave in which nothing spawns, far from everything solid */
 function arena(char: CharacterId = 'pyro'): Sim {
   const s = new Sim(3, 1, { characters: [char] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   s.barrels = [];
@@ -121,8 +122,8 @@ describe('abilities', () => {
       expect(xs.length).toBeGreaterThan(4);
       return Math.max(...xs) - Math.min(...xs);
     };
-    expect(reach(1)).toBeGreaterThan(130);
-    expect(reach(3)).toBeGreaterThan(reach(1) + 30);
+    expect(reach(3)).toBeGreaterThan(130);
+    expect(reach(5)).toBeGreaterThan(reach(3) + 30);
   });
   it('the inferno runs outwards and hits everything once, further with upgrades', () => {
     const cast = (tier: number) => {
@@ -133,7 +134,7 @@ describe('abilities', () => {
       run(s, 90);      expect(s.zburn[near]).toBeGreaterThan(0);
       return { early, far: s.zhp[far]!, out: s.zhp[out]! };
     };
-    const one = cast(1), three = cast(3);
+    const one = cast(3), three = cast(5);
     expect(one.early).toBe(1000);
     expect(one.far).toBeLessThan(1000);
     expect(one.out).toBe(1000);

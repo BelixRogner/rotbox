@@ -10,6 +10,7 @@ const IDLE = { mx: 0, my: 0, buttons: 0 };
 /** An empty field with the builder in the middle of a tile, in a wave in which nothing spawns */
 function arena(): Sim {
   const s = new Sim(3, 1, { characters: ['builder'] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.map.solid.fill(0);
   s.startWave();
   s.toSpawn = 0;

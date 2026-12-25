@@ -10,6 +10,7 @@ const press = (buttons: number) => ({ mx: 0, my: 0, buttons });
 /** A wave in which nothing spawns, far from everything solid, looking to the right */
 function arena(players: CharacterId[] = ['knight']): Sim {
   const s = new Sim(3, players.length, { characters: players });
+  for (const p of s.players) for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   s.barrels = [];
@@ -139,7 +140,7 @@ describe('shield', () => {
 
 describe('bash', () => {
   it('knocks back and stuns everybody in the way and nothing hurts from the front', () => {
-    for (const tier of [1, 3]) {
+    for (const tier of [3, 5]) {
       const s = arena(), p = s.players[0]!;
       p.abilities[0].tier = tier;
       const near = zombie(s, 60), far = zombie(s, 160), aside = zombie(s, 60, 120);

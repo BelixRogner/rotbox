@@ -10,8 +10,9 @@ import {
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
+import { abilityLevel, gainsOf } from './sim/levels';
 import { shieldStrength } from './sim/kits/shield';
-import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
+import { explain, gainValue, percent, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
 
 /** Where shop actions go: straight into the local simulation or to the server */
@@ -291,8 +292,8 @@ function shieldText(id: WeaponId, tier: number, stats: Stats): string {
 function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
-    icon: ABILITIES[id].icon, name: own ? abilityName({ id, tier }) : t.abilities[id].name, tag: `${t.shop.ability} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${t.shop.cooldown(Math.round(abilityCooldown(id, tier, p.stats.cooldown)))}</span>`,
+    icon: ABILITIES[id].icon, name: abilityName({ id, tier }), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
+    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${t.shop.level(roman(tier), roman(MAX_ABILITY_TIER))}</span>`,
   };
 }
 
@@ -328,11 +329,13 @@ function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
   return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now);
 }
 
+/** The cooldown and everything else that the next level changes */
 function abilityChange(id: AbilityId, p: Player): string {
-  const own = p.abilities.find((a) => a.id === id), old = own ?? p.abilities[abilitySlot(id)];
-  const now = abilityCooldown(old.id, old.tier, p.stats.cooldown), next = abilityCooldown(id, nextTier(own, MAX_ABILITY_TIER), p.stats.cooldown);
-  const show = (s: number) => t.shop.seconds(num(s));
-  return changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
+  const tier = p.abilities.find((a) => a.id === id)?.tier ?? 1, better = Math.min(MAX_ABILITY_TIER, tier + 1);
+  const cooldown = (n: number) => t.shop.seconds(num(abilityCooldown(id, n, p.stats.cooldown)));
+  const now = abilityLevel(id, tier, p.char), next = abilityLevel(id, better, p.char);
+  return changeLine(t.shop.cooldownName, cooldown(tier), cooldown(better), true)
+    + gainsOf(next).filter((k) => next[k] !== now[k]).map((k) => changeLine(t.shop.gains[k], gainValue(t, k, now[k]!), gainValue(t, k, next[k]!), true)).join('');
 }
 
 // ── Own stats ──────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ const press = (buttons: number): PlayerInput => ({ mx: 0, my: 0, buttons });
 /** A wave in which nothing spawns, far from everything solid */
 function arena(): Sim {
   const s = new Sim(3, 1, { characters: ['necromancer'] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   s.barrels = [];
@@ -53,14 +54,18 @@ describe('raise dead', () => {
     run(s, 60 * UNITS.skeleton.life);
     expect(s.units.length).toBe(0);
   });
-  it('raises one without souls, more and a colossus with higher tiers, and never more than the limit', () => {
-    const made = [1, 2, 3].map((tier) => {
+  it('raises one without souls, with souls as many as the level allows, and a colossus at the last', () => {
+    const made = [1, 3, 5].map((tier) => {
       const s = arena(), p = s.players[0]!;
       p.abilities[1].tier = tier;
+      p.souls = SOULS.max;
       s.step([press(BTN_ABILITY2)]);
       return [skeletons(s).length, s.units.filter((u) => u.kind === 'colossus').length, Math.round(skeletons(s)[0]!.max)];
     });
-    expect(made.map((m) => m.slice(0, 2))).toEqual([[1, 0], [2, 0], [3, 1]]);
+    expect(made.map((m) => m.slice(0, 2))).toEqual([[2, 0], [4, 0], [6, 1]]);
+    const none = arena();
+    none.step([press(BTN_ABILITY2)]);
+    expect(skeletons(none).length).toBe(1);
     expect(made[1]![2]).toBeGreaterThan(made[0]![2]!);
     const s = arena(), p = s.players[0]!;
     for (let n = 0; n < 2; n++) { p.souls = SOULS.max; p.abilityCd[1] = 0; s.step([press(BTN_ABILITY2)]); s.step([IDLE]); }
@@ -72,11 +77,11 @@ describe('wraith walk', () => {
   it('nothing hurts, nothing attacks, and it runs out', () => {
     const s = arena(), p = s.players[0]!;
     s.step([press(BTN_ABILITY1)]);
-    expect(p.form).toBeCloseTo(wraithSeconds(1) - 1 / 60, 5);
+    expect(p.form).toBeCloseTo(wraithSeconds(3) - 1 / 60, 5);
     s.hurtPlayer(p, 50, p.x + 10, p.y);
     run(s, 20, press(BTN_PRIMARY | BTN_ABILITY2));
     expect([p.hp, s.bn, s.units.length]).toEqual([p.stats.maxHp, 0, 0]);
-    run(s, Math.ceil(wraithSeconds(1) * 60));
+    run(s, Math.ceil(wraithSeconds(3) * 60));
     expect(p.form).toBe(0);
     s.hurtPlayer(p, 10, p.x + 10, p.y);
     expect(p.hp).toBeLessThan(p.stats.maxHp);
@@ -105,8 +110,8 @@ describe('wraith walk', () => {
 });
 
 describe('magic', () => {
-  it('needs no reload', () => {
-    for (const id of ['wand', 'skullstaff', 'soulstorm'] as const) expect(weapon(id).capacity, id).toBeUndefined();
+  it('runs on mana that comes back', () => {
+    for (const id of ['wand', 'skullstaff', 'soulstorm'] as const) expect(weapon(id).feed, id).toBe('mana');
     expect(WEAPONS.soulstorm.rarity).toBe(3);
   });
   /** A bolt that would just miss a zombie to the side of its way */
