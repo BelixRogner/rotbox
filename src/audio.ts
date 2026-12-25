@@ -82,7 +82,7 @@ export class Sound {
     for (const e of events) {
       switch (e.t) {
         case 'shot': {
-          if (!this.gate(`shot${e.player}`, 28)) break;
+          if (!this.gate(`shot${e.player}${e.weapon}`, 28)) break;
           const w = weapon(e.weapon);
           if (SHOT_SOUNDS[e.weapon]) { SHOT_SOUNDS[e.weapon]!(this); break; }
           if (w.flame) { if (this.gate('flame', 70)) this.burst(0.18, 0.16, 'bandpass', 700, 300, 0.7); break; }

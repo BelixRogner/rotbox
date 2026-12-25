@@ -7,7 +7,7 @@ import { AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, 
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
-import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
+import { reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
 import { FIRE_ZONES, burning, burst } from './fire';
@@ -629,7 +629,9 @@ export class Renderer {
       const v = this.views[i]!, { x, y } = pos[i]!;
       const own = this.isOwn(p), hidden = p.vanish > 0, see = !hidden ? 1 : own ? UNSEEN_OWN : UNSEEN_OTHER;
       v.root.visible = p.alive;
-      v.note.visible = p.alive && p.reload > 0 && !!weapon(p.weapons[p.active].id).feed && (own || !hidden);
+      // Somebody with two guns may be reloading both
+      const loading = ([0, 1] as const).filter((n) => reloadOf(p, n) > 0 && !!weapon(p.weapons[n].id).feed);
+      v.note.visible = p.alive && loading.length > 0 && (own || !hidden);
       // The reload note takes the place of the name
       if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden;
       if (!p.alive) return;
@@ -673,7 +675,10 @@ export class Renderer {
       }
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: colorOf(p), glow: true, alpha: 0.5 });
 
-      if (p.reload > 0 && gun.feed) this.drawReload(v.note, x, y, gun, p.ammo[p.active], done);
+      loading.forEach((n, row) => {
+        const d = weapon(p.weapons[n].id);
+        this.drawReload(v.note, x, y - row * 10, d, p.ammo[n], Math.min(1, Math.max(0, 1 - reloadOf(p, n) / d.reload!)));
+      });
 
       // Health ring around the feet
       const col = colorOf(p), hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;

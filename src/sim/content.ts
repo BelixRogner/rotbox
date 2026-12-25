@@ -244,6 +244,7 @@ export const ABILITIES = {
   shockwave: { kind: 'special', rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
   mine: { kind: 'special', rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
   rage: { kind: 'special', rarity: 2, price: 52, cooldown: 16, icon: '🔥' },
+  storm: { kind: 'special', rarity: 2, price: 52, cooldown: 18, icon: '🌪️' },
   turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20, icon: '🛠️' },
   taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12, icon: '📯' },
   clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12, icon: '👥' },
@@ -281,6 +282,16 @@ export const ROLL = {
 };
 export const rollTumble = (tier: number) => ROLL.tumble + ROLL.tumblePerTier * (tier - 1);
 
+/**
+ * Two guns at once (the gunner): firing both spreads more and slows down more. hand: how far a gun sits beside the
+ * middle. roll: share of a full gun that a dive roll loads into each, and what every further tier adds.
+ */
+export const AKIMBO = { spread: 1.5, move: 0.92, hand: 9, roll: 0.35, rollPerTier: 0.15 };
+/**
+ * Bullet storm: both guns turn all around and need no ammunition, their owner cannot walk. rate: share of the usual
+ * time between two shots. turn: radians per second. damage: share of hits that gets through meanwhile.
+ */
+export const STORM = { seconds: 3.5, perTier: 0.75, rate: 0.6, turn: 13, damage: 0.5 };
 /** A run straight ahead that knocks over everything in the way. Nothing hurts meanwhile. */
 export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock: 520, stun: 0.6, reach: 24 };
 /** A jump to another place, without touching what is in between. It ends earlier rather than inside an obstacle. */
@@ -538,7 +549,7 @@ export const CHARACTERS = {
   survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
   acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
   tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
-  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'rage'], passive: 'akimbo' },
+  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
   engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
   ninja: { icon: '🥷', stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
   knight: { icon: '🏰', stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
