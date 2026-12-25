@@ -360,7 +360,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   }, tier);
   const title = (n: number) => page.locator(`.page [data-row="${n}"] b`).first(), moment = page.locator('.levelup');
   await stock(2);
-  await expect(title(0)).toContainText('Rocket Tower');
+  await expect(title(0)).toHaveText('Turret III');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Rocket Tower');
   // It lies over the column on purpose, but no finger may hit it
@@ -374,7 +374,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(moment).toHaveCount(0, { timeout: 900 });
   // One step back leads into the menu as always, and the moment does not begin again behind it
   await stock(4);
-  await expect(title(0)).toContainText('Bastion');
+  await expect(title(0)).toHaveText('Turret V');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Bastion');
   await page.goBack({ waitUntil: 'commit' });
@@ -384,7 +384,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(moment).toHaveCount(0, { timeout: 300 });
   // The same with the button in the corner
   await stock(3);
-  await expect(title(0)).toContainText('Storm Tower');
+  await expect(title(0)).toHaveText('Turret IV');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Storm Tower');
   await page.locator('#shopMenu').tap();
