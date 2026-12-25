@@ -24,12 +24,13 @@ import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, cleanName, isOpen
 import { PLAYER_CSS, Renderer } from './render/renderer';
 import { Bots, botInput, botShop } from './sim/bot';
 import { leaders, ringCloses } from './sim/arena';
-import { ARENA, BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
+import { ARENA, BOT_SKILLS, CHARACTERS, arenaShare, toCharacter, type CharacterId } from './sim/content';
 import { openLab, opponents } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { MODES, Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import type { ShopActions } from './shop';
 import { Ui, type LocalPlayer, type Screen, type Team } from './ui';
+import { shareOf } from './statinfo';
 
 declare const __BUILD__: string;
 
@@ -135,6 +136,7 @@ async function boot(): Promise<void> {
     if (net && own) net.send({ t: 'profile', pid: own.pid, profile: profile(d) });
   }
   ui.deviceName = deviceName;
+  ui.forArena = () => (net?.settings ?? settings).mode === 'arena';
   names.of = (pid) => (net ? net.profiles[pid]?.name ?? '' : joined[pid] ? deviceName(joined[pid]) : '');
 
   // ── Characters ───────────────────────────────────────────────────
@@ -155,9 +157,12 @@ async function boot(): Promise<void> {
   /** Whose values and keys the info box shows. Before a game: what the chosen character starts with. */
   function owner(pid: number): Owner | null {
     const labels = locals().find((l) => l.pid === pid)?.device.labels;
-    if (!playing()) return { gear: starter(team()[openSeats().indexOf(pid)]?.char ?? (net ? toCharacter(net.chars[pid]) : choice(pid))), labels, wave: 0 };
+    if (!playing()) {
+      const char = team()[openSeats().indexOf(pid)]?.char ?? (net ? toCharacter(net.chars[pid]) : choice(pid));
+      return { gear: starter(char), labels, wave: 0, through: ui.forArena() ? arenaShare(char, Math.max(2, fighters()), 1) : undefined };
+    }
     const gear = sim.players[pid];
-    return gear ? { gear, labels, wave: sim.wave, arena: !!sim.arena } : null;
+    return gear ? { gear, labels, wave: sim.wave, through: shareOf(sim, gear) } : null;
   }
   const mouseInfo = new InfoBox((ref) => describe(ref, owner));
 

@@ -847,7 +847,7 @@ export const DUEL = {
   steady: 2,
   slow: 0.7,
   /** A challenge cannot tell anybody where to go, so it holds on to them instead */
-  challenge: 0.45,
+  challenge: 0.2,
   knock: 0.8,
   /** Shots that turn towards their target follow a player only this well, so that stepping aside helps */
   seek: 0.3,
@@ -878,20 +878,19 @@ export const ARENA = {
   damage: 0.56,
   tougher: 0.05,
   /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
-  power: { hunter: 0.6, knight: 0.77, gunner: 0.74, tank: 1.06, medic: 0.99, survivor: 1.02, engineer: 1.34, ninja: 1.71, vampire: 1.5, necromancer: 1.34, builder: 1.36, pyro: 0.92, acrobat: 1.1 } as Partial<Record<CharacterId, number>>,
+  power: { hunter: 0.59, knight: 0.9, gunner: 0.74, tank: 1.15, medic: 1.03, survivor: 0.99, engineer: 1.51, ninja: 1.77, vampire: 1.63, necromancer: 1.35, builder: 1.38, pyro: 1.05, acrobat: 1.06 } as Partial<Record<CharacterId, number>>,
+  /** On top of that with four players, half of it with three: most of the time somebody else gets shot at, and there is always a third one around */
+  crowd: { hunter: 1.1, knight: 1.6, gunner: 0.93, tank: 0.97, medic: 1.15, survivor: 0.93, ninja: 0.78, necromancer: 0.92, builder: 1.05, pyro: 1.45, acrobat: 0.95 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
-  /**
-   * How many times armour counts against a kind of weapon or an ability, the usual is once. Below 0 it makes things worse:
-   * steel gets hot. Only so that those in armour are not hopeless to fight for some and helpless against others.
-   * Armour beyond plate counts as usual, otherwise buying it would be a mistake.
-   */
-  armor: { fire: -3, inferno: -3, firedash: -3, bow: 3, sic: 3, heavy: 5 } as Partial<Record<string, number>>,
-  plate: 5,
+  /** Metal gets hot: every point of armour adds this share to the damage of fire instead of taking some away, up to most in all */
+  heat: { armor: 0.3, most: 2 },
+  /** What burns besides the weapons of the category fire */
+  hot: ['inferno', 'firedash', 'molotov'] as readonly string[],
   /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
   ring: { calm: 20, closing: 40, damage: 5, growth: 0.35 },
-  /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader */
-  gold: { round: 48, kill: 20, win: 8, behind: 9, behindMost: 4 },
+  /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader. Winning a round with a kill never brings less than being behind. */
+  gold: { round: 48, kill: 20, win: 8, behind: 14, behindMost: 2 },
   /** All of it grows by this share of the first round with every further one */
   goldGrowth: 0.2,
   /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
@@ -910,6 +909,11 @@ export const ARENA = {
   sight: 750,
   hearing: 650,
 };
+/** Times the damage of fire that somebody with this much armour takes in the arena */
+export const heated = (armor: number): number => Math.min(ARENA.heat.most, 1 + ARENA.heat.armor * Math.max(0, armor));
+/** Share of the damage of a character that gets through to others in the arena. ARENA.share is on top of that. */
+export const arenaShare = (char: CharacterId, players: number, round: number): number =>
+  (ARENA.damage * (ARENA.power[char] ?? 1) * (ARENA.crowd[char] ?? 1) ** ((players - 2) / 2)) / (1 + ARENA.tougher * (round - 1));
 /** Gold of a round grows, because the prices do */
 export const arenaGold = (base: number, round: number) => Math.round(base * (1 + ARENA.goldGrowth * (round - 1)));
 

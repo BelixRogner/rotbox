@@ -248,9 +248,9 @@ const closing = (s: Scene) => { const w = s.p.weapons[s.slot]; return s.target!.
 const facing = (reach: number) => (s: Scene) => s.target!.d < reach;
 /** The same against a single player in the arena, where there never is a crowd. The others stay as they are. */
 const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
-  dash: (s) => (s.danger && s.health < 0.8) || closing(s),
+  dash: (s) => (s.danger && s.health < 0.8) || closing(s) || s.p.burn > 0.5,
   // Also to load the guns
-  roll: (s) => s.danger || (s.dry && s.p.stats.endless <= 0),
+  roll: (s) => s.danger || s.p.burn > 0.5 || (s.dry && s.p.stats.endless <= 0),
   blink: (s) => s.danger && (s.health < 0.6 || s.dry),
   vanish: (s) => s.target!.d < 420 && (s.danger || s.target!.d > 130),
   ram: facing(210),

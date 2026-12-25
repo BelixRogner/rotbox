@@ -14,9 +14,10 @@ import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
 import { shieldStrength } from './sim/kits/shield';
-import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
+import { explain, percent, shareOf, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
-import { abilityText, growing, rangeOf } from './values';
+import { growing, rangeOf } from './values';
+import { words } from './words';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -303,9 +304,9 @@ function card(sim: Sim, o: Offer, p: Player): Card {
   switch (o.kind) {
     case 'medkit': return { icon: icon('thing', 'medkit'), ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
-      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '), info: about('item', o.id, p.id),
+      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods, words(!!sim.arena)).join(', '), info: about('item', o.id, p.id),
     };
-    case 'weapon': return weaponCard(o.id, o.rarity, p);
+    case 'weapon': return weaponCard(sim, o.id, o.rarity, p);
     case 'ability': return abilityCard(sim, o.id, o.rarity, p);
   }
 }
@@ -315,15 +316,15 @@ const mods = (id: ItemId) => Object.entries(ITEMS[id].mods) as [keyof Stats, num
 const nextTier = (own: { tier: number } | undefined, most: number) => Math.min(most, own ? own.tier + 1 : 1);
 const upgrade = (own: unknown) => (own ? `<span class="pos">${t.shop.upgrade}</span> ` : '');
 
-function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
-  const d = weapon(id), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
+function weaponCard(sim: Sim, id: WeaponId, rarity: number, p: Player): Card {
+  const d = weapon(id), { desc } = words(!!sim.arena).weapons[id], hit = d.damage * (shareOf(sim, p) ?? 1), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
   const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name, info = about('weapon', id, p.id, tier);
-  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
-  const damage = `${num(d.damage * weaponTierFactor(tier), d.damage < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
+  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${desc} <span class="dim">${shieldText(sim, id, tier, p.stats)}</span>` };
+  const damage = `${num(hit * weaponTierFactor(tier), hit < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
   const ammo = d.feed ? `${DOT}${feedText(d)}` : '';
   return {
     icon: icon('weapon', id), name, tag, info,
-    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
+    desc: `${upgrade(own)}${desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
   };
 }
 
@@ -332,19 +333,16 @@ const handlingText = (d: WeaponDef) =>
   `${d.move < 1 ? `${DOT}${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? `${DOT}${t.shop.kicks}` : ''}`;
 
 /** A shield is not measured in damage per second but in what it keeps away */
-function shieldText(id: WeaponId, tier: number, stats: Stats): string {
+function shieldText(sim: Sim, id: WeaponId, tier: number, stats: Stats): string {
   const d = weaponAt(id, tier), text = t.shop.shieldStats(num(shieldStrength(id, tier), 0), num((d.arc! * 180) / Math.PI, 0), percent(t, d.move * 100));
-  return d.spikes ? `${text} · ${t.shop.spikes(num(weaponPower(id, tier, stats).hit * zombieHpScale(1), 0))}` : text;
+  return d.spikes && !sim.arena ? `${text} · ${t.shop.spikes(num(weaponPower(id, tier, stats).hit * zombieHpScale(1), 0))}` : text;
 }
-
-/** What a better level improves. In the arena nobody has friends. */
-const grows = (sim: Sim, id: AbilityId) => growing(id).filter((v) => !sim.arena || !v.team);
 
 function abilityCard(sim: Sim, id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
     icon: icon('ability', id), name: abilityName({ id, tier }), info: about('ability', id, p.id, tier), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${abilityText(id, !!sim.arena)} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...grows(sim, id).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
+    desc: `${upgrade(own)}${words(!!sim.arena).abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id, shareOf(sim, p)).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
   };
 }
 
@@ -356,27 +354,27 @@ function change(sim: Sim, o: Offer, p: Player, slot: 0 | 1): string {
   switch (o.kind) {
     case 'medkit': return changeLine(t.shop.medkit.tag, num(Math.ceil(p.hp), 0), num(Math.ceil(Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char))), 0), true);
     case 'item': return itemChange(sim, o.id, p);
-    case 'weapon': return weaponChange(o.id, p, slot);
+    case 'weapon': return weaponChange(sim, o.id, p, slot);
     case 'ability': return abilityChange(sim, o.id, p);
   }
 }
 
 function itemChange(sim: Sim, id: ItemId, p: Player): string {
-  const stats = statsWith(p.stats, id), after = { stats, abilities: p.abilities };
+  const stats = statsWith(p.stats, id), after = { stats, abilities: p.abilities }, said = words(!!sim.arena);
   return mods(id).map(([k, n]) => {
-    const why = explain(t, k, after, sim.wave);
-    if (STAT_FLAG.has(k)) return `<div><b class="pos">${t.stats[k]}</b><i>${why}</i></div>`;
-    return changeLine(t.stats[k], statValue(t, k, p.stats[k]), statValue(t, k, stats[k]), n > 0, why);
+    const why = explain(said, k, after, sim.wave, !!sim.arena);
+    if (STAT_FLAG.has(k)) return `<div><b class="pos">${said.stats[k]}</b><i>${why}</i></div>`;
+    return changeLine(said.stats[k], statValue(t, k, p.stats[k]), statValue(t, k, stats[k]), n > 0, why);
   }).join('');
 }
 
-function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
-  const own = p.weapons.find((w) => w.id === id), old = own ?? p.weapons[slot];
+function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
+  const through = shareOf(sim, p), own = p.weapons.find((w) => w.id === id), old = own ?? p.weapons[slot];
   if (weapon(id).kind === 'shield') {
     const before = shieldStrength(old.id, old.tier), after = shieldStrength(id, nextTier(own, MAX_WEAPON_TIER));
     return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
   }
-  const now = weaponPower(old.id, old.tier, p.stats).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats).dps;
+  const now = weaponPower(old.id, old.tier, p.stats, through).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats, through).dps;
   const from = rangeOf(old.id, old.tier), to = rangeOf(id, nextTier(own, MAX_WEAPON_TIER));
   return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now)
     + (to === from ? '' : changeLine(t.catalogue.values.range, num(from, 0), num(to, 0), to > from));
@@ -389,27 +387,27 @@ function abilityChange(sim: Sim, id: AbilityId, p: Player): string {
   const show = (s: number) => t.shop.seconds(num(s));
   const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
   // Two different abilities have little to compare, a better one of the same has
-  return own ? cooldown + grows(sim, id).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
+  return own ? cooldown + growing(id, shareOf(sim, p)).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
 }
 
 // ── Own stats ──────────────────────────────────────────────────────
 
 function statLines(sim: Sim, p: Player): string[] {
   const line = (info: string, title: string, value: string, why: string, cls = '') => `<div class="top"${info}><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
-  const { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
+  const said = words(!!sim.arena), { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
   const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, about('item', id, p.id)));
   const weapons = p.weapons.map((w) => {
     const info = about('weapon', w.id, p.id, w.tier);
-    if (weapon(w.id).kind === 'shield') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(w.id, w.tier, p.stats)}.`);
-    const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats);
+    if (weapon(w.id).kind === 'shield') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(sim, w.id, w.tier, p.stats)}.`);
+    const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats, shareOf(sim, p));
     return line(info, named(icon('weapon', w.id), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
   });
   return [
-    line(about('passive', passive), named(icon('passive', passive), t.passives[passive].name), '', t.passives[passive].desc),
-    ...used.map((k) => line(about('stat', k, p.id), t.stats[k], statValue(t, k, p.stats[k]), explain(t, k, p, sim.wave), p.stats[k] < 0 ? 'neg' : '')),
+    line(about('passive', passive, p.id), named(icon('passive', passive), t.passives[passive].name), '', said.passives[passive].desc),
+    ...used.map((k) => line(about('stat', k, p.id), said.stats[k], statValue(t, k, p.stats[k]), explain(said, k, p, sim.wave, !!sim.arena), p.stats[k] < 0 ? 'neg' : '')),
     ...weapons,
     ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
-    ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => `<span${about('stat', k, p.id)}>${t.stats[k]}</span>`).join(', ')}</p>`] : []),
+    ...(rest.length ? [`<p>${t.shop.none} ${rest.map((k) => `<span${about('stat', k, p.id)}>${said.stats[k]}</span>`).join(', ')}</p>`] : []),
   ];
 }
 
@@ -434,13 +432,13 @@ function usesOf(s: Source, n: string): string {
 }
 
 function roundLines(sim: Sim, p: Player, v: View): string[] {
-  const s = v.run ? p.total : p.last, all = Object.entries(s.by) as [Source, SourceTally][];
+  const s = v.run ? p.total : p.last, said = words(!!sim.arena).tally, all = Object.entries(s.by) as [Source, SourceTally][];
   const rows = all.filter(([id, r]) => r.damage > 0 || (isWeapon(id) && r.uses > 0)).sort(([, a], [, b]) => b.damage - a.damage);
   const sum = rows.reduce((n, [, r]) => n + r.damage, 0), kills = rows.reduce((n, [, r]) => n + r.kills, 0), most = rows[0]?.[1].damage || 1;
   const scope = (id: string, label: string, on: boolean) => `<button tabindex="-1" data-scope="${id}" class="${on ? 'on' : ''}">${label}</button>`;
   const big = (value: string, label: string) => `<div><b>${value}</b>${label}</div>`;
   return [
-    `<div class="scope">${scope('wave', `${icon('ui', 'left')} ${t.tally.wave(sim.wave)}`, !v.run)}${scope('run', `${t.tally.run} ${icon('ui', 'right')}`, v.run)}</div>
+    `<div class="scope">${scope('wave', `${icon('ui', 'left')} ${said.wave(sim.wave)}`, !v.run)}${scope('run', `${said.run} ${icon('ui', 'right')}`, v.run)}</div>
     <div class="big">${big(num(sum, 0), t.tally.damage)}${big(num(kills, 0), t.tally.kills)}${big(num(s.alive ? sum / s.alive : 0), t.tally.dps)}</div>${rows.length ? '' : `<p>${t.tally.nothing}</p>`}`,
     ...rows.map(([id, r]) => sourceLine(p.id, id, r, sum ? r.damage / sum : 0, r.damage / most)),
     facts(s),

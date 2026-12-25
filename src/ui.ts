@@ -14,6 +14,7 @@ import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, revive
 import { rising } from './sim/corpses';
 import { opposes } from './sim/lab';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
+import { words } from './words';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
@@ -41,18 +42,18 @@ function roundState(sim: Sim): string {
 const colored = (pid: number) => `<b style="--c:${PLAYER_CSS[pid]}">${playerName(pid)}</b>`;
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
-/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here */
-function character(id: CharacterId, seat: number, arrows: string | null): string {
-  const c = CHARACTERS[id], text = t.characters[id];
+/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here. arena: whether that is what comes next */
+function character(id: CharacterId, seat: number, arrows: string | null, arena: boolean): string {
+  const c = CHARACTERS[id], said = words(arena), text = said.characters[id];
   const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
   const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
   const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
   const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
-  const passive = t.passives[c.passive], self = about('character', id, seat);
+  const passive = said.passives[c.passive], self = about('character', id, seat);
   return `<div class="who">${arrow(-1, icon('ui', 'left'))}<em${self}>${icon('character', id)}</em>${arrow(1, icon('ui', 'right'))}</div><strong${self}>${text.name}</strong><p>${text.desc}</p>
     <div class="gear">${gear.join('')}</div>
     <div class="kit">${kit.join('')}</div>
-    <div class="passive"${about('passive', c.passive)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
+    <div class="passive"${about('passive', c.passive, seat)}>${icon('passive', c.passive)}<p><b>${passive.name}</b> ${passive.desc}</p></div>
     <ul${self}>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
@@ -89,6 +90,8 @@ export class Ui {
   sound: (k: 'move' | 'ok' | 'no') => void = () => {};
   /** Chosen names as plain text, empty if there is none */
   deviceName: (d: Device) => string = () => '';
+  /** Whether the match being prepared is one in the arena. Set by main.ts. */
+  forArena: () => boolean = () => false;
   /** The keyboard on the screen that somebody types their name with */
   typing: (d: Device) => Osk | null = () => null;
   /** The controller used last: hints for everybody show its letters. null: there is none */
@@ -224,7 +227,7 @@ export class Ui {
   private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
     // Left and right belong to a bot as long as the cursor of this player is there
     const keys = team.by === d && team.at >= 0 ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
-    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`, this.forArena())}${hints(...keys)}</div>`;
   }
 
   /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
@@ -244,7 +247,7 @@ export class Ui {
       ? [`${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
       : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
     return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
-      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null)}${hints(...keys)}</div>`;
+      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null, this.forArena())}${hints(...keys)}</div>`;
   }
 
   private keysTable(layouts: Layouts): void {
@@ -272,7 +275,7 @@ export class Ui {
       if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `${t.online.addHint}<br>${this.joinHint(devices)}`);
       const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
       if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null)}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null, this.forArena())}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
     }));
     this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);

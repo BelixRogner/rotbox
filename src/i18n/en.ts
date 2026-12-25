@@ -205,6 +205,86 @@ const effects = {
   secondWind: (n: string, health: string) => `Per wave, you survive ${some(n, 'deadly hit', 'deadly hits')} and go on with ${health} health.`,
 };
 
+/** What is different in the arena: things that work in another way there, and texts about zombies. words() puts them in place of the usual ones. */
+interface ArenaWords {
+  weapons: Partial<Record<WeaponId, Partial<Described>>>;
+  abilities: Partial<Record<AbilityId, Partial<Described>>>;
+  characters: Partial<Record<CharacterId, Partial<Profile>>>;
+  passives: Partial<Record<PassiveId, Partial<Described>>>;
+  itemDescs: Partial<Record<ItemId, string>>;
+  stats: Partial<Record<keyof Stats, string>>;
+  effects: Partial<typeof effects>;
+  traits: { seek: string; ricochet: string; lob: string; pull: string };
+  tally: { wave: (n: number) => string; run: string };
+}
+const arenaWords: ArenaWords = {
+  weapons: {
+    bat: { desc: 'Slow. Pushes opponents back from tier II on.' },
+    buckler: { desc: 'A small shield. Hold the button to block from the front. Raised at the last moment, it blocks for free.' },
+    spiked: { desc: 'Shield Bash hurts more with it.' },
+    shuriken: { desc: 'Quick throwing stars that bounce to a second opponent.' },
+  },
+  abilities: {
+    dash: { desc: 'A lightning-fast leap where you are walking. You are invulnerable meanwhile, and it puts out the flames on you.' },
+    roll: { desc: 'A long tumble where you are walking that puts out the flames on you. Invulnerable at first, then you need a moment to get up.' },
+    ram: { desc: 'Charge straight ahead, hurt and stun everybody in the way. You are invulnerable meanwhile, and it puts out the flames on you.' },
+    blink: { desc: 'Jump to another place in the direction you are walking, right through opponents and walls.' },
+    vanish: { desc: 'Opponents cannot see you and you walk faster, but you cannot attack. Press again to show up earlier.' },
+    mine: { desc: 'Drops a barrel that explodes when you shoot it. It hurts you, too! Higher tiers only recharge faster, and items do not make it stronger.' },
+    turret: { desc: 'Sets up a turret that stays until it is destroyed. Opponents can shoot it, and your own shots hit it, too. You can have two.' },
+    bash: { desc: 'Rush to where you are aiming and stun whoever is in the way. Nothing can hurt you from the front meanwhile, and it puts out the flames on you.' },
+    wall: { desc: 'Hold to aim, let go to build one tough piece, any other button calls it off. Used pieces come back one at a time. Nobody shoots or hits through walls, and they stay until somebody tears them down, you included.' },
+    leap: { desc: 'Jump backwards, away from your aim, and leave caltrops behind that hurt and slow down. You are invulnerable meanwhile, and it puts out the flames on you.' },
+    taunt: { desc: 'Opponents around you walk slower. Inside the circle you take less damage, and your shield is whole again.' },
+    clone: { desc: 'Leaves a copy of you behind that bursts and stuns. Press again to swap places once.' },
+    raise: { desc: 'Graves open around you as soon as this is ready, and the dead in them fight for you. Their health runs down by itself, and faster when they are attacked. Higher levels raise more of them, and stronger ones.' },
+    medpack: { desc: 'Drops a pack that heals you when you step on it.' },
+    defib: { desc: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.' },
+  },
+  characters: {
+    acrobat: { minus: ['Little health', 'Pushes opponents back less'] },
+    tank: { desc: 'Walks right up to you.', plus: ['Lots of health and armor', 'Whoever hits from close by gets hurt'], minus: ['Slow, no guns', 'Metal gets hot: fire hurts more'] },
+    knight: { minus: ['Only blades and shields, slow', 'Metal gets hot: fire hurts more'] },
+    necromancer: { plus: ['Raises the dead to fight along', 'Opponents who fall nearby give souls'] },
+    pyro: { plus: ['Sets opponents on fire', 'Fire cannot hurt them'] },
+    medic: { desc: 'Knows where it hurts.', plus: ['A bolt that stuns', 'Heals all the time'], minus: ['Less damage'] },
+    vampire: { minus: ['Loses health during a round'] },
+  },
+  passives: {
+    spikes: { desc: 'Whoever hurts you from close by gets hurt.' },
+    overcharge: { desc: 'Every kill takes 32% off the full cooldown of both abilities, also the kills of your turret.' },
+    ambusher: { desc: 'Double damage for 1.5 seconds after your utility, after vanishing from the moment you show up again. Blades do 1.5 times the damage from behind, next to your clone and right after vanishing.' },
+    bulwark: { desc: 'You wear plate armor: every hit does less, only fire hurts more.' },
+    mason: { desc: 'Your structures slowly repair themselves while you stand close.' },
+    souls: { desc: 'Every opponent who falls near you gives a soul for the rest of the round. Raise Dead uses them up, and each one makes the raised 10% stronger.' },
+    fireproof: { desc: 'Explosions and fire do not hurt you, barrels only a little. 30% more damage to burning opponents.' },
+    bedside: { desc: 'You slowly heal.' },
+    thirst: { desc: 'Your health slowly drains during a round. The damage you do heals you a little, every kill close by a bit more. The less health, the faster and stronger you are.' },
+  },
+  itemDescs: {
+    plate: 'Softens every hit except fire, that hurts more. Weighs a bit.',
+    plaster: 'Heals you slowly, all the time during a round.',
+    piggy: 'Everything you earn is worth more.',
+    spring: 'Your weapons push opponents back further, and melee hits harder.',
+    vest: 'Less damage from every hit, and more health. Only fire hurts more.',
+    apbullets: 'Shots hit harder and go through one more opponent, except for flames and whatever explodes.',
+    exo: 'Tougher, faster, stronger. Only fire hurts more.',
+    cactus: 'Whoever hurts you from close by gets hurt.',
+    battery: 'Every kill recharges both abilities by a good part.',
+    phoenix: 'Once per round you survive a hit that should have killed you.',
+  },
+  stats: { secondWind: 'Deadly hits survived per round' },
+  effects: {
+    maxHp: (damage: string) => `With your armor, it takes ${damage} damage to bring you down.`,
+    knock: (n: string, up: boolean) => `Your weapons push opponents back ${n} ${up ? 'harder' : 'less'}.`,
+    pierce: (n: string) => `Shots fly on through ${some(n, 'more opponent', 'more opponents')}. This does nothing for flames and whatever explodes.`,
+    thorns: (share: string) => `Whoever hurts you from close by takes ${share} of that damage, too.`,
+    secondWind: (n: string, health: string) => `Per round, you survive ${some(n, 'deadly hit', 'deadly hits')} and go on with ${health} health.`,
+  },
+  traits: { seek: 'turns towards opponents', ricochet: 'bounces on to another opponent', lob: 'flies over opponents', pull: 'pulls opponents closer' },
+  tally: { wave: (n: number) => `Round ${n}`, run: 'Whole match' },
+};
+
 export const en = {
   locale: 'en-US',
   languageName: 'English',
@@ -329,7 +409,9 @@ export const en = {
     out: 'is out',
     next: (n: number, of: number) => `Up next: round ${n} of ${of}`, nextExtra: 'It is a tie. Up next: one more round for everybody.',
     champion: (who: string) => `${who} wins`, after: (rounds: number, time: string) => `after ${rounds} rounds and ${time} minutes of fighting`,
-    abilities: { defib: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.' } as Partial<Record<AbilityId, string>>,
+    /** What armor does, with the share of its damage that fire does on top */
+    armor: (n: string, fire: string) => `Hits do ${n} less damage to you, but fire does ${fire} more: metal gets hot.`,
+    words: arenaWords,
     won: 'Rounds', rematch: 'Rematch',
     dropped: (who: string) => `${who} lost connection and is out for now`,
   },
