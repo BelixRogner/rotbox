@@ -148,6 +148,7 @@ test('game over, pause and shop: every element can be reached', async ({ page })
     await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 9999, 0, 0); });
     expect((await state(page)).mode).toBe('over');
   }).toPass();
+  await expect(page.locator('#overList .cur')).toBeVisible(); // the list comes one frame later
   complete(await tour(page, [DOWN]), 'over', 2);
   await page.waitForTimeout(1000);
   await pick(page, 'overList', 1);
