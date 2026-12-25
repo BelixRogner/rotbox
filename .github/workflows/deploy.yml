@@ -36,7 +36,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # The complete browser tests need a graphics card, run them locally before merging
+      # The complete browser tests have run for the pull request, see test.yml
       - run: npx playwright test smoke --reporter=list
       - run: npm run build
       - name: Collect the files to publish

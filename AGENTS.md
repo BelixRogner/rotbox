@@ -17,5 +17,8 @@
 - Balancing only in `src/sim/content.ts`.
 - Online: the server decides, clients predict. New state that clients need goes into `src/net/protocol.ts` (encoder and decoder). New events need an entry in `EVENTS`. Code behind `replica` must never change health, money or phases.
 - `stepPlayer()` runs on the server and as prediction in the browser. It may only depend on the player, the input, the map and the barrels.
-- Before every commit: `npm run build && npm test`. Also `npm run test:e2e` after changes to input, interface or netcode.
+- While working: `npm run test:changed` runs the types and the unit and browser tests that matter for what is different from `origin/main`, and says what it leaves out (`-- --list` only says it). Which browser tests belong to which files is in `tests/e2e/affected.mjs`, new specs and files belong in there.
+- Before every commit: `npm run build && npm test`. The complete browser tests run on GitHub for every pull request (`gh workflow run test.yml --ref <branch>` without one), or once at the end with `npm run test:e2e`.
+- Browser tests need no lock and no ports of your own: every checkout has its own, and a third run on the machine waits by itself and says so. No more than the usual four workers.
+- The build of the browser tests does not draw the field. A test that looks at the picture calls `draws(page)` from `tests/e2e/helpers.ts` before it opens the page, everything else stays without. With `SHOTS=<folder>` everything is drawn.
 - Merging does not deploy. `npm run deploy` publishes `origin/main` through GitHub Actions and ends running online games, so only do it when asked to.

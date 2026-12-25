@@ -46,12 +46,12 @@ async function openTest(page: Page): Promise<void> {
 const card = (page: Page, i = 0) => page.locator('.pad-card').nth(i);
 const lit = (page: Page, i = 0) => card(page, i).locator('.pad-art [data-b].on').evaluateAll((all) => all.map((e) => (e as SVGElement).dataset.b));
 
-/** right, lower: the buttons that confirm and go back. top: what is printed on the upper one, and its number. panel: what the player panel names for both weapons and both abilities */
+/** right, lower: the buttons that confirm and go back. top: what is printed on the upper one, and its number. fire: the number of the right trigger. panel: what the player panel names for both weapons and both abilities */
 const SHOPPERS = [
-  { name: 'Switch Pro Controller', kind: { id: PRO }, confirm: 1, back: 0, start: 9, top: 3, label: 'X', leave: 'B', panel: ['ZR', 'ZL', 'L', 'R'] },
-  { name: 'Switch Pro Controller in Firefox on Linux without mapping', kind: { id: PRO_LINUX, raw: { buttons: 14, axes: 6 } }, confirm: 1, back: 0, start: 10, top: 2, label: 'X', leave: 'B', panel: ['ZR', 'ZL', 'L', 'R'] },
-  { name: 'Xbox controller', kind: { id: XBOX }, confirm: 0, back: 1, start: 9, top: 3, label: 'Y', leave: 'B', panel: ['RT', 'LT', 'LB', 'RB'] },
-  { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, back: 1, start: 9, top: 3, label: 'Triangle', leave: 'Circle', panel: ['R2', 'L2', 'L1', 'R1'] },
+  { name: 'Switch Pro Controller', kind: { id: PRO }, confirm: 1, back: 0, start: 9, top: 3, label: 'X', leave: 'B', fire: 7, panel: ['ZR', 'ZL', 'L', 'R'] },
+  { name: 'Switch Pro Controller in Firefox on Linux without mapping', kind: { id: PRO_LINUX, raw: { buttons: 14, axes: 6 } }, confirm: 1, back: 0, start: 10, top: 2, label: 'X', leave: 'B', fire: 8, panel: ['ZR', 'ZL', 'L', 'R'] },
+  { name: 'Xbox controller', kind: { id: XBOX }, confirm: 0, back: 1, start: 9, top: 3, label: 'Y', leave: 'B', fire: 7, panel: ['RT', 'LT', 'LB', 'RB'] },
+  { name: 'PlayStation controller', kind: { id: PS5 }, confirm: 0, back: 1, start: 9, top: 3, label: 'Triangle', leave: 'Circle', fire: 7, panel: ['R2', 'L2', 'L1', 'R1'] },
 ] as const;
 for (const s of SHOPPERS)
   test(`the hints fit the buttons: ${s.name}`, async ({ page }) => {
@@ -70,7 +70,7 @@ for (const s of SHOPPERS)
     await expect(page.locator('#players .cell kbd')).toHaveText([...s.panel]);
     // By position: the right trigger fires the primary weapon on all of them, and so does the lower button
     const bullets = async () => (await state(page)).bullets;
-    for (const button of [7, 0]) {
+    for (const button of [s.fire, 0]) {
       await expect.poll(bullets).toBe(0);
       await hold(page, 0, button, true);
       await expect.poll(bullets).toBeGreaterThan(0);
