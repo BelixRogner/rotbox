@@ -24,7 +24,7 @@ test('lab: every level of the turret has its name, its picture and its sentence,
   await expect(page.locator('body')).toHaveClass(/loaded/);
   const panel = page.locator('#lab'), form = panel.locator('[data-form="abilities 1"]');
   await panel.locator('[data-a="ability"][data-v="turret"]').click();
-  for (const [n, name] of [[2, 'Flame Tower'], [3, 'Rocket Tower'], [4, 'Storm Tower'], [5, 'Bastion']] as const) {
+  for (const [n, name] of [[2, 'Turret II · Flame Tower'], [3, 'Turret III · Rocket Tower'], [4, 'Turret IV · Storm Tower'], [5, 'Turret V · Bastion']] as const) {
     await panel.locator(`[data-a="abilityTier"][data-v="${n}"][data-s="1"]`).click();
     await expect(form).toContainText(name);
     await expect(form.locator('img')).toHaveAttribute('src', new RegExp(`ability-turret-${n}`));
@@ -51,11 +51,14 @@ test('shop: the card says what the next level is, and buying it shows the new fo
   await mode(page).toBe('shop');
   await frames(page);
   const cols = page.locator('#shopCols');
+  // The name stays, what the form is called is an addition
+  await expect(cols.locator('[data-row="0"] b').first()).toHaveText('Turret II');
   await expect(cols).toContainText('Flame Tower');
   await shot(page, 'levels-offer');
   await page.locator('[data-row="0"]').first().click();
   const moment = page.locator('.levelup');
-  await expect(moment).toContainText('Flame Tower');
+  await expect(moment.locator('b')).toHaveText('Turret II');
+  await expect(moment.locator('small')).toHaveText('Flame Tower');
   expect(await moment.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
   await page.waitForTimeout(500);
   await shot(page, 'levels-up');
