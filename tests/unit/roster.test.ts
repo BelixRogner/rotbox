@@ -70,14 +70,14 @@ describe('offers without any use', () => {
 });
 
 describe('units', () => {
-  it('the turret stays, also into the next wave, and there are at most two', () => {
+  it('turrets stay, also into the next wave, and there can be any number of them', () => {
     const s = arena('engineer'), p = s.players[0]!;
-    for (let n = 0; n < 3; n++) addUnit(s, p, 'turret', p.x + 80, p.y + n * 60, 1);
-    expect(s.units.length).toBe(UNITS.turret.limit);
+    for (let n = 0; n < 12; n++) addUnit(s, p, 'turret', p.x + 80 + (n % 4) * 60, p.y + Math.floor(n / 4) * 60, 1);
+    expect(s.units.length).toBe(12);
+    const there = s.units.map((u) => u.id);
     run(s, 60 * 30);
-    expect(s.units.length).toBe(2);
     s.startWave();
-    expect(s.units.length).toBe(2);
+    expect(s.units.map((u) => u.id)).toEqual(there);
   });
   it('zombies tear a wall down, bullets too, and nobody walks through', () => {
     const s = arena('builder'), p = s.players[0]!, wall = addUnit(s, p, 'wall', p.x + 60, p.y, 1)!;
