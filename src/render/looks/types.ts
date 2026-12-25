@@ -12,10 +12,14 @@ export interface Look {
   weapons?: Partial<Record<WeaponId, (g: Ctx) => void>>;
   /** Further graphics as [width, height, draw], origin in the middle. Found at atlas.extra[name], so the names have to be unique. */
   textures?: Record<string, [number, number, (g: Ctx) => void]>;
-  units?: Partial<Record<UnitKind, (r: Renderer, u: Unit, x: number, y: number) => void>>;
+  units?: Partial<Record<UnitKind, (r: Renderer, u: Unit, x: number, y: number, sim: Sim) => void>>;
+  /** Instead of the usual dust when a unit of this kind is gone */
+  broken?: Partial<Record<UnitKind, (r: Renderer, e: { x: number; y: number }) => void>>;
+  brokenSounds?: Partial<Record<UnitKind, (s: Sound) => void>>;
   /** Effects at the moment an ability is used */
-  abilities?: Partial<Record<AbilityId, (r: Renderer, e: { x: number; y: number }, p: Player) => void>>;
-  sounds?: Partial<Record<AbilityId, (s: Sound) => void>>;
+  /** strength: that of the event, above 0 also marks a second press that did something of its own (see Kit.recasts) */
+  abilities?: Partial<Record<AbilityId, (r: Renderer, e: { x: number; y: number; strength?: number }, p: Player) => void>>;
+  sounds?: Partial<Record<AbilityId, (s: Sound, strength: number) => void>>;
   /** Instead of muzzle flash, smoke and shell. a: direction */
   shots?: Partial<Record<WeaponId, (r: Renderer, e: { x: number; y: number; a: number }) => void>>;
   shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;

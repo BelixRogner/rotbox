@@ -13,3 +13,5 @@ import type { Kit } from './types';
 export const KITS: Partial<Record<CharacterId, Kit>> = { knight, ninja, gunner, builder, necromancer, hunter, pyro, vampire };
 /** Abilities that are not part of sim.ts */
 export const KIT_ABILITIES: Kit['abilities'] = Object.assign({}, ...Object.values(KITS).map((k) => k.abilities)) as Partial<Record<AbilityId, never>>;
+export const KIT_RECASTS: NonNullable<Kit['recasts']> = Object.assign({}, ...Object.values(KITS).map((k) => k.recasts)) as NonNullable<Kit['recasts']>;
+export const KIT_ENDS: NonNullable<Kit['ends']> = Object.assign({}, ...Object.values(KITS).map((k) => k.ends)) as NonNullable<Kit['ends']>;

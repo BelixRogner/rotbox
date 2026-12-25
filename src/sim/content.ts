@@ -122,6 +122,10 @@ export interface WeaponDef {
   pierce?: number;
   blast?: number;
   flame?: boolean;
+  /** A hit turns the shot towards another zombie this close, as long as it can pierce */
+  ricochet?: number;
+  /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
+  returns?: number;
   // Shield
   /** Damage it takes before it breaks for a while */
   block?: number;
@@ -153,8 +157,10 @@ export const WEAPONS = {
   kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 14, cooldown: 0.6, knock: 320, move: 0.7, block: 110 },
   tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 22, cooldown: 0.8, knock: 480, move: 0.5, block: 220 },
   // Ninja
-  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 13, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1 },
+  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230 },
   kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
+  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, life: 0.65, pierce: 0 },
+  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, life: 1.7, pierce: 99, returns: 0.55 },
   // Builder
   hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 1, range: 62, arc: 1.8 },
   // Necromancer
@@ -196,7 +202,7 @@ export const ABILITIES = {
   roll: { kind: 'utility', rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
   ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🐏' },
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
-  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 11, icon: '👤' },
+  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9, icon: '👤' },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
   wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🧱' },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
@@ -346,7 +352,9 @@ export interface UnitDef {
 export const UNITS = {
   turret: { hp: 90, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.28, range: 340, source: 'turret' },
   wall: { hp: 700, radius: 22, solid: true, cover: true, bait: false, life: 0, limit: 6, source: 'wall' },
-  decoy: { hp: 60, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  // A shadow clone whose place has already been swapped, which works once
+  double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
   skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
@@ -368,6 +376,14 @@ export const ZONES = {
   caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
+
+/** Shadow clone: how it bursts at its end, damage and stun grow with the tier. invuln: after swapping places with it */
+export const CLONE = { radius: 130, damage: 45, stun: 1.1, knock: 430, invuln: 0.25 };
+/**
+ * Ninja: blade hits from behind (up to angle off the direction the zombie looks), on a zombie this close to a shadow
+ * clone, or out of vanishing do this many times the damage.
+ */
+export const BACKSTAB = { factor: 2.5, angle: 1.2, busy: 60 };
 
 // ── Characters ─────────────────────────────────────────────────────
 /** What a character can do all the time, without a button. The effects are stats, so items can add to them. */
