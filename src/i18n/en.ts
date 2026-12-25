@@ -1,7 +1,7 @@
 /** English texts. This file defines the shape every other language has to follow. */
 import type { BotSkill } from '../sim/bot';
 import type { Action } from '../controls';
-import type { AbilityId, CharacterId, Feed, ItemId, Stats, WeaponId } from '../sim/content';
+import type { AbilityId, CharacterId, Feed, ItemId, PassiveId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
 interface Profile extends Described { plus: string[]; minus: string[] }
@@ -20,7 +20,7 @@ const feeds: Record<Feed, FeedText> = {
 
 const actions: Record<Action, string> = {
   up: 'Walk up', left: 'Walk left', down: 'Walk down', right: 'Walk right', aimUp: 'Aim up', aimLeft: 'Aim left', aimDown: 'Aim down', aimRight: 'Aim right',
-  primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', reload: 'Reload',
+  primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Utility', ability2: 'Special', reload: 'Reload',
 };
 
 const skills: Record<BotSkill, string> = { easy: 'easy', normal: 'normal', hard: 'hard' };
@@ -43,6 +43,10 @@ const weapons: Record<WeaponId, Described> = {
 const abilities: Record<AbilityId, Described> = {
   dash: { name: 'Dash', desc: 'A lightning-fast leap where you are walking. You are invulnerable meanwhile.' },
   roll: { name: 'Dive Roll', desc: 'A long tumble where you are walking. Invulnerable at first, then you need a moment to get up.' },
+  ram: { name: 'Ram', desc: 'Charge straight ahead and knock over everything in the way. You are invulnerable meanwhile.' },
+  blink: { name: 'Teleporter', desc: 'Jump to another place in the direction you are walking, right through crowds and walls.' },
+  vanish: { name: 'Vanish', desc: 'Zombies cannot see you for 3 seconds, but you cannot attack. Press again to show up earlier.' },
+  knives: { name: 'Throwing Knives', desc: 'A fan of seven knives. Counts as melee.' },
   grenade: { name: 'Grenade', desc: 'Tap for a short throw, hold the key to throw further.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
@@ -51,30 +55,41 @@ const abilities: Record<AbilityId, Described> = {
 };
 
 const characters: Record<CharacterId, Profile> = {
-  survivor: { name: 'All-Rounder', desc: 'A bit of everything.', plus: ['Gun and bat', 'Dash and grenade'], minus: ['No special strength'] },
-  acrobat: { name: 'Acrobat', desc: 'Never stands still.', plus: ['Very fast', 'Dive Roll'], minus: ['Little health', 'Less knockback'] },
-  tank: { name: 'Bulldozer', desc: 'Walks right into the crowd.', plus: ['Lots of health and armor', 'Sledgehammer and Shockwave'], minus: ['Slow', 'Weak with guns'] },
-  gunner: { name: 'Gunner', desc: 'Why get close?', plus: ['Two guns', 'Better at range, Dive Roll'], minus: ['Weak in melee', 'Less health'] },
-  engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Turret and Powder Keg', 'Recharges faster'], minus: ['Attacks slower, weak in melee', 'No way to escape'] },
+  survivor: { name: 'All-Rounder', desc: 'A bit of everything.', plus: ['Gun and bat', 'Gets more coins'], minus: ['No special strength'] },
+  acrobat: { name: 'Acrobat', desc: 'Never stands still.', plus: ['Very fast', 'Dodges some hits'], minus: ['Little health', 'Less knockback'] },
+  tank: { name: 'Bulldozer', desc: 'Walks right into the crowd.', plus: ['Lots of health and armor', 'Whoever bites gets hurt'], minus: ['Slow', 'Weak with guns'] },
+  gunner: { name: 'Gunner', desc: 'Why get close?', plus: ['Two guns', 'Kills bring back ammunition'], minus: ['Weak in melee', 'Less health'] },
+  engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Teleporter and turret', 'Kills recharge abilities'], minus: ['Attacks slower', 'Weak in melee'] },
+  ninja: { name: 'Ninja', desc: 'Now you see me.', plus: ['Fast, strong in melee', 'Strikes hard after vanishing'], minus: ['Little health', 'Weak with guns'] },
+};
+
+const passives: Record<PassiveId, Described> = {
+  haggler: { name: 'Haggler', desc: 'You get 12% more coins.' },
+  nimble: { name: 'Nimble', desc: 'You avoid 15% of all hits.' },
+  spikes: { name: 'Spikes', desc: 'Whoever hurts you gets hurt, and everybody next to them.' },
+  scavenger: { name: 'Scavenger', desc: 'Every fifth kill or so puts some rounds back into your gun.' },
+  overcharge: { name: 'Overcharge', desc: 'Every kill recharges your abilities a little, the turret counts.' },
+  ambusher: { name: 'Ambush', desc: 'Double damage for a moment after you show up again.' },
 };
 
 const items: Record<ItemId, string> = {
   steak: 'Old Steak', boots: 'Running Shoes', scope: 'Scope', gloves: 'Boxing Gloves', coffee: 'Cold Coffee', magnet: 'Magnet',
   plate: 'Tin Plate', plaster: 'Box of Plasters', clover: 'Clover', dice: 'Loaded Dice', watch: 'Pocket Watch', leech: 'Leech',
   piggy: 'Piggy Bank', gunpowder: 'Gunpowder', spring: 'Steel Spring', vest: 'Body Armor', apbullets: 'Steel Core', energy: 'Energy Drink',
-  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar', supply: 'Endless Supply',
+  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar', cactus: 'Cactus', feather: 'Lucky Feather', pouch: 'Ammo Pouch', mask: 'Theater Mask', battery: 'Car Battery', phoenix: 'Phoenix Feather', supply: 'Endless Supply',
 };
 
 const stats: Record<keyof Stats, string> = {
   maxHp: 'Max health', regen: 'Regeneration', armor: 'Armor', speed: 'Speed', damage: 'Damage', ranged: 'Ranged', melee: 'Melee',
   attackSpeed: 'Attack speed', crit: 'Crit chance', cooldown: 'Cooldown', lifesteal: 'Lifesteal', pickup: 'Pickup radius', greed: 'Loot',
   luck: 'Luck', knock: 'Knockback', pierce: 'Piercing', endless: 'Never reload',
+  dodge: 'dodge chance', thorns: 'thorns', ambush: 'damage after the utility', recharge: 'recharge per kill', refund: 'ammunition from kills', secondWind: 'deadly hits survived per wave',
 };
 
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, characters, items, stats, feeds,
+  weapons, abilities, characters, passives, items, stats, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 

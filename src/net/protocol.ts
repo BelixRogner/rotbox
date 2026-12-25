@@ -162,7 +162,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -175,7 +175,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
     case 'spit': case 'splash': w.coord(e.x); w.coord(e.y); break;
     case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
-    case 'down': case 'dash': w.u8(e.player); break;
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': w.u8(e.player); break;
     case 'reload': case 'insert': case 'reloaded': case 'dry': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); break;
     case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
     case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
@@ -198,7 +198,7 @@ function readEvent(r: Reader): GameEvent {
     case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };
     case 'spit': case 'splash': return { t, x: r.coord(), y: r.coord() };
     case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
-    case 'down': case 'dash': return { t, player: r.u8() };
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': return { t, player: r.u8() };
     case 'reload': case 'insert': case 'reloaded': case 'dry': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]! };
     case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
     case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
@@ -216,7 +216,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;
@@ -270,7 +270,7 @@ export interface SnapshotInfo {
   own: ReadonlySet<number>;
 }
 
-const PREDICTED = new Set(['shot', 'swing', 'dash', 'ability', 'reload', 'insert', 'reloaded', 'dry']);
+const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry']);
 
 export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
   const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;

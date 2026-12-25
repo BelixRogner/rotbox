@@ -1,10 +1,10 @@
 import {
-  ABILITIES, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, angleDiff, type Offer, type Player, type PlayerInput, type Sim } from './sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, angleDiff, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -42,9 +42,9 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   const flee = (near < 170 && sim.tick % 36 < 22) || (near < 200 && slot === ranged && (empty || p.reload > 0));
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
   if (sim.tick % 6 === 0) {
-    p.abilities.forEach((a, i) => {
-      // A dash or a dive roll gets away, everything else is for crowds
-      const escape = a.id === 'dash' || a.id === 'roll';
+    p.abilities.forEach((_, i) => {
+      // The utility gets away, the special is for crowds
+      const escape = !i;
       if ((escape && flee && near < 60) || (!escape && !flee && crowd >= 3)) buttons |= i ? BTN_ABILITY2 : BTN_ABILITY1;
     });
   }
@@ -59,7 +59,7 @@ export function botShop(sim: Sim, pid: number): void {
     const i = p.offers.findIndex((o) => {
       if (o.sold || o.kind === 'medkit' || o.price > p.money) return false;
       if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (weapon(w.id).kind === weapon(o.id).kind && weapon(w.id).price < weapon(o.id).price));
-      if (o.kind === 'ability') return p.abilities.some((a) => a.id === o.id) || ABILITIES[o.id].rarity > 0;
+      if (o.kind === 'ability') return p.abilities.some((a) => a.id === o.id) || (ABILITIES[o.id].kind === 'special' && ABILITIES[o.id].rarity > ABILITIES[p.abilities[1].id].rarity);
       return true;
     });
     if (i < 0) {
@@ -68,7 +68,7 @@ export function botShop(sim: Sim, pid: number): void {
     }
     const o = p.offers[i]!;
     // A new weapon replaces the one of its kind, which is not the same slot for every character
-    const slot = o.kind === 'weapon' ? (p.weapons.findIndex((w) => weapon(w.id).kind === weapon(o.id).kind) === 1 ? 1 : 0) : o.kind === 'ability' ? 1 : 0;
+    const slot = o.kind === 'weapon' ? (p.weapons.findIndex((w) => weapon(w.id).kind === weapon(o.id).kind) === 1 ? 1 : 0) : 0;
     if (!sim.buy(pid, i, slot)) break;
   }
   sim.setReady(pid, true);
@@ -160,6 +160,10 @@ const escape = (s: Scene) => s.danger || s.near < 45;
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
   roll: escape,
+  blink: escape,
+  vanish: (s) => s.danger || (s.crowd >= 4 && s.p.hp < s.p.stats.maxHp * 0.6),
+  ram: (s) => s.danger || s.crowd >= 3,
+  knives: (s) => !!s.target && s.target.d < 260 && s.around >= 3,
   grenade: (s) => !!s.target && s.target.d > 90 && s.target.d < throwDistance(1) + 60 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player) && !friendNear(s.sim, s.p, s.target.x, s.target.y, 170),
   shockwave: (s) => s.crowd >= 4 || (s.crowd >= 2 && s.p.hp < s.p.stats.maxHp * 0.4),
   mine: (s) => s.crowd >= 3,
@@ -253,7 +257,7 @@ class SkillBot implements Bot {
       seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false });
     }
     for (const o of sim.players) {
-      if (!o.alive || o.team === p.team) continue;
+      if (!visible(o) || o.team === p.team) continue;
       const vx = (o.x - o.px) / TICK, vy = (o.y - o.py) / TICK;
       seen.push({ x: o.x, y: o.y, d: Math.hypot(o.x - p.x, o.y - p.y), type: -1, r: 14, vx, vy, charge: null, player: true });
     }
@@ -382,6 +386,7 @@ function power(id: WeaponId, tier: number): number {
 const ITEM_WORTH: Record<ItemId, number> = {
   steak: 14, boots: 16, scope: 26, gloves: 3, coffee: 24, magnet: 5, plate: 14, plaster: 20, clover: 6, dice: 28, watch: 18, leech: 40, piggy: 26,
   gunpowder: 40, spring: 6, vest: 34, apbullets: 70, energy: 46, heart: 70, berserk: 0, sniper: 80, glass: 45, exo: 110, brain: 70, supply: 110,
+  cactus: 12, feather: 24, pouch: 22, mask: 8, battery: 24, phoenix: 90,
 };
 
 function worth(p: Player, o: Offer): number {
@@ -389,8 +394,8 @@ function worth(p: Player, o: Offer): number {
   if (o.kind === 'item') return ITEM_WORTH[o.id];
   if (o.kind === 'ability') {
     const own = p.abilities.find((a) => a.id === o.id);
-    // New abilities go into the second slot, dash stays
-    return own ? 30 : (ABILITIES[o.id].rarity - ABILITIES[p.abilities[1].id].rarity) * 30;
+    // The utility stays, a rarer special is worth a change
+    return own ? 30 : abilitySlot(o.id) ? (ABILITIES[o.id].rarity - ABILITIES[p.abilities[1].id].rarity) * 30 : 0;
   }
   const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : 20;
   const own = p.weapons.find((w) => w.id === o.id);

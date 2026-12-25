@@ -154,6 +154,11 @@ const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
     face(g, '#1d1410'); rr(g, -2.5, -9, 5, 18, 2, '#ff4fa0', undefined, 1.1); eyes(g);
   } },
   // Broad, with steel shoulder plates and a helmet with a visor
+  ninja: { build: [11.5, 12, 0], head: (g) => {
+    for (const s of [-1, 1]) { g.save(); g.translate(-6, s * 2); g.rotate(-s * 0.3); rr(g, -13, -1.8, 13, 3.6, 1.6, '#ff4fa0', undefined, 1); g.restore(); }
+    face(g, '#1d1410'); rr(g, -2.5, -9, 5, 18, 2, '#ff4fa0', undefined, 1.1); eyes(g);
+  } },
+  // Broad, with steel shoulder plates and a helmet with a visor
   tank: { build: [19, 19, 10], head: (g) => {
     for (const y of [-20, 11]) { rr(g, -9, y, 14, 9, 3.5, '#8a96a8'); circle(g, -2, y + 4.5, 1.8, '#dfe6f0', 0.8); }
     circle(g, 0, 0, 10.5, shade(g, 14, '#b9c4d4', '#596375'), 1.7); rr(g, 4, -7, 4.5, 14, 2, '#1c222c', undefined, 1);

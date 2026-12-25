@@ -343,7 +343,7 @@ function name(p: Player): string {
 }
 
 function needsSlot(o: Offer, p: Player): boolean {
-  return (o.kind === 'weapon' && !p.weapons.some((w) => w.id === o.id)) || (o.kind === 'ability' && !p.abilities.some((a) => a.id === o.id));
+  return o.kind === 'weapon' && !p.weapons.some((w) => w.id === o.id);
 }
 function text(e: HTMLElement, s: string): void {
   if (e.textContent !== s) e.textContent = s;

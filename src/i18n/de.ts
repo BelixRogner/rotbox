@@ -21,6 +21,10 @@ export const de: Messages = {
   abilities: {
     dash: { name: 'Sprint', desc: 'Blitzschneller Satz in Laufrichtung, dabei unverwundbar.' },
     roll: { name: 'Hechtrolle', desc: 'Ein weiter Sprung mit Rolle in Laufrichtung. Anfangs unverwundbar, danach musst du kurz aufstehen.' },
+    ram: { name: 'Rammen', desc: 'Stürmt geradeaus und wirft alles um, was im Weg steht. Dabei bist du unverwundbar.' },
+    blink: { name: 'Teleporter', desc: 'Springt in Laufrichtung an einen anderen Ort, mitten durch Gegner und Wände.' },
+    vanish: { name: 'Verschwinden', desc: 'Zombies sehen dich 3 Sekunden lang nicht, aber du kannst nicht angreifen. Nochmal drücken: früher auftauchen.' },
+    knives: { name: 'Wurfmesser', desc: 'Ein Fächer aus sieben Messern. Zählt als Nahkampf.' },
     grenade: { name: 'Granate', desc: 'Kurz drücken wirft nah, gedrückt halten wirft weiter.' },
     shockwave: { name: 'Schockwelle', desc: 'Stößt alles um dich weg und betäubt kurz.' },
     mine: { name: 'Sprengfass', desc: 'Stellt ein Fass ab. Schieß drauf.' },
@@ -28,22 +32,32 @@ export const de: Messages = {
     turret: { name: 'Geschütz', desc: 'Stellt für 12 Sekunden ein Geschütz auf.' },
   },
   characters: {
-    survivor: { name: 'Allrounder', desc: 'Von allem etwas.', plus: ['Pistole und Schläger', 'Sprint und Granate'], minus: ['Keine besondere Stärke'] },
-    acrobat: { name: 'Akrobat', desc: 'Steht niemals still.', plus: ['Sehr schnell', 'Hechtrolle'], minus: ['Wenig Leben', 'Weniger Rückstoß'] },
-    tank: { name: 'Bulldozer', desc: 'Läuft mitten in die Menge.', plus: ['Viel Leben und Rüstung', 'Vorschlaghammer und Schockwelle'], minus: ['Langsam', 'Schwach mit Schusswaffen'] },
-    gunner: { name: 'Schütze', desc: 'Wozu nah rangehen?', plus: ['Zwei Schusswaffen', 'Stärker im Fernkampf, Hechtrolle'], minus: ['Schwach im Nahkampf', 'Weniger Leben'] },
-    engineer: { name: 'Tüftler', desc: 'Lässt die Maschinen arbeiten.', plus: ['Geschütz und Sprengfass', 'Lädt schneller auf'], minus: ['Greift langsamer an, schwach im Nahkampf', 'Kann nicht flüchten'] },
+    survivor: { name: 'Allrounder', desc: 'Von allem etwas.', plus: ['Pistole und Schläger', 'Bekommt mehr Münzen'], minus: ['Keine besondere Stärke'] },
+    acrobat: { name: 'Akrobat', desc: 'Steht nie still.', plus: ['Sehr schnell', 'Weicht manchen Treffern aus'], minus: ['Wenig Leben', 'Weniger Rückstoß'] },
+    tank: { name: 'Bulldozer', desc: 'Geht mitten rein.', plus: ['Viel Leben und Rüstung', 'Wer beißt, tut sich weh'], minus: ['Langsam', 'Schwach mit Schusswaffen'] },
+    gunner: { name: 'Schütze', desc: 'Wozu nah rangehen?', plus: ['Zwei Schusswaffen', 'Kills bringen Munition zurück'], minus: ['Schwach im Nahkampf', 'Weniger Leben'] },
+    engineer: { name: 'Tüftler', desc: 'Lässt die Maschinen arbeiten.', plus: ['Teleporter und Geschütz', 'Kills laden Fähigkeiten auf'], minus: ['Greift langsamer an', 'Schwach im Nahkampf'] },
+    ninja: { name: 'Ninja', desc: 'Eben war ich noch da.', plus: ['Schnell, stark im Nahkampf', 'Schlägt nach dem Verschwinden hart zu'], minus: ['Wenig Leben', 'Schwach mit Schusswaffen'] },
+  },
+  passives: {
+    haggler: { name: 'Feilscher', desc: 'Du bekommst 12 % mehr Münzen.' },
+    nimble: { name: 'Flink', desc: 'Du entgehst 15 % aller Treffer.' },
+    spikes: { name: 'Stacheln', desc: 'Wer dich verletzt, tut sich weh, und alle direkt daneben auch.' },
+    scavenger: { name: 'Plünderer', desc: 'Etwa jeder fünfte Kill bringt ein paar Schuss zurück in deine Waffe.' },
+    overcharge: { name: 'Überladung', desc: 'Jeder Kill lädt deine Fähigkeiten ein wenig auf, auch die vom Geschütz.' },
+    ambusher: { name: 'Hinterhalt', desc: 'Doppelter Schaden für einen Moment, nachdem du wieder auftauchst.' },
   },
   items: {
     steak: 'Altes Steak', boots: 'Laufschuhe', scope: 'Zielfernrohr', gloves: 'Boxhandschuhe', coffee: 'Kalter Kaffee', magnet: 'Magnet',
     plate: 'Blechplatte', plaster: 'Pflasterbox', clover: 'Kleeblatt', dice: 'Gezinkte Würfel', watch: 'Taschenuhr', leech: 'Blutegel',
     piggy: 'Sparschwein', gunpowder: 'Schwarzpulver', spring: 'Stahlfeder', vest: 'Schutzweste', apbullets: 'Stahlkern', energy: 'Energydrink',
-    heart: 'Zweites Herz', berserk: 'Berserkermaske', sniper: 'Scharfschützen-Diplom', glass: 'Glaskanone', exo: 'Exoskelett', brain: 'Gehirn im Glas', supply: 'Endloser Nachschub',
+    heart: 'Zweites Herz', berserk: 'Berserkermaske', sniper: 'Scharfschützen-Diplom', glass: 'Glaskanone', exo: 'Exoskelett', brain: 'Gehirn im Glas', cactus: 'Kaktus', feather: 'Glücksfeder', pouch: 'Patronentasche', mask: 'Theatermaske', battery: 'Autobatterie', phoenix: 'Phönixfeder', supply: 'Endloser Nachschub',
   },
   stats: {
     maxHp: 'Max. Leben', regen: 'Regeneration', armor: 'Rüstung', speed: 'Tempo', damage: 'Schaden', ranged: 'Fernkampf', melee: 'Nahkampf',
     attackSpeed: 'Angriffstempo', crit: 'Krit. Chance', cooldown: 'Abklingzeit', lifesteal: 'Lebensraub', pickup: 'Sammelradius', greed: 'Beute',
     luck: 'Glück', knock: 'Rückstoß', pierce: 'Durchschlag', endless: 'Nie mehr nachladen',
+    dodge: 'Ausweichen', thorns: 'Stacheln', ambush: 'Schaden nach der Hilfsfähigkeit', recharge: 'Aufladung pro Kill', refund: 'Munition bei Kills', secondWind: 'Tödliche Treffer überlebt pro Welle',
   },
   feeds: {
     magazine: { reloading: 'Lädt nach', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n} Schuss` },
@@ -55,7 +69,7 @@ export const de: Messages = {
   },
   actions: {
     up: 'Nach oben laufen', left: 'Nach links laufen', down: 'Nach unten laufen', right: 'Nach rechts laufen', aimUp: 'Nach oben zielen', aimLeft: 'Nach links zielen', aimDown: 'Nach unten zielen', aimRight: 'Nach rechts zielen',
-    primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', reload: 'Nachladen',
+    primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Hilfsfähigkeit', ability2: 'Spezialfähigkeit', reload: 'Nachladen',
   },
   rarity: ['Gewöhnlich', 'Selten', 'Episch', 'Legendär'],
 

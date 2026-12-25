@@ -27,12 +27,14 @@ function busy(): Sim {
   expect(s.phase).toBe('wave');
   const [a, b] = s.players as [Sim['players'][0], Sim['players'][0]];
   a.weapons[0] = { id: 'rifle', tier: 2 };
-  a.abilities = [{ id: 'turret', tier: 1 }, { id: 'grenade', tier: 1 }];
+  a.abilities = [{ id: 'dash', tier: 1 }, { id: 'turret', tier: 1 }];
   b.weapons[0] = { id: 'launcher', tier: 1 };
   for (let i = 0; i < 300; i++) s.spawnZombie(i % 6, a.x + 200 + (i % 20) * 9, a.y - 150 + Math.floor(i / 20) * 20, i % 7 ? 0 : 0.5);
   a.abilityCd = [0, 0];
-  a.buttons = 0;
-  s.step([{ mx: 1, my: 0, buttons: 1 | 4 | 8 }, { mx: -1, my: 0, buttons: 1 }]);
+  b.abilities[1] = { id: 'grenade', tier: 1 };
+  b.abilityCd = [0, 0];
+  a.buttons = b.buttons = 0;
+  s.step([{ mx: 1, my: 0, buttons: 1 | 8 }, { mx: -1, my: 0, buttons: 1 | 8 }]);
   for (let t = 0; t < 600 && !(s.bn && s.grenades.length && s.turrets.length && s.coins.length && s.barrels.length && s.shots.length); t++) advance(s, 1);
   // A barrel about to go off leaves a fuse behind
   s.barrels[0]!.hp = 0;
@@ -95,6 +97,19 @@ describe('Saved runs', () => {
     expect(p).toMatchObject({ money: 42, rage: 0, medkits: 0, items: {} });
     expect(p.stats.luck).toBe(BASE_STATS.luck);
     expect(p).not.toHaveProperty('somethingNewer');
+  });
+
+  it('from before abilities had a fixed place keep what fits and fill up the rest', () => {
+    const old = (char: string, abilities: [string, number][]) => {
+      const data = json(new Sim(1, 1));
+      Object.assign(data.players[0], { char, abilities: abilities.map(([id, tier]) => ({ id, tier })) });
+      return loadSim(data)!.players[0]!.abilities.map((a) => `${a.id}${a.tier}`);
+    };
+    expect(old('tank', [['shockwave', 2], ['grenade', 1]])).toEqual(['ram1', 'shockwave2']);
+    expect(old('engineer', [['turret', 1], ['mine', 3]])).toEqual(['blink1', 'mine3']);
+    expect(old('survivor', [['grenade', 2], ['dash', 3]])).toEqual(['dash3', 'grenade2']);
+    expect(old('acrobat', [['roll', 2], ['dash', 1]])).toEqual(['roll2', 'grenade1']);
+    expect(old('survivor', [['dash', 2], ['turret', 3]])).toEqual(['dash2', 'turret3']);
   });
 
   it('are rejected when malformed, unknown or from another version', () => {

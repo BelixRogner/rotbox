@@ -5,7 +5,7 @@
 import { t } from './i18n';
 import type { BotSkill } from './sim/bot';
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
+  ABILITIES, abilitySlot, BOT_SKILLS, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
   type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from './sim/content';
 import {
@@ -43,8 +43,8 @@ export class LabPanel {
     wave: { run: (c) => setWave(c.sim, c.sim.wave + c.n) },
     weapon: { run: (c) => giveWeapon(c.sim, c.pid, c.slot, c.id as WeaponId, c.p.weapons[c.slot].tier), on: (c) => c.p.weapons[c.slot].id === c.id },
     weaponTier: { run: (c) => giveWeapon(c.sim, c.pid, c.slot, c.p.weapons[c.slot].id, c.n), on: (c) => c.p.weapons[c.slot].tier === c.n },
-    ability: { run: (c) => giveAbility(c.sim, c.pid, c.slot, c.id as AbilityId, c.p.abilities[c.slot].tier), on: (c) => c.p.abilities[c.slot].id === c.id },
-    abilityTier: { run: (c) => giveAbility(c.sim, c.pid, c.slot, c.p.abilities[c.slot].id, c.n), on: (c) => c.p.abilities[c.slot].tier === c.n },
+    ability: { run: (c) => giveAbility(c.sim, c.pid, c.id as AbilityId, c.p.abilities[c.slot].tier), on: (c) => c.p.abilities[c.slot].id === c.id },
+    abilityTier: { run: (c) => giveAbility(c.sim, c.pid, c.p.abilities[c.slot].id, c.n), on: (c) => c.p.abilities[c.slot].tier === c.n },
     items: { run: () => { this.itemsOpen = !this.itemsOpen; } },
     more: { run: (c) => addItem(c.sim, c.pid, c.id as ItemId) },
     less: { run: (c) => removeItem(c.sim, c.pid, c.id as ItemId) },
@@ -112,7 +112,7 @@ export class LabPanel {
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
         Object.keys(WEAPONS).map((id) => button('weapon', t.weapons[id as WeaponId].name, id, s)).join('')}</div>`).join('')}
       ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
-        Object.entries(ABILITIES).map(([id, a]) => button('ability', `${a.icon} ${t.abilities[id as AbilityId].name}`, id, s)).join('')}</div>`).join('')}
+        Object.entries(ABILITIES).filter(([id]) => abilitySlot(id as AbilityId) === s).map(([id, a]) => button('ability', `${a.icon} ${t.abilities[id as AbilityId].name}`, id, s)).join('')}</div>`).join('')}
       <h3>${button('items', `${this.itemsOpen ? '▾' : '▸'} ${t.lab.items}`)}</h3>
       ${this.itemsOpen ? Object.entries(ITEMS).map(([id, d]) =>
         `<div class="item"><span>${d.icon} ${t.items[id as ItemId]}</span>${button('less', '−', id)}<b data-item="${id}"></b>${button('more', '+', id)}</div>`).join('') : ''}`;

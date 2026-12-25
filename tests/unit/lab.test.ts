@@ -3,13 +3,13 @@ import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import { botInput, botShop } from '../../src/sim/bot';
 import {
-  ABILITIES, BASE_STATS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, Z_WALKER, zombieHpScale,
+  ABILITIES, abilitySlot, characterStats, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, Z_WALKER, zombieHpScale,
   type AbilityId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import {
   addItem, clearEnemies, giveAbility, giveWeapon, labDps, openLab, refill, removeItem, resetLab, setEndless, setFrozen, setWave, spawnGroup,
 } from '../../src/sim/lab';
-import { BTN_ABILITY1, BTN_PRIMARY, Sim, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -69,16 +69,20 @@ describe('Lab', () => {
     for (const id of Object.keys(ABILITIES) as AbilityId[])
       for (let tier = 1; tier <= MAX_ABILITY_TIER; tier++) {
         const s = arena(), p = s.players[0]!, x = p.x;
-        giveAbility(s, 0, 0, id, tier);
+        const slot = abilitySlot(id);
+        giveAbility(s, 0, id, tier);
         target(s, Z_BRUTE, id === 'grenade' ? 250 : 100);
-        run(s, 1, { ...idle, buttons: BTN_ABILITY1 });
+        run(s, 1, { ...idle, buttons: slot ? BTN_ABILITY2 : BTN_ABILITY1 });
         if (id === 'grenade') run(s, 1); // thrown when the key is released
-        expect(p.abilityCd[0], id).toBeGreaterThan(0);
+        expect(p.abilityCd[slot], id).toBeGreaterThan(0);
         run(s, 90);
-        if (id === 'dash' || id === 'roll') expect(p.x).toBeGreaterThan(x + 50);
-        else if (id === 'rage') expect(p.rage).toBeGreaterThan(0);
-        else if (id === 'mine') expect(s.barrels).toHaveLength(1);
-        else expect(s.lab!.damage, id).toBeGreaterThan(0);
+        switch (id) {
+          case 'dash': case 'roll': case 'blink': expect(p.x, id).toBeGreaterThan(x + 50); break;
+          case 'vanish': expect(p.vanish).toBeGreaterThan(0); break;
+          case 'rage': expect(p.rage).toBeGreaterThan(0); break;
+          case 'mine': expect(s.barrels).toHaveLength(1); break;
+          default: expect(s.lab!.damage, id).toBeGreaterThan(0);
+        }
       }
   });
 
@@ -116,19 +120,19 @@ describe('Lab', () => {
     for (const id of ids) {
       addItem(s, 0, id);
       removeItem(s, 0, id);
-      expect(p.stats, id).toEqual(BASE_STATS);
+      expect(p.stats, id).toEqual(characterStats('survivor'));
     }
     for (let n = 0; n < 4; n++) for (const id of ids) addItem(s, 0, id);
     for (let n = 0; n < 4; n++) for (const id of ids) removeItem(s, 0, id);
     removeItem(s, 0, 'steak');
-    expect(p.stats).toEqual(BASE_STATS);
+    expect(p.stats).toEqual(characterStats('survivor'));
     expect(p.items).toEqual({});
-    expect(p.hp).toBeLessThanOrEqual(BASE_STATS.maxHp);
+    expect(p.hp).toBeLessThanOrEqual(p.stats.maxHp);
     // Health does not go below its minimum, and that does not stick
     for (let n = 0; n < 5; n++) addItem(s, 0, 'glass');
     expect(p.stats.maxHp).toBe(10);
     for (let n = 0; n < 5; n++) removeItem(s, 0, 'glass');
-    expect(p.stats).toEqual(BASE_STATS);
+    expect(p.stats).toEqual(characterStats('survivor'));
     refill(s, 0);
     expect(p.hp).toBe(100);
   });
@@ -182,7 +186,7 @@ describe('Lab', () => {
     resetLab(s);
     expect([s.zn, s.wave, s.god, s.lab!.frozen, s.lab!.damage]).toEqual([0, 1, false, false, 0]);
     expect(p.weapons[1]).toEqual({ id: 'bat', tier: 1 });
-    expect(p.stats).toEqual(BASE_STATS);
+    expect(p.stats).toEqual(characterStats('survivor'));
     expect(s.players[0]).toBe(p);
   });
 

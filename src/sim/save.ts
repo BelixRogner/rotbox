@@ -3,7 +3,7 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, capacity, characterStats, type ItemId, type Stats,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, abilitySlot, capacity, characterStats, type ItemId, type Stats,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player, type Turret } from './sim';
@@ -109,6 +109,12 @@ function player(v: unknown, fresh: Player): Player {
     const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);
     return [k, o[k] === undefined ? value : read(o[k])];
   })) as unknown as Player;
+  // Saves from before every ability had its place: each kind takes the best one there is, otherwise what the character starts with
+  if (p.abilities.some((a, n) => abilitySlot(a.id) !== n)) {
+    const best = (slot: 0 | 1) => p.abilities.filter((a) => abilitySlot(a.id) === slot).sort((a, b) => b.tier - a.tier)[0];
+    p.abilities = [best(0) ?? { id: CHARACTERS[char].abilities[0], tier: 1 }, best(1) ?? { id: CHARACTERS[char].abilities[1], tier: 1 }];
+    p.abilityCd = [0, 0];
+  }
   // Saves from before weapons could run empty: full ones for the weapons that were saved
   if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];
   return p;
