@@ -3,10 +3,12 @@ import { t } from './i18n';
 import { SCROLL_SPEED, type Labels, type MenuInput } from './input';
 import { icon } from './icons';
 import { about } from './info';
+import { LevelUps } from './levelup';
+import { formIcon, formName, rootName, whatIsNew } from './levelwords';
 import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
+  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, levelPower, zombieHpScale,
   type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
 import { isExtra } from './sim/arena';
@@ -63,7 +65,8 @@ export class Shop {
   /** Line that was last scrolled to */
   private shown = new Map<number, string>();
   private mouse = { x: -1, y: -1 };
-  constructor(private readonly sound: (k: 'move' | 'ok' | 'no') => void) {}
+  private readonly levelUps = new LevelUps((k) => this.sound(k));
+  constructor(private readonly sound: (k: 'move' | 'ok' | 'no' | 'level' | 'lastLevel') => void) {}
 
   /** Forget cached HTML after a change of language */
   refresh(): void {
@@ -77,6 +80,7 @@ export class Shop {
   }
 
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
+    this.levelUps.reset();
     this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: first(sim.players[l.pid]), lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false, denied: null, tapped: '' }]));
     this.html.clear();
     this.shown.clear();
@@ -194,9 +198,11 @@ export class Shop {
   }
 
   private drawColumn(sim: Sim, p: Player, l: LocalPlayer, v: View, el: HTMLElement): void {
+    this.levelUps.watch(p, el, !!sim.arena);
     const html = column(sim, p, l, v);
     if (html === this.html.get(p.id)) return;
     this.html.set(p.id, html);
+    this.levelUps.goOn(p.id);
     const at = place(v), before = this.shown.get(p.id) ?? '', top = el.querySelector('.page')?.scrollTop ?? 0;
     this.shown.set(p.id, at);
     el.innerHTML = html;
@@ -270,14 +276,14 @@ function column(sim: Sim, p: Player, l: LocalPlayer, v: View): string {
     <div class="row btn go ${cur(v.lines + 1)}" data-row="${v.lines + 1}">${p.ready ? t.shop.waiting : t.shop.ready}</div></div>`;
 }
 
-const weaponName = (w: { id: WeaponId; tier: number }) => `${t.weapons[w.id].name} ${roman(w.tier)}`;
-const abilityName = (a: { id: AbilityId; tier: number }) => `${t.abilities[a.id].name} ${roman(a.tier)}`;
+const weaponName = (w: { id: WeaponId; tier: number }) => `${formName(w.id, w.tier)} ${roman(w.tier)}`;
+const abilityName = (a: { id: AbilityId; tier: number }) => `${formName(a.id, a.tier)} ${roman(a.tier)}`;
 
 function loadout(p: Player, l: Labels): string {
   // A long name is cut off, its tier never
   const cell = (label: string, picture: string, what: string, tier: number, info: string) => `<div${info}>${key(label)}<em>${picture}</em><span>${what}</span>&nbsp;${roman(tier)}</div>`;
-  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), t.weapons[w.id].name, w.tier, about('weapon', w.id, p.id, w.tier))).join('')}${
-    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), t.abilities[a.id].name, a.tier, about('ability', a.id, p.id, a.tier))).join('')}</div>`;
+  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, formIcon(w.id, w.tier), formName(w.id, w.tier), w.tier, about('weapon', w.id, p.id, w.tier))).join('')}${
+    p.abilities.map((a, i) => cell(l[i + 2]!, formIcon(a.id, a.tier), formName(a.id, a.tier), a.tier, about('ability', a.id, p.id, a.tier))).join('')}</div>`;
 }
 
 // ── Offers ─────────────────────────────────────────────────────────
@@ -299,7 +305,7 @@ const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.u
 
 /** Where a new weapon can go. The lines keep their height whatever is selected, so nothing jumps away from the mouse. */
 function slots(p: Player, id: WeaponId, chosen: number): string {
-  const slot = (w: { id: WeaponId }, i: number) => `<button tabindex="-1" data-slot="${i}" class="${i === chosen ? 'on' : ''}">${i ? '' : icon('ui', 'left')} ${t.shop.replaces(t.weapons[w.id].name)} ${i ? icon('ui', 'right') : ''}</button>`;
+  const slot = (w: { id: WeaponId; tier: number }, i: number) => `<button tabindex="-1" data-slot="${i}" class="${i === chosen ? 'on' : ''}">${i ? '' : icon('ui', 'left')} ${t.shop.replaces(formName(w.id, w.tier))} ${i ? icon('ui', 'right') : ''}</button>`;
   return `<div class="places">${p.weapons.map((w, i) => (fits(p.char, i as 0 | 1, id) ? slot(w, i) : '')).join('')}</div>`;
 }
 
@@ -308,7 +314,7 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
   const o = p.offers[v.row];
   if (!o || o.sold || p.ready) return '<div class="change"></div>';
   if (!helps(p, o)) return `<div class="change"><p>${reason(o)}</p></div>`;
-  const place = needsSlot(o, p) ? `<small>${t.shop.replaces(t.weapons[p.weapons[v.slot].id].name)}</small>` : '';
+  const place = needsSlot(o, p) ? `<small>${t.shop.replaces(formName(p.weapons[v.slot].id, p.weapons[v.slot].tier))}</small>` : '';
   const buy = `<button tabindex="-1" class="buy tap-only" data-pad="confirm" data-buy><span>${t.shop.buyNow} ${coins(o.price)}</span>${place}</button>`;
   const enter = device.enterLabel ? ` ${key(device.enterLabel)}` : '';
   return `<div class="change"><div class="what">${change(sim, o, p, target(o, p, v.slot))}</div>${o.price > p.money ? `<p class="neg">${t.shop.poor}</p>` : `<p class="keys-only">${key(device.menuLabels[0])}${enter} ${t.shop.buy}</p>${buy}`}</div>`;
@@ -329,17 +335,21 @@ const mods = (id: ItemId) => Object.entries(ITEMS[id].mods) as [keyof Stats, num
 /** The tier after buying it: one more than the own one, or the first */
 const nextTier = (own: { tier: number } | undefined, most: number) => Math.min(most, own ? own.tier + 1 : 1);
 const upgrade = (own: unknown) => (own ? `<span class="pos">${t.shop.upgrade}</span> ` : '');
+/** An upgrade says what the next level brings, everything else what the thing is */
+const saying = (sim: Sim, own: unknown, id: WeaponId | AbilityId, tier: number, desc: string) => { const news = own ? whatIsNew(id, tier, !!sim.arena) : ''; return `${upgrade(own)}${news ? `<span class="news">${news}</span>` : desc}`; };
+/** Whoever knows it as something else finds that name in front of the kind */
+const kindOf = (id: WeaponId | AbilityId, tier: number, kind: string) => [rootName(id, tier), kind].filter(Boolean).join(' · ');
 
 function weaponCard(sim: Sim, id: WeaponId, rarity: number, p: Player): Card {
   const d = weapon(id), { desc } = words(!!sim.arena).weapons[id], hit = d.damage * (shareOf(sim, p) ?? 1), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
-  const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name, info = about('weapon', id, p.id, tier);
-  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${desc} <span class="dim">${shieldText(sim, id, tier, p.stats)}</span>` };
-  if (d.kind === 'tool') return { icon: icon('weapon', id), name, tag, info, desc: `${upgrade(own)}${desc} <span class="dim">${toolText(sim, p, id, tier)}</span>` };
-  const damage = `${num(hit * weaponTierFactor(tier), hit < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
+  const tag = `${kindOf(id, tier, t.shop[d.kind])} · ${t.rarity[rarity]}`, said = saying(sim, own, id, tier, desc), name = own ? weaponName({ id, tier }) : t.weapons[id].name, info = about('weapon', id, p.id, tier);
+  if (d.kind === 'shield') return { icon: formIcon(id, tier), name, tag, info, desc: `${said} <span class="dim">${shieldText(sim, id, tier, p.stats)}</span>` };
+  if (d.kind === 'tool') return { icon: formIcon(id, tier), name, tag, info, desc: `${said} <span class="dim">${toolText(sim, p, id, tier)}</span>` };
+  const damage = `${num(hit * levelPower(id, tier), hit < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
   const ammo = d.feed ? `${DOT}${feedText(d)}` : '';
   return {
-    icon: icon('weapon', id), name, tag, info,
-    desc: `${upgrade(own)}${desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
+    icon: formIcon(id, tier), name, tag, info,
+    desc: `${said} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
   };
 }
 
@@ -359,8 +369,8 @@ const toolText = (sim: Sim, p: Player, id: WeaponId, tier: number): string => we
 function abilityCard(sim: Sim, id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
-    icon: icon('ability', id), name: abilityName({ id, tier }), info: about('ability', id, p.id, tier), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${words(!!sim.arena).abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id, shareOf(sim, p)).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
+    icon: formIcon(id, tier), name: abilityName({ id, tier }), info: about('ability', id, p.id, tier), tag: `${kindOf(id, tier, abilitySlot(id) ? t.actions.ability2 : t.actions.ability1)} · ${t.rarity[rarity]}`,
+    desc: `${saying(sim, own, id, tier, words(!!sim.arena).abilities[id].desc)} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id, shareOf(sim, p)).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
   };
 }
 
@@ -390,7 +400,7 @@ function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
   const through = shareOf(sim, p), own = p.weapons.find((w) => w.id === id), old = own ?? p.weapons[slot];
   if (weapon(id).kind === 'shield') {
     const before = shieldStrength(old.id, old.tier), after = shieldStrength(id, nextTier(own, MAX_WEAPON_TIER));
-    return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
+    return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${formName(old.id, old.tier)})`}`, num(after, 0), after >= before);
   }
   // Nothing else fits into its place, so it is always compared with itself
   if (weapon(id).kind === 'tool') {
@@ -399,7 +409,7 @@ function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
   }
   const now = weaponPower(old.id, old.tier, p.stats, through).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats, through).dps;
   const from = rangeOf(old.id, old.tier), to = rangeOf(id, nextTier(own, MAX_WEAPON_TIER));
-  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now)
+  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${formName(old.id, old.tier)})`}`, num(next, 0), next >= now)
     + (to === from ? '' : changeLine(t.catalogue.values.range, num(from, 0), num(to, 0), to > from));
 }
 
@@ -408,10 +418,10 @@ function abilityChange(sim: Sim, id: AbilityId, p: Player): string {
   const own = p.abilities.find((a) => a.id === id), old = own ?? p.abilities[abilitySlot(id)];
   const now = abilityCooldown(old.id, old.tier, p.stats.cooldown), next = abilityCooldown(id, nextTier(own, MAX_ABILITY_TIER), p.stats.cooldown);
   const show = (s: number) => t.shop.seconds(num(s));
-  const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
+  const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${formName(old.id, old.tier)})`}`, show(next), next <= now);
   // Two different abilities have little to compare, a better one of the same has
   const to = nextTier(own, MAX_ABILITY_TIER);
-  return own ? cooldown + growing(id, shareOf(sim, p)).filter((v) => v.at(own.tier) !== v.at(to)).map((v) => changeLine(v.label, v.at(own.tier), v.at(to), true)).join('') : cooldown;
+  return own ? cooldown + growing(id, shareOf(sim, p)).filter((v) => v.at(own.tier) !== v.at(to)).map((v) => changeLine(v.label, v.at(own.tier), v.at(to), !v.raw || v.raw(to) >= v.raw(own.tier))).join('') : cooldown;
 }
 
 // ── Own stats ──────────────────────────────────────────────────────
@@ -422,10 +432,10 @@ function statLines(sim: Sim, p: Player): string[] {
   const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, about('item', id, p.id)));
   const weapons = p.weapons.map((w) => {
     const info = about('weapon', w.id, p.id, w.tier);
-    if (weapon(w.id).kind === 'shield') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(sim, w.id, w.tier, p.stats)}.`);
-    if (weapon(w.id).kind === 'tool') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${toolText(sim, p, w.id, w.tier)}.`);
+    if (weapon(w.id).kind === 'shield') return line(info, named(formIcon(w.id, w.tier), weaponName(w)), '', `${shieldText(sim, w.id, w.tier, p.stats)}.`);
+    if (weapon(w.id).kind === 'tool') return line(info, named(formIcon(w.id, w.tier), weaponName(w)), '', `${toolText(sim, p, w.id, w.tier)}.`);
     const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats, shareOf(sim, p));
-    return line(info, named(icon('weapon', w.id), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
+    return line(info, named(formIcon(w.id, w.tier), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
   });
   return [
     line(about('passive', passive, p.id), named(icon('passive', passive), t.passives[passive].name), '', said.passives[passive].desc),

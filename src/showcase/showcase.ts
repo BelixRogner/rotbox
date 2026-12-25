@@ -8,6 +8,7 @@
  */
 import { t } from '../i18n';
 import { categoryIcon, icon } from '../icons';
+import { formIcon, formName, whatIsNew } from '../levelwords';
 import { about } from '../info';
 import { keyLabel } from '../input';
 import { byId, coins, escape, fill, key, keys, modifiers, named, num, roman, supply } from '../markup';
@@ -39,6 +40,8 @@ export const BROWSE_KEYS = ['PageUp', 'PageDown'] as const;
 /** Pictures are redrawn this often, in milliseconds */
 const PAINT_EVERY = 33;
 
+/** What the level in the hand is called and what is new about it */
+const form = (id: WeaponId | AbilityId, tier: number) => (whatIsNew(id, tier, false) ? `<p class="news"><b>${formName(id, tier)}</b> ${whatIsNew(id, tier, false)}</p>` : '');
 const weaponIds = () => CATEGORIES.flatMap((c) => (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).cat === c));
 const abilityIds = () => (Object.keys(ABILITIES) as AbilityId[]).sort((a, b) => abilitySlot(a) - abilitySlot(b));
 const IDS: Record<Kind, () => readonly string[]> = { character: characterIds, weapon: weaponIds, ability: abilityIds, item: () => Object.keys(ITEMS) };
@@ -352,7 +355,7 @@ export class Showcase {
   private weaponCard(v: View, id: WeaponId): string {
     const { p } = v, show = t.lab.show, d = weapon(id), held = p.weapons.findIndex((w) => w.id === id), tier = p.weapons[held]?.tier ?? 1;
     const sub = `<span class="r${d.rarity}">${t.rarity[d.rarity]}</span>${held >= 0 ? ` · ${show.hand(held + 1)} ${key(v.labels[held]!)}` : ''}`;
-    return this.card(v, 'weapon', id, `<canvas class="pic wide" data-weapon="${id}"></canvas>`, sub, () => {
+    return this.card(v, 'weapon', id, `<canvas class="pic wide" data-weapon="${id}" data-tier="${tier}"></canvas>`, sub, () => {
       const def = weaponAt(id, tier), s = t.shop.seconds, rows: [string, string][] = [];
       if (def.kind === 'shield') rows.push([show.block, num(shieldStrength(id, tier), 0)], [show.damage, num(def.damage * weaponTierFactor(tier), 0)]);
       if (def.kind === 'tool') rows.push(...weaponValues(id, p.stats).map((x): [string, string] => [x.label, x.at(tier)]));
@@ -369,7 +372,7 @@ export class Showcase {
       if (def.recoil) rows.push([show.recoil, show.recoils[def.recoil >= RECOIL.heavy ? 'heavy' : 'light']]);
       rows.push([show.price, coins(d.price)]);
       const who = carriers(id).map((c) => `<span class="${c === p.char ? 'own' : ''}">${named(icon('character', c), t.characters[c].name, about('character', c))} <small>${hands(c, id).join('+')}</small></span>`);
-      return `<p>${t.weapons[id].desc}</p><dl>${rows.map(([k, value]) => `<dt>${k}</dt><dd>${value}</dd>`).join('')}</dl>
+      return `<p>${t.weapons[id].desc}</p>${form(id, tier)}<dl>${rows.map(([k, value]) => `<dt>${k}</dt><dd>${value}</dd>`).join('')}</dl>
         <div class="row2">${button('hand', show.hand(1), 0, held === 0)}${button('hand', show.hand(2), 1, held === 1)}</div>
         ${held >= 0 ? this.tiers('weaponTier', MAX_WEAPON_TIER, tier) : ''}
         <b class="sub">${show.carriers}</b><div class="who">${who.join('') || show.nobody}</div>
@@ -380,12 +383,12 @@ export class Showcase {
   private abilityCard(v: View, id: AbilityId): string {
     const { p } = v, show = t.lab.show, a = ABILITIES[id], slot = abilitySlot(id), have = p.abilities[slot].id === id, tier = have ? p.abilities[slot].tier : 1;
     const sub = `<span class="r${a.rarity}">${t.rarity[a.rarity]}</span>${have ? ` · ${key(v.labels[slot + 2]!)}` : ''}`;
-    return this.card(v, 'ability', id, `<em class="picture">${icon('ability', id)}</em>`, sub, () => {
+    return this.card(v, 'ability', id, `<em class="picture">${formIcon(id, tier)}</em>`, sub, () => {
       // One value where all tiers are the same
       const tiers = (at: (n: number) => string) => [...new Set(Array.from({ length: MAX_ABILITY_TIER }, (_, i) => at(i + 1)))].join(' / ');
       const rows = [{ label: show.cooldown, at: (n: number) => cooldownText(id, n, p.stats.cooldown) }, ...abilityValues(id)].map((x) => `<dt>${x.label}</dt><dd>${tiers(x.at)}</dd>`);
       const owners = characterIds().filter((c) => (CHARACTERS[c].abilities as readonly AbilityId[]).includes(id)).map((c) => `<span class="${c === p.char ? 'own' : ''}">${named(icon('character', c), t.characters[c].name, about('character', c))}</span>`);
-      return `<p>${t.abilities[id].desc}</p><dl>${rows.join('')}<dt>${show.price}</dt><dd>${coins(a.price)}</dd></dl>
+      return `<p>${t.abilities[id].desc}</p>${form(id, tier)}<dl>${rows.join('')}<dt>${show.price}</dt><dd>${coins(a.price)}</dd></dl>
         ${have ? this.tiers('abilityTier', MAX_ABILITY_TIER, tier) : ''}
         <b class="sub">${show.owners}</b><div class="who">${owners.join('') || show.nobody}</div>${this.tryIt(abilityScene(id))}`;
     });
@@ -419,9 +422,9 @@ export class Showcase {
     for (const c of list.querySelectorAll('canvas')) {
       const r = c.getBoundingClientRect();
       if (r.bottom < frame.top || r.top > frame.bottom) continue;
-      const { char, weapon: w } = c.dataset;
+      const { char, weapon: w, tier } = c.dataset;
       if (char) { paintCharacter(c, atlas, char as CharacterId, PLAYER_CSS[v.pid]!, time); continue; }
-      if (w) { paintWeapon(c, atlas, w as WeaponId, time); continue; }
+      if (w) { paintWeapon(c, atlas, w as WeaponId, time, Number(tier)); continue; }
       const at = this.renderer.onScreen(v.pid);
       if (at) paintCloseUp(c, this.renderer.app.canvas, at);
     }

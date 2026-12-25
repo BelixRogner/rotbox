@@ -1,0 +1,65 @@
+/**
+ * The moment of a level-up in the shop: the old picture turns over and the new one comes out of the light, with its name
+ * and what is new. The last level gets rays, gold and more time. It lies over the column of its player, takes no clicks
+ * and no keys, and it makes way as soon as its player does anything. It only watches the levels, so it works online as well.
+ */
+import './levelup.css';
+import { formIcon, formName, rootName, whatIsNew } from './levelwords';
+import { byId, roman } from './markup';
+import { MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, type AbilityId, type WeaponId } from './sim/content';
+import type { Player } from './sim/sim';
+
+/** Milliseconds it stays */
+const STAY = 1500, STAY_LAST = 2600;
+/** At least this long, and how fast it makes way after that */
+const LEAST = 550, LEAVE = 160;
+type Id = WeaponId | AbilityId;
+export interface Raised { id: Id; tier: number; last: boolean }
+
+const carried = (p: Player) => new Map<Id, number>([...p.weapons, ...p.abilities].map((x) => [x.id, x.tier]));
+/** What has a higher level than before. null if there is nothing. */
+export function raised(before: ReadonlyMap<Id, number>, now: ReadonlyMap<Id, number>): Raised | null {
+  for (const [id, tier] of now) if (tier > (before.get(id) ?? tier)) return { id, tier, last: tier === (id in WEAPONS ? MAX_WEAPON_TIER : MAX_ABILITY_TIER) };
+  return null;
+}
+
+export class LevelUps {
+  private had = new Map<number, Map<Id, number>>();
+  constructor(private readonly sound: (k: 'level' | 'lastLevel') => void) {}
+
+  /** The shop opens: whatever is there now is nothing new */
+  reset(): void {
+    this.had.clear();
+    document.querySelectorAll('.levelup').forEach((e) => e.remove());
+  }
+  /** Every time the column of a player is drawn */
+  watch(p: Player, column: HTMLElement, arena: boolean): void {
+    const now = carried(p), before = this.had.get(p.id);
+    this.had.set(p.id, now);
+    const up = before && raised(before, now);
+    if (!up) return;
+    this.sound(up.last ? 'lastLevel' : 'level');
+    this.show(p.id, up, column, arena);
+  }
+
+  /** The column has changed, because its player goes on shopping: they have to see it */
+  goOn(pid: number): void {
+    const e = document.querySelector<HTMLElement>(`.levelup[data-of="${pid}"]:not(.leaves)`);
+    if (!e || performance.now() - Number(e.dataset.since) < LEAST) return;
+    e.classList.add('leaves');
+    setTimeout(() => e.remove(), LEAVE);
+  }
+
+  private show(pid: number, { id, tier, last }: Raised, column: HTMLElement, arena: boolean): void {
+    document.querySelector(`.levelup[data-of="${pid}"]`)?.remove();
+    const e = document.createElement('div'), at = column.getBoundingClientRect(), root = rootName(id, tier), what = whatIsNew(id, tier, arena);
+    e.className = `levelup${last ? ' last' : ''}`;
+    e.dataset.of = String(pid);
+    e.dataset.since = String(performance.now());
+    e.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px`;
+    e.innerHTML = `<div class="burst"></div><div class="lift"><div class="turn"><em>${formIcon(id, tier - 1)}</em><em>${formIcon(id, tier)}</em></div>
+      <small>${root ? `${root} ` : ''}${roman(tier)}</small><b>${formName(id, tier)}</b>${what ? `<p>${what}</p>` : ''}</div>`;
+    byId('shop').append(e);
+    setTimeout(() => e.remove(), last ? STAY_LAST : STAY);
+  }
+}

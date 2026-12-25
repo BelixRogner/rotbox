@@ -4,8 +4,9 @@
  */
 import { t } from './i18n';
 import { icon } from './icons';
+import { formIcon, formName, whatIsNew } from './levelwords';
 import { about, type NoteId } from './info';
-import { named, num as decimal, playerName, roman, text } from './markup';
+import { fill, named, num as decimal, playerName, roman, text } from './markup';
 import type { BotSkill } from './sim/bot';
 import {
   ABILITIES, abilitySlot, BOT_SKILLS, CHARACTERS, ENEMIES, fits, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS,
@@ -123,9 +124,9 @@ export class LabPanel {
       <div class="tiers">${explained('wave', 'wave', '−5', -5)}${explained('wave', 'wave', '−1', -1)}<b data-n="wave"${about('note', 'wave')}></b>${explained('wave', 'wave', '+1', 1)}${explained('wave', 'wave', '+5', 5)}</div>
       <div class="grid">${button('invulnerable', t.lab.invulnerable)}${explained('frozen', 'frozen', t.lab.frozen)}${explained('endless', 'endless', t.lab.endless)}${explained('unlimited', 'unlimited', t.lab.unlimited)}${explained('refill', 'refill', t.lab.refill)}${button('clear', t.lab.clear)}${explained('resetLab', 'reset', t.lab.reset)}${button('pads', t.pads.title)}${button('soundlab', t.soundlab.title)}</div>
       <div class="grid">${explained('allWeapons', 'allWeapons', t.lab.allWeapons)}</div>
-      ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
+      ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<p class="form" data-form="weapons ${s}"></p><div class="grid">${
         this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', named(icon('weapon', id), t.weapons[id].name), id, s, about('weapon', id, this.pid))).join('')}</div>`).join('')}
-      ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
+      ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<p class="form" data-form="abilities ${s}"></p><div class="grid">${
         (Object.keys(ABILITIES) as AbilityId[]).filter((id) => abilitySlot(id) === s).map((id) => button('ability', named(icon('ability', id), t.abilities[id].name), id, s, about('ability', id, this.pid))).join('')}</div>`).join('')}
       <h3>${button('items', named(icon('ui', this.itemsOpen ? 'open' : 'closed'), t.lab.items))}</h3>
       ${this.itemsOpen ? (Object.keys(ITEMS) as ItemId[]).map((id) =>
@@ -146,6 +147,12 @@ export class LabPanel {
       killTime: lab.killTime === null ? '–' : t.lab.seconds(num(lab.killTime, 2)),
     };
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-n]')) text(e, numbers[e.dataset.n!]!);
+    // The form of the level in use, and what is new about it
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-form]')) {
+      const [list, slot] = e.dataset.form!.split(' ') as ['weapons' | 'abilities', string], { id, tier } = p[list][Number(slot)]!, news = whatIsNew(id, tier, false);
+      e.hidden = !news;
+      fill(e, news ? `${formIcon(id, tier)}<span><b>${formName(id, tier)}</b> ${news}</span>` : '');
+    }
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-item]')) text(e, String(p.items[e.dataset.item as ItemId] ?? 0));
     for (const e of this.root.querySelectorAll<HTMLElement>('button')) {
       const { a, v, s } = e.dataset;
