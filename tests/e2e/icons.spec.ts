@@ -139,7 +139,7 @@ for (const lang of ['en', 'de'] as const) {
     await mode(page).toBe('shop');
     await check(page, 'shop-offers', offers * 2);
     // The mouse on the picture itself: that lets it through to what is explained
-    for (const [what, name] of [['.row [data-info^="weapon:katana"]', 'weapon'], ['.row [data-info^="item:vest"]', 'item'], ['.load [data-info^="ability"]', 'ability']] as const) {
+    for (const [what, name] of [['.row[data-info^="weapon:katana"]', 'weapon'], ['.row[data-info^="item:vest"]', 'item'], ['.load [data-info^="ability"]', 'ability']] as const) {
       const r = (await page.locator('.col').first().locator(what).first().locator('.icon').first().boundingBox())!;
       await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 3 });
       await expect(page.locator('#info header .icon')).toBeVisible();

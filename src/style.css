@@ -23,7 +23,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 em > .icon { display: block; margin: 0 auto; }
 .named { white-space: nowrap; }
 .named .icon { margin-right: .4em; } .named img { margin-bottom: .15em; }
-.coins { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.coins { display: inline-block; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .coins .icon, .pl u .icon { width: 1.3em; height: 1.3em; margin: -.2em 0 0 .25em; }
 .choice .sign { width: .8em; height: .8em; margin: -.15em .25em 0; opacity: .75; }
 kbd .sign { width: .95em; height: .95em; min-width: 11px; min-height: 11px; }
