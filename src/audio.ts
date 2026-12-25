@@ -1,7 +1,7 @@
 /** All sounds are synthesized live with Web Audio, there are no sound files. */
 import type { GameEvent } from './sim/sim';
 import { weapon, type Feed } from './sim/content';
-import { ABILITY_SOUNDS, SHOT_SOUNDS } from './render/looks';
+import { ABILITY_SOUNDS, BROKEN_SOUNDS, SHOT_SOUNDS } from './render/looks';
 
 interface FeedSounds { reload: () => void; insert?: () => void; reloaded: () => void }
 
@@ -129,7 +129,9 @@ export class Sound {
             default: this.tone('triangle', 300, 420, 0.1, 0.2);
           }
           break;
-        case 'broken': if (this.gate('broken', 60)) { this.burst(0.3, 0.4, 'lowpass', 1200, 120); this.tone('triangle', 160, 50, 0.2, 0.2); } break;
+        // Hammer on stone
+        case 'mend': if (this.gate('mend', 60)) { this.tone('square', 1250, 900, 0.05, 0.12); this.tone('triangle', 2300, 2100, 0.14, 0.09); this.burst(0.06, 0.28, 'bandpass', 2000, 700, 2); } break;
+        case 'broken': if (BROKEN_SOUNDS[e.kind]) { if (this.gate(e.kind, 60)) BROKEN_SOUNDS[e.kind]!(this); break; } if (this.gate('broken', 60)) { this.burst(0.3, 0.4, 'lowpass', 1200, 120); this.tone('triangle', 160, 50, 0.2, 0.2); } break;
         case 'windup': if (this.gate('wind', 200)) this.tone('sawtooth', 60, 125, 0.55, 0.26); break;
         case 'wave': this.tone('sawtooth', 55, 58, 1.3, e.boss ? 0.42 : 0.24); this.tone('sawtooth', 82, 87, 1.3, e.boss ? 0.36 : 0.18); break;
         case 'fury': this.tone('sawtooth', 70, 140, 1.1, 0.3); break;

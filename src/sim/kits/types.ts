@@ -1,4 +1,5 @@
-import type { AbilityId } from '../content';
+import type { AbilityId, WeaponDef } from '../content';
+import type { Unit } from '../units';
 import type { Player, PlayerInput, Sim } from '../sim';
 
 /**
@@ -15,6 +16,8 @@ export interface Kit {
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
+  /** A melee swing reached a unit of the player. Only on the server and in local games. */
+  mend?: (sim: Sim, p: Player, u: Unit, def: WeaponDef) => void;
   /** A zombie was killed at this place */
   kill?: (sim: Sim, p: Player, x: number, y: number) => void;
   /** Damage about to be taken from this direction. Returns what is left of it, 0 = nothing happened. by: player, -1 = zombie */

@@ -5,6 +5,8 @@ export const COLS = 48;
 export const ROWS = 32;
 export const WORLD_W = COLS * TILE;
 export const WORLD_H = ROWS * TILE;
+/** How many tiles of detour zombies prefer over breaking through a built wall */
+export const BREACH = 8;
 
 export interface Prop {
   c: number;
@@ -17,6 +19,9 @@ export interface Prop {
 /** Arena with random obstacles, path finding (flow field) and line of sight. */
 export class GameMap {
   readonly solid = new Uint8Array(COLS * ROWS);
+  /** Tiles with a built wall on them, filled from the units every tick */
+  readonly blocked = new Uint8Array(COLS * ROWS);
+  private walls = 0;
   readonly props: Prop[] = [];
   readonly lamps: { x: number; y: number }[] = [];
   /** Distance of every tile to the closest player, -1 = unreachable */
@@ -52,6 +57,16 @@ export class GameMap {
     return this.solid[r * COLS + c] === 1;
   }
 
+  setBlocked(spots: readonly { x: number; y: number }[]): void {
+    if (this.walls) this.blocked.fill(0);
+    this.walls = spots.length;
+    for (const s of spots) this.blocked[Math.floor(s.y / TILE) * COLS + Math.floor(s.x / TILE)] = 1;
+  }
+
+  isBlocked(x: number, y: number): boolean {
+    return this.walls > 0 && this.blocked[Math.floor(y / TILE) * COLS + Math.floor(x / TILE)] === 1;
+  }
+
   /** Pushes a circle out of walls and obstacles, result in ox/oy. */
   collide(x: number, y: number, rad: number): void {
     x = Math.min(WORLD_W - rad, Math.max(rad, x));
@@ -84,7 +99,10 @@ export class GameMap {
 
   lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 18);
-    for (let i = 1; i < n; i++) if (this.isSolid(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n)) return false;
+    for (let i = 1; i < n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
+      if (this.isSolid(x, y) || this.isBlocked(x, y)) return false;
+    }
     return true;
   }
 
@@ -96,12 +114,44 @@ export class GameMap {
       const i = Math.floor(t.y / TILE) * COLS + Math.floor(t.x / TILE);
       if (dist[i] === -1) { dist[i] = 0; queue[tail++] = i; }
     }
+    if (this.walls) { this.flowThroughWalls(tail); return; }
     while (head < tail) {
       const i = queue[head++]!, c = i % COLS, d = dist[i]! + 1;
       if (c > 0 && dist[i - 1] === -1 && !solid[i - 1]) { dist[i - 1] = d; queue[tail++] = i - 1; }
       if (c < COLS - 1 && dist[i + 1] === -1 && !solid[i + 1]) { dist[i + 1] = d; queue[tail++] = i + 1; }
       if (i >= COLS && dist[i - COLS] === -1 && !solid[i - COLS]) { dist[i - COLS] = d; queue[tail++] = i - COLS; }
       if (i < COLS * (ROWS - 1) && dist[i + COLS] === -1 && !solid[i + COLS]) { dist[i + COLS] = d; queue[tail++] = i + COLS; }
+    }
+  }
+
+  /** The same where walls can be broken through: entering one costs as much as a detour of BREACH tiles */
+  private flowThroughWalls(targets: number): void {
+    const { dist, queue, solid, blocked } = this;
+    // One list per distance still to be worked on, used round robin: no step is longer than BREACH + 1
+    const lists: number[][] = Array.from({ length: BREACH + 2 }, () => []);
+    for (let k = 0; k < targets; k++) lists[0]!.push(queue[k]!);
+    let open = targets;
+    const visit = (i: number, from: number) => {
+      if (solid[i]) return;
+      const d = from + 1 + (blocked[i] ? BREACH : 0);
+      if (dist[i] !== -1 && dist[i]! <= d) return;
+      dist[i] = d;
+      lists[d % lists.length]!.push(i);
+      open++;
+    };
+    for (let d = 0; open > 0; d++) {
+      const list = lists[d % lists.length]!;
+      for (const i of list) {
+        open--;
+        // Found a shorter way meanwhile
+        if (dist[i] !== d) continue;
+        const c = i % COLS;
+        if (c > 0) visit(i - 1, d);
+        if (c < COLS - 1) visit(i + 1, d);
+        if (i >= COLS) visit(i - COLS, d);
+        if (i < COLS * (ROWS - 1)) visit(i + COLS, d);
+      }
+      list.length = 0;
     }
   }
 
@@ -116,10 +166,26 @@ export class GameMap {
         if ((!dc && !dr) || nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS) continue;
         const d = this.dist[nr * COLS + nc]!;
         if (d < 0 || d >= best) continue;
-        if (dc && dr && (this.solid[r * COLS + nc] || this.solid[nr * COLS + c])) continue;
+        if (dc && dr && (this.solid[r * COLS + nc] || this.solid[nr * COLS + c] || this.blocked[r * COLS + nc] || this.blocked[nr * COLS + c])) continue;
         best = d; bc = nc; br = nr;
       }
     this.ox = (bc + 0.5) * TILE;
     this.oy = (br + 0.5) * TILE;
   }
+}
+
+/**
+ * Where a wall goes: a row of tiles across the facing direction, in the first column or row of tiles that the builder
+ * does not stand on. Snapped to the map, so that several presses join into lines and closed rooms.
+ */
+export function wallSpots(x: number, y: number, face: number, body: number, width: number): { x: number; y: number; dx: number; dy: number }[] {
+  const cx = Math.cos(face), cy = Math.sin(face), upright = Math.abs(cx) >= Math.abs(cy);
+  const dx = upright ? Math.sign(cx) || 1 : 0, dy = upright ? 0 : Math.sign(cy);
+  const ahead = (v: number, d: number) => {
+    if (!d) return Math.floor(v / TILE);
+    return d > 0 ? Math.ceil((v + body) / TILE) : Math.floor((v - body) / TILE) - 1;
+  };
+  const c = ahead(x, dx), r = ahead(y, dy), half = (width - 1) / 2;
+  return Array.from({ length: width }, (_, k) => ({ x: (c + (upright ? 0 : k - half) + 0.5) * TILE, y: (r + (upright ? k - half : 0) + 0.5) * TILE, dx, dy }))
+    .filter((s) => s.x > 0 && s.y > 0 && s.x < COLS * TILE && s.y < ROWS * TILE);
 }

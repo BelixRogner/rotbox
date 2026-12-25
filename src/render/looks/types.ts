@@ -1,6 +1,6 @@
-import type { AbilityId, UnitKind, WeaponId } from '../../sim/content';
+import type { AbilityId, UnitKind, WeaponId, ZoneKind } from '../../sim/content';
 import type { Player, Sim } from '../../sim/sim';
-import type { Unit } from '../../sim/units';
+import type { Unit, Zone } from '../../sim/units';
 import type { Sound } from '../../audio';
 import type { CharacterArt, Ctx } from '../draw';
 import type { PlayerView, Renderer } from '../renderer';
@@ -13,6 +13,10 @@ export interface Look {
   /** Further graphics as [width, height, draw], origin in the middle. Found at atlas.extra[name], so the names have to be unique. */
   textures?: Record<string, [number, number, (g: Ctx) => void]>;
   units?: Partial<Record<UnitKind, (r: Renderer, u: Unit, x: number, y: number) => void>>;
+  /** Instead of the usual smoke when one is destroyed */
+  broken?: Partial<Record<UnitKind, (r: Renderer, e: { x: number; y: number }) => void>>;
+  brokenSounds?: Partial<Record<UnitKind, (s: Sound) => void>>;
+  zones?: Partial<Record<ZoneKind, (r: Renderer, z: Zone) => void>>;
   /** Effects at the moment an ability is used */
   abilities?: Partial<Record<AbilityId, (r: Renderer, e: { x: number; y: number }, p: Player) => void>>;
   sounds?: Partial<Record<AbilityId, (s: Sound) => void>>;

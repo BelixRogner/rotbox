@@ -198,7 +198,7 @@ export const ABILITIES = {
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
   vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 11, icon: '👤' },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
-  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🧱' },
+  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 7, icon: '🧱' },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
   leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🦘' },
   firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4, icon: '☄️' },
@@ -251,6 +251,13 @@ export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock:
 export const BLINK = { distance: 270, perTier: 45, invuln: 0.25 };
 /** Invisible: zombies lose track of the player, who cannot attack meanwhile. Pressing the key again ends it early. */
 export const VANISH = { seconds: 3, perTier: 0.6, speed: 1.2 };
+/** The wall of the builder: blocks in a row across the facing direction, snapped to the tiles of the map */
+export const WALL = { width: 3 };
+/**
+ * The mason: structures within this range repair this share of their health per second. A hit with a heavy weapon on an
+ * own structure repairs this share per second of the weapon's cooldown.
+ */
+export const MASON = { range: 120, perSecond: 0.015, hammer: 0.2 };
 /** A fan of throwing knives */
 export const KNIVES = { count: 7, spread: 0.15, damage: 24, speed: 760, life: 0.45, pierce: 1, knock: 60 };
 
@@ -329,6 +336,8 @@ export interface UnitDef {
   solid: boolean;
   /** Bullets stop there and damage it, those of friends as well */
   cover: boolean;
+  /** Half the side of a square that fills a tile: zombies neither see nor path through it, see map.blocked */
+  block?: number;
   /** Zombies go for it like for a player */
   bait: boolean;
   /** Seconds, 0 = until it is destroyed */
@@ -344,8 +353,8 @@ export interface UnitDef {
   source: AbilityId;
 }
 export const UNITS = {
-  turret: { hp: 90, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.28, range: 340, source: 'turret' },
-  wall: { hp: 700, radius: 22, solid: true, cover: true, bait: false, life: 0, limit: 6, source: 'wall' },
+  turret: { hp: 110, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
+  wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 12, source: 'wall' },
   decoy: { hp: 60, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
   skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
@@ -360,11 +369,13 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
+  /** Seconds of its life that every bite takes off: it also wears out by being used. Better upgrades wear less. */
+  wear?: number;
   source: AbilityId;
 }
 export const ZONES = {
   fire: { radius: 46, life: 3, damage: 16, slow: 0, source: 'inferno' },
-  spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
+  spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, source: 'trap' },
   caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;

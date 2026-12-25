@@ -165,6 +165,6 @@ describe('Saved runs', () => {
     // Pending events, the online flag, the lab, and the collision grid that every step rebuilds
     const ignored = ['events', 'replica', 'lab', 'cellStart', 'cellItems', 'zcell', 'zslow'];
     expect(Object.keys(new Sim(1, 1)).sort()).toEqual([...saved, ...ignored].sort());
-    expect(Object.keys(new Sim(1, 1).map).sort()).toEqual(['solid', 'props', 'lamps', 'dist', 'queue', 'ox', 'oy'].sort());
+    expect(Object.keys(new Sim(1, 1).map).sort()).toEqual(['solid', 'props', 'lamps', 'dist', 'queue', 'ox', 'oy', 'blocked', 'walls'].sort());
   });
 });

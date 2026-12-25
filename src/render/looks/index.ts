@@ -7,10 +7,14 @@ import { necromancer } from './necromancer';
 import { hunter } from './hunter';
 import { pyro } from './pyro';
 import { vampire } from './vampire';
+import { engineer } from './engineer';
 import type { Look } from './types';
 
 /** Characters without an entry are drawn in atlas.ts */
-export const LOOKS: Partial<Record<CharacterId, Look>> = { knight, ninja, gunner, builder, necromancer, hunter, pyro, vampire };
+export const LOOKS: Partial<Record<CharacterId, Look>> = { knight, ninja, gunner, builder, necromancer, hunter, pyro, vampire, engineer };
+export const BROKEN_LOOKS: NonNullable<Look['broken']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.broken)) as NonNullable<Look['broken']>;
+export const BROKEN_SOUNDS: NonNullable<Look['brokenSounds']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.brokenSounds)) as NonNullable<Look['brokenSounds']>;
+export const ZONE_LOOKS: NonNullable<Look['zones']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.zones)) as NonNullable<Look['zones']>;
 /** Abilities and units belong to whoever has them, not only to the character they were made for */
 export const ABILITY_LOOKS: NonNullable<Look['abilities']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.abilities)) as NonNullable<Look['abilities']>;
 export const ABILITY_SOUNDS: NonNullable<Look['sounds']> = Object.assign({}, ...Object.values(LOOKS).map((l) => l.sounds)) as NonNullable<Look['sounds']>;

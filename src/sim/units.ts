@@ -3,6 +3,9 @@ import { UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zombieHpScale, 
 import { SOURCE } from './tally';
 import { TICK, visible, type Player, type Sim } from './sim';
 
+/** A wave that takes too long: furious zombies tear structures down this much faster, so nobody waits it out behind walls */
+const FURY_BITE = 25;
+
 export interface Unit {
   id: number; kind: UnitKind; owner: number;
   x: number; y: number; px: number; py: number; face: number;
@@ -53,10 +56,37 @@ export function refitUnits(sim: Sim): void {
 /** What zombies go for besides the players */
 export const baits = (sim: Sim): Unit[] => sim.units.filter((u) => unit(u.kind).bait);
 
+/** Nobody is wider than this against a wall, so that the big ones still fit where they walk */
+const WALL_GIRTH = 22;
+
+/** A circle at this place touches the unit, which is a circle or a square */
+export function reaches(u: Unit, x: number, y: number, pad: number): boolean {
+  const d = unit(u.kind), dx = x - u.x, dy = y - u.y;
+  if (!d.block) return Math.hypot(dx, dy) < d.radius + pad;
+  return Math.hypot(Math.max(0, Math.abs(dx) - d.block), Math.max(0, Math.abs(dy) - d.block)) < pad;
+}
+
+/** The units that are walls, for the path finding and line of sight of the map */
+export const walls = (units: readonly Unit[]): Unit[] => units.filter((u) => unit(u.kind).block);
+
+function outOfSquare(units: readonly Unit[], u: Unit, half: number, x: number, y: number, radius: number): { x: number; y: number } {
+  const dx = x - u.x, dy = y - u.y, nx = Math.max(-half, Math.min(half, dx)), ny = Math.max(-half, Math.min(half, dy));
+  const ex = dx - nx, ey = dy - ny, d = Math.hypot(ex, ey);
+  if (d >= radius) return { x, y };
+  if (d > 0.01) return { x: u.x + nx + (ex / d) * radius, y: u.y + ny + (ey / d) * radius };
+  // The middle is inside: the shortest way out that does not lead into the next block of the row
+  const out = half + radius;
+  const ways = [{ x: u.x - out, y }, { x: u.x + out, y }, { x, y: u.y - out }, { x, y: u.y + out }]
+    .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+  return ways.find((w) => !units.some((o) => o !== u && unit(o.kind).block && reaches(o, w.x, w.y, 1))) ?? ways[0]!;
+}
+
 /** Keeps somebody with this radius out of everything solid. Also part of the prediction. */
 export function pushOut(units: readonly Unit[], x: number, y: number, radius: number): { x: number; y: number } {
   for (const u of units) {
     if (!unit(u.kind).solid) continue;
+    const half = unit(u.kind).block;
+    if (half) { ({ x, y } = outOfSquare(units, u, half, x, y, Math.min(WALL_GIRTH, radius))); continue; }
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy), min = radius + unit(u.kind).radius;
     if (d < min && d > 0.01) { x = u.x + (dx / d) * min; y = u.y + (dy / d) * min; }
   }
@@ -64,15 +94,16 @@ export function pushOut(units: readonly Unit[], x: number, y: number, radius: nu
 }
 
 export function stepUnits(sim: Sim): void {
-  const scale = zombieDamageScale(sim.wave);
+  const scale = zombieDamageScale(sim.wave) * (1 + FURY_BITE * sim.fury);
   for (const u of sim.units) {
     const d = unit(u.kind);
     u.px = u.x; u.py = u.y;
     if (d.life) u.life -= TICK;
     u.cd -= TICK;
     // Whoever touches it, bites it
-    sim.forNear(u.x, u.y, d.radius + 2, (i) => {
+    sim.forNear(u.x, u.y, d.radius * (d.block ? 1.5 : 1) + 2, (i) => {
       if (sim.lab?.frozen || sim.zstun[i]! > 0) return;
+      if (d.block && !reaches(u, sim.zx[i]!, sim.zy[i]!, Math.min(WALL_GIRTH, ZOMBIES[sim.ztype[i]!]!.radius) + 3)) return;
       u.hp -= (ZOMBIES[sim.ztype[i]!]!.damage * scale * (sim.zstate[i] === 2 ? 2 : 1) * TICK) / 0.8;
     });
     ACT[u.kind]?.(sim, u);
@@ -133,6 +164,7 @@ export function stepZones(sim: Sim): void {
     const bite = (sim.tick & 7) === 0;
     sim.forNear(z.x, z.y, z.r, (i) => {
       sim.zslow[i] = Math.max(sim.zslow[i]!, sim.ztype[i] === Z_BOSS ? d.slow / 2 : d.slow);
+      if (bite) z.life -= (d.wear ?? 0) / z.power;
       if (bite) sim.hurtZombie(i, sim.damageOf(p, d.damage * z.power * zombieHpScale(sim.wave) * 8 * TICK, 'other'), 0, 0, z.owner, false, z.kind === 'fire', SOURCE[d.source]);
     });
   }

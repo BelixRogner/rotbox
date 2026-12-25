@@ -16,7 +16,7 @@ import { labDuel, labHit, labStep, type Lab } from './lab';
 import { SOURCE, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
 import { KITS, KIT_ABILITIES } from './kits';
-import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
+import { addUnit, baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, type Unit, type Zone } from './units';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -153,6 +153,8 @@ export type GameEvent =
   | { t: 'dash'; player: number }
   /** Something of a player was destroyed or is over */
   | { t: 'broken'; kind: UnitKind; x: number; y: number }
+  /** A structure was repaired with a hit */
+  | { t: 'mend'; x: number; y: number }
   /** A hit was avoided, a deadly one was survived, an invisible player shows up again */
   | { t: 'dodge' | 'saved' | 'appear'; player: number }
   /** The wave takes too long, the zombies speed up */
@@ -347,6 +349,7 @@ export class Sim {
     this.bossPending = isBossWave(this.wave);
     this.shots = [];
     refitUnits(this);
+    this.map.setBlocked(walls(this.units));
     for (const p of this.players) {
       p.ready = false;
       p.abilityCd = [0, 0];
@@ -362,7 +365,7 @@ export class Sim {
     // A few explosive barrels as a tactical element
     while (this.barrels.length < 4 + Math.min(4, Math.floor(this.wave / 3))) {
       const c = this.rng.int(2, COLS - 3), r = this.rng.int(2, ROWS - 3), x = (c + 0.5) * TILE, y = (r + 0.5) * TILE;
-      if (this.map.solid[r * COLS + c] || this.players.some((p) => Math.hypot(p.x - x, p.y - y) < 170)) continue;
+      if (this.map.solid[r * COLS + c] || this.map.blocked[r * COLS + c] || this.players.some((p) => Math.hypot(p.x - x, p.y - y) < 170)) continue;
       this.barrels.push({ x, y, hp: 12 });
     }
     for (const p of this.players) if (!p.gone) KITS[p.char]?.wave?.(this, p);
@@ -373,6 +376,11 @@ export class Sim {
   fillWeapons(p: Player): void {
     p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];
     p.reload = 0;
+  }
+
+  /** How furious the zombies have become because the wave takes too long, 0..1 */
+  get fury(): number {
+    return this.phase === 'wave' ? waveFury(this.wave, this.phaseT) : 0;
   }
 
   /** Enemies left in this wave */
@@ -388,6 +396,7 @@ export class Sim {
     this.zpy.set(this.zy.subarray(0, this.zn));
     this.buildHash();
     for (const p of this.players) if (p.alive) this.stepPlayer(p, inputs[p.id] ?? { mx: 0, my: 0, buttons: 0 });
+    this.map.setBlocked(walls(this.units));
     const seen = [...this.players.filter(visible), ...baits(this)];
     if (this.tick % 8 === 1 && seen.length) this.map.updateFlow(seen);
     stepZones(this);
@@ -620,7 +629,9 @@ export class Sim {
     }
     for (const u of this.units) {
       const o = this.players[u.owner];
-      if (o?.team !== p.team && Math.hypot(u.x - p.x, u.y - p.y) < range + unit(u.kind).radius && Math.abs(angleDiff(Math.atan2(u.y - p.y, u.x - p.x), p.face)) < half) hurtUnit(this, u, dmg);
+      const hit = Math.hypot(u.x - p.x, u.y - p.y) < range + unit(u.kind).radius && Math.abs(angleDiff(Math.atan2(u.y - p.y, u.x - p.x), p.face)) < half;
+      if (hit && o?.team !== p.team) hurtUnit(this, u, dmg);
+      if (hit && u.owner === p.id) KITS[p.char]?.mend?.(this, p, u, def);
     }
     // Good timing pays off: melee swats acid balls away
     this.shots = this.shots.filter((e) => {
@@ -1156,7 +1167,7 @@ export class Sim {
           if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) < 14 + hitR) { if (!this.replica) hitBarrel(b, this.bdmg[i]!, this.bowner[i]!); if (!flame) gone = true; }
         for (const u of this.units) {
           // Flames lick at it and go on
-          if (!this.shootable(u, this.bowner[i]!) || Math.hypot(u.x - x, u.y - y) >= unit(u.kind).radius + 4) continue;
+          if (!this.shootable(u, this.bowner[i]!) || !reaches(u, x, y, 4)) continue;
           hurtUnit(this, u, this.bdmg[i]! * (flame ? 0.3 : 1));
           if (!flame) gone = true;
         }
@@ -1270,7 +1281,7 @@ export class Sim {
           this.hurtPlayer(p, s.damage, s.x - s.vx * 0.1, s.y - s.vy * 0.1);
           gone = true;
         }
-      for (const u of this.units) if (!gone && unit(u.kind).solid && Math.hypot(u.x - s.x, u.y - s.y) < unit(u.kind).radius + 7) { hurtUnit(this, u, s.damage); gone = true; }
+      for (const u of this.units) if (!gone && unit(u.kind).solid && reaches(u, s.x, s.y, 7)) { hurtUnit(this, u, s.damage); gone = true; }
       if (gone) this.events.push({ t: 'splash', x: s.x, y: s.y });
       return !gone;
     });

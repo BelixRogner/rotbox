@@ -180,14 +180,15 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
   turret: (s) => s.around >= 5 || s.boss,
   bash: escape,
-  wall: escape,
+  // Between itself and what is coming, when it gets tight. Against the boss walls only block the own shots.
+  wall: (s) => s.health < 0.6 && s.crowd >= 2 && !s.boss,
   wraith: escape,
   leap: escape,
   firedash: escape,
   bats: escape,
   taunt: (s) => s.around >= 5,
   clone: (s) => s.crowd >= 3,
-  trap: (s) => s.around >= 4,
+  trap: (s) => s.crowd >= 3,
   raise: (s) => s.around >= 3,
   sic: (s) => !!s.target,
   inferno: (s) => s.crowd >= 4,
@@ -409,7 +410,7 @@ class SkillBot implements Bot {
       const x = p.x + dx * speed * ahead, y = p.y + dy * speed * ahead;
       let score = (dx * this.heading.x + dy * this.heading.y) * 0.2 + this.rng.next() * l.clumsy;
       // Walls and the border of the arena: corners are deadly
-      if (map.isSolid(x, y) || map.isSolid(p.x + dx * 35, p.y + dy * 35)) score -= 8;
+      if (map.isSolid(x, y) || map.isSolid(p.x + dx * 35, p.y + dy * 35) || map.isBlocked(p.x + dx * 35, p.y + dy * 35)) score -= 8;
       const edge = Math.min(x, y, WORLD_W - x, WORLD_H - y);
       if (edge < 220) score -= ((220 - edge) / 220) ** 2 * 6;
       for (const e of threats) {

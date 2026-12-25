@@ -8,7 +8,7 @@ import { WORLD_H, WORLD_W } from '../sim/map';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
-import { ABILITY_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS } from './looks';
+import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, LOOKS, SHOT_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
@@ -357,7 +357,15 @@ export class Renderer {
               break;
           }
           break;
+        case 'mend':
+          this.light(e.x, e.y, 90, 0xffd070, 0.18);
+          for (let i = 0; i < 9; i++) {
+            const a = rand(0, 7), v = rand(80, 260);
+            this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.3), size: rand(0.3, 0.6), tint: i % 3 ? 0xffc040 : 0xfff3c0, drag: 6, glow: true });
+          }
+          break;
         case 'broken':
+          if (BROKEN_LOOKS[e.kind]) { BROKEN_LOOKS[e.kind]!(this, e); break; }
           this.puff(e.x, e.y);
           for (let i = 0; i < 8; i++) this.dust(e.x, e.y);
           break;
@@ -373,6 +381,7 @@ export class Renderer {
 
   /** The ground as it burns or bristles */
   private drawZone(z: Zone): void {
+    if (ZONE_LOOKS[z.kind]) { ZONE_LOOKS[z.kind]!(this, z); return; }
     const A = this.atlas, fade = Math.min(1, z.life * 2);
     if (z.kind === 'fire') {
       this.lights.put(A.glow, z.x, z.y, 0, z.r / 18, z.r / 18, 0xff8a30, 0.7 * fade);
@@ -501,13 +510,10 @@ export class Renderer {
     for (const z of sim.zones) this.drawZone(z);
     for (const u of sim.units) {
       const x = lerp(u.px, u.x), y = lerp(u.py, u.y), d = unit(u.kind), left = u.hp / u.max;
-      this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
-      if (u.kind === 'turret') {
-        this.things.put(A.turretBase, x, y);
-        this.things.put(A.turretGun, x, y, u.face);
-        this.lights.put(A.glow, x, y, 0, 3.4, 3.4, 0xffd890, 0.5);
-      } else UNIT_LOOKS[u.kind]?.(this, u, x, y);
-      if (left < 0.995) this.damaged.push({ x, y: y - d.radius - 12, left });
+      // Walls fill their tile, bring their own shadow and show their damage themselves
+      if (!d.block) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
+      UNIT_LOOKS[u.kind]?.(this, u, x, y);
+      if (left < 0.995 && !d.block) this.damaged.push({ x, y: y - d.radius - 12, left });
     }
     for (const g of sim.grenades) {
       const x = lerp(g.px, g.x), y = lerp(g.py, g.y), hgt = Math.sin(Math.min(1, g.t / 0.75) * Math.PI) * 26;
