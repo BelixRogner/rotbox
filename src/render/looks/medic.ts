@@ -1,8 +1,9 @@
-import { DEFIB, REVIVE, byTier, reviveSeconds } from '../../sim/content';
+import { DEFIB, REVIVE, reviveSeconds } from '../../sim/content';
 import { fallen, patient } from '../../sim/kits/medic';
 import { t } from '../../i18n';
 import { ARM, circle, eyes, face, rr, type Ctx } from '../draw';
 import type { Renderer } from '../renderer';
+import { addBolt, charge } from '../shock';
 import type { Look } from './types';
 
 const HEAL = 0x5dff9a, SPARK = 0x9fe4ff, ALARM = 0xff4a3a, RED = '#d8222e', LIMP = 0x8a8f9a;
@@ -51,16 +52,22 @@ export const medic: Look = {
   abilities: {
     medpack(r, e) { for (let i = 0; i < 4; i++) r.dust(e.x, e.y); },
     defib(r, e, p) {
-      const A = r.atlas, radius = byTier(DEFIB.radius, DEFIB.perTier, p?.abilities[1].tier ?? 1);
+      // The pads are slammed together: a flash in front and sparks where the bolt goes
+      const A = r.atlas, x = e.x + Math.cos(p.face) * 20, y = e.y + Math.sin(p.face) * 20;
       r.shake = Math.min(14, r.shake + 6);
-      r.light(e.x, e.y, 700, SPARK, 0.3);
-      r.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.22, size: 0.2, grow: radius / 12, tint: SPARK, glow: true });
-      for (let i = 0; i < 26; i++) { const a = rand(0, 6.28), v = rand(2, 6) * radius; r.emit({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.25), size: rand(0.25, 0.5), tint: SPARK, glow: true, drag: 3 }); }
+      r.light(x, y, 700, SPARK, 0.3);
+      r.emit({ tex: A.glow, x, y, life: 0.12, size: 0.85, tint: SPARK, glow: true });
+      r.emit({ tex: A.ring, x, y, life: 0.16, size: 0.15, grow: 4, tint: SPARK, glow: true });
+      for (let i = 0; i < 22; i++) { const a = p.face + rand(-DEFIB.angle, DEFIB.angle), v = rand(200, 800); r.emit({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.28), size: rand(0.25, 0.5), tint: SPARK, glow: true, drag: 5 }); }
     },
   },
   sounds: {
     medpack: (s) => { s.burst(0.09, 0.26, 'lowpass', 900, 200); s.tone('triangle', 520, 700, 0.09, 0.14, 0.04); },
-    defib: (s) => { s.tone('sawtooth', 1500, 60, 0.18, 0.3); s.burst(0.22, 0.4, 'highpass', 5200, 900, 1.2); s.tone('sine', 90, 34, 0.28, 0.55); },
+    // A clap, then the crackle of the bolt running on
+    defib: (s) => {
+      s.tone('sawtooth', 1500, 60, 0.18, 0.3); s.burst(0.22, 0.4, 'highpass', 5200, 900, 1.2); s.tone('sine', 90, 34, 0.28, 0.55);
+      for (let i = 1; i < 7; i++) { s.burst(0.035, 0.3 - i * 0.03, 'highpass', 6500, 2600, 1.6, i * 0.045); s.tone('square', 1900 - i * 170, 240, 0.03, 0.08, i * 0.045); }
+    },
   },
   zones: {
     medpack(r, z) {
@@ -74,15 +81,11 @@ export const medic: Look = {
   events(r, sim, e) {
     const A = r.atlas;
     switch (e.t) {
+      case 'bolt': addBolt(r, e); charge(sim, e, r.time); return;
       case 'healed': {
         const p = sim.players[e.player]!;
         r.label(`+${Math.round(e.hp)}`, p.x, p.y - 12, HEAL, 22);
         for (let i = 0; i < 8; i++) r.emit({ tex: A.glow, x: p.x + rand(-14, 14), y: p.y + rand(-10, 10), vy: rand(-80, -30), life: rand(0.4, 0.7), size: rand(0.12, 0.25), tint: HEAL, glow: true });
-        return;
-      }
-      case 'interrupted': {
-        const p = sim.players[e.player]!;
-        r.label(t.hud.interrupted, p.x, p.y - 26, ALARM, 19);
         return;
       }
       case 'revived': {
@@ -110,7 +113,7 @@ export const medic: Look = {
       if (!own) continue;
       const d = Math.hypot(o.x - x, o.y - y), a = Math.atan2(o.y - y, o.x - x);
       // From inside this circle they can be revived, green once that works right now
-      if (d < 260) r.hud.circle(o.x, o.y, REVIVE.reach).stroke({ width: 2, color: d <= REVIVE.reach && p.abilityCd[1] <= 0 ? HEAL : ALARM, alpha: 0.55 });
+      if (d < 260) r.hud.circle(o.x, o.y, REVIVE.reach).stroke({ width: 2, color: d <= REVIVE.reach && p.mendCd <= 0 ? HEAL : ALARM, alpha: 0.55 });
       if (d <= 150) continue;
       const at = (l: number, off: number) => [x + Math.cos(a) * 44 + Math.cos(a + off) * l, y + Math.sin(a) * 44 + Math.sin(a + off) * l] as const;
       r.hud.poly([...at(9, 0), ...at(8, 2.4), ...at(8, -2.4)]).fill({ color: ALARM, alpha: 0.9 });

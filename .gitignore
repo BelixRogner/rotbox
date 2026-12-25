@@ -8,4 +8,5 @@ dist-bench/
 __pycache__/
 .venv-icons/
 dist-characters/
+dist-waves/
 .vite-shot/

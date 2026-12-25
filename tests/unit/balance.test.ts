@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSnapshot, encodeSnapshot, Writer } from '../../src/net/protocol';
-import { FURY, LATE, Z_WALKER, furyStart, priceScale, waveCount, waveFury, zombieDamageScale, zombieHpScale } from '../../src/sim/content';
+import {
+  BOSS_EVERY, DEBUT, FURY, GROWTH, LATE, ZOMBIES, Z_BOSS, Z_SPITTER, Z_WALKER, bossHealth, coinShare, furyStart, isBossWave, newKind, newcomer, priceScale, spawnWeight, waveCount, waveFury, zombieDamageScale, zombieHpScale,
+} from '../../src/sim/content';
 import { openLab } from '../../src/sim/lab';
+import { loadSim, saveSim } from '../../src/sim/save';
 import { Sim, TICK } from '../../src/sim/sim';
 
 /** One walker far from the player, who runs from it for a number of seconds */
@@ -23,6 +26,20 @@ function chase(at: number, seconds: number): { gap: number; events: string[]; s:
 }
 
 describe('Long waves', () => {
+  it('make spitters come closer instead of keeping their distance forever', () => {
+    const near = (at: number) => {
+      const { s } = chase(at, 0);
+      s.god = true;
+      s.zhp[0] = 0;
+      s.spawnZombie(Z_SPITTER, s.players[0]!.x - 250, 800, 0);
+      let least = 1e9;
+      for (let t = 0; t < 4 / TICK; t++) { s.step([{ mx: 0, my: 0, buttons: 0 }]); least = Math.min(least, s.players[0]!.x - s.zx[0]!); }
+      return least;
+    };
+    expect(near(0)).toBeGreaterThan(180);
+    expect(near(furyStart(1) + FURY.rise)).toBeLessThan(60);
+  });
+
   it('zombies cannot catch a running player at first, but do when the wave takes too long', () => {
     expect(chase(0, 3).gap).toBeGreaterThan(700);
     expect(chase(furyStart(1) + FURY.rise, 3).gap).toBeLessThan(400);
@@ -44,12 +61,92 @@ describe('Long waves', () => {
   });
 });
 
+/** The kinds of a whole wave in the order they appear, boss included */
+function appear(w: number, players = 1): { kinds: number[]; s: Sim } {
+  const s = new Sim(3, players), kinds: number[] = [];
+  s.god = true;
+  s.wave = w - 1;
+  s.startWave();
+  for (let t = 0; t < 120 / TICK && s.remaining > s.zn; t++) {
+    s.events = [];
+    s.step(s.players.map(() => ({ mx: 0, my: 0, buttons: 0 })));
+    kinds.push(...s.events.flatMap((e) => (e.t === 'spawn' ? [e.type] : [])));
+  }
+  return { kinds, s };
+}
+const debuts = ZOMBIES.flatMap((z, kind) => (z.from > 1 && z.weight > 0 ? [{ kind, from: z.from }] : []));
+
+describe('New kinds', () => {
+  it('come one at a time and never together with a boss', () => {
+    const waves = debuts.map((d) => d.from);
+    expect(new Set(waves).size).toBe(waves.length);
+    for (const { kind, from } of debuts) {
+      expect(isBossWave(from)).toBe(false);
+      expect(newKind(from)).toBe(kind);
+    }
+    expect(newKind(1)).toBe(Z_WALKER);
+  });
+
+  it('are met in a smaller wave, and so is the first boss', () => {
+    for (const w of [...debuts.map((d) => d.from), BOSS_EVERY]) {
+      expect(waveCount(w, 1), `wave ${w}`).toBeLessThan(waveCount(w + 1, 1));
+      // The wave before the first boss is small itself, because it has a new kind
+      if (!newKind(w - 1)) expect(waveCount(w, 1), `wave ${w}`).toBeLessThan(waveCount(w - 1, 1));
+    }
+  });
+
+  it('come in small numbers, spread over the whole wave', () => {
+    for (const { kind, from } of debuts) for (const players of [1, 4]) {
+      const { kinds } = appear(from, players), total = waveCount(from, players), at = kinds.flatMap((k, n) => (k === kind ? [n] : []));
+      expect(kinds).toHaveLength(total);
+      expect(at.length).toBeGreaterThanOrEqual(DEBUT.least);
+      expect(at.length).toBeLessThanOrEqual(Math.max(DEBUT.least, Math.ceil(total * DEBUT.share)));
+      for (let n = 1; n < at.length; n++) expect(at[n]! - at[n - 1]!).toBeGreaterThan(total / at.length - 2);
+      expect(at.at(-1)! - at[0]!).toBeGreaterThan(total * 0.6);
+    }
+  });
+
+  it('become as common as usual within three waves', () => {
+    for (const { kind, from } of debuts) {
+      const share = [1, 2, 3].map((n) => spawnWeight(kind, from + n) / ZOMBIES[kind]!.weight);
+      [...DEBUT.ramp, 1].forEach((x, n) => expect(share[n]).toBeCloseTo(x));
+      expect([spawnWeight(kind, from - 1), spawnWeight(kind, from)]).toEqual([0, 0]);
+      expect(newcomer(from + 1, 3, 20)).toBe(0);
+    }
+  });
+
+  it('a run saved in the middle of a bigger wave goes on with it', () => {
+    const { s } = appear(4), old = JSON.parse(JSON.stringify(saveSim(s)));
+    Object.assign(old, { spawnTotal: 56, toSpawn: 30 });
+    const back = loadSim(old)!, before = back.zn;
+    back.god = true;
+    for (let t = 0; t < 60 / TICK && back.toSpawn > 0; t++) back.step([{ mx: 0, my: 0, buttons: 0 }]);
+    expect([back.wave, back.toSpawn, back.zn]).toEqual([4, 0, before + 30]);
+  });
+
+  it('the first bosses have less health', () => {
+    const boss = (w: number) => { const { s } = appear(w); return s.zmax[s.ztype.indexOf(Z_BOSS)]! / zombieHpScale(w) / ZOMBIES[Z_BOSS]!.hp; };
+    expect(boss(5)).toBeCloseTo(DEBUT.boss[0]!);
+    expect(boss(10)).toBeCloseTo(DEBUT.boss[1]!);
+    expect(bossHealth(50)).toBe(1);
+  });
+});
+
+describe('Teams', () => {
+  it('meet more zombies, but nobody in them earns more than alone', () => {
+    for (const w of [1, 8, 20]) for (const players of [2, 3, 4]) {
+      expect(waveCount(w, players)).toBeGreaterThan(waveCount(w, players - 1));
+      expect(waveCount(w, players) * coinShare(players) / waveCount(w, 1)).toBeCloseTo(1, 1);
+    }
+  });
+});
+
 describe('Late waves', () => {
-  it('leave everything up to the first boss as it was', () => {
+  it('only get steeper after a while', () => {
     for (let w = 1; w <= LATE.from; w++) {
-      expect(zombieHpScale(w)).toBeCloseTo(1 + 0.09 * (w - 1) + 0.011 * (w - 1) ** 2);
-      expect(zombieDamageScale(w)).toBeCloseTo(1 + 0.05 * (w - 1));
-      expect(priceScale(w)).toBeCloseTo(1 + 0.075 * (w - 1));
+      expect(zombieHpScale(w)).toBeCloseTo(1 + GROWTH.hp * (w - 1));
+      expect(zombieDamageScale(w)).toBeCloseTo(1 + GROWTH.damage * (w - 1));
+      expect(priceScale(w)).toBeCloseTo(1 + GROWTH.price * (w - 1));
     }
   });
 

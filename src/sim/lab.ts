@@ -258,6 +258,7 @@ export function refill(sim: Sim, pid: number): void {
   p.hp = p.stats.maxHp;
   p.weaponCd = [0, 0];
   p.abilityCd = [0, 0];
+  p.mendCd = 0;
   sim.fillWeapons(p);
 }
 

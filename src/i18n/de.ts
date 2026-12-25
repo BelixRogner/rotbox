@@ -68,7 +68,7 @@ export const de: Messages = {
     inferno: { name: 'Inferno', desc: 'Ein Feuerring breitet sich von dir aus, und der Boden unter dir brennt weiter.' },
     bloodnova: { name: 'Blutwelle', desc: 'Kostet 15 % deines übrigen Lebens. Verletzt dann alle in der Nähe, zieht sie heran und heilt dich für jeden.' },
     medpack: { name: 'Verbandszeug', desc: 'Lässt ein Päckchen fallen, das den ersten Verletzten heilt, der drauftritt. Dich selbst nur halb so viel.' },
-    defib: { name: 'Defibrillator', desc: 'Neben einem gefallenen Freund halten, um ihn zurückzuholen. Jeder Treffer bricht es ab. Liegt niemand da: ein Stromschlag, der ringsum verletzt und betäubt.' },
+    defib: { name: 'Defibrillator', desc: 'Ein Blitz trifft, wer vor dir steht, springt von Zombie zu Zombie weiter und betäubt alle. Neben einem gefallenen Freund: halten, um ihn zurückzuholen, auch während du gebissen wirst. Beides lädt getrennt auf.' },
   },
   characters: {
     survivor: { name: 'Allrounder', desc: 'Von allem etwas.', plus: ['Pistole und Schläger', 'Bekommt mehr Münzen'], minus: ['Keine besondere Stärke'] },
@@ -270,7 +270,7 @@ export const de: Messages = {
     left: (n) => `${n} übrig`,
     cleared: 'Geschafft!',
     down: 'Gefallen, zurück nach der Welle',
-    downMedic: 'Am Boden, ein Sanitäter kann helfen', interrupted: 'Unterbrochen!', revived: 'Wieder auf den Beinen!',
+    downMedic: 'Am Boden, ein Sanitäter kann helfen', revived: 'Wieder auf den Beinen!',
     zombies: (n) => `${n} Zombies`,
     boss: 'Der Kasten kommt!',
     shopOpens: 'Der Shop öffnet', fury: 'Jetzt reicht’s ihnen', furyHint: 'Die Zombies werden schneller',
@@ -426,7 +426,7 @@ export const de: Messages = {
     ofYours: (share) => `${share} von deinem`,
     values: {
       dps: 'Schaden/s', dpsReloading: 'mit Nachladen', rate: 'Angriffe/s', supply: 'Munition', range: 'Reichweite', spread: 'Streuung', arc: 'Hiebwinkel', blast: 'Sprengradius', move: 'Tempo beim Angreifen',
-      duration: 'Dauer', radius: 'Radius', stun: 'Betäubt', distance: 'Weite', invulnerable: 'Unverwundbar', throwing: 'Wurfweite', revive: 'Zurückholen dauert', revived: 'Leben danach', mends: 'Heilt', stock: 'Blöcke auf Vorrat', window: 'Höchstens tot seit',
+      duration: 'Dauer', radius: 'Radius', stun: 'Betäubt', distance: 'Weite', invulnerable: 'Unverwundbar', throwing: 'Wurfweite', revive: 'Zurückholen dauert', revived: 'Leben danach', again: 'Nächstes Zurückholen nach', targets: 'Trifft höchstens', mends: 'Heilt', stock: 'Blöcke auf Vorrat', window: 'Höchstens tot seit',
       health: 'Leben', coins: 'Münzen', knocked: 'Wegstoßbar', from: 'Ab Welle', waves: 'Wellen',
       slow: 'Bremst um', count: 'Anzahl', weapons: 'Schaden deiner Waffen', heal: 'Heilt bis zu', draw: 'Zeit zum Spannen', block: 'Blockt', guard: 'Deckt', raised: 'Tempo beim Blocken', biters: 'Schaden an Beißern',
       burning: 'Brennen/s', burns: 'Brennt', ground: 'Brennender Boden/s', groundTime: 'Boden brennt', special: 'Besonderes',

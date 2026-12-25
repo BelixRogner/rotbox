@@ -187,6 +187,17 @@ interface Scene {
 const drawnEnough = (p: Player, slot: 0 | 1, dist: number) => !!weapon(p.weapons[slot].id).draw && p.active === slot && p.charge >= (dist < 110 ? 0.3 : 1);
 
 const escape = (s: Scene) => s.danger || s.near < 45;
+/** Whether a medic would live to see the end of it: the more zombies stand around the fallen, the more health it takes */
+function dares(sim: Sim, p: Player, o: Player): boolean {
+  let there = 0;
+  sim.forNear(o.x, o.y, 110, () => { there++; });
+  return !there || p.hp > p.stats.maxHp * Math.min(0.9, 0.3 + 0.1 * there);
+}
+/** A medic next to somebody who is down, and ready for them */
+function revives({ sim, p }: Scene): boolean {
+  const o = p.mendCd <= 0 ? patient(sim, p) : null;
+  return !!o && dares(sim, p, o);
+}
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
@@ -228,8 +239,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
   medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
-  // Next to somebody who is down it revives
-  defib: (s) => !!patient(s.sim, s.p) || s.crowd >= 3 || (s.danger && s.crowd >= 2),
+  // Next to somebody who is down it revives. Otherwise against a group in front or all around.
+  defib: (s) => revives(s) || s.crowd >= 3 || (s.danger && s.crowd >= 2) || (!!s.target && s.target.d < 180 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player)),
 };
 
 /** Too far away for the weapon at hand, but a dash would get there */
@@ -262,6 +273,7 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
 const RECAST: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
+  defib: revives,
   // Swap places with the clone to get out of a bite, if there is less going on over there
   clone: (s) => {
     const u = s.sim.units.find((o) => o.owner === s.p.id && o.kind === 'decoy');
@@ -542,7 +554,7 @@ class SkillBot implements Bot {
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
     // A first aid pack for the hurt, and whoever a medic can bring back
     const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
-    const down = p.abilities[1].id === 'defib' && p.abilityCd[1] < 3 ? closest(fallen(sim, p), p, 1e9) : null;
+    const down = p.abilities[1].id === 'defib' && p.mendCd < 3 ? closest(fallen(sim, p).filter((o) => dares(sim, p, o)), p, 1e9) : null;
     const { arena } = sim, weave = arena && goal?.player ? this.weave(sim) : 0;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
@@ -574,7 +586,8 @@ class SkillBot implements Bot {
       if (weave) score += weave * towards(p, { x: p.x - (goal!.y - p.y), y: p.y + (goal!.x - p.x) }, dx, dy);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
       if (aid) score += towards(p, aid, dx, dy) * 1.5;
-      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 2.2;
+      // Stronger than the wish to keep away from zombies, otherwise a careful medic never gets there
+      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 4;
       if (leader && Math.hypot(leader.x - p.x, leader.y - p.y) > 380) score += towards(p, leader, dx, dy) * 1.2;
       // With nothing to do, drift to the middle
       if (!goal) score += towards(p, { x: WORLD_W / 2, y: WORLD_H / 2 }, dx, dy) * 0.3;

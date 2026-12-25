@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { quantizeInput } from '../../src/net/protocol';
 import { AutoAim } from '../../src/sim/autoaim';
 import { botInput, botShop } from '../../src/sim/bot';
-import { ITEMS, STRAFE_SLOW, WEAPONS, Z_BOSS, Z_WALKER, waveCount, weaponAt, type WeaponDef } from '../../src/sim/content';
+import { ITEMS, STRAFE_SLOW, WEAPONS, Z_BOSS, Z_WALKER, coinShare, waveCount, weaponAt, type WeaponDef } from '../../src/sim/content';
 import { COLS, GameMap, ROWS, TILE } from '../../src/sim/map';
 import { Rng } from '../../src/sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, PLAYER_RADIUS, Sim, type PlayerInput } from '../../src/sim/sim';
@@ -64,7 +64,7 @@ describe('Controls and combat', () => {
     s.spawnZombie(Z_WALKER, p.x + 150, p.y, 0);
     for (let i = 0; i < 200; i++) s.step([{ mx: i < 60 ? 0.3 : 1, my: 0, buttons: BTN_PRIMARY }, idle]);
     expect(p.kills).toBe(1);
-    expect(s.players.map((q) => q.money)).toEqual([1.12, 1.12]); // with the passive of the all-rounder
+    expect(s.players.map((q) => q.money)).toEqual([1.12 * coinShare(2), 1.12 * coinShare(2)]); // with the passive of the all-rounder
   });
 
   it('melee hits in front, not behind', () => {
@@ -317,7 +317,8 @@ describe('Whole runs', () => {
   });
 
   it('waves grow and weapons have sensible values', () => {
-    for (let w = 1; w < 30; w++) expect(waveCount(w + 1, 1)).toBeGreaterThan(waveCount(w, 1));
+    // Waves with something new are smaller, everything in between grows
+    for (let w = 1; w < 30; w++) expect(waveCount(w + 5, 1)).toBeGreaterThan(waveCount(w, 1));
     for (const w of (Object.values(WEAPONS) as WeaponDef[]).filter((d) => d.kind !== 'shield')) expect((w.damage * (w.pellets ?? 1)) / w.cooldown).toBeGreaterThan(25);
   });
 

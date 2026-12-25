@@ -3,7 +3,7 @@
  * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
  */
 import {
-  BASE_STATS, byTier, raiseMost, raiseReach, raiseWindow, reviveHealth, reviveSeconds, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
+  BASE_STATS, boltTargets, byTier, raiseMost, raiseReach, raiseWindow, reviveCooldown, reviveHealth, reviveSeconds, stockOf, DEFIB, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
   type AbilityId, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
@@ -46,6 +46,8 @@ export interface Effect {
   weapons: number; heal: number;
   /** Reviving: seconds it takes, and the share of health to go on with. Health points that a pack gives back. */
   revive: number; revived: number; mends: number;
+  /** Seconds between two revivals, and how many zombies a bolt hits at most */
+  again: number; targets: number;
   /** Uses that can be saved up, if more than one */
   stock: number;
   /** Raising: seconds that the dead may have been dead */
@@ -130,7 +132,7 @@ function tryAbility(id: AbilityId, tier: number): Effect {
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
     count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
-    revive: 0, revived: 0, mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, window: 0,
+    revive: 0, revived: 0, mends: 0, again: 0, targets: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0, window: 0,
   };
   return { ...effect, ...SPECIAL[id]?.(tier, power) };
 }
@@ -142,7 +144,8 @@ const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partia
   storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
   bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
   medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),
-  defib: (tier) => ({ revive: reviveSeconds(tier), revived: reviveHealth(tier) }),
+  // The bolt jumps on by itself, so its reach is that of the first jump
+  defib: (tier) => ({ revive: reviveSeconds(tier), revived: reviveHealth(tier), again: reviveCooldown(tier, 0), targets: boltTargets(tier), radius: 0, range: byTier(DEFIB.reach, DEFIB.reachPerTier, tier) }),
   sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
 };
 
