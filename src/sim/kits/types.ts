@@ -42,8 +42,6 @@ export interface Kit {
   lasting?: (sim: Sim, p: Player) => void;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
-  /** A melee swing reached a unit of the player. Only on the server and in local games. */
-  mend?: (sim: Sim, p: Player, u: Unit, def: WeaponDef) => void;
   /** A zombie was killed at this place */
   kill?: (sim: Sim, p: Player, x: number, y: number) => void;
   /** A zombie died, whoever killed it. Only the server and local games run this. */

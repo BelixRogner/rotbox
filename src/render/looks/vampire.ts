@@ -2,7 +2,7 @@
  * The vampire: black cape with red lining, pale face, red eyes. What flows to him is seen as drops of blood, the less
  * health he has the brighter he glows. Bat form is a swarm that flaps, blood nova a red wave that runs back into him.
  */
-import { NOVA, ZOMBIES, batSeconds, bloodlust, weapon } from '../../sim/content';
+import { byTier, NOVA, ZOMBIES, batSeconds, bloodlust, weapon } from '../../sim/content';
 import type { Player, Sim } from '../../sim/sim';
 import type { Sound } from '../../audio';
 import { S, circle, rr, shade, type Ctx } from '../draw';
@@ -199,7 +199,7 @@ export const vampire: Look = {
       burstOfBats(r, e.x, e.y);
     },
     bloodnova(r, e, p) {
-      const radius = NOVA.radius + NOVA.perTier * ((p?.abilities[1].tier ?? 1) - 1), size = radius / 48;
+      const radius = byTier(NOVA.radius, NOVA.perTier, p?.abilities[1].tier ?? 1), size = radius / 48;
       // Out and straight back in
       r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.22, size: 0.4, grow: (size - 0.4) / 0.22, tint: 0xb00018, glow: true, alpha: 0.6, drag: 0 });
       r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.5, size, grow: -size / 0.5, tint: 0xc00c20, glow: true, alpha: 0.7, drag: 0 });

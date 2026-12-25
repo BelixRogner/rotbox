@@ -2,7 +2,7 @@
  * Vampire: see CHARACTERS, THIRST, BATS and NOVA in content.ts. The thirst, the strength of the hurt and the heal of
  * a close kill belong to the character. Bat form and blood nova belong to whoever has bought them.
  */
-import { BATS, NOVA, THIRST, batSeconds, bloodlust } from '../content';
+import { byTier, BATS, NOVA, THIRST, batSeconds, bloodlust } from '../content';
 import { WORLD_H, WORLD_W } from '../map';
 import { PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
@@ -25,7 +25,7 @@ function free(sim: Sim, x: number, y: number): boolean {
   sim.map.collide(x, y, PLAYER_RADIUS);
   if (Math.hypot(sim.map.ox - x, sim.map.oy - y) > 0.01) return false;
   if (sim.barrels.some((b) => Math.hypot(b.x - x, b.y - y) < 27.9)) return false;
-  const out = pushOut(sim.units, x, y, PLAYER_RADIUS - 0.1);
+  const out = pushOut(sim.units, sim.map, x, y, PLAYER_RADIUS - 0.1);
   return out.x === x && out.y === y;
 }
 
@@ -59,7 +59,7 @@ function fly(sim: Sim, p: Player, mx: number, my: number): void {
 
 /** Everybody around loses blood, is pulled closer and feeds the one in the middle. It costs some health first. */
 function nova(sim: Sim, p: Player, tier: number, power: number): void {
-  const radius = NOVA.radius + NOVA.perTier * (tier - 1), dmg = sim.damageOf(p, NOVA.damage * power, 'other');
+  const radius = byTier(NOVA.radius, NOVA.perTier, tier), dmg = sim.damageOf(p, NOVA.damage * power, 'other');
   if (!sim.replica) p.hp -= p.hp * NOVA.cost;
   let victims = 0;
   const drain = (x: number, y: number) => {
@@ -77,7 +77,7 @@ function nova(sim: Sim, p: Player, tier: number, power: number): void {
     drain(o.x, o.y);
     sim.strike(o, p.id, dmg, p.x, p.y);
   }
-  if (!sim.replica) heal(p, Math.min(victims, NOVA.victims + NOVA.victimsPerTier * (tier - 1)) * NOVA.heal * p.stats.maxHp);
+  if (!sim.replica) heal(p, Math.min(victims, Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier))) * NOVA.heal * p.stats.maxHp);
 }
 
 export const vampire: Kit = {

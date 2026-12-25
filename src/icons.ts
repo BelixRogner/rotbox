@@ -23,7 +23,7 @@ const nameOf = (file: string) => file.replace(/^.*\/|\.svg$/g, '');
 const byName = (files: Record<string, string>) => new Map(Object.entries(files).map(([file, content]) => [nameOf(file), content]));
 
 /**
- * Colourful pictures are files of their own: 130 of them would nearly double the code, and as part of the page each one
+ * Colourful pictures are files of their own: more than a hundred would nearly double the code, and as part of the page each one
  * would be a hundred elements. The browser keeps the loaded picture and shows it again at once when a menu is rebuilt.
  */
 const PICTURES = byName(import.meta.glob<string>(['./icons/*.svg', '!./icons/ui-*.svg'], { eager: true, query: '?url&no-inline', import: 'default' }));

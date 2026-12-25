@@ -8,7 +8,7 @@ import {
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
 import { MAX_BULLETS, MAX_ZOMBIES, Sim, type Barrel, type Coin, type EnemyShot, type Fuse, type Grenade, type Offer, type Phase, type Player } from './sim';
-import type { Unit, Zone } from './units';
+import { walls, type Unit, type Zone } from './units';
 
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
@@ -26,6 +26,8 @@ export function saveSim(sim: Sim) {
   const { solid, props, lamps, dist } = sim.map;
   return {
     version: SAVE_VERSION,
+    // Without it: from when abilities had three levels and began with what is level III now
+    levels: MAX_ABILITY_TIER,
     rng: sim.rng.state,
     phase, wave, tick, time, god, friendlyFire, toSpawn,
     ...sim.internals,
@@ -134,6 +136,9 @@ function read(data: unknown): Sim {
   const sim = new Sim(0, saved.length);
   const owner = int(0, saved.length - 1), credit = { by: maybe(int(-1, saved.length - 1)), keg: maybe(bool) };
   saved.forEach((p, i) => { sim.players[i] = player(p, sim.players[i]!); });
+  const old = o.levels === undefined;
+  check(old || o.levels === MAX_ABILITY_TIER);
+  if (old) for (const p of sim.players) for (const a of p.abilities) a.tier = Math.min(MAX_ABILITY_TIER, a.tier + 2);
 
   sim.rng.state = int(0, 0xffffffff)(o.rng);
   sim.phase = id({ wave: 0, cleared: 0, shop: 0, over: 0 } satisfies Record<Phase, 0>)(o.phase);
@@ -165,6 +170,7 @@ function read(data: unknown): Sim {
   sim.map.dist.set(list(int(-1, tiles), tiles, tiles)(map.dist));
   const prop = shape<Prop>({ c: int(0, COLS - 1), r: int(0, ROWS - 1), w: int(1, COLS), h: int(1, ROWS), variant: int(0, 3) });
   sim.map.props.splice(0, Infinity, ...list(prop)(map.props));
+  sim.map.setBlocked(walls(sim.units));
   sim.map.lamps.splice(0, Infinity, ...list(shape<{ x: number; y: number }>(pos))(map.lamps));
 
   // Flat arrays: every one has to hold the same number of entries

@@ -37,7 +37,7 @@ async function check(page: Page, name: string, least: number): Promise<void> {
       const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), out: DOMRect[] = [];
       while (walk.nextNode()) {
         const parent = walk.currentNode.parentElement!, range = document.createRange();
-        // The time left of an ability is meant to lie on its picture
+        // The time left and the stock of an ability are meant to lie on its picture
         if (!walk.currentNode.textContent!.trim() || parent.matches('.left') || !parent.checkVisibility({ visibilityProperty: true })) continue;
         range.selectNodeContents(walk.currentNode);
         const clip = getComputedStyle(parent).overflowX === 'visible' ? null : parent.getBoundingClientRect();
@@ -96,7 +96,7 @@ for (const lang of ['en', 'de'] as const) {
     await expect(page.locator('#slots .slot.on')).toHaveCount(2);
     await check(page, 'title', 12);
     // Every character once
-    for (let i = 0; i < 12; i++) { await page.locator('#slots .slot').first().locator('[data-step="1"]').click(); await check(page, `character-${i}`, 12); }
+    for (let i = 0; i < 13; i++) { await page.locator('#slots .slot').first().locator('[data-step="1"]').click(); await check(page, `character-${i}`, 12); }
     await expect(page.locator('#slots .slot').nth(1).locator('kbd svg')).toBeVisible();
 
     await click(page, '#titleList', en ? 'Settings' : 'Einstellungen');
@@ -133,7 +133,7 @@ for (const lang of ['en', 'de'] as const) {
       }
       s.openShop();
       s.players[1].money = 0;
-      s.players[0].offers = [{ kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'vest', rarity: 1, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }, { kind: 'ability', id: 'blink', rarity: 2, price: 48, sold: true }];
+      s.players[0].offers = [{ kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'vest', rarity: 1, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }, { kind: 'ability', id: s.players[0].abilities[0].id, rarity: 0, price: 48, sold: true }];
       return s.players[0].offers.length;
     });
     await mode(page).toBe('shop');
@@ -187,7 +187,12 @@ test('icons keep their place with four players in a small window', async ({ page
   await page.locator('#setupList button').first().click();
   await mode(page).toBe('game');
   await check(page, 'small-hud', 16);
-  await page.evaluate(() => (window as any).__ROTBOX__.sim.openShop());
+  // With the longest names
+  await page.evaluate(() => {
+    const s = (window as any).__ROTBOX__.sim;
+    s.openShop();
+    for (const p of s.players) p.offers = [{ kind: 'medkit', price: 109, sold: false }, { kind: 'weapon', id: 'hammer', rarity: 1, price: 148, sold: false }, { kind: 'ability', id: 'medpack', rarity: 1, price: 134, sold: false }, { kind: 'weapon', id: 'flamer', rarity: 2, price: 160, sold: false }];
+  });
   await mode(page).toBe('shop');
   for (const name of ['offers', 'stats', 'round']) {
     await check(page, `small-shop-${name}`, 16);

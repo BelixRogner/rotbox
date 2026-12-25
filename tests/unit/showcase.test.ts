@@ -49,8 +49,9 @@ describe('Scenes of the lab', () => {
     for (const id of Object.keys(CHARACTERS) as CharacterId[]) expect(SCENES[characterScene(id)]).toBeDefined();
     for (const id of Object.keys(WEAPONS) as WeaponId[]) expect(SCENES[weaponScene(id)]).toBeDefined();
     for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(SCENES[abilityScene(id)]).toBeDefined();
-    // Specials against a crowd, utilities against a mix, and the shield against those who spit
-    for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(abilityScene(id), id).toBe(ABILITIES[id].kind === 'special' ? 'crowd' : id === 'bash' ? 'spitters' : 'mixed');
+    // Specials against a crowd, utilities against a mix, the shield against those who spit, and the defibrillator needs a patient
+    const own: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue' };
+    for (const id of Object.keys(ABILITIES) as AbilityId[]) expect(abilityScene(id), id).toBe(own[id] ?? (ABILITIES[id].kind === 'special' ? 'crowd' : 'mixed'));
     expect(characterScene('knight')).toBe('spitters');
     expect(weaponScene('buckler')).toBe('spitters');
   });

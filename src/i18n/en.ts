@@ -16,6 +16,9 @@ const feeds: Record<Feed, FeedText> = {
   grenades: { reloading: 'Loading grenades', gauge, amount: (n) => `${n} grenades` },
   tank: { reloading: 'Changing tank', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
   belt: { reloading: 'New belt', gauge, amount: (n) => `${n}-round belt` },
+  blades: { reloading: 'Drawing blades', gauge, amount: (n) => `${n} throws` },
+  bottles: { reloading: 'Getting bottles', gauge, amount: (n) => `${n} bottles` },
+  mana: { reloading: 'Gathering magic', gauge, amount: (n) => `${n} spells` },
 };
 
 const actions: Record<Action, string> = {
@@ -77,18 +80,20 @@ const abilities: Record<AbilityId, Described> = {
   storm: { name: 'Bullet Storm', desc: 'Stand still and fire all around for a few seconds, without using ammunition. You only take half the damage meanwhile, and both weapons come out full.' },
   turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush to where you are aiming and stun whoever is in the way. Nothing can hurt you from the front meanwhile.' },
-  wall: { name: 'Wall', desc: 'Build a row of three tough blocks in front of you. Zombies have to break through or walk around. Shots can bring it down, yours too.' },
+  wall: { name: 'Wall', desc: 'Hold to see where a tough piece of wall would go, let go to build it. Any other button calls it off. You save up several pieces, and used ones come back one at a time. Walls stop every shot and stay until something destroys them. Nobody hits through them. Zombies walk around, or tear them down if the way around is long, and your own attacks break them, too.' },
   wraith: { name: 'Wraith Walk', desc: 'Become a ghost: faster and untouchable, but you cannot attack. Heals skeletons close to you. Press again to end it.' },
   leap: { name: 'Leap', desc: 'Jump backwards, away from your aim, and leave caltrops behind that hurt and slow down. You are invulnerable meanwhile.' },
   firedash: { name: 'Fire Dash', desc: 'A dash that leaves fire behind. You are invulnerable meanwhile.' },
   bats: { name: 'Bat Form', desc: 'Scatter into bats and fly over everything. Nothing can hurt you, but you cannot attack. Press again to land.' },
   taunt: { name: 'Challenge', desc: 'All zombies around come for you, even off your friends. You take less damage and your shield is whole again.' },
   clone: { name: 'Shadow Clone', desc: 'A copy of you draws the zombies, then bursts and stuns. Press again to swap places once.' },
-  trap: { name: 'Spike Trap', desc: 'Spikes on the ground hurt and slow down whoever walks over them. They wear out with use.' },
-  raise: { name: 'Raise Dead', desc: 'One skeleton per soul rises and fights for you, at least one per tier. Tier III adds a bone colossus.' },
+  trap: { name: 'Spike Trap', desc: 'Spikes on the ground hurt and slow down whoever walks over them. They only wear out with use. Up to eight, and laying one onto another renews it.' },
+  raise: { name: 'Raise Dead', desc: 'One skeleton per soul rises and fights for you, more with every level. The last level adds a bone colossus.' },
   sic: { name: 'Fetch!', desc: 'The dog leaps at whoever you are aiming at, holds them down and mauls them.' },
   inferno: { name: 'Inferno', desc: 'A ring of fire spreads outwards from you, and the ground at your feet keeps burning.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of the health you have left. Then it hurts everybody close by, pulls them closer and heals you for each.' },
+  medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
+  defib: { name: 'Defibrillator', desc: 'Hold it next to a fallen friend to bring them back. Any hit or a zombie coming close breaks it off. With nobody down: a shock that hurts and stuns all around.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -103,6 +108,7 @@ const characters: Record<CharacterId, Profile> = {
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Skeletons fight along', 'Kills give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
+  medic: { name: 'Medic', desc: 'Nobody gets left behind.', plus: ['Revives friends during a wave', 'First aid for everybody'], minus: ['Less damage', 'Better with friends than alone'] },
   vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting and killing', 'The less health, the stronger'], minus: ['Loses health during a wave', 'First aid kits hardly work'] },
 };
 
@@ -114,10 +120,11 @@ const passives: Record<PassiveId, Described> = {
   ambusher: { name: 'Ambush', desc: 'Double damage for 1.5 seconds after your utility, after vanishing from the moment you show up again. Blades do 2.5 times the damage from behind, next to your clone and right after vanishing.' },
   bulwark: { name: 'Bulwark', desc: 'You wear plate armor: every hit does less.' },
   akimbo: { name: 'Akimbo', desc: 'One button per gun, hold both to fire both: that slows you more and spreads more. Each reloads on its own, the dive roll loads a part of both. Some kills bring back ammunition.' },
-  mason: { name: 'Mason', desc: 'Your structures slowly repair themselves while you stand close and no zombie is at them. Hitting them with a heavy weapon mends them fast.' },
-  souls: { name: 'Souls', desc: 'Every zombie that dies near you gives a soul, up to 6. Raise Dead turns each soul into a skeleton.' },
+  mason: { name: 'Mason', desc: 'Your structures slowly repair themselves while you stand close and no zombie is at them.' },
+  souls: { name: 'Souls', desc: 'Every zombie that dies near you gives a soul, up to 6. Raise Dead turns them into skeletons, as many as its level allows.' },
   companion: { name: 'Companion', desc: 'A dog follows you and fights for you. If it dies, it is back after 12 seconds.' },
   fireproof: { name: 'Fireproof', desc: 'Explosions and fire do not hurt you, barrels and bloaters only a little. 30% more damage to burning zombies.' },
+  bedside: { name: 'Bedside Manner', desc: 'You slowly heal, and so do friends close to you.' },
   thirst: { name: 'Thirst', desc: 'Your health drains in a wave. The damage you do heals you a little, every kill close by a bit more. The less health, the faster and stronger you are.' },
 };
 
@@ -288,7 +295,7 @@ export const en = {
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
-    down: 'Down, back after the wave',
+    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', tooClose: 'Zombies too close!', revived: 'Back on their feet!',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
     shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
@@ -317,9 +324,11 @@ export const en = {
     replaces: (what: string) => `replaces ${what}`,
     medkit: { name: 'First Aid Kit', tag: 'Health', desc: 'Restores 35% of your health.' },
     medkitWeak: (percent: string) => `Dead blood does little for you: restores only ${percent}% of your health.`,
-    melee: 'Melee', ranged: 'Ranged', ability: 'Ability',
+    melee: 'Melee', ranged: 'Ranged',
     upgrade: 'Upgrade.',
     weaponStats: (damage: string, rate: string) => `${damage} damage, ${rate}/s`,
+    slower: (n: string) => `${n} slower while attacking`,
+    kicks: 'pushes you back',
     cooldown: (s: string) => `${s} s cooldown`,
     reloadTime: (s: string) => `${s} s reload`,
     perRound: (s: string) => `${s} s each`,
@@ -353,7 +362,7 @@ export const en = {
     lifesteal: 'Healed by lifesteal', regen: 'Healed by regeneration', medkit: 'Healed by first aid',
     crits: 'Critical hits', biggest: 'Biggest hit', coins: 'Coins earned',
     alive: 'Time alive', aliveValue: (alive: string, all: string) => `${alive} of ${all}`,
-    downs: 'Times down',
+    downs: 'Times down', revived: 'Friends revived',
   },
 
   settings: {
@@ -422,7 +431,7 @@ export const en = {
     ofYours: (share: string) => `${share} of yours`,
     values: {
       dps: 'Damage/s', dpsReloading: 'with reloading', rate: 'Attacks/s', supply: 'Ammunition', range: 'Range', spread: 'Spread', arc: 'Swing angle', blast: 'Blast radius', move: 'Speed while attacking',
-      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance',
+      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', mends: 'Heals', stock: 'Pieces saved up',
       health: 'Health', coins: 'Coins', knocked: 'Pushed back', from: 'From wave', waves: 'Waves',
       slow: 'Slows by', count: 'Number', weapons: 'Damage of your weapons', heal: 'Heals up to', draw: 'Time to draw', block: 'Blocks', guard: 'Covers', raised: 'Speed while raised', biters: 'Damage to biters',
       burning: 'Burning/s', burns: 'Burns for', ground: 'Burning ground/s', groundTime: 'Ground burns for', special: 'Special',
@@ -464,7 +473,7 @@ export const en = {
       open: 'Showcase',
       close: 'Close',
       tabs: { character: 'Characters', weapon: 'Weapons', ability: 'Abilities', item: 'Items' },
-      scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', duel: 'Opponent' },
+      scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', rescue: 'Rescue', duel: 'Opponent' },
       tryIt: (scene: string) => `Try it: ${scene}`,
       demo: 'Demo',
       demoHint: 'The computer is playing. Press any key to take over.',
@@ -486,7 +495,7 @@ export const en = {
       clearItems: 'Drop all items',
       tier: 'Tier',
       damage: 'Damage', rate: 'Attacks per second', dps: 'Damage per second', ammo: 'Loaded', reload: 'Reload', range: 'Range', arc: 'Swing',
-      pierce: 'Goes through', blast: 'Explosion radius', block: 'Shield strength', move: 'Speed while used', cooldown: 'Cooldown', price: 'Price',
+      pierce: 'Goes through', blast: 'Explosion radius', block: 'Shield strength', move: 'Speed while used', recoil: 'Recoil', recoils: { light: 'light', heavy: 'heavy, pushes you back' }, cooldown: 'Cooldown', price: 'Price',
       note: 'Note: what do you think?',
       copy: (n: number) => `Copy verdicts (${n})`,
       copied: 'Verdicts copied',

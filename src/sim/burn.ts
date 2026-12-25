@@ -59,7 +59,7 @@ function pass(sim: Sim, i: number): void {
 
 /** Seconds a thrown bottle flies: as far as whoever it is aimed at, otherwise all the way */
 export function lobLife(sim: Sim, p: Player, aim: number, def: WeaponDef): number {
-  const max = def.speed! * def.life!, cx = Math.cos(aim), cy = Math.sin(aim);
+  const max = def.range!, cx = Math.cos(aim), cy = Math.sin(aim);
   let near = max;
   const consider = (x: number, y: number) => {
     const dx = x - p.x, dy = y - p.y, along = dx * cx + dy * cy;

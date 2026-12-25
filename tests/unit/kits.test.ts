@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Writer, decodeSnapshot, encodeSnapshot } from '../../src/net/protocol';
 import {
-  ABILITIES, AMBUSH_SECONDS, BLINK, CHARACTERS, ITEMS, SECOND_WIND, VANISH, Z_BRUTE, Z_RUNNER, Z_WALKER, abilityCooldown, abilitySlot, type AbilityId, type CharacterId,
+  ABILITIES, AMBUSH_SECONDS, BLINK, CHARACTERS, ITEMS, MAX_ABILITY_TIER, SECOND_WIND, VANISH, Z_BRUTE, Z_RUNNER, Z_WALKER, abilityCooldown, abilitySlot, type AbilityId, type CharacterId,
 } from '../../src/sim/content';
 import { addItem, addOpponent, giveAbility, openLab } from '../../src/sim/lab';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
@@ -22,9 +22,10 @@ function run(s: Sim, ticks: number, input: PlayerInput = idle): GameEvent[] {
 function arena(char: CharacterId, ability?: AbilityId): Sim {
   const s = new Sim(1, 1, { characters: [char] });
   openLab(s);
+  for (const a of s.players[0]!.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.map.solid.fill(0);
   s.players[0]!.face = 0;
-  if (ability) giveAbility(s, 0, ability, 1);
+  if (ability) giveAbility(s, 0, ability, 3);
   run(s, 1);
   return s;
 }
@@ -39,17 +40,47 @@ describe('Utility and special', () => {
     for (const [id, c] of Object.entries(CHARACTERS)) expect(c.abilities.map((a) => ABILITIES[a].kind), id).toEqual(['utility', 'special']);
   });
 
-  it('go into their own place when bought, whatever place is asked for', () => {
-    for (const [id, slot] of [['blink', 0], ['turret', 1]] as const) {
-      const s = new Sim(1, 1), p = s.players[0]!, other = p.abilities[slot ? 0 : 1].id;
-      s.phase = 'shop';
-      p.money = 999;
-      p.offers = [{ kind: 'ability', id, rarity: 2, price: 5, sold: false }];
-      expect(s.buy(0, 0, slot ? 0 : 1)).toBe(true);
-      expect([p.abilities[slot].id, p.abilities[slot ? 0 : 1].id]).toEqual([id, other]);
-      expect(abilitySlot(id)).toBe(slot);
+  const shop = (char: CharacterId, id: AbilityId) => {
+    const s = new Sim(1, 1, { characters: [char] }), p = s.players[0]!;
+    s.phase = 'shop';
+    p.money = 999;
+    p.offers = [{ kind: 'ability', id, rarity: 2, price: 5, sold: false }];
+    return { s, p };
+  };
+
+  it('both belong to the character: others cannot be bought, the own ones get better up to the last level', () => {
+    for (const id of ['blink', 'turret'] as const) {
+      const { s, p } = shop('survivor', id);
+      expect(s.buy(0, 0)).toBe(false);
+      expect([p.abilities.map((a) => a.id), p.money]).toEqual([['dash', 'grenade'], 999]);
+      expect(abilitySlot(id)).toBe(id === 'blink' ? 0 : 1);
+    }
+    for (const [slot, id] of (['dash', 'grenade'] as const).entries()) {
+      const { s, p } = shop('survivor', id);
+      for (let tier = 2; tier <= MAX_ABILITY_TIER; tier++) {
+        p.offers[0]!.sold = false;
+        expect(s.buy(0, 0)).toBe(true);
+        expect(p.abilities[slot]).toEqual({ id, tier });
+      }
+      p.offers[0]!.sold = false;
+      expect(s.buy(0, 0)).toBe(false);
     }
   });
+
+  it('every visit to the shop offers the next level of one of the two, until both are perfect', () => {
+    for (const char of Object.keys(CHARACTERS) as CharacterId[]) {
+      const s = new Sim(5, 1, { characters: [char] }), p = s.players[0]!, seen = new Set<AbilityId>();
+      s.wave = 8;
+      s.openShop();
+      const offered = () => p.offers.flatMap((o) => (o.kind === 'ability' ? [o.id] : []));
+      for (let i = 0; i < 60; i++) { p.money = 1e9; s.reroll(0); expect(offered().length, char).toBe(1); seen.add(offered()[0]!); expect(p.offers.length, char).toBe(5); }
+      expect([...seen].sort(), char).toEqual([...CHARACTERS[char].abilities].sort());
+      for (const a of p.abilities) a.tier = MAX_ABILITY_TIER;
+      s.reroll(0);
+      expect([offered(), p.offers.length], char).toEqual([[], 5]);
+    }
+  });
+
 });
 
 describe('Teleporter', () => {
@@ -82,11 +113,13 @@ describe('Vanish', () => {
     run(s, 1, { ...UTILITY, mx: 0 });
     const x = s.zx[0]!;
     run(s, 60);
-    expect(s.zx[0]).toBeCloseTo(x, 0);
+    // It looks around, but no longer comes running: that would be 158 units
+    expect(Math.abs(s.zx[0]! - x)).toBeLessThan(110);
     expect(p.hp).toBe(p.stats.maxHp);
     run(s, VANISH.seconds * 60);
     expect(p.vanish).toBe(0);
-    expect(s.zx[0]).toBeGreaterThan(x + 20);
+    run(s, 180);
+    expect(Math.hypot(s.zx[0]! - p.x, s.zy[0]! - p.y)).toBeLessThan(60);
   });
 
   it('neither weapons nor specials work meanwhile, pressing again ends it', () => {
@@ -170,7 +203,7 @@ describe('Passive effects', () => {
     for (let n = 0; n < 60 && s.zn; n++) run(s, 1, { ...idle, buttons: BTN_PRIMARY });
     expect(p.kills).toBe(1);
     const gained = p.abilityCd[1] - p.abilityCd[0];
-    expect(gained).toBeCloseTo((abilityCooldown('blink', 1, p.stats.cooldown) - abilityCooldown('turret', 1, p.stats.cooldown)) * p.stats.recharge / 100, 3);
+    expect(gained).toBeCloseTo((abilityCooldown('blink', 3, p.stats.cooldown) - abilityCooldown('turret', 3, p.stats.cooldown)) * p.stats.recharge / 100, 3);
   });
 
   it('kills of the gunner bring rounds back, never more than fit', () => {

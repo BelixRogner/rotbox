@@ -1,4 +1,4 @@
-import { AMBUSH_SECONDS, CLONE, WEAPONS } from '../../sim/content';
+import { flight, AMBUSH_SECONDS, CLONE, WEAPONS } from '../../sim/content';
 import type { Sim } from '../../sim/sim';
 import type { Sound } from '../../audio';
 import type { Unit } from '../../sim/units';
@@ -189,7 +189,7 @@ export const ninja: Look = {
     tails(r, x, y, p.face, p.moving, v.root.alpha);
     // The giant shuriken is gone from the hand while it flies
     let away = false;
-    if (p.weapons[p.active].id === 'fuma') for (let i = 0; i < sim.bn && !away; i++) away = sim.bowner[i] === p.id && sim.bmax[i] === Math.fround(WEAPONS.fuma.life);
+    if (p.weapons[p.active].id === 'fuma') for (let i = 0; i < sim.bn && !away; i++) away = sim.bowner[i] === p.id && sim.bmax[i] === Math.fround(flight(WEAPONS.fuma));
     if (away) v.weapon.visible = false;
     if (hidden && r.isOwn(p) && Math.random() < 0.2) r.emit({ tex: r.atlas.smoke, x: x + rand(-10, 10), y: y + rand(-10, 10), life: 0.5, size: 0.35, grow: 0.8, alpha: 0.3, tint: 0x6a5c9a });
     // Ready to strike: the blade flashes

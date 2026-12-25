@@ -1,12 +1,13 @@
-import { MEDKIT_HEAL, medkitShare,
-  ABILITIES, BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+import { byTier, MEDKIT_HEAL, medkitShare,
+  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
 import { KITS } from './kits';
+import { crowded, fallen, patient } from './kits/medic';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -40,15 +41,16 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
     if (empty && p.active !== ranged) return trigger;
     return p.active === ranged && left < size ? press : 0;
   };
-  const fire = akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : trigger;
-  // Nobody around: reload
-  buttons |= near < 480 ? fire : refill();
-  // Single rounds: enemies are coming, let go once so that the next pull fires what is already in
-  const feed = weapon(p.weapons[p.active].id).feed;
-  if (near < 200 && p.reload > 0 && p.ammo[p.active] > 0 && feed && FEEDS[feed].single) buttons &= ~(p.buttons & trigger);
   // Moving direction is shooting direction: alternate between dodging and turning around
   // While the gun is being reloaded, keep walking away instead of turning back towards the enemies
   const flee = (near < 170 && sim.tick % 36 < 22) || (near < 200 && slot === ranged && (empty || p.reload > 0));
+  // Running away with a melee weapon: a swing would hit nobody, only slow down
+  const swing = flee && slot === melee ? 0 : trigger;
+  // Nobody around: reload
+  buttons |= near < 480 ? (akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : swing) : refill();
+  // Single rounds: enemies are coming, let go once so that the next pull fires what is already in
+  const feed = weapon(p.weapons[p.active].id).feed;
+  if (near < 200 && p.reload > 0 && p.ammo[p.active] > 0 && feed && FEEDS[feed].single) buttons &= ~(p.buttons & trigger);
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
   // A bow shoots on release
   if (drawnEnough(p, slot === 1 ? 1 : 0, near)) buttons &= ~trigger;
@@ -72,7 +74,6 @@ export function botShop(sim: Sim, pid: number): void {
     const i = p.offers.findIndex((o) => {
       if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
       if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (weapon(w.id).kind === weapon(o.id).kind && weapon(w.id).price < weapon(o.id).price));
-      if (o.kind === 'ability') return p.abilities.some((a) => a.id === o.id) || (ABILITIES[o.id].kind === 'special' && ABILITIES[o.id].rarity > ABILITIES[p.abilities[1].id].rarity);
       return true;
     });
     if (i < 0) {
@@ -217,6 +218,12 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
+  medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
+  // Next to somebody who is down it revives, which only works in peace
+  defib: (s) => {
+    const o = patient(s.sim, s.p);
+    return o ? !crowded(s.sim, s.p) && !crowded(s.sim, o) : s.crowd >= 3 || (s.danger && s.crowd >= 2);
+  },
 };
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
@@ -249,7 +256,7 @@ type Way = { x: number; y: number };
 const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy[], rng: Rng, noise: number) => Way | null>> = {
   // To the emptiest place, and only if that is much better than here
   blink(sim, p, seen, rng, noise) {
-    const far = BLINK.distance + BLINK.perTier * (p.abilities[0].tier - 1);
+    const far = byTier(BLINK.distance, BLINK.perTier, p.abilities[0].tier);
     return bestWay(rng, noise, pressure(seen, p.x, p.y) * 0.6, (dx, dy) => {
       let d = far;
       while (d > 0 && sim.map.isSolid(p.x + dx * d, p.y + dy * d)) d -= 10;
@@ -258,7 +265,7 @@ const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy
   },
   // Out of the crowd, over as many as possible
   ram(sim, p, seen, rng, noise) {
-    const far = RAM.speed * (RAM.seconds + RAM.perTier * (p.abilities[0].tier - 1));
+    const far = RAM.speed * byTier(RAM.seconds, RAM.perTier, p.abilities[0].tier);
     return bestWay(rng, noise, 1e9, (dx, dy) => {
       let d = 0;
       while (d < far && !sim.map.isSolid(p.x + dx * (d + 20), p.y + dy * (d + 20))) d += 20;
@@ -340,11 +347,11 @@ class SkillBot implements Bot {
     }
     const turn = l.turn * TICK, face = p.face + Math.max(-turn, Math.min(turn, angleDiff(want, p.face)));
     let buttons = press;
-    const reach = def.kind === 'melee' ? def.range! + 20 : def.speed! * def.life! * 0.95;
+    const reach = def.kind === 'melee' ? def.range! + 20 : def.range! * 0.95;
     const lined = Math.abs(angleDiff(want, face)) < (def.kind === 'melee' ? 0.8 : 0.25 + (def.spread ?? 0));
     // With two guns at once both fire, each as far as it reaches
     for (const slot of akimbo(p) ? ([0, 1] as const) : [plan.slot]) {
-      const gun = p.weapons[slot], d = weaponAt(gun.id, gun.tier), far = slot === plan.slot ? reach : d.speed! * d.life! * 0.95;
+      const gun = p.weapons[slot], d = weaponAt(gun.id, gun.tier), far = slot === plan.slot ? reach : d.range! * 0.95;
       const unsafe = d.kind === 'melee' ? blocked(sim, p, face, far, (d.arc ?? 0) / 2) : blocked(sim, p, face, far, d.spread ?? 0)
         || (!!d.blast && !!t && (dist < d.blast || friendNear(sim, p, t.x, t.y, d.blast + 30)));
       // Pulling the trigger would cancel the reload: only worth it when somebody is close
@@ -403,7 +410,7 @@ class SkillBot implements Bot {
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
-      const wanted = p.abilityCd[i]! > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
+      const wanted = abilityWait(p, i as 0 | 1) > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
       if (!wanted || this.rng.next() >= l.abilities) return;
       const search = WAYS[a.id], way = search?.(sim, p, seen, this.rng, l.clumsy);
       if (search && !way) return;
@@ -452,11 +459,14 @@ class SkillBot implements Bot {
   private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
     const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
     const w = p.weapons[slot], def = weapon(w.id);
-    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.speed! * def.life! * 0.7, l.keep + 130);
+    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.range! * 0.7, l.keep + 130);
     // Without a loaded gun, more room
     const keep = l.keep + (def.kind === 'ranged' && unready(p, slot) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
+    // A first aid pack for the hurt, and whoever a medic can bring back
+    const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
+    const down = p.abilities[1].id === 'defib' && p.abilityCd[1] < 3 ? closest(fallen(sim, p), p, 1e9) : null;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
       const a = (k / 16) * Math.PI * 2, dx = k < 16 ? Math.cos(a) : 0, dy = k < 16 ? Math.sin(a) : 0;
@@ -483,6 +493,8 @@ class SkillBot implements Bot {
       }
       if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
+      if (aid) score += towards(p, aid, dx, dy) * 1.5;
+      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 2.2;
       if (leader && Math.hypot(leader.x - p.x, leader.y - p.y) > 380) score += towards(p, leader, dx, dy) * 1.2;
       // With nothing to do, drift to the middle
       if (!goal) score += towards(p, { x: WORLD_W / 2, y: WORLD_H / 2 }, dx, dy) * 0.3;
@@ -518,7 +530,7 @@ function power(id: WeaponId, tier: number): number {
   const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
   if (d.kind === 'shield') return d.block!;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
-  return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.speed! * d.life! < 250 ? 0.75 : 1);
+  return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.range! < 250 ? 0.75 : 1);
 }
 
 /** What the items are worth to a good player, who mainly shoots */
@@ -531,11 +543,7 @@ const ITEM_WORTH: Record<ItemId, number> = {
 function worth(p: Player, o: Offer): number {
   if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
   if (o.kind === 'item') return ITEM_WORTH[o.id];
-  if (o.kind === 'ability') {
-    const own = p.abilities.find((a) => a.id === o.id);
-    // The utility stays, a rarer special is worth a change
-    return own ? 30 : abilitySlot(o.id) ? (ABILITIES[o.id].rarity - ABILITIES[p.abilities[1].id].rarity) * 30 : 0;
-  }
+  if (o.kind === 'ability') return 30;
   const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : 20;
   const own = p.weapons.find((w) => w.id === o.id);
   if (own) return own.tier < MAX_WEAPON_TIER ? share * 0.45 : 0;
@@ -543,9 +551,9 @@ function worth(p: Player, o: Offer): number {
   return cur ? Math.min(1.5, power(o.id, 1) / power(cur.id, cur.tier) - 1.1) * share : 0;
 }
 
-/** Puts a weapon where the weapon of the same kind is, a new ability into the second slot */
+/** Puts a weapon where the weapon of the same kind is */
 function slotFor(p: Player, o: Offer): 0 | 1 {
-  return o.kind === 'weapon' ? replaced(p, o.id) : o.kind === 'ability' ? 1 : 0;
+  return o.kind === 'weapon' ? replaced(p, o.id) : 0;
 }
 
 /** The slot a new weapon goes to: that of its kind. Of two guns at once the cheaper one. */

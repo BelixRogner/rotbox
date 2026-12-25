@@ -1,5 +1,5 @@
 /** Knight: see CHARACTERS in content.ts */
-import { BASH, SHIELD, TAUNT, ZOMBIES, ZONES, Z_BOSS, Z_BRUTE, weaponTierFactor, zombieHpScale } from '../content';
+import { byTier, BASH, SHIELD, TAUNT, ZOMBIES, ZONES, Z_BOSS, Z_BRUTE, weaponTierFactor, zombieHpScale } from '../content';
 import { BTN_PRIMARY, BTN_SECONDARY, PLAYER_RADIUS, TICK, angleDiff, type Player, type Sim } from '../sim';
 import { SOURCE, from } from '../tally';
 import { addZone } from '../units';
@@ -17,7 +17,7 @@ const inFront = (p: Player, x: number, y: number, arc: number) => Math.abs(angle
 export const knight: Kit = {
   abilities: {
     bash(sim, p, tier, power) {
-      p.dash = BASH.seconds + BASH.perTier * (tier - 1);
+      p.dash = byTier(BASH.seconds, BASH.perTier, tier);
       p.dashA = p.face;
       const shield = p.char === 'knight' && p.guard > 0 ? shieldOf(p) : null;
       // Behind a shield only the front is safe, without one the whole rush
@@ -31,8 +31,8 @@ export const knight: Kit = {
       sim.zones = sim.zones.filter((z) => z.kind !== 'challenge' || z.owner !== p.id);
       addZone(sim, p, 'challenge', p.x, p.y, power);
       const zone = sim.zones[sim.zones.length - 1]!;
-      zone.r = ZONES.challenge.radius + TAUNT.radiusPerTier * (tier - 1);
-      zone.life = ZONES.challenge.life + TAUNT.secondsPerTier * (tier - 1);
+      zone.r = byTier(ZONES.challenge.radius, TAUNT.radiusPerTier, tier);
+      zone.life = byTier(ZONES.challenge.life, TAUNT.secondsPerTier, tier);
     },
   },
 
@@ -145,7 +145,7 @@ function pushBack(sim: Sim, p: Player, shield: Shield, i: number, a: number): vo
 function ramThrough(sim: Sim, p: Player, reach: number, tier: number, power: number, shield: Shield | null): void {
   const cx = Math.cos(p.face), cy = Math.sin(p.face);
   const dmg = sim.damageOf(p, BASH.damage * power + (shield ? shield.def.damage * weaponTierFactor(shield.tier) : 0), 'melee');
-  const knock = BASH.knock * (1 + p.stats.knock / 100), stun = BASH.stun * (1 + 0.2 * (tier - 1));
+  const knock = BASH.knock * (1 + p.stats.knock / 100), stun = byTier(BASH.stun, BASH.stunPerTier, tier);
   const inWay = (x: number, y: number, r: number) => {
     const along = (x - p.x) * cx + (y - p.y) * cy, side = Math.abs((x - p.x) * cy - (y - p.y) * cx);
     return along > -10 && along < reach + r && side < BASH.width + r && sim.map.lineOfSight(p.x, p.y, x, y);

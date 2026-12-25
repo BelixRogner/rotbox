@@ -9,6 +9,7 @@ const BOTH = BTN_PRIMARY | BTN_SECONDARY;
 const press = (buttons: number, mx = 0): PlayerInput => ({ mx, my: 0, buttons });
 function arena(char: CharacterId = 'gunner'): Sim {
   const s = new Sim(3, 1, { characters: [char] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   s.map.solid.fill(0);
@@ -134,13 +135,13 @@ describe('two guns at once', () => {
       run(s, 1, press(BTN_ABILITY1));
       return p.ammo;
     };
-    expect(loaded(1)).toEqual([11, 5]);
-    expect(loaded(3)).toEqual([20, 8]);
+    expect(loaded(3)).toEqual([11, 5]);
+    expect(loaded(5)).toEqual([20, 8]);
   });
 });
 
 describe('bullet storm', () => {
-  const storm = (char: CharacterId = 'gunner', tier = 1) => {
+  const storm = (char: CharacterId = 'gunner', tier = 3) => {
     const s = arena(char), p = me(s);
     p.abilities[1] = { id: 'storm' satisfies AbilityId, tier };
     run(s, 1, press(BTN_ABILITY2));
@@ -169,7 +170,7 @@ describe('bullet storm', () => {
     expect(hp - p.hp).toBeCloseTo(20 * STORM.damage);
     run(s, Math.ceil(STORM.seconds / TICK) + 2, press(0, 1));
     expect([p.storm, p.x > 900]).toEqual([0, true]);
-    expect(me(storm('gunner', 3)).storm).toBeGreaterThan(STORM.seconds + 1);
+    expect(me(storm('gunner', 5)).storm).toBeGreaterThan(STORM.seconds + 1);
   });
 
   it('also works for somebody with one gun or none', () => {

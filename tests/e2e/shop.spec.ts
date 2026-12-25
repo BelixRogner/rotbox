@@ -34,7 +34,7 @@ async function openShop(page: Page): Promise<void> {
       p.money = 500;
       p.offers = [
         { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'vest', rarity: 1, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
-        { kind: 'item', id: 'energy', rarity: 2, price: 50, sold: false }, { kind: 'ability', id: 'blink', rarity: 2, price: 48, sold: false },
+        { kind: 'item', id: 'energy', rarity: 2, price: 50, sold: false }, { kind: 'ability', id: p.abilities[0].id, rarity: 0, price: 48, sold: false },
       ];
     });
   });
@@ -221,8 +221,8 @@ test('names, tiers and one decimal: the card shows what an upgrade changes', asy
     p.offers[4] = { kind: 'item', id: 'watch', rarity: 1, price: 28, sold: false };
   });
   await expect(page.locator('#shopCols header b')).toHaveText('<b>Max');
-  await expect(page.locator('[data-row="1"]')).toContainText('13.6 s cooldown · Lasts: 6.5 s');
-  await expect(page.locator('.change')).toContainText('Cooldown 16 s → 13.6 s');
-  await expect(page.locator('.change')).toContainText('Lasts 5 s → 6.5 s');
+  await expect(page.locator('[data-row="1"]')).toContainText('20 s cooldown · Lasts: 4 s');
+  await expect(page.locator('.change')).toContainText('Cooldown 24 s → 20 s');
+  await expect(page.locator('.change')).toContainText('Lasts 2.8 s → 4 s');
   await expect(page.locator('[data-row="4"]')).toContainText('+18% Recharge speed');
 });

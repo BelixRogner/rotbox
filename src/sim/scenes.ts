@@ -4,7 +4,7 @@
  */
 import type { BotSkill } from './bot';
 import { Z_BLOATER, Z_BRUTE, Z_RUNNER, Z_SPITTER, Z_WALKER, abilitySlot, weapon, type AbilityId, type CharacterId, type WeaponId, CHARACTERS } from './content';
-import { addOpponent, clearEnemies, opponents, refill, removeOpponent, setFrozen, spawnGroup } from './lab';
+import { addOpponent, addPatient, clearEnemies, opponents, patients, refill, removeOpponent, setFrozen, spawnGroup } from './lab';
 import type { Sim } from './sim';
 
 export interface Scene {
@@ -12,6 +12,8 @@ export interface Scene {
   spawn: readonly (readonly [number, number])[];
   /** A computer player that hunts the player */
   opponent?: BotSkill;
+  /** A friend lies there and needs a medic */
+  patient?: boolean;
   /** Enemies stand still and do not attack */
   frozen?: boolean;
 }
@@ -22,6 +24,7 @@ export const SCENES = {
   brute: { spawn: [[Z_BRUTE, 1]] },
   mixed: { spawn: [[Z_WALKER, 10], [Z_RUNNER, 5], [Z_SPITTER, 2], [Z_BRUTE, 1]] },
   targets: { spawn: [[Z_WALKER, 12]], frozen: true },
+  rescue: { spawn: [[Z_WALKER, 5]], patient: true },
   duel: { spawn: [], opponent: 'normal' },
 } as const satisfies Record<string, Scene>;
 export type SceneId = keyof typeof SCENES;
@@ -31,6 +34,7 @@ export function playScene(sim: Sim, pid: number, id: SceneId): void {
   const scene: Scene = SCENES[id];
   clearEnemies(sim);
   for (const p of opponents(sim)) removeOpponent(sim, p.id);
+  for (const p of patients(sim)) sim.removePlayer(p.id);
   sim.bn = 0;
   sim.grenades = [];
   sim.units = [];
@@ -41,6 +45,7 @@ export function playScene(sim: Sim, pid: number, id: SceneId): void {
   setFrozen(sim, !!scene.frozen);
   sim.lab!.endless = true;
   if (scene.opponent) addOpponent(sim, scene.opponent);
+  if (scene.patient) addPatient(sim);
 }
 
 /** What shows best what a weapon does */
@@ -53,15 +58,15 @@ export function weaponScene(id: WeaponId): SceneId {
   return 'mixed';
 }
 
-/** Utilities that are not for getting away but show best against something else */
-const UTILITY_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters' }; // the shield is up during the rush and stops their spit
+/** Abilities that show best in another scene than the rest of their kind. The shield of a bash is up during the rush and stops spit. */
+const OWN_SCENES: Partial<Record<AbilityId, SceneId>> = { bash: 'spitters', defib: 'rescue' };
 
 /** Utilities are for getting away, so something has to be after the player */
 export function abilityScene(id: AbilityId): SceneId {
-  if (abilitySlot(id) === 0) return UTILITY_SCENES[id] ?? 'mixed';
-  return 'crowd';
+  return OWN_SCENES[id] ?? (abilitySlot(id) === 0 ? 'mixed' : 'crowd');
 }
 
 export function characterScene(id: CharacterId): SceneId {
+  if (id === 'medic') return 'rescue';
   return (CHARACTERS[id].slots[1] as readonly string[]).includes('shield') ? 'spitters' : 'mixed';
 }

@@ -199,7 +199,7 @@ describe('Online game', () => {
     expect(trail.filter((x) => Math.abs(x - from) > 12 && Math.abs(x - to) > 12)).toEqual([]);
   });
 
-  it('a fire dash leaves its whole trail for everybody who has bought it, and the prediction agrees', () => {
+  it('a fire dash leaves its whole trail for everybody who has it, and the prediction agrees', () => {
     const w = new World(80);
     let input = idle;
     const a = w.client(() => [input]);
@@ -209,7 +209,7 @@ describe('Online game', () => {
     sim.map.solid.fill(0);
     a.net.sim!.map.solid.fill(0);
     sim.barrels = [];
-    p.abilities[0] = { id: 'firedash', tier: 1 };
+    p.abilities[0] = { id: 'firedash', tier: 3 };
     w.run(0.5);
     let off = 0;
     const from = a.me.x;

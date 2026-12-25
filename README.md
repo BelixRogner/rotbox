@@ -10,13 +10,13 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
-- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. If you do not aim, you face where you walk. Nobody aims for you.
+- Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. Attacking slows you too, the more the heavier the weapon, and strong guns push you away from where you aim. If you do not aim, you face where you walk. Nobody aims for you.
 - You carry two weapons (melee or ranged, depending on the character), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
 - The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on a controller Back. Enter buys whatever is selected, left and right choose the slot of a new weapon.
-- Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
-- Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
+- Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. Throwing weapons and magic staffs work the same way, with blades, bottles and mana; bows take their time with every arrow, and the giant shuriken has to come back first. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
+- Health does not come back by itself. Buying a weapon you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 - The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
@@ -31,14 +31,15 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Gunner | Dive Roll, which also loads part of both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and some kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
+| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: hold it next to a fallen friend to revive them in the middle of a wave, as long as no zombie comes close and nothing hits the medic; otherwise a shock all around | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
-| Builder | Wall: three tough blocks | Spike Trap | Mason: structures nearby repair themselves, a heavy weapon mends them fast |
-| Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul, at least one per tier | Souls: deaths nearby give souls |
+| Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby slowly repair themselves |
+| Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul, more of them with every level | Souls: deaths nearby give souls |
 | Hunter | Leap: backwards, leaving caltrops | Fetch!: the dog holds down whoever you aim at | Companion: a dog that fights along |
 | Pyromaniac | Fire Dash: leaves a trail of fire | Inferno: a spreading ring of fire | Fireproof: no harm from fire, more damage to burning zombies |
 | Vampire | Bat Form: fly over everything | Blood Nova: costs health, drains everybody close by | Thirst: loses health in a wave, heals by hurting and killing |
 
-The shop sells other utilities and specials, and items that add passive effects.
+Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. Items add passive effects.
 
 ### Controls
 

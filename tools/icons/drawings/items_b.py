@@ -1,7 +1,7 @@
 """Items, second half"""
 import math
 
-from kit import Icon, blob, box, cartridge, ell, icon, poly
+from kit import HEART, Icon, blob, box, cartridge, ell, icon, poly
 
 
 @icon('item-glass')
@@ -87,9 +87,6 @@ def energy():
         k.hi('M-28,-28L-20,-28L-20,35L-28,35Z')
         k.part(poly([(10, -44), (-24, 8), (-4, 8), (-12, 48), (25, -9), (5, -9), (20, -44)], 2), 'gold', lo=5, line=3.4)
     return k
-
-
-HEART = 'M0,44C-20,30 -46,10 -46,-14C-46,-32 -34,-42 -21,-42C-11,-42 -3,-36 0,-27C3,-36 11,-42 21,-42C34,-42 46,-32 46,-14C46,10 20,30 0,44Z'
 
 
 @icon('item-heart')

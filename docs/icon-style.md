@@ -50,7 +50,7 @@ What the kit offers:
 
 | For | Use |
 |---|---|
-| Shapes (path strings) | `poly`, `box`, `ell`, `blob` (smooth outline), `tube` (limb of varying width), `sweep` (motion streak), `star` (star, burst) |
+| Shapes (path strings) | `poly`, `box`, `ell`, `blob` (smooth outline), `tube` (limb of varying width), `sweep` (motion streak), `star` (star, burst), `cross` (medicine), `FLAME`, `HEART` |
 | Volumes | `k.part(shape, ramp, lo=, hi=)`, `k.limb(path, width, ramp)` |
 | On the last volume, clipped | `k.on(shape, colour)`, `k.lo(shape)`, `k.hi(shape)`, `k.line(path, colour, width, clip=True)`. Without `clip` a line is free. A line without length is a dot |
 | Place, turn, mirror | `with k.at(x, y, angle, sx, sy):` line weights stay the same |

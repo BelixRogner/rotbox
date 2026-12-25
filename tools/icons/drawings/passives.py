@@ -1,7 +1,7 @@
 """Passive abilities: round badges, the motif climbs out over the rim"""
 import math
 
-from kit import LINE, Icon, both, box, ell, icon, join, poly, sweep, to_path
+from kit import HEART, LINE, Icon, both, box, ell, icon, join, poly, sweep, to_path
 
 CX, CY, OUT, IN = 64, 67, 49, 39.5  # centre of the disc, outer and inner edge of the rim
 
@@ -253,4 +253,17 @@ def thirst():
         for s in (-1, 1):
             k.part(f'M{s * 5},-18L{s * 26},-15C{s * 26},2 {s * 20},18 {s * 16},28C{s * 10},16 {s * 5},2 {s * 5},-18Z', 'bone+', lo=4, line=3)
     k.part(drop(82, 105, 1.15), 'red', hi=2)
+    return k
+
+
+@icon('passive-bedside')
+def bedside():
+    k = Badge('passive-bedside', 'glass', 'ink', 'gun-')
+    # A heart, and somebody who listens to it
+    with k.at(62, 66, -5, .92):
+        k.part(HEART, 'red', lo=9)
+        k.hi('M-36,-13C-38,-26 -30,-34 -20,-34C-16,-33 -17,-28 -21,-28C-27,-27 -29,-21 -29,-14C-30,-8 -35,-8 -36,-13Z')
+    k.limb('M86,10C112,22 114,52 104,66C96,78 84,78 76,76', 8, 'steel', hi=2.4)
+    k.part(ell(68, 74, 17), 'steel', lo=4, hi=3)
+    k.part(ell(68, 74, 8), 'bone+', line=3)
     return k

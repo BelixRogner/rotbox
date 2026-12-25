@@ -3,7 +3,7 @@
  * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
  */
 import {
-  BASE_STATS, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
+  BASE_STATS, SOULS, byTier, reviveHealth, reviveSeconds, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, unit, weaponAt,
   type AbilityId, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
@@ -44,6 +44,10 @@ export interface Effect {
   count: number; health: number;
   /** Share of the damage of the own weapons, and of the maximum health that comes back at most */
   weapons: number; heal: number;
+  /** Reviving: seconds it takes, and the share of health to go on with. Health points that a pack gives back. */
+  revive: number; revived: number; mends: number;
+  /** Uses that can be saved up, if more than one */
+  stock: number;
 }
 
 const LONGEST = 40 / TICK;
@@ -51,6 +55,7 @@ const LONGEST = 40 / TICK;
 function start(id: AbilityId, tier: number): Arena & { button: number } {
   const slot = abilitySlot(id), a = arena();
   a.p.abilities[slot] = { id, tier };
+  a.p.souls = SOULS.max;
   return { ...a, button: slot ? BTN_ABILITY2 : BTN_ABILITY1 };
 }
 
@@ -62,6 +67,7 @@ function tryMotion(id: AbilityId, tier: number) {
   const pace = walk(), pause = attack(), from = p.x;
   sim.bn = 0;
   step(button);
+  if (id === 'wall') step(); // built when the key is released
   const states = () => Math.max(p.rage, p.vanish, p.form, p.storm);
   const lasts = states() && states() + TICK, thrown = p.storm ? 0 : sim.bn, units = sim.units.map((u) => ({ ...u }));
   let time = 0, invulnerable = Math.max(0, p.invuln), range = 0;
@@ -116,11 +122,12 @@ function tryAbility(id: AbilityId, tier: number): Effect {
   const fighter = first && unit(first.kind);
   const effect: Effect = {
     distance: m.distance, invulnerable: m.invulnerable, speed: m.speed, attackSpeed: m.attackSpeed,
-    seconds: m.lasts || most(lying.map((z) => z.life)) || (fighter?.life ?? 0),
+    seconds: m.lasts || most(lying.map((z) => (z.def.stays ? 0 : z.life))) || (fighter?.becomes ? 0 : (fighter?.life ?? 0)),
     armor: most(zones.map((z) => z.def.armor ?? 0)), slow: most(zones.map((z) => z.def.slow)),
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),
     count: m.thrown || m.units.filter((u) => u.kind === first!.kind).length, health: first?.max ?? 0, weapons: 0, heal: 0,
+    revive: 0, revived: 0, mends: 0, stock: stockOf(id, tier) > 1 ? stockOf(id, tier) : 0,
   };
   return { ...effect, ...SPECIAL[id]?.(tier, power) };
 }
@@ -128,7 +135,9 @@ function tryAbility(id: AbilityId, tier: number): Effect {
 /** What cannot be seen from the outside, straight from the numbers the simulation uses */
 const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partial<Effect>>> = {
   storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
-  bloodnova: (tier) => ({ heal: (NOVA.victims + NOVA.victimsPerTier * (tier - 1)) * NOVA.heal }),
+  bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
+  medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),
+  defib: (tier) => ({ revive: reviveSeconds(tier), revived: reviveHealth(tier) }),
   sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
 };
 
@@ -144,10 +153,10 @@ function tryDog(tier: number): Partial<Effect> {
 }
 
 /** How far a shot flies, measured from the player. A bow is drawn all the way first. */
-function tryRange(id: WeaponId): number {
+function tryRange(id: WeaponId, tier: number): number {
   const { sim, p, step } = arena();
   p.x = 100;
-  p.weapons[0] = { id, tier: 1 };
+  p.weapons[0] = { id, tier };
   sim.fillWeapons(p);
   for (let n = 0; !sim.bn && n < 200; n++) step(!weaponAt(id, 1).draw || p.charge < 1 ? BTN_PRIMARY : 0);
   let far = 0;
@@ -172,7 +181,8 @@ function once<A extends (string | number)[], R>(measure: (...a: A) => R): (...a:
   };
 }
 export const abilityEffect = once(tryAbility);
-export const shotRange = once(tryRange);
+const measuredRange = once(tryRange);
+export const shotRange = (id: WeaponId, tier = 1) => measuredRange(id, tier);
 export const walkingSpeed = once(tryWalk);
 /** How far a melee weapon reaches, measured from the middle of the character */
 export const meleeRange = (id: WeaponId) => weaponAt(id, 1).range! + PLAYER_RADIUS;

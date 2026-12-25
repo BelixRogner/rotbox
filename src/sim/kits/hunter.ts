@@ -1,22 +1,19 @@
 /** Hunter: see CHARACTERS in content.ts */
 import type { Kit } from './types';
-import { DOG, DOG_STATE, UNITS, ZOMBIES, Z_BOSS, Z_BRUTE, zombieHpScale } from '../content';
+import { byTier, LEAP, DOG, DOG_STATE, UNITS, ZOMBIES, Z_BOSS, Z_BRUTE, zombieHpScale } from '../content';
 import { TICK, angleDiff, visible, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addUnit, addZone, type Unit } from '../units';
-
-/** Length of a leap in seconds */
-const LEAP = { dash: 0.22, perTier: 0.03, spread: 0.15 };
 
 export const hunter: Kit = {
   abilities: {
     // Away from where the player is aiming. It only depends on the player, so the prediction agrees.
     leap(sim, p, tier, power) {
-      p.dash = LEAP.dash + LEAP.perTier * (tier - 1);
+      p.dash = byTier(LEAP.dash, LEAP.perTier, tier);
       p.dashA = p.face + Math.PI;
       p.invuln = Math.max(p.invuln, p.dash + 0.1);
       const zone = addZone(sim, p, 'caltrops', p.x, p.y, power);
-      if (zone) zone.r *= 1 + LEAP.spread * (tier - 1);
+      if (zone) zone.r *= byTier(1, LEAP.spread, tier);
     },
     sic(sim, p, _tier, power) {
       if (sim.replica) return;

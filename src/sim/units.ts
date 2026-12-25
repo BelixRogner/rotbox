@@ -3,8 +3,11 @@ import { BURN, RAISE, UNITS, ZOMBIES, ZONES, Z_BOSS, unit, zombieDamageScale, zo
 import { SOURCE } from './tally';
 import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
+import type { GameMap } from './map';
 import { TICK, visible, type Player, type Sim } from './sim';
 import { actDog } from './kits/hunter';
+import { pickUp } from './kits/medic';
+import { finish } from './kits/builder';
 
 /** A wave that takes too long: furious zombies tear structures down this much faster, so nobody waits it out behind walls */
 const FURY_BITE = 25;
@@ -56,9 +59,9 @@ export function hurtUnit(sim: Sim, u: Unit, damage: number): void {
 
 /** At the start of a wave: as strong as the wave asks for, with the same share of health */
 export function refitUnits(sim: Sim): void {
-  sim.units = sim.units.filter((u) => !unit(u.kind).life && !sim.players[u.owner]?.gone);
+  sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !sim.players[u.owner]?.gone);
   for (const u of sim.units) { const share = u.hp / u.max; u.max = strength(sim, u); u.hp = u.max * share; }
-  sim.zones = [];
+  sim.zones = sim.zones.filter((z) => (ZONES[z.kind] as ZoneDef).stays && !sim.players[z.owner]?.gone);
 }
 
 /** The player whose challenge holds a zombie standing there, the closest one if there are several */
@@ -92,25 +95,26 @@ export function reaches(u: Unit, x: number, y: number, pad: number): boolean {
 /** The units that are walls, for the path finding and line of sight of the map */
 export const walls = (units: readonly Unit[]): Unit[] => units.filter((u) => unit(u.kind).block);
 
-function outOfSquare(units: readonly Unit[], u: Unit, half: number, x: number, y: number, radius: number): { x: number; y: number } {
+function outOfSquare(units: readonly Unit[], map: GameMap, u: Unit, half: number, x: number, y: number, radius: number): { x: number; y: number } {
   const dx = x - u.x, dy = y - u.y, nx = Math.max(-half, Math.min(half, dx)), ny = Math.max(-half, Math.min(half, dy));
   const ex = dx - nx, ey = dy - ny, d = Math.hypot(ex, ey);
   if (d >= radius) return { x, y };
   if (d > 0.01) return { x: u.x + nx + (ex / d) * radius, y: u.y + ny + (ey / d) * radius };
-  // The middle is inside: the shortest way out that does not lead into the next block of the row
+  // The middle is inside: the shortest way out that leads neither into the next block of the row nor into an obstacle
   const out = half + radius;
   const ways = [{ x: u.x - out, y }, { x: u.x + out, y }, { x, y: u.y - out }, { x, y: u.y + out }]
     .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
-  return ways.find((w) => !units.some((o) => o !== u && unit(o.kind).block && reaches(o, w.x, w.y, 1))) ?? ways[0]!;
+  return ways.find((w) => !map.isSolid(w.x, w.y) && !units.some((o) => o !== u && unit(o.kind).block && reaches(o, w.x, w.y, 1))) ?? ways[0]!;
 }
 
 /** Keeps somebody with this radius out of everything solid. Also part of the prediction. */
-export function pushOut(units: readonly Unit[], x: number, y: number, radius: number): { x: number; y: number } {
+export function pushOut(units: readonly Unit[], map: GameMap, x: number, y: number, radius: number): { x: number; y: number } {
   for (const u of units) {
-    if (!unit(u.kind).solid) continue;
-    const half = unit(u.kind).block;
-    if (half) { ({ x, y } = outOfSquare(units, u, half, x, y, Math.min(WALL_GIRTH, radius))); continue; }
-    const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy), min = radius + unit(u.kind).radius;
+    const { solid, block: half, radius: size } = unit(u.kind);
+    // Every zombie asks this about every wall: most are far away
+    if (!solid || Math.abs(x - u.x) >= size + radius || Math.abs(y - u.y) >= size + radius) continue;
+    if (half) { ({ x, y } = outOfSquare(units, map, u, half, x, y, Math.min(WALL_GIRTH, radius))); continue; }
+    const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy), min = radius + size;
     if (d < min && d > 0.01) { x = u.x + (dx / d) * min; y = u.y + (dy / d) * min; }
   }
   return { x, y };
@@ -146,6 +150,7 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
     sim.spawnBullet(x, y, u.face + sim.rng.range(-0.05, 0.05), 900, 0.5, sim.damageOf(p, d.damage! * u.power, 'ranged'), 50, 0, 0, u.owner, false, false, SOURCE[d.source]);
     sim.events.push({ t: 'shot', x, y, a: u.face, weapon: 'smg', player: -1 });
   },
+  site: (sim, u) => finish(sim, u),
   dog: (sim, u) => actDog(sim, u),
   skeleton: risen,
   colossus: risen,
@@ -189,7 +194,8 @@ export function stepZones(sim: Sim): void {
   sim.zslow.fill(0, 0, sim.zn);
   for (const z of sim.zones) {
     const d: ZoneDef = ZONES[z.kind], p = sim.players[z.owner]!;
-    z.life -= TICK;
+    if (!d.stays) z.life -= TICK;
+    if (d.heals) { pickUp(sim, z); continue; }
     if (d.grow) { sweepRing(sim, z, p, d); continue; }
     if (d.lure) { z.x = p.x; z.y = p.y; if (!p.alive) z.life = 0; }
     const bite = d.damage > 0 && (sim.tick & 7) === 0;

@@ -1,4 +1,4 @@
-import { BASH, SHIELD, ZOMBIES, type WeaponId } from '../../sim/content';
+import { byTier, BASH, SHIELD, ZOMBIES, type WeaponId } from '../../sim/content';
 import { bashing, raised, shieldOf } from '../../sim/kits/shield';
 import type { Player } from '../../sim/sim';
 import type { Sound } from '../../audio';
@@ -178,7 +178,7 @@ export const knight: Look = {
 
   abilities: {
     bash(r, e, p) {
-      const cx = Math.cos(p.face), cy = Math.sin(p.face), reach = (BASH.seconds + BASH.perTier * (p.abilities[0].tier - 1)) * 820;
+      const cx = Math.cos(p.face), cy = Math.sin(p.face), reach = byTier(BASH.seconds, BASH.perTier, p.abilities[0].tier) * 820;
       for (let i = 0; i < 14; i++) r.emit({ tex: r.atlas.smoke, x: e.x + rand(-10, 10) + cx * rand(0, reach), y: e.y + rand(-10, 10) + cy * rand(0, reach), vx: -cy * rand(-90, 90), vy: cx * rand(-90, 90), life: rand(0.3, 0.55), size: rand(0.45, 0.7), grow: 1, alpha: 0.55, tint: 0xcfd6e2 });
       r.emit({ tex: r.atlas.ring, x: e.x + cx * reach, y: e.y + cy * reach, life: 0.28, size: 0.5, grow: 5, tint: 0xdcecff, glow: true });
       sparks(r, e.x + cx * reach * 0.7, e.y + cy * reach * 0.7, p.face, 14, 0xfff0c0);
