@@ -75,7 +75,7 @@ Everyone can enter a name in their player slot, on the title screen or in the on
 
 All menus work with a controller alone: stick or d-pad select, A confirms, B goes back, the shoulder buttons turn tabs and pages, the right stick scrolls, a click on it explains what is selected. In the lab Back hands over the panels at the sides. Every screen shows what works at the moment, with the letters of the controller in use.
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter, under Settings → Sound the volumes of music and effects. The interface is available in English and German.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. In Chrome and Edge `Escape` opens the menu in fullscreen as well, holding it leaves fullscreen. After `F11` and in other browsers it leaves right away. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter, under Settings → Sound the volumes of music and effects. The interface is available in English and German.
 
 Rest the mouse on a weapon, ability, item, stat or character to read what it is: on the title screen, in the lobby, in the shop, in the lab and on your panel during a game, where it takes a little longer so that aiming never opens it.
 
