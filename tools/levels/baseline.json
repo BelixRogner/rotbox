@@ -57,7 +57,7 @@
   "tribow": [{"crowd":70.3,"single":114.7,"lost":539.2},{"crowd":83.7,"single":154.4,"lost":479.1},{"crowd":92.9,"single":194,"lost":588.4},{"crowd":107.5,"single":233.6,"lost":482.4}],
   "torch": [{"crowd":197.7,"single":33.7,"lost":944.5},{"crowd":213.9,"single":45.4,"lost":873.1},{"crowd":231.2,"single":57.2,"lost":867.7},{"crowd":252.1,"single":68.9,"lost":779.4}],
   "flaregun": [{"crowd":138.3,"single":31.2,"lost":429.5},{"crowd":156,"single":41.7,"lost":494.4},{"crowd":165.9,"single":52.2,"lost":499.3},{"crowd":184.3,"single":62.8,"lost":416.1}],
-  "turret": [{"crowd":0.5,"single":1.1,"lost":747.8},{"crowd":1.2,"single":2.9,"lost":633.9},{"crowd":2,"single":5.4,"lost":738.5},{"crowd":5.2,"single":13.3,"lost":625.7},{"crowd":8.8,"single":23.9,"lost":757.1}],
+  "turret": [{"crowd":11.7,"single":12,"lost":1283.8},{"crowd":19.8,"single":21.1,"lost":1259.5},{"crowd":28.3,"single":30.1,"lost":1200.9},{"crowd":37.8,"single":43.7,"lost":1148.6},{"crowd":53,"single":57.2,"lost":1183.7}],
   "taunt": [{"crowd":0,"single":0,"lost":737.5},{"crowd":0,"single":0,"lost":703.3},{"crowd":0,"single":0,"lost":646},{"crowd":0,"single":0,"lost":617.9},{"crowd":0,"single":0,"lost":565.5}],
   "clone": [{"crowd":36.9,"single":0.5,"lost":748.6},{"crowd":69,"single":0.9,"lost":616.4},{"crowd":83.4,"single":2.8,"lost":632.2},{"crowd":104.1,"single":3.1,"lost":595.5},{"crowd":128.3,"single":7.6,"lost":509.9}],
   "wall": [{"crowd":0,"single":0,"lost":750.3},{"crowd":0,"single":0,"lost":745.2},{"crowd":0,"single":0,"lost":717.5},{"crowd":0,"single":0,"lost":722.1},{"crowd":0,"single":0,"lost":766.7}],

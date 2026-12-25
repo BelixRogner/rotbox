@@ -2,7 +2,8 @@
  * The vampire: black cape with red lining, pale face, red eyes. What flows to him is seen as drops of blood, the less
  * health he has the brighter he glows. Bat form is a swarm that flaps, blood nova a red wave that runs back into him.
  */
-import { byTier, NOVA, ZOMBIES, batSeconds, bloodlust, weapon } from '../../sim/content';
+import { byTier, NOVA, ZOMBIES, batSeconds, bloodlust, weaponAt } from '../../sim/content';
+import { tierOf } from '../levels';
 import type { Player, Sim } from '../../sim/sim';
 import { effect } from '../../voices';
 import { S, circle, rr, shade, type Ctx } from '../draw';
@@ -237,7 +238,7 @@ export const vampire: Look = {
     if (e.t !== 'swing' || !e.hits) return;
     const p = sim.players[e.player];
     if (p?.char !== 'vampire' || p.hp >= p.stats.maxHp) return;
-    const w = weapon(e.weapon);
+    const w = weaponAt(e.weapon, tierOf(p, e.weapon));
     sip(sim, p, w.range!, w.arc!);
   },
   // Also for those who only bought bat form or the nova

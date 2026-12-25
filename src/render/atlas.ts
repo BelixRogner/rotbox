@@ -3,6 +3,7 @@ import { Rectangle, Texture } from 'pixi.js';
 import { CHARACTERS, WEAPONS, ZOMBIES, type CharacterId, type WeaponId } from '../sim/content';
 import { ARM, GRIP, S, WEAPON_H, WEAPON_W, circle, eyes, face, rr, shade, type CharacterArt, type Ctx } from './draw';
 import { LOOKS as KIT_LOOKS } from './looks';
+import { LEVEL_LOOKS } from './levels';
 import type { TrailLook } from './melee';
 
 export { S };
@@ -22,6 +23,8 @@ export interface Atlas {
   hammer: Texture;
   foot: Texture;
   weapons: Record<WeaponId, Texture>;
+  /** Weapons that look different at a higher level, by level. Use weaponPicture() of levels/index.ts for whatever somebody holds. */
+  forms: Partial<Record<WeaponId, (Texture | undefined)[]>>;
   dot: Texture;
   glow: Texture;
   smoke: Texture;
@@ -256,8 +259,9 @@ function crack(g: Ctx): void {
 }
 
 export function buildAtlas(): Atlas {
-  const SIZE = 2048, canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
+  const WIDE = 4096, SIZE = 2048, canvas = document.createElement('canvas');
+  canvas.width = WIDE;
+  canvas.height = SIZE;
   const g = canvas.getContext('2d')!;
   const tex = Texture.from(canvas);
   /** Rows of pictures. Each goes into the row that fits its height best, so that small ones fill what is left next to big ones. */
@@ -266,7 +270,7 @@ export function buildAtlas(): Atlas {
   /** Reserves w×h world units with the origin at (ox, oy) and draws into them. */
   const add = (w: number, h: number, draw: (g: Ctx) => void, ox = w / 2, oy = h / 2): Texture => {
     const pw = Math.ceil(w * S), ph = Math.ceil(h * S);
-    const fits = rows.filter((r) => r.h >= ph && r.x + pw + 2 <= SIZE).sort((a, b) => a.h - b.h)[0], room = bottom + ph <= SIZE;
+    const fits = rows.filter((r) => r.h >= ph && r.x + pw + 2 <= WIDE).sort((a, b) => a.h - b.h)[0], room = bottom + ph <= SIZE;
     // A new row rather than one more than twice as high, as long as there is room for it
     let row = fits && (fits.h <= ph * 2 || !room) ? fits : undefined;
     if (!row) {
@@ -293,9 +297,12 @@ export function buildAtlas(): Atlas {
   });
   const kits = Object.values(KIT_LOOKS), weaponArt = Object.assign({}, WEAPON_ART, ...kits.map((k) => k.weapons)) as Record<WeaponId, (g: Ctx) => void>;
   const extra: Record<string, Texture> = {};
-  for (const k of kits) for (const [name, [w, h, draw]] of Object.entries(k.textures ?? {})) extra[name] = add(w, h, draw);
+  for (const k of [...kits, ...LEVEL_LOOKS]) for (const [name, [w, h, draw]] of Object.entries(k.textures ?? {})) extra[name] = add(w, h, draw);
   const weapons = {} as Record<WeaponId, Texture>;
   for (const id of Object.keys(WEAPONS) as WeaponId[]) weapons[id] = add(WEAPON_W, WEAPON_H, weaponArt[id], GRIP, WEAPON_H / 2);
+  const forms: Atlas['forms'] = {};
+  for (const { weapons: levels = {} } of LEVEL_LOOKS)
+    for (const [id, looks] of Object.entries(levels)) forms[id as WeaponId] = [undefined, ...looks.map(({ art }) => art && add(WEAPON_W, WEAPON_H, art, GRIP, WEAPON_H / 2))];
 
   const characters = {} as Atlas['characters'];
   for (const id of Object.keys(CHARACTERS) as CharacterId[]) {
@@ -304,7 +311,7 @@ export function buildAtlas(): Atlas {
   }
 
   const atlas: Atlas = {
-    zombies, weapons, characters, extra,
+    zombies, weapons, forms, characters, extra,
     // The dashes of the chain repeat after 5 units
     saw: [0, 1.7, 3.4].map((run) => add(WEAPON_W, WEAPON_H, (c) => saw(c, run), GRIP, WEAPON_H / 2)),
     scabbard: add(WEAPON_W, WEAPON_H, scabbard, GRIP, WEAPON_H / 2),
