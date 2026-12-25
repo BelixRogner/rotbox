@@ -291,8 +291,8 @@ export const abilityPower = (tier: number) => nth(POWER, tier);
 export const byTier = (at: number, per: number, tier: number) =>
   // In hundredths, like times travel to the clients: otherwise their prediction ends on another tick
   Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
-export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) =>
-  ABILITIES[id].cooldown * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) => recharge(ABILITIES[id].cooldown, tier, cdr);
 /** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
 export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
 /** What the next level costs, compared with the price in ABILITIES */
@@ -700,15 +700,20 @@ export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARAC
 /** First aid packs land this far in front. self: share that whoever dropped it gets. full: with more of their health than this, nobody picks one up. */
 export const PACK = { throw: 60, self: 0.5, full: 0.95 };
 /**
- * Reviving a fallen friend: the medic stands still within reach until it is done, however close the zombies are. Any hit
- * breaks it off, then it takes `retry` seconds to begin again, from the start.
- * health: share the friend comes back with.
+ * Reviving a fallen friend: the medic stands still within reach until it is done. Bites hurt as always, but do not
+ * break it off. Letting go does, then it begins from the start.
+ * health: share the friend comes back with. cooldown: seconds until the next one, at level III. The shock has its own.
  */
-export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
+export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, cooldown: 15 };
 export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
 export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
-/** The defibrillator with nobody to revive: a shock all around */
-export const DEFIB = { radius: 120, perTier: 15, damage: 34, stun: 1, knock: 320 };
+export const reviveCooldown = (tier: number, cdr: number) => recharge(REVIVE.cooldown, tier, cdr);
+/**
+ * The defibrillator with nobody to revive: a bolt at the first one in front (up to angle off the aim) or else at the
+ * closest around, which goes on to the closest one within jump, until it has hit as many as targets says.
+ */
+export const DEFIB = { reach: 200, reachPerTier: 20, angle: 0.7, jump: 110, targets: 10, targetsPerTier: 1, damage: 64, stun: 1, stunPerTier: 0.25, knock: 90 };
+export const boltTargets = (tier: number) => Math.round(byTier(DEFIB.targets, DEFIB.targetsPerTier, tier));
 /** Friends this close to the medic get back so much health per second */
 export const BEDSIDE = { range: 150, heal: 1 };
 

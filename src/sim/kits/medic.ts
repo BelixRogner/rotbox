@@ -1,8 +1,8 @@
 /** Medic: see CHARACTERS in content.ts */
 import {
-  BEDSIDE, DEFIB, MEDKIT_HEAL, PACK, REVIVE, ZONES, abilityCooldown, byTier, medkitShare, reviveHealth, reviveSeconds,
+  BEDSIDE, DEFIB, MEDKIT_HEAL, PACK, REVIVE, ZOMBIES, ZONES, boltTargets, byTier, medkitShare, reviveCooldown, reviveHealth, reviveSeconds,
 } from '../content';
-import { BTN_ABILITY2, BTN_ALL, PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
+import { BTN_ABILITY2, BTN_ALL, PLAYER_RADIUS, TICK, angleDiff, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addZone, type Zone } from '../units';
 import type { Kit } from './types';
@@ -16,16 +16,10 @@ export function patient(sim: Sim, p: Player): Player | null {
   return fallen(sim, p).filter((o) => away(o) <= REVIVE.reach).sort((a, b) => away(a) - away(b))[0] ?? null;
 }
 
-function interrupt(sim: Sim, p: Player): void {
-  p.mend = 0;
-  p.abilityCd[1] = Math.max(p.abilityCd[1], REVIVE.retry);
-  sim.events.push({ t: 'interrupted', player: p.id });
-}
-
 function revive(sim: Sim, p: Player, o: Player): void {
-  const { id, tier } = p.abilities[1];
+  const { tier } = p.abilities[1];
   p.mend = 0;
-  p.abilityCd[1] = abilityCooldown(id, tier, p.stats.cooldown);
+  p.mendCd = reviveCooldown(tier, p.stats.cooldown);
   p.round.revived++;
   sim.countUse(p, SOURCE.defib);
   Object.assign(o, { alive: true, hp: o.stats.maxHp * reviveHealth(tier), invuln: REVIVE.invuln, px: o.x, py: o.y, kx: 0, ky: 0, dash: 0, mend: 0 });
@@ -46,6 +40,38 @@ export function pickUp(sim: Sim, z: Zone): void {
   sim.events.push({ t: 'healed', player: o.id, hp: o.hp - hp });
 }
 
+/** Somebody the lightning can hit. i: zombie, or below 0 the player with the id -i - 1. n: how many it has hit before */
+interface Conductor { x: number; y: number; r: number; i: number; n: number }
+
+/** Where the lightning goes: pairs of from and to, each new one is the closest to the last one that still has somebody near */
+function lightning(sim: Sim, p: Player, tier: number): [Conductor, Conductor][] {
+  const left: Conductor[] = [], reach = byTier(DEFIB.reach, DEFIB.reachPerTier, tier), most = boltTargets(tier);
+  for (let i = 0; i < sim.zn; i++) if (sim.zhp[i]! > 0 && sim.zrise[i]! <= 0) left.push({ x: sim.zx[i]!, y: sim.zy[i]!, r: ZOMBIES[sim.ztype[i]!]!.radius, i, n: 0 });
+  for (const o of sim.players) if (o.alive && sim.harm(p.id, o)) left.push({ x: o.x, y: o.y, r: PLAYER_RADIUS, i: -o.id - 1, n: 0 });
+  const next = (from: Conductor, range: number, front = false): Conductor | null => {
+    let best = range, found: Conductor | null = null;
+    for (const c of left) {
+      const d = Math.hypot(c.x - from.x, c.y - from.y) - c.r;
+      if (d >= best || (front && Math.abs(angleDiff(Math.atan2(c.y - from.y, c.x - from.x), p.face)) > DEFIB.angle)) continue;
+      if (!sim.map.lineOfSight(from.x, from.y, c.x, c.y) || sim.map.walled(from.x, from.y, c.x, c.y)) continue;
+      best = d;
+      found = c;
+    }
+    return found;
+  };
+  const start: Conductor = { x: p.x, y: p.y, r: PLAYER_RADIUS, i: 0, n: 0 }, struck = [start], jumps: [Conductor, Conductor][] = [];
+  while (jumps.length < most) {
+    let from = start, to = jumps.length ? null : (next(start, reach, true) ?? next(start, reach));
+    for (let k = struck.length - 1; k >= 0 && !to; k--) to = next((from = struck[k]!), DEFIB.jump);
+    if (!to) break;
+    to.n = jumps.length;
+    left.splice(left.indexOf(to), 1);
+    struck.push(to);
+    jumps.push([from, to]);
+  }
+  return jumps;
+}
+
 export const medic: Kit = {
   abilities: {
     medpack(sim, p, _tier, power) {
@@ -55,30 +81,27 @@ export const medic: Kit = {
     },
     defib(sim, p, tier, power) {
       if (sim.replica) return;
-      const radius = byTier(DEFIB.radius, DEFIB.perTier, tier), damage = sim.damageOf(p, DEFIB.damage * power, 'other');
-      sim.forNear(p.x, p.y, radius, (i) => {
-        const a = Math.atan2(sim.zy[i]! - p.y, sim.zx[i]! - p.x);
-        sim.zstun[i] = Math.max(sim.zstun[i]!, DEFIB.stun * power);
-        sim.zstate[i] = 0;
-        sim.hurtZombie(i, damage, Math.cos(a) * DEFIB.knock, Math.sin(a) * DEFIB.knock, p.id, false, false, SOURCE.defib);
-      });
-      for (const o of sim.players) if (o.alive && Math.hypot(o.x - p.x, o.y - p.y) < radius + PLAYER_RADIUS) sim.strike(o, p.id, damage, p.x, p.y);
+      const damage = sim.damageOf(p, DEFIB.damage * power, 'other'), stun = byTier(DEFIB.stun, DEFIB.stunPerTier, tier);
+      for (const [from, to] of lightning(sim, p, tier)) {
+        const a = Math.atan2(to.y - from.y, to.x - from.x);
+        sim.events.push({ t: 'bolt', x: from.x, y: from.y, tx: to.x, ty: to.y, n: to.n });
+        if (to.i < 0) { sim.strike(sim.players[-to.i - 1]!, p.id, damage, from.x, from.y); continue; }
+        sim.zstun[to.i] = Math.max(sim.zstun[to.i]!, stun);
+        sim.zstate[to.i] = 0;
+        sim.hurtZombie(to.i, damage, Math.cos(a) * DEFIB.knock, Math.sin(a) * DEFIB.knock, p.id, false, false, SOURCE.defib);
+      }
     },
   },
   recasts: {
-    // Next to somebody who is down the key revives instead, as long as it is held
-    defib(sim, p) {
-      if (!patient(sim, p)) return false;
-      if (p.abilityCd[1] > 0) return true;
-      p.mend = TICK;
-      return true;
-    },
+    // The step before has just begun to revive somebody: no shock then
+    defib: (_sim, p) => p.mend > 0,
   },
   steps: {
+    // Next to somebody who is down the key revives, as long as it is held
     defib(sim, p, input) {
-      if (p.mend <= 0) return;
-      const o = patient(sim, p), full = reviveSeconds(p.abilities[1].tier);
-      if (!o || !(input.buttons & BTN_ABILITY2)) { p.mend = 0; return; }
+      p.mendCd = Math.max(0, p.mendCd - TICK);
+      const o = input.buttons & BTN_ABILITY2 && p.mendCd <= 0 ? patient(sim, p) : null, full = reviveSeconds(p.abilities[1].tier);
+      if (!o) { p.mend = 0; return; }
       p.mend = Math.min(full, p.mend + TICK);
       if (sim.replica) return;
       if (p.mend >= full - TICK / 2) revive(sim, p, o);
@@ -93,10 +116,6 @@ export const medic: Kit = {
       o.round.regen += o.hp - hp;
     }
   },
-  hurt(sim, p, damage) {
-    if (p.mend > 0) interrupt(sim, p);
-    return damage;
-  },
-  speed: (_sim, p) => (p.mend > 0 ? 0 : 1),
-  bot: (_sim, p) => (p.mend > 0 ? BTN_ABILITY2 : 0),
+  // Better one down than two: gives up shortly before it is bitten to death itself, unless it is almost done
+  bot: (_sim, p) => (p.mend > 0 && (p.hp > p.stats.maxHp * 0.2 || p.mend > reviveSeconds(p.abilities[1].tier) * 0.8) ? BTN_ABILITY2 : 0),
 };

@@ -93,7 +93,7 @@ const abilities: Record<AbilityId, Described> = {
   inferno: { name: 'Inferno', desc: 'A ring of fire spreads outwards from you, and the ground at your feet keeps burning.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of the health you have left. Then it hurts everybody close by, pulls them closer and heals you for each.' },
   medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
-  defib: { name: 'Defibrillator', desc: 'Hold it next to a fallen friend to bring them back. Any hit breaks it off. With nobody down: a shock that hurts and stuns all around.' },
+  defib: { name: 'Defibrillator', desc: 'A bolt that hits whoever is in front of you, jumps on from zombie to zombie and stuns them all. Next to a fallen friend: hold to bring them back, even while you are bitten. Both recharge separately.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -296,7 +296,7 @@ export const en = {
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
-    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', interrupted: 'Interrupted!', revived: 'Back on their feet!',
+    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', revived: 'Back on their feet!',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
     shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
@@ -433,7 +433,7 @@ export const en = {
     ofYours: (share: string) => `${share} of yours`,
     values: {
       dps: 'Damage/s', dpsReloading: 'with reloading', rate: 'Attacks/s', supply: 'Ammunition', range: 'Range', spread: 'Spread', arc: 'Swing angle', blast: 'Blast radius', move: 'Speed while attacking',
-      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most',
+      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', again: 'Next revival after', targets: 'Hits at most', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most',
       health: 'Health', coins: 'Coins', knocked: 'Pushed back', from: 'From wave', waves: 'Waves',
       slow: 'Slows by', count: 'Number', weapons: 'Damage of your weapons', heal: 'Heals up to', draw: 'Time to draw', block: 'Blocks', guard: 'Covers', raised: 'Speed while raised', biters: 'Damage to biters',
       burning: 'Burning/s', burns: 'Burns for', ground: 'Burning ground/s', groundTime: 'Ground burns for', special: 'Special',

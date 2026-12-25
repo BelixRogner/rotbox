@@ -26,7 +26,7 @@ export const SCENES = {
   brute: { spawn: [[Z_BRUTE, 1]] },
   mixed: { spawn: [[Z_WALKER, 10], [Z_RUNNER, 5], [Z_SPITTER, 2], [Z_BRUTE, 1]] },
   targets: { spawn: [[Z_WALKER, 12]], frozen: true },
-  rescue: { spawn: [[Z_WALKER, 5]], patient: true },
+  rescue: { spawn: [[Z_WALKER, 9]], patient: true },
   graveyard: { spawn: [[Z_WALKER, 14], [Z_RUNNER, 4], [Z_BRUTE, 1]], graves: [[Z_WALKER, 4], [Z_RUNNER, 3], [Z_SPITTER, 2], [Z_BLOATER, 1], [Z_BRUTE, 1]] },
   duel: { spawn: [], opponent: 'normal' },
 } as const satisfies Record<string, Scene>;
