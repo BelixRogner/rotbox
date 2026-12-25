@@ -1,0 +1,62 @@
+/**
+ * Which browser tests matter when a file changes, for `npm run test:changed`. The first line that fits counts.
+ * What is not in here means all of them: main.ts, ui.ts, input.ts, style.css, index.html and everything new.
+ */
+const LAYOUT = ['viewport', 'phone', 'icons', 'characters', 'levels'];
+/** Everything that runs over the server */
+const ONLINE = ['online', 'pause', 'medic', 'builder', 'arena'];
+/** [files, specs without .spec.ts] */
+export const TABLE = [
+  // Nothing that a browser shows
+  [/^(docs|tools)\/|\.md$|^LICENSE$|^\.github\/|^\.gitignore$|^scripts\/|^tests\/unit\/|^vitest\.config\.ts$/, []],
+  // A changed spec runs itself, see affected()
+  [/^tests\/e2e\/[\w-]+\.spec\.ts$/, []],
+  [/^tests\/e2e\/affected\.mjs$/, []],
+  [/^tests\/e2e\/tour\.ts$/, ['controller']],
+
+  [/^src\/i18n\//, [...LAYOUT, 'shop', 'info', 'controller', 'touch', 'local', 'settings', 'arena', 'bots', 'pads', 'catalogue', 'soundlab', 'lab', 'back', 'online', 'pause']],
+  [/^src\/icons(\.ts|\/)/, ['icons', 'viewport', 'phone']],
+
+  [/^src\/render\//, ['draws', 'lab', 'characters', 'levels']],
+  [/^src\/graphics\.ts$/, ['draws', 'local', 'viewport']],
+
+  [/^src\/(audio|mixer|sounds|synth|voices)\.ts$|^src\/music(\.ts|\/)/, ['music', 'soundlab', 'settings']],
+  [/^src\/soundlab/, ['soundlab', 'controller', 'phone', 'viewport', 'icons']],
+
+  [/^src\/catalogue\./, ['catalogue', 'controller', 'phone', 'viewport', 'icons']],
+  [/^src\/(showcase\/|labpanel\.ts$)/, ['lab', 'controller', 'phone', 'viewport', 'icons']],
+  [/^src\/shop\.ts$/, ['shop', 'ammo', 'info', 'controller', 'phone', 'viewport', 'icons', 'touch', 'local']],
+  [/^src\/(info|infobox|statinfo|values|measure|words)\.ts$/, ['info', 'shop', 'catalogue', 'lab', 'controller', 'phone', 'viewport', 'icons', 'characters']],
+
+  [/^src\/pad(art|teach|test)\.|^src\/pads\.ts$/, ['pads', 'controller', 'phone', 'viewport', 'icons']],
+  [/^src\/(padmenu|focus|osk)\.ts$/, ['controller', 'pads', 'bots', 'shop', 'lab', 'soundlab', 'catalogue', 'info', 'local', 'online', 'viewport']],
+  [/^src\/controls\.ts$/, ['settings', 'local', 'controller', 'info', 'lab', 'bots', 'pads', 'touch']],
+  [/^src\/touch|^src\/phone\.(ts|css)$/, ['touch', 'phone', 'viewport', 'back', 'soundlab', 'icons', 'controller']],
+  [/^src\/(back|fullscreen)\.ts$/, ['back', 'phone', 'touch', 'settings', 'viewport']],
+
+  [/^src\/net\/|^server\//, [...ONLINE, 'levels', 'bots', 'back', 'touch', 'controller']],
+  [/^src\/sim\/lab\.ts$|^src\/sim\/scenes\.ts$/, ['lab', 'controller', 'soundlab', 'draws']],
+  [/^src\/sim\/save\.ts$/, ['local', 'back', 'characters']],
+  [/^src\/sim\/(arena|duel)\.ts$/, ['arena', 'online', 'music', 'draws']],
+  [/^src\/sim\/bot\.ts$/, ['bots', 'arena', 'lab', 'local']],
+  // Rules are the matter of the unit tests. Here: the abilities, prices and texts that the browser shows, and the prediction.
+  [/^src\/sim\/kits\//, ['characters', 'medic', 'builder', 'lab', 'draws', 'info', 'catalogue', 'online', 'levels']],
+  [/^src\/sim\//, [...LAYOUT, ...ONLINE, 'local', 'ammo', 'shop', 'info', 'lab', 'draws', 'catalogue', 'bots', 'touch', 'music']],
+];
+/** Quick, and says at once if nothing works at all */
+const ALWAYS = ['smoke'];
+
+/** specs: all that there are. Returns those that matter, and the files that nobody has thought of, which mean all. */
+export function affected(files, specs) {
+  const wanted = new Set(), unknown = [];
+  for (const file of files) {
+    const found = TABLE.find(([what]) => what.test(file));
+    if (!found) { unknown.push(file); continue; }
+    for (const spec of found[1]) wanted.add(spec);
+    const own = /^tests\/e2e\/([\w-]+)\.spec\.ts$/.exec(file)?.[1];
+    if (own) wanted.add(own);
+  }
+  if (unknown.length) return { run: specs, unknown };
+  if (wanted.size) for (const spec of ALWAYS) wanted.add(spec);
+  return { run: specs.filter((s) => wanted.has(s)), unknown };
+}
