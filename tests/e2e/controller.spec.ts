@@ -517,7 +517,8 @@ for (const kind of Object.keys(KINDS) as Kind[]) for (const [screen, { path, lis
         expect.soft(await lookOf(page), `${screen}, entry ${i}: ${label} "${h.what}" does nothing`).not.toBe(before);
       }
     }
-    expect(pressed.size, 'different hints that were pressed').toBeGreaterThanOrEqual(4);
+    // A plain list only has one hint to select and one to go back or to change
+    expect(pressed.size, 'different hints that were pressed').toBeGreaterThanOrEqual(2);
   });
 
 for (const kind of Object.keys(KINDS) as Kind[])

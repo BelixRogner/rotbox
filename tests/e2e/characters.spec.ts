@@ -137,7 +137,7 @@ const everyCharacter = (page: Page) => page.evaluate(async () => {
       places.add(JSON.stringify([card(), find('[data-step="-1"]'), find('[data-step="1"]'), find('.turn'), document.querySelector('#setupList')!, document.querySelector('#setup h2')!].map((e) => { const r = rect(e); return [r.x, r.y, r.width, r.height]; })));
       if (body.scrollHeight > body.clientHeight || body.scrollWidth > body.clientWidth) wrong.push(`${who}: ${body.scrollWidth} x ${body.scrollHeight} in ${body.clientWidth} x ${body.clientHeight}`);
       // On a phone lying on its side the portrait stands outside of the page
-      const rows = [...body.children].filter((e) => e.checkVisibility()).map(rect), parts = [...body.querySelectorAll('.intro > *, .things > div > span, .passive > *, .compared > span')].map(rect);
+      const rows = [...body.children].filter((e) => e.checkVisibility()).map(rect), parts = [...body.querySelectorAll('.intro > *, .things > div > span, .passive > *, .compared > span')].filter((e) => e.checkVisibility()).map(rect);
       for (const all of [rows, parts]) all.forEach((r, n) => {
         if (!r.width || r.left < room.left - 0.5 || r.right > room.right + 0.5 || r.top < room.top - 0.5 || r.bottom > room.bottom + 0.5) wrong.push(`${who}: part ${n} is cut off`);
         if (all.slice(n + 1).some((o) => overlap(r, o))) wrong.push(`${who}: part ${n} lies on another one`);
@@ -317,10 +317,15 @@ test('the details scroll with keyboard, wheel and controller, each on its own ca
   // Something else on the card changes: whoever reads goes on reading
   const read = await top(0);
   await page.locator('#slots .add').first().click();
-  await page.keyboard.press('ArrowUp', { delay: 60 });
-  await expect(page.locator('#slots .bot.cur')).toHaveCount(1);
+  // First to the button for another bot, then to the bot
+  for (const at of ['.add', '.bot']) {
+    await page.keyboard.press('ArrowUp', { delay: 60 });
+    await frames(page); // two presses in one frame are one
+    await expect(page.locator(`#slots ${at}.cur`)).toHaveCount(1);
+  }
   expect(await top(0)).toBe(read);
-  await page.keyboard.press('ArrowDown', { delay: 60 });
+  for (let i = 0; i < 2; i++) { await page.keyboard.press('ArrowDown', { delay: 60 }); await frames(page); }
+  await expect(page.locator('#slots .cur')).toHaveCount(0);
   await page.keyboard.press('PageUp', { delay: 400 });
   await expect.poll(() => top(0)).toBe(0);
   await card(0).locator('.exact').hover();
