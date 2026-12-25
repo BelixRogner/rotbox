@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { COUNTDOWN_SECONDS, PAUSE_SECONDS, REPAUSE_SECONDS, Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
 import { NetGame, type SocketHandlers } from '../../src/net/client';
 import {
-  Writer, cleanName, cleanProfile, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage, type Profile,
+  DEFAULT_SETTINGS, Writer, cleanName, cleanProfile, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage, type Pause, type Profile,
+  readSettings, type BotChoice,
 } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
 import { weapon } from '../../src/sim/content';
@@ -384,28 +385,36 @@ describe('Online game', () => {
     const w = new World(40), a = w.client(), b = w.client();
     a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2);
     expect([a.net.host, b.net.host]).toEqual([true, false]);
-    b.net.send({ t: 'settings', settings: { friendlyFire: true, bots: 3, skill: 'hard' } }); w.run(0.2);
-    expect(a.net.settings).toEqual({ friendlyFire: false, bots: 0, skill: 'normal' });
-    a.net.send({ t: 'settings', settings: { friendlyFire: 'yes', bots: 99, skill: 'toString' } as never }); w.run(0.2);
-    expect(a.net.settings).toEqual({ friendlyFire: false, bots: 0, skill: 'normal' });
-    a.net.send({ t: 'settings', settings: { friendlyFire: true, bots: 3, skill: 'hard' } }); w.run(0.2);
-    expect(b.net.settings).toEqual({ friendlyFire: true, bots: 3, skill: 'hard' });
+    const bots: BotChoice[] = [{ char: 'ninja', skill: 'hard' }, { char: 'medic', skill: 'easy' }, { char: 'knight', skill: 'normal' }];
+    b.net.send({ t: 'settings', settings: { ...DEFAULT_SETTINGS, friendlyFire: true, bots } }); w.run(0.2);
+    expect(a.net.settings).toEqual(DEFAULT_SETTINGS);
+    a.net.send({ t: 'settings', settings: { friendlyFire: 'yes', bots: [{ char: '__proto__', skill: 'toString' }, null, 7, ...bots] } as never }); w.run(0.2);
+    expect(a.net.settings).toEqual({ ...DEFAULT_SETTINGS, bots: Array(3).fill({ char: 'survivor', skill: 'normal' }) });
+    a.net.send({ t: 'settings', settings: { ...DEFAULT_SETTINGS, friendlyFire: true, bots } }); w.run(0.2);
+    expect(b.net.settings).toEqual({ ...DEFAULT_SETTINGS, friendlyFire: true, bots });
     expect(b.net.seats).toEqual(['remote', 'here', 'bot', 'bot']);
+    expect(b.net.chars.slice(2)).toEqual(['ninja', 'medic']); // no seat for the last one
     a.net.leave(); w.run(0.3);
     expect(b.net.host).toBe(true);
     expect(b.net.seats).toEqual(['bot', 'here', 'bot', 'bot']);
     b.net.send({ t: 'start' }); w.run(0.5);
     const s = w.room.sim!;
-    expect([s.friendlyFire, s.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'hard', 'hard']]);
-    expect([b.net.sim!.friendlyFire, b.net.sim!.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'hard', 'hard']]);
-    b.net.send({ t: 'settings', settings: { friendlyFire: false, bots: 0, skill: 'easy' } }); w.run(0.2);
-    expect(b.net.settings.bots).toBe(3); // not during a run
+    expect([s.friendlyFire, s.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'easy', 'normal']]);
+    expect([b.net.sim!.friendlyFire, b.net.sim!.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'easy', 'normal']]);
+    expect(s.players.slice(1).map((p) => p.char)).toEqual(['ninja', 'medic', 'knight']);
+    b.net.send({ t: 'settings', settings: DEFAULT_SETTINGS }); w.run(0.2);
+    expect(b.net.settings.bots).toEqual(bots); // not during a run
+  });
+
+  it('settings of older versions become as many bots of that skill', () => {
+    expect(readSettings({ friendlyFire: true, bots: 2, skill: 'hard' })).toEqual({ ...DEFAULT_SETTINGS, friendlyFire: true, bots: Array(2).fill({ char: 'survivor', skill: 'hard' }) });
+    for (const bots of [99, -1, 'x', null, NaN]) expect(readSettings({ bots, skill: 'hard' }).bots).toEqual([]);
   });
 
   it('bots play by themselves, a person takes a free seat or else a bot, and bots alone keep no room open', () => {
     const w = new World(40), a = w.client();
     a.net.create(1); w.run(0.2);
-    a.net.send({ t: 'settings', settings: { friendlyFire: false, bots: 2, skill: 'hard' } });
+    a.net.send({ t: 'settings', settings: { friendlyFire: false, bots: [{ char: 'survivor', skill: 'hard' }, { char: 'medic', skill: 'hard' }] } });
     a.net.send({ t: 'start' }); w.run(3);
     const s = w.room.sim!;
     s.god = true;

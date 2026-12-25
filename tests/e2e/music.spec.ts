@@ -49,10 +49,10 @@ test('the sound menu changes both volumes with keys, mouse and controller, and t
 
 test('the tracks load and decode, follow the game and go on where they were', async ({ page }) => {
   await open(page);
-  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#title h1').click(); // browsers play nothing before that
   await track(page).toBe('menu');
   await expect.poll(async () => (await music(page)).files.length).toBe(3);
-  await page.locator('#setupList [data-i="0"]').click();
+  await page.locator('#titleList [data-i="0"]').click();
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await track(page).toBe('wave');
   await expect.poll(async () => (await music(page)).playing.wave!.cutoff).toBeGreaterThan(1000);
@@ -74,12 +74,32 @@ test('the tracks load and decode, follow the game and go on where they were', as
   expect(Object.keys(now.decoded).length).toBeLessThanOrEqual(2);
 });
 
+test('in the arena it is quiet before a round, changes with the ring, and the menu plays in the shop', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => localStorage.setItem('rotbox.setup', JSON.stringify({ mode: 'arena', rounds: 3, bots: [{ char: 'medic', skill: 'easy' }] })));
+  await open(page);
+  await page.locator('#title h1').click();
+  await track(page).toBe('menu');
+  await expect.poll(async () => (await music(page)).files.length).toBe(3);
+  await page.locator('#titleList [data-i="0"]').click();
+  await expect.poll(async () => (await music(page)).playing.wave?.cutoff ?? 0).toBeGreaterThan(900); // not muffled like in a pause
+  await expect(page.locator('#hold')).toBeHidden({ timeout: 10_000 });
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; for (const p of s.players) p.hp = p.stats.maxHp = 1e6; });
+  await expect.poll(async () => (await music(page)).playing.wave!.cutoff).toBeGreaterThan(4000);
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.arena.t = 20; });
+  await track(page).toBe('boss');
+  await page.evaluate(() => { (window as any).__ROTBOX__.sim.openShop(); });
+  await track(page).toBe('menu');
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.wave = 4; s.startWave(); });
+  await track(page).toBe('wave'); // the fifth round is no boss
+  expect((await music(page)).failed).toEqual([]);
+});
+
 test('the game starts without waiting for the music, and plays without it', async ({ page }) => {
   let ask = 0;
   await page.route(/\.ogg/, async (route) => { ask++; await route.abort(); });
   await open(page);
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await expect.poll(() => ask).toBe(3);
   const { time } = await state(page);

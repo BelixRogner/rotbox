@@ -59,16 +59,11 @@ for (const s of SHOPPERS)
     const slots = page.locator('#slots .slot.on');
     await press(page, 0, s.confirm);
     await expect(slots).toHaveCount(1);
-    const leave = slots.locator('small kbd');
+    const leave = slots.locator('small kbd').last();
     expect(await leave.getAttribute('aria-label') ?? await leave.textContent()).toBe(s.leave);
     await press(page, 0, s.back);
     await expect(slots).toHaveCount(0);
 
-    await press(page, 0, s.confirm);
-    await press(page, 0, s.confirm);
-    await mode(page).toBe('setup');
-    await press(page, 0, s.back);
-    await mode(page).toBe('title');
     await press(page, 0, s.confirm);
     await press(page, 0, s.confirm);
     await mode(page).toBe('game');

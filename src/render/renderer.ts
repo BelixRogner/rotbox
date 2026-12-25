@@ -12,6 +12,7 @@ import { heldSlot, reloadOf, tumbling, windupStrength, type GameEvent, type Play
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, STRIKE_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
 import { FIRE_ZONES, burning, burst } from './fire';
+import { drawBolts, twitch } from './shock';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { ARM, WEAPON_ANCHOR } from './draw';
 import { LAYER, elbow, extraAt, extraTexture, gunHands, hasHead, type Extra } from './figure';
@@ -20,16 +21,22 @@ import {
   PIECES, advance, attack, attackInterval, createMotion, createTrail, gunPose, hands, isMelee, resetMotion, size, trail,
   type Motion, type Pose, type Trail, type TrailLook,
 } from './melee';
+import { names } from '../markup';
+import { ringCloses, ringRadius, type Arena } from '../sim/arena';
+import { opposes } from '../sim/lab';
 
 export const PLAYER_COLORS = [0x4aa8ff, 0xff6b57, 0x5fd66b, 0xffc845];
 export const PLAYER_CSS = ['#4aa8ff', '#ff6b57', '#5fd66b', '#ffc845'];
 const K = 1 / S;
 /** Ring and name tag of the opponents in the lab, and their dark clothes */
 const FOE = 0xff2424, FOE_BODY = 0x6a5670;
-const colorOf = (p: Player) => (p.team ? FOE : PLAYER_COLORS[p.id]!);
+const colorOf = (p: Player) => (opposes(p) ? FOE : PLAYER_COLORS[p.id]!);
 const BLOOD = 0x8c1010, ACID = 0x9fe02c;
 /** How much of a vanished player is still drawn: a silhouette to steer by at this screen, next to nothing for everybody else */
 const UNSEEN_OWN = 0.3, UNSEEN_OTHER = 0.08;
+/** In the arena the others must not find them. With several players at this screen everybody sees the same, so it is something in between. */
+const UNSEEN_FOE = 0.02, UNSEEN_SHARED = 0.12;
+const RING = 0xff3a2a;
 /** Thrown knives are ordinary bullets to the simulation. Only they fly exactly like this: weapons scatter their speed. */
 const isKnife = (sim: Sim, i: number) => sim.bmax[i] === Math.fround(KNIVES.life) && Math.abs(Math.hypot(sim.bvx[i]!, sim.bvy[i]!) - KNIVES.speed) < 1;
 
@@ -222,7 +229,7 @@ export class Renderer {
       off.visible = false;
       const arm = (): Arm => [mk(this.atlas.arm, 4 / (ARM + 8)), mk(this.atlas.arm, 4 / (ARM + 8)), mk(this.atlas.hand)];
       const arms: PlayerView['arms'] = [arm(), arm()];
-      for (const s of [body, ...arms[0].slice(0, 2), ...arms[1].slice(0, 2)]) s.tint = p.team ? FOE_BODY : PLAYER_COLORS[p.id]!;
+      for (const s of [body, ...arms[0].slice(0, 2), ...arms[1].slice(0, 2)]) s.tint = opposes(p) ? FOE_BODY : PLAYER_COLORS[p.id]!;
       root.addChild(...feet, wp, extra, off, body, head, ...arms[0], ...arms[1]);
       body.zIndex = LAYER.body; head.zIndex = LAYER.head;
       for (const [upper] of arms) upper.zIndex = LAYER.arm;
@@ -237,7 +244,7 @@ export class Renderer {
       let tag: BitmapText | null = null;
       if (p.team) {
         tag = new BitmapText({ text: '', style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
-        tag.anchor.set(0.5); tag.scale.set(17 / 40); tag.tint = FOE;
+        tag.anchor.set(0.5); tag.scale.set(17 / 40); tag.tint = colorOf(p);
         this.above.addChild(tag);
       }
       const v: PlayerView = {
@@ -246,6 +253,23 @@ export class Renderer {
       };
       this.layers(v);
       this.views.push(v);
+    }
+  }
+
+  /** Damage between players comes in many small hits: added up for a moment, and only the own ones shake the screen */
+  private wounds = new Map<number, { damage: number; since: number }>();
+  private struck(p: Player, damage: number): void {
+    const w = this.wounds.get(p.id);
+    if (w) w.damage += damage; else this.wounds.set(p.id, { damage, since: this.time });
+    this.blood(p.x, p.y, rand(0, 6), Math.min(9, 1 + Math.ceil(damage / 2)), 240, 0xc01818);
+    if (this.isOwn(p)) this.shake = Math.min(12, this.shake + Math.min(7, 1 + damage * 0.5));
+  }
+  private showWounds(sim: Sim): void {
+    for (const [pid, { damage, since }] of this.wounds) {
+      const p = sim.players[pid];
+      if (p && p.alive && this.time - since < 0.22) continue;
+      if (p && Math.round(damage)) this.label(`-${Math.round(damage)}`, p.x + 36, p.y - 6, this.isOwn(p) ? 0xff5a4a : 0xffe0a0, Math.min(30, 17 + damage * 0.4));
+      this.wounds.delete(pid);
     }
   }
 
@@ -355,6 +379,7 @@ export class Renderer {
           break;
         case 'hurt': {
           const p = sim.players[e.player]!;
+          if (sim.arena) { this.struck(p, e.dmg); break; }
           this.shake = Math.min(16, this.shake + 7);
           this.blood(p.x, p.y, rand(0, 6), 9, 240, 0xc01818);
           this.label(`-${Math.round(e.dmg)}`, p.x, p.y - 12, 0xff5a4a, 23);
@@ -669,7 +694,8 @@ export class Renderer {
       const v = 0.93 + ((sim.zid[i]! * 7919) % 100) / 700, s = v * up * wind * (flash ? 1.1 : 1);
       this.shadows.put(A.shadow, x + 5, y + 7, 0, (r / 20) * up);
       const tint = flash ? 0xff9a90 : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : sim.zburn[i]! > 0 ? 0xffa45c : 0xffffff;
-      this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, y, rot, s, s, tint, up);
+      const turned = rot + (sim.zstun[i]! > 0 ? twitch(this, x, y, r, sim.zid[i]!) : 0);
+      this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, y, turned, s, s, tint, up);
       const h = type === Z_BOSS ? 16 : type === Z_BRUTE ? 11 : 7;
       if (up === 1) this.glow.put(A.eyes, x + Math.cos(rot) * h, y + Math.sin(rot) * h, rot, h / 7, h / 7, type === 2 ? 0xb8ff30 : sim.zstate[i] ? 0xff2010 : 0xff9a20, 0.75);
       if (flash) this.glow.put(A.glow, x, y, 0, r / 42, r / 42, 0xffffff, 0.35);
@@ -709,7 +735,9 @@ export class Renderer {
       this.drawBullet(sim, i, x, y, a);
     }
 
+    this.showWounds(sim);
     this.drawPlayers(sim, pos, dt);
+    drawBolts(this, dt);
     this.stepFx(dt); // after the players, whose strikes add some
     this.drawPointers(sim, pos, view);
     this.drawLights(sim, pos, dt);
@@ -754,9 +782,9 @@ export class Renderer {
   private camera(sim: Sim, pos: { x: number; y: number }[], dt: number): { l: number; r: number; t: number; b: number } {
     const { width: W, height: H } = this.app.screen;
     // Own players first; once they are all down, watch the others
-    const mine = (p: Player) => !p.team && (!this.focus || this.focus.has(p.id));
-    const anyMine = sim.players.some((p) => p.alive && mine(p)), any = sim.players.some((p) => p.alive && !p.team);
-    const watched = (p: Player) => (anyMine ? p.alive && mine(p) : any ? p.alive && !p.team : mine(p));
+    const mine = (p: Player) => !opposes(p) && (!this.focus || this.focus.has(p.id));
+    const anyMine = sim.players.some((p) => p.alive && mine(p)), any = sim.players.some((p) => p.alive && !opposes(p));
+    const watched = (p: Player) => (anyMine ? p.alive && mine(p) : any ? p.alive && !opposes(p) : mine(p));
     let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
     sim.players.forEach((p, i) => {
       if (!watched(p)) return;
@@ -806,16 +834,17 @@ export class Renderer {
 
   private drawPlayers(sim: Sim, pos: { x: number; y: number }[], dt: number): void {
     const g = this.hud;
+    if (sim.arena) this.drawRing(sim.arena);
     sim.players.forEach((p, i) => {
       const v = this.views[i]!, { x, y } = pos[i]!;
-      const own = this.isOwn(p), hidden = p.vanish > 0, see = !hidden ? 1 : own ? UNSEEN_OWN : UNSEEN_OTHER;
+      const own = this.isOwn(p), hidden = p.vanish > 0, see = hidden ? this.unseen(sim, own) : 1;
       v.root.visible = p.alive;
       v.ribbon.visible = false;
       // Somebody with two guns may be reloading both
       const loading = ([0, 1] as const).filter((n) => reloadOf(p, n) > 0 && !!weapon(p.weapons[n].id).feed);
       v.note.visible = p.alive && loading.length > 0 && (own || !hidden);
       // The reload note takes the place of the name
-      if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden;
+      if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden && !(sim.arena && own && this.focus?.size === 1);
       if (!p.alive) { resetMotion(v.motion); return; }
       if (v.char !== p.char) {
         const art = this.atlas.characters[p.char];
@@ -868,14 +897,15 @@ export class Renderer {
         this.drawReload(v.note, x, y - row * 10, d, p.ammo[n], Math.min(1, Math.max(0, 1 - reloadOf(p, n) / d.reload!)));
       });
 
+      this.drawTroubles(p, x, y, dt);
       // Health ring around the feet
       const col = colorOf(p), hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
       g.circle(x, y, 25).stroke({ width: 3, color: 0x000000, alpha: 0.45 * see });
       if (hp > 0) g.moveTo(x + Math.cos(a0) * 25, y + Math.sin(a0) * 25).arc(x, y, 25, a0, a0 + Math.PI * 2 * Math.min(0.9999, hp)).stroke({ width: 3, color: hp < 0.3 ? 0xff3020 : col, alpha: 0.95 * see });
       if (hidden && own) this.drawVanishTime(p, x, y);
       if (v.tag) {
-        g.circle(x, y, 31).stroke({ width: 3, color: FOE, alpha: 0.9 * see });
-        const name = t.lab.opponent(sim.players.filter((o) => o.team && o.id <= p.id).length);
+        if (opposes(p)) g.circle(x, y, 31).stroke({ width: 3, color: FOE, alpha: 0.9 * see });
+        const name = sim.arena ? names.of(p.id) || t.hud.player(p.id + 1) : t.lab.opponent(sim.players.filter((o) => o.team && o.id <= p.id).length);
         if (v.tag.text !== name) v.tag.text = name;
         v.tag.position.set(x, y - 46);
       }
@@ -927,12 +957,35 @@ export class Renderer {
     m.geometry.getBuffer('aPosition').update();
   }
 
+  /** How much of a vanished player is drawn */
+  private unseen(sim: Sim, own: boolean): number {
+    if (sim.arena) return !own ? UNSEEN_FOE : this.focus?.size === 1 ? UNSEEN_OWN : UNSEEN_SHARED;
+    return own ? UNSEEN_OWN : UNSEEN_OTHER;
+  }
+
+  /** Everything outside of the ring of the arena, and its edge */
+  private drawRing(a: Arena): void {
+    const r = ringRadius(a), far = 3600;
+    if (!ringCloses(a)) return;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 5);
+    this.hud.circle(a.x, a.y, r + far / 2).stroke({ width: far, color: 0x7a0a08, alpha: 0.34 });
+    if (r > 1) this.hud.circle(a.x, a.y, r).stroke({ width: 14, color: RING, alpha: 0.22 + 0.12 * pulse }).circle(a.x, a.y, r).stroke({ width: 4, color: 0xffb09a, alpha: 0.9 });
+  }
+  /** Stunned: stars around the head. Burning: flames */
+  private drawTroubles(p: Player, x: number, y: number, dt: number): void {
+    if (p.stun > 0) for (let k = 0; k < 3; k++) {
+      const a = this.time * 7 + (k * Math.PI * 2) / 3;
+      this.glow.put(this.atlas.glow, x + Math.cos(a) * 20, y - 16 + Math.sin(a) * 8, 0, 0.2, 0.2, 0xffe27a, 1);
+    }
+    if (p.burn > 0 && Math.random() < dt * 40) this.emit({ tex: this.atlas.glow, x: x + rand(-12, 12), y: y + rand(-12, 12), vy: -55, life: 0.35, size: 0.32, tint: 0xff7a20, glow: true });
+  }
+
   colorOf(p: Player): number {
     return colorOf(p);
   }
 
   isOwn(p: Player): boolean {
-    return !p.team && (!this.focus || this.focus.has(p.id));
+    return !opposes(p) && (!this.focus || this.focus.has(p.id));
   }
 
   /** A small ring around a vanished player that runs out with the time */
@@ -954,17 +1007,18 @@ export class Renderer {
     note.position.set(x, y - 61);
   }
 
-  /** Arrows at the edge of the screen point to teammates out of sight. */
+  /** Arrows at the edge of the screen point to teammates out of sight, in the arena only to the middle of the closing ring. */
   private drawPointers(sim: Sim, pos: { x: number; y: number }[], v: { l: number; r: number; t: number; b: number }): void {
     if (!this.focus) return;
     const m = 34 / this.cam.zoom, bottom = 150 / this.cam.zoom, cx = (v.l + v.r) / 2, cy = (v.t + v.b) / 2;
-    sim.players.forEach((p, i) => {
-      const q = pos[i]!;
-      if (!p.alive || p.team || this.focus!.has(p.id) || p.vanish > 0 || (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b)) return;
+    const point = (q: { x: number; y: number }, color: number) => {
+      if (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b) return;
       const x = Math.min(v.r - m, Math.max(v.l + m, q.x)), y = Math.min(v.b - bottom, Math.max(v.t + m, q.y)), a = Math.atan2(q.y - cy, q.x - cx);
       const at = (d: number, o: number) => [x + Math.cos(a + o) * d, y + Math.sin(a + o) * d] as const;
-      this.hud.poly([...at(17, 0), ...at(14, 2.4), ...at(5, Math.PI), ...at(14, -2.4)]).fill({ color: PLAYER_COLORS[i]!, alpha: 0.95 }).stroke({ width: 2, color: 0x000000, alpha: 0.6 });
-    });
+      this.hud.poly([...at(17, 0), ...at(14, 2.4), ...at(5, Math.PI), ...at(14, -2.4)]).fill({ color, alpha: 0.95 }).stroke({ width: 2, color: 0x000000, alpha: 0.6 });
+    };
+    if (sim.arena) { if (ringCloses(sim.arena)) point(sim.arena, RING); return; }
+    sim.players.forEach((p, i) => { if (p.alive && !opposes(p) && !this.focus!.has(p.id) && p.vanish <= 0) point(pos[i]!, PLAYER_COLORS[i]!); });
   }
 
   private drawLights(sim: Sim, pos: { x: number; y: number }[], dt: number): void {

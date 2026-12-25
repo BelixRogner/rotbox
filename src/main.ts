@@ -11,7 +11,7 @@ import { InfoBox } from './infobox';
 import { Inputs, Pad, type Device, type MenuButton, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { icon, loadIcons } from './icons';
-import { choice as chooser, named, names } from './markup';
+import { choice as chooser, named, names, roundName, roundWinner } from './markup';
 import { PadMenu } from './padmenu';
 import { PadPrefs } from './pads';
 import { PadTest } from './padtest';
@@ -20,15 +20,16 @@ import { BROWSE_KEYS, SHOWCASE_KEY, Showcase } from './showcase/showcase';
 import { trackAfter, trackFor, type Scene, type Situation } from './music';
 import { stepVolume, VOLUME_STEPS, type Bus } from './mixer';
 import { NetGame, webSocketConnect } from './net/client';
-import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, cleanName, normalizeCode, readSettings, type MatchSettings, type Profile, type Seat } from './net/protocol';
+import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, cleanName, isOpen, normalizeCode, readSettings, type BotChoice, type MatchSettings, type Profile } from './net/protocol';
 import { PLAYER_CSS, Renderer } from './render/renderer';
 import { Bots, botInput, botShop } from './sim/bot';
-import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
+import { leaders, ringCloses } from './sim/arena';
+import { ARENA, BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
 import { openLab, opponents } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
-import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
+import { MODES, Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import type { ShopActions } from './shop';
-import { Ui, type LocalPlayer, type Screen } from './ui';
+import { Ui, type LocalPlayer, type Screen, type Team } from './ui';
 
 declare const __BUILD__: string;
 
@@ -43,6 +44,8 @@ const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k)) || !!tryOu
 const SAVE_EVERY = 2000;
 /** Computer players buy this many milliseconds after the shop has opened */
 const BOT_SHOP_MS = 1500;
+/** So long after changing bots the button for back does not give up the own seat */
+const BACK_AGAIN_MS = 700;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 /** The menu of a running game and what lies below it. The settings can also be opened from the title screen. */
 const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'sound', 'controls', 'pads']);
@@ -83,6 +86,10 @@ async function boot(): Promise<void> {
   let seed = 0;
   let best = Number(store.get('best')) || 0, record = false, overAt = 0, shopWave = 0;
   let settings = storedSettings();
+  /** Who has moved the cursor of the menu last. On the card of a bot it listens only to them, the others keep their own cards. */
+  let cursorOf: Device | null = null;
+  /** Rounds of the arena: the last one that had its countdown and the last one with a word about the ring, and the seconds until the current one begins. Online the server counts. */
+  let counted = 0, warned = 0, startsIn = 0, beat = 0;
   /** Plays the computer players of a local game */
   let bots = new Bots(0);
   let shopSince = 0;
@@ -110,7 +117,7 @@ async function boot(): Promise<void> {
   };
   const playing = () => !demo;
   /** The game stands still. Online the server decides that. */
-  const held = () => playing() && (net ? !!net.pause : PAUSED.has(mode));
+  const held = () => playing() && (net ? !!net.pause : PAUSED.has(mode) || startsIn > 0);
   /** Lab runs are for trying things out: they never count as a record and are nothing to keep. */
   const isLabRun = () => sim.lab !== null;
   const locals = (): LocalPlayer[] => (net ? joined.slice(0, net.own.length).map((device, i) => ({ pid: net!.own[i]!, device })) : joined.map((device, pid) => ({ pid, device })));
@@ -148,9 +155,9 @@ async function boot(): Promise<void> {
   /** Whose values and keys the info box shows. Before a game: what the chosen character starts with. */
   function owner(pid: number): Owner | null {
     const labels = locals().find((l) => l.pid === pid)?.device.labels;
-    if (!playing()) return { gear: starter(net ? toCharacter(net.chars[pid]) : choice(pid)), labels, wave: 0 };
+    if (!playing()) return { gear: starter(team()[openSeats().indexOf(pid)]?.char ?? (net ? toCharacter(net.chars[pid]) : choice(pid))), labels, wave: 0 };
     const gear = sim.players[pid];
-    return gear ? { gear, labels, wave: sim.wave } : null;
+    return gear ? { gear, labels, wave: sim.wave, arena: !!sim.arena } : null;
   }
   const mouseInfo = new InfoBox((ref) => describe(ref, owner));
 
@@ -166,7 +173,8 @@ async function boot(): Promise<void> {
     crowded: () => locals().length > 1,
     scope: (d) => {
       switch (mode) {
-        case 'title': case 'lobby': return joined.includes(d) ? `.slot:has([data-device="${d.id}"])` : '';
+        // On the card of a bot it is about that one
+        case 'title': case 'lobby': return !joined.includes(d) ? '' : busyWithBot(d) && cursorAtBot() < team().length ? '.slot.bot.cur' : `.slot:has([data-device="${d.id}"])`;
         case 'shop': return joined.includes(d) ? `.col[data-p="${pidOf(d)}"]` : '';
         case 'pause': case 'over': return '#players';
         case 'catalogue': return '#catalogue .entries';
@@ -195,6 +203,12 @@ async function boot(): Promise<void> {
   const CODE_ROW = 8; // as many columns as in style.css
   codeKeys.innerHTML = Array.from({ length: Math.ceil(CODE_ALPHABET.length / CODE_ROW) }, (_, y) => `<div>${[...CODE_ALPHABET.slice(y * CODE_ROW, (y + 1) * CODE_ROW)].map((c) => `<button tabindex="-1" data-c="${c}">${c}</button>`).join('')}</div>`).join('');
 
+  /** The buttons that do something else than playing while no menu is open */
+  function inFight(now: number): void {
+    if (net?.pause) { confirmPause(inputs.devices, (d) => d.menu(now)); return; }
+    if (startsIn <= 0) { operatePanels(now); return; }
+    for (const d of inputs.devices) d.menu(now); // what is pressed before a round does nothing later
+  }
   /** The panels of the lab, while the game goes on */
   function operatePanels(now: number): void {
     if (demo || !sim.lab) return;
@@ -204,6 +218,15 @@ async function boot(): Promise<void> {
   }
 
   type Hint = readonly [readonly string[], string];
+  /** Where the cursor of a player is on the overview decides what the buttons do: in the menu, at a bot, at the button for another one */
+  function atOverview(d: Pad): Hint[] {
+    const h = t.hints, name: Hint = [[d.sign('alt')], h.name], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what], confirm = (what: string): Hint => [[d.sign('confirm')], what];
+    if (busyWithBot(d)) return cursorAtBot() < team().length ? [sides(h.character), confirm(h.skill), [[d.sign('extra')], h.remove], name] : [confirm(t.setup.addBot), name];
+    // Somebody else is at the bots: up and down take the cursor from there
+    if (onCard()) return [[['ArrowUp', 'ArrowDown'], h.menu], sides(h.character), name];
+    const at = entries()[ui.menuIndex];
+    return [confirm(at && changing.has(at) ? h.change : h.select), sides(h.character), name, ...(botEntries().length ? [[['ArrowUp'], h.bots] as const] : [])];
+  }
   /** What the buttons of this controller do right now. Only what works at the moment. */
   function hints(d: Pad): Hint[] {
     const h = t.hints, on = (b: MenuButton, what: string): Hint => [[d.sign(b)], what], sides = (what: string): Hint => [['ArrowLeft', 'ArrowRight'], what];
@@ -212,10 +235,10 @@ async function boot(): Promise<void> {
     if (padMenu.keyboardOf(d)) return [on('confirm', h.type)];
     if (padMenu.isLooking(d)) return [[['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'], h.look], on('back', h.close)];
     if (inputs.asking) return [on('start', h.cancel)];
-    const own = joined.includes(d), acts = PAUSED.has(mode) && !demo ? hands().includes(d) || (!menuOf && seatFor(d) >= 0) : own || (demo && mode !== 'setup');
+    const own = joined.includes(d), acts = PAUSED.has(mode) && !demo ? hands().includes(d) || (!menuOf && seatFor(d) >= 0) : own || demo;
     switch (mode) {
-      case 'title': return own ? [on('confirm', h.select), sides(h.character), on('alt', h.name), on('back', t.title.leave), ...info] : joined.length < MAX_PLAYERS ? [on('confirm', h.join)] : [];
-      case 'lobby': return own ? [on('confirm', h.select), sides(h.character), on('alt', h.name), ...(joined.length > 1 ? [on('back', t.title.leave)] : []), ...info] : net?.seats.some(takeable) ? [on('confirm', h.join)] : [];
+      case 'title': return own ? [...atOverview(d), ...(busyWithBot(d) ? [on('back', h.self)] : mayLeave(d) ? [on('back', t.title.leave)] : []), ...info] : joined.length < MAX_PLAYERS ? [on('confirm', h.join)] : [];
+      case 'lobby': return own ? [...atOverview(d), ...(busyWithBot(d) ? [on('back', h.self)] : joined.length > 1 && mayLeave(d) ? [on('back', t.title.leave)] : []), ...info] : net?.seats.some(isOpen) ? [on('confirm', h.join)] : [];
       case 'connecting': return [on('back', h.cancel)];
       case 'pads': return []; // says it itself
       case 'code': return [on('confirm', h.select), ...(letters ? [on('alt', h.erase)] : []), ...(letters.length === CODE_LENGTH ? [on('start', t.online.join)] : []), on('back', h.back)];
@@ -230,7 +253,7 @@ async function boot(): Promise<void> {
       default: {
         if (!acts) return [];
         const change = entries()[ui.menuIndex]?.[2];
-        return [change ? sides(h.change) : on('confirm', h.select), ...(mode === 'setup' ? [on('start', h.start)] : []), ...info, on('back', mode === 'pause' ? h.resume : h.back)];
+        return [change ? sides(h.change) : on('confirm', h.select), ...info, on('back', mode === 'pause' ? h.resume : h.back)];
       }
     }
   }
@@ -261,6 +284,7 @@ async function boot(): Promise<void> {
     renderer.reset(sim, seed);
     inputs.keyboard.aimByKeys();
     acc = 0;
+    counted = warned = startsIn = beat = 0;
   }
   function startDemo(): void {
     demo = true;
@@ -272,16 +296,35 @@ async function boot(): Promise<void> {
     net?.leave();
     net = null;
     waiting = [];
+    settings = storedSettings(); // those of an online game may have been somebody else's
     ui.status(null);
     startDemo();
     setMode('title');
     if (invited) ui.menuIndex = 2;
   }
+  /** How many would take part. The arena needs two. */
+  const fighters = () => (net ? net.seats.filter((s) => s !== 'empty').length : Math.max(1, joined.length) + team().length);
+  const lonely = () => (net?.settings ?? settings).mode === 'arena' && fighters() < 2;
+  /** Instead of an empty match: says what is missing and offers a bot */
+  function needSomebody(): void {
+    sound.ui('no');
+    ui.toast(t.arena.needTwo, true);
+    if (mode === 'over' || !botEntries().length) return;
+    cursorOf = joined[0] ?? null;
+    ui.menuIndex = entries().length - 1;
+  }
+  /** Online again with the same people, or from the lobby */
+  function startOnline(): void {
+    if (lonely()) needSomebody(); else net?.send({ t: 'start' });
+  }
   function startLocal(): void {
-    demo = false;
     // The stress test and the autoplayer start right away and without extras
-    const { friendlyFire, bots: wanted, skill } = stress || autoplay ? readSettings(null) : settings;
-    newSim(Math.min(MAX_PLAYERS, joined.length + wanted), (s) => { for (const p of s.players.slice(joined.length)) p.cpu = skill; }, { characters: choices(), friendlyFire });
+    const plain = stress > 0 || autoplay;
+    if (!plain && lonely()) { needSomebody(); return; }
+    demo = false;
+    const mates = plain ? [] : team();
+    const enlist = (s: Sim) => mates.forEach((b, i) => { s.players[joined.length + i]!.cpu = b.skill; });
+    newSim(joined.length + mates.length, enlist, { characters: [...choices(), ...mates.map((b) => b.char)], friendlyFire: !plain && settings.friendlyFire, ...(plain ? {} : { mode: settings.mode, rounds: settings.rounds }) });
     if (stress) {
       sim.god = true;
       sim.toSpawn = 0;
@@ -305,13 +348,16 @@ async function boot(): Promise<void> {
   function goOnline(code: string | null): void {
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
     waiting = [];
-    // Whoever creates a game brings their settings along
-    let bringSettings = code === null;
+    let hosting = false;
     const game: NetGame = new NetGame(webSocketConnect(url, Number(query.get('lag')) || 0), __BUILD__, {
       seats: () => {
         while (waiting.length && joined.length < game.own.length) joined.push(waiting.shift()!);
-        if (!game.seats.some(takeable)) waiting = [];
-        if (bringSettings && game.host) { bringSettings = false; game.send({ t: 'settings', settings }); }
+        if (!game.seats.some(isOpen)) waiting = [];
+        if (game.host && !hosting) {
+          hosting = true;
+          // Whoever creates a game brings their settings along, whoever takes over later goes on with those of the game
+          if (code) settings = game.settings; else game.send({ t: 'settings', settings });
+        }
         renderer.focus = game.sim && !demo ? new Set(game.own) : null;
         ui.refresh();
         history.replaceState(null, '', `${location.pathname}${location.search}#${game.code}`);
@@ -321,6 +367,7 @@ async function boot(): Promise<void> {
         forgetRun();
         demo = false;
         sim = s;
+        warned = beat = 0;
         renderer.reset(s, seed);
         inputs.keyboard.aimByKeys();
         renderer.focus = new Set(game.own);
@@ -330,7 +377,7 @@ async function boot(): Promise<void> {
         if (!PAUSED.has(mode)) setMode('game');
       },
       notice: (kind, pid) => {
-        ui.toast(t.online[kind](names.of(pid) || t.hud.player(pid + 1)));
+        ui.toast((kind === 'dropped' && game.sim?.arena ? t.arena : t.online)[kind as 'dropped'](names.of(pid) || t.hud.player(pid + 1)));
         // Somebody has ended our pause: the menu goes with it, otherwise it would ask for the next one
         if (kind === 'continued' && !demo && PAUSED.has(mode)) setMode('game');
       },
@@ -470,8 +517,8 @@ async function boot(): Promise<void> {
 
   // ── Menus ────────────────────────────────────────────────────────
 
-  /** change: what left and right do */
-  type Entry = [label: string, run: () => void, change?: (step: number) => void];
+  /** change: what left and right do, remove: what the fourth button does */
+  type Entry = [label: string, run: () => void, change?: (step: number) => void, remove?: () => void];
   const onOff = (b: boolean) => (b ? t.menu.on : t.menu.off);
   function storedSettings(): MatchSettings {
     try {
@@ -485,21 +532,66 @@ async function boot(): Promise<void> {
     store.set('setup', JSON.stringify(next));
     net?.send({ t: 'settings', settings });
   }
-  /** The entries for friendly fire and bots. maxBots: how many seats are left for them. */
-  function settingEntries(now: MatchSettings, maxBots: number): Entry[] {
-    const count = Math.min(now.bots, maxBots), skills = Object.keys(BOT_SKILLS) as MatchSettings['skill'][];
-    const cycle = (i: number, step: number, n: number) => (i + step + n) % n;
-    const entry = (label: string, change: (step: number) => void): Entry => [label, () => change(1), change];
-    return [
-      entry(`${t.setup.friendlyFire}: ${onOff(now.friendlyFire)}`, () => changeSettings({ ...now, friendlyFire: !now.friendlyFire })),
-      entry(`${t.setup.bots}: ${count}`, (step) => changeSettings({ ...now, bots: cycle(count, step, maxBots + 1) })),
-      entry(`${t.setup.skill}: ${t.setup.skills[now.skill]}`, (step) => changeSettings({ ...now, skill: skills[cycle(skills.indexOf(now.skill), step, skills.length)]! })),
-    ];
+  /** Entries of the overview that confirming changes instead of opening something, the hints say so */
+  const changing = new WeakSet<Entry>();
+  const setting = (label: string, run: () => void): Entry => { const e: Entry = [label, run]; changing.add(e); return e; };
+  /** Not with left and right: those change the own character here */
+  const chooseMode = (): Entry => setting(
+    `<span class="modes">${MODES.map((m) => `<i class="${m === settings.mode ? 'on' : ''}">${icon('ui', m === 'arena' ? 'swords' : 'dead')}${t.arena.modes[m]}</i>`).join('')}</span>`,
+    () => changeSettings({ ...settings, mode: next(MODES, settings.mode, 1) }),
+  );
+  /** What else there is to choose depends on the mode: in the arena everybody is an enemy anyway */
+  const modeOption = (): Entry => (settings.mode === 'arena' ? setting(t.arena.rounds(settings.rounds), () => changeSettings({ ...settings, rounds: next(ARENA.rounds, settings.rounds, 1) })) : friendlyFire());
+  const friendlyFire = (): Entry => setting(`${t.setup.friendlyFire}: ${onOff(settings.friendlyFire)}`, () => changeSettings({ ...settings, friendlyFire: !settings.friendlyFire }));
+
+  // ── Bots on the overview of the players ──────────────────────────
+
+  const mayChangeBots = () => !net || net.host;
+  /** Seats that people leave to bots. At this screen the first one always waits for a person. */
+  const openSeats = () => (net ? net.seats.flatMap((s, i) => (isOpen(s) ? [i] : [])) : [0, 1, 2, 3].slice(Math.max(1, joined.length)));
+  /** The bots that have a seat */
+  const team = () => (mayChangeBots() ? settings : net!.settings).bots.slice(0, openSeats().length);
+  const setTeam = (next: BotChoice[]) => changeSettings({ ...settings, bots: next });
+  const removeBot = (n: number) => setTeam(team().filter((_, i) => i !== n));
+  const changeBot = (n: number, change: Partial<BotChoice>) => setTeam(team().map((b, i) => (i === n ? { ...b, ...change } : b)));
+  const stepBot = (n: number, step: number) => changeBot(n, { char: next(CHARACTER_IDS, team()[n]!.char, step) });
+  /** With a character nobody has yet, as good as the bot before */
+  function addBot(): void {
+    const bots = team(), people = net ? net.chars.filter((_, i) => !isOpen(net!.seats[i]!)) : [choice(0), ...choices()];
+    if (bots.length >= openSeats().length) return;
+    const taken = [...people, ...bots.map((b) => b.char)];
+    setTeam([...bots, { char: CHARACTER_IDS.find((c) => !taken.includes(c))!, skill: bots.at(-1)?.skill ?? 'normal' }]);
   }
-  /** A lobby seat that a person can still take */
-  const takeable = (s: Seat) => s === 'empty' || s === 'bot';
-  const lobbyBots = () => net!.seats.filter((s) => s === 'bot').length;
-  const lobbyRoom = () => net!.seats.filter(takeable).length;
+  /** Come after the menu, but are above it on the screen: up from the first entry leads to them */
+  function botEntries(): Entry[] {
+    if (!mayChangeBots()) return [];
+    const bots = team(), skills = Object.keys(BOT_SKILLS) as BotChoice['skill'][];
+    const cards = bots.map((b, n): Entry => ['', () => changeBot(n, { skill: next(skills, b.skill, 1) }), (step) => stepBot(n, step), () => removeBot(n)]);
+    return bots.length < openSeats().length ? [...cards, ['', addBot]] : cards;
+  }
+  /** Entries of the menu itself, without the bots */
+  const menuLength = () => entries().length - botEntries().length;
+  /** Where the cursor is among them, below 0: in the menu */
+  const cursorAtBot = () => ui.menuIndex - menuLength();
+  const onCard = () => (mode === 'title' || mode === 'lobby') && cursorAtBot() >= 0;
+  const busyWithBot = (d: Device) => d === cursorOf && onCard();
+  /** Milliseconds left for those who were at the bots just now. Pressing back twice, or right after somebody else has taken the cursor, is meant for the bots. */
+  const atBots = new Map<Device, number>();
+  const mayLeave = (d: Device) => !((atBots.get(d) ?? 0) > 0);
+  /** Once per frame. A long frame counts as a short one, otherwise a slow computer would not notice a second press in time. */
+  function followBots(now: number): void {
+    for (const [d, left] of atBots) atBots.set(d, left - Math.min(50, now - botsSeen));
+    botsSeen = now;
+    if (cursorOf && onCard()) atBots.set(cursorOf, BACK_AGAIN_MS);
+  }
+  let botsSeen = 0;
+  /** Bots go when people come, and people take their cursor along */
+  function keepCursor(): void {
+    if (!onCard()) return;
+    const last = entries().length - 1;
+    if (!botEntries().length || !cursorOf || !joined.includes(cursorOf)) ui.menuIndex = 0;
+    ui.menuIndex = Math.min(ui.menuIndex, last);
+  }
   function toggleFps(): void {
     showFps = !showFps;
     debugEl.textContent = '';
@@ -591,7 +683,7 @@ async function boot(): Promise<void> {
     asking = action;
   }
   /** What Escape or the back button does */
-  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), setup: () => setMode('title'), settings: closeSettings, graphics: closeGraphics, sound: closeSound, controls: closeControls };
+  const exits: Partial<Record<Screen, () => void>> = { pause: () => setMode('game'), settings: closeSettings, graphics: closeGraphics, sound: closeSound, controls: closeControls };
 
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
@@ -604,24 +696,23 @@ async function boot(): Promise<void> {
     openSound[0] = t.sound.title;
     switch (mode) {
       case 'title': return [
-        [t.title.playLocal, () => setMode('setup')],
-        [named(icon('ui', 'online'), t.title.createOnline), () => goOnline(null)],
-        [named(icon('ui', 'online'), invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline), () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
+        [t.title.playLocal, withPlayer(startLocal)],
+        [named(icon('ui', 'online'), t.title.createOnline), withPlayer(() => goOnline(null))],
+        [named(icon('ui', 'online'), invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline), withPlayer(() => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode()))],
+        chooseMode(),
+        modeOption(),
         language,
-        [t.title.lab, () => startLab()],
+        [t.title.lab, withPlayer(() => startLab())],
         openCatalogue,
         openSettings,
-      ];
-      case 'setup': return [
-        [t.setup.start, startLocal],
-        ...settingEntries(settings, MAX_PLAYERS - joined.length),
-        [t.setup.back, () => setMode('title')],
+        ...botEntries(),
       ];
       case 'lobby': return [
-        [t.online.start, () => net?.send({ t: 'start' })],
-        ...(net?.host ? settingEntries(net.settings, lobbyRoom()) : []),
+        [t.online.start, startOnline],
+        ...(net?.host ? [chooseMode(), modeOption()] : []),
         [t.online.copy, copyLink],
         [t.online.leave, leaveOnline],
+        ...botEntries(),
       ];
       case 'pause': return [
         ...(menuSeat() < 0 ? [] : [deviceEntry(menuSeat(), t.menu.device)]),
@@ -673,17 +764,17 @@ async function boot(): Promise<void> {
         ];
       }
       case 'over': return [
-        [t.menu.again, () => (net ? net.send({ t: 'start' }) : startLocal())],
+        [sim.arena ? t.arena.rematch : t.menu.again, () => (net ? startOnline() : startLocal())],
         net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
       ];
       default: return [];
     }
   }
+  /** Clicking without having joined means: play with the keyboard */
+  const withPlayer = (run: () => void) => () => { if (!joined.length) joined = [inputs.keyboard]; run(); };
   /** by: the device, if it was one. Its buttons do nothing in a game that starts or goes on, until they are pressed again. */
   function pick(i: number, by?: Device): void {
-    // Clicking without having joined means: play with the keyboard
     const entry = entries()[i];
-    if (mode === 'title' && !joined.length && entry && entry !== language && entry !== openCatalogue && entry !== openSettings) joined = [inputs.keyboard];
     sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
     entry?.[1]();
@@ -747,26 +838,39 @@ async function boot(): Promise<void> {
     }
     const read = new Map<Device, MenuInput>(inputs.devices.map((d) => [d, inputs.asking ? d.menu(now) : padMenu.take(d, d.menu(now))]));
     if (inputs.asking) { draw(); return; }
+    followBots(now);
     if (mode === 'title') {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.join && joined.length < 4) {
+        if (i < 0) {
+          if (!m.join || joined.length >= MAX_PLAYERS) continue;
           joined.push(d);
           m.confirm = false;
           sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
-        } else if (i >= 0 && (m.back || !d.connected)) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); }
-        else if (i >= 0 && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
-        else if (i >= 0 && m.alt) typeName(d);
+          continue;
+        }
+        if (!d.connected || (m.back && mayLeave(d))) { padMenu.drop(d); joined = joined.filter((x) => x !== d); sound.ui('no'); continue; }
+        if (m.alt) typeName(d);
+        if ((m.left || m.right) && !busyWithBot(d)) changeCharacter(i, m.right ? 1 : -1);
       }
+      keepCursor();
     } else if (mode === 'lobby' && net) {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.join && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length), profile: profile(d) }); waiting.push(d); m.confirm = false; }
-        else if (i >= 0 && joined.length > 1 && m.back) { padMenu.drop(d); net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
-        else if (i >= 0 && i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
-        else if (i >= 0 && m.alt) typeName(d);
-        else if (i >= 0 && m.back) ui.menuIndex = entries().length - 1; // alone it would end the game, so it only points there
+        if (i < 0) {
+          if (!m.join || waiting.includes(d) || !net.seats.some(isOpen)) continue;
+          net.send({ t: 'add', char: choice(joined.length + waiting.length), profile: profile(d) });
+          waiting.push(d);
+          m.confirm = false;
+          continue;
+        }
+        if (joined.length > 1 && m.back && mayLeave(d)) { padMenu.drop(d); net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); continue; }
+        if (joined.length === 1 && m.back && !busyWithBot(d)) ui.menuIndex = menuLength() - 1; // alone it would end the game, so it only points there
+        if (m.alt) typeName(d);
+        if (busyWithBot(d)) continue;
+        if (i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
       }
+      keepCursor();
     } else if (mode === 'code') {
       // Letters come from the text field, only controllers are read here
       for (const [d, m] of read) {
@@ -806,12 +910,14 @@ async function boot(): Promise<void> {
     for (const d of ingame ? hands() : PAUSED.has(mode) ? operators() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
-      if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
-      // On a controller Start begins the game, everywhere else it goes back like Escape
-      const leaves = (m.start && !m.enter && !(mode === 'setup' && d instanceof Pad)) || (m.back && (mode !== 'pause' || isPad(d)));
+      if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; cursorOf = d; sound.ui('move'); }
+      if (onCard() && d !== cursorOf) continue;
+      const leaves = (m.start && !m.enter) || (m.back && (mode !== 'pause' || isPad(d)));
+      // From the bots it goes back to the own card and the menu, nobody leaves and nobody is removed
+      if (onCard() && leaves) { ui.menuIndex = 0; sound.ui('move'); break; }
       if (exit && leaves) { exit(); if (isPad(d)) d.hush(); break; }
-      // In the lobby left and right belong to the own card, confirming changes the setting
-      const change = mode === 'lobby' ? undefined : entries()[ui.menuIndex]?.[2];
+      const [, , change, remove] = entries()[ui.menuIndex] ?? [];
+      if (remove && m.extra) { remove(); sound.ui('no'); break; }
       if (change && (m.left || m.right)) { change(m.right ? 1 : -1); sound.ui('move'); }
       // Short lock so that holding fire while dying does not restart right away
       if ((m.confirm || m.start) && (mode !== 'over' || now - overAt > 900)) { pick(ui.menuIndex, d); break; }
@@ -820,20 +926,27 @@ async function boot(): Promise<void> {
     draw();
   }
 
+  /** Below the seats of the lobby: what the host has chosen, and what is missing for the arena */
+  function settingsText({ host, settings: chosen }: NetGame): string {
+    if (chosen.mode === 'arena' && fighters() < 2) return t.arena.needTwo;
+    if (host) return chosen.mode === 'arena' ? t.arena.about : '';
+    return chosen.mode === 'arena' ? t.arena.summary(chosen.rounds) : t.setup.summary(onOff(chosen.friendlyFire));
+  }
+
   /** Shows the entries of the current menu */
   function draw(): void {
-    const labels = entries().map((e) => e[0]);
+    const inMenu = mode === 'title' || mode === 'lobby' ? entries().slice(0, menuLength()) : entries(), labels = inMenu.map((e) => e[0]);
+    const shown = (): Team => ({ bots: team(), change: mayChangeBots(), at: mayChangeBots() ? cursorAtBot() : -1, by: cursorOf });
     if (PAUSED.has(mode)) {
       // Online the others can have paused before us. Then closing this menu does not continue the game.
       ui.menuHead(menuOf && locals().length > 1 ? locals()[menuOf.seat]!.pid : null, !net || demo ? '' : ui.pauseNote(net.pause, net.own, net.seats, waitingHere()));
     }
     switch (mode) {
-      case 'title': ui.title(joined, inputs.devices, choices(), best, labels, layouts); break;
-      case 'setup': ui.setup(labels); break;
+      case 'title': ui.title(joined, inputs.devices, choices(), shown(), best, labels, layouts, { text: lonely() ? t.arena.needTwo : settings.mode === 'arena' ? t.arena.about : t.title.joinFirst, urgent: lonely() }); break;
       case 'lobby': {
         if (!net) break;
-        const summary = net.host ? '' : t.setup.summary(onOff(net.settings.friendlyFire), lobbyBots(), t.setup.skills[net.settings.skill]);
-        ui.lobby(net.code, net.seats, net.chars, net.profiles, locals(), labels, summary);
+        const summary = settingsText(net);
+        ui.lobby(net.code, net.seats, net.chars, net.profiles, locals(), shown(), labels, summary);
         break;
       }
       case 'pause': ui.pause(labels); break;
@@ -853,7 +966,7 @@ async function boot(): Promise<void> {
       if (mode !== 'shop') { releaseKeys(); setMode('shop'); }
     } else if (sim.phase === 'over') {
       // With computer players helping it would not be the same record
-      record = sim.wave > best && !stress && !isLabRun() && !sim.players.some((p) => p.cpu);
+      record = sim.wave > best && !stress && !sim.arena && !isLabRun() && !sim.players.some((p) => p.cpu);
       if (record) { best = sim.wave; store.set('best', String(best)); }
       overAt = performance.now();
       forgetRun();
@@ -863,12 +976,47 @@ async function boot(): Promise<void> {
 
   /** Online: tells the server about our menu, closes it when the game goes on without us, and shows who has paused. */
   function followPause(): void {
-    if (!net || demo) { ui.hold(null); return; }
+    if (!net || demo) { ui.hold(!demo && startsIn > 0 && mode === 'game' ? { by: 0, countdown: Math.ceil(startsIn), wait: 0 } : null, [], startText()); return; }
     if (net.menuOver && PAUSED.has(mode)) setMode('game');
     const open = PAUSED.has(mode), missing = joined.findIndex((d) => !d.connected), { own, pause } = net;
     // A menu without an owner stands for the player whose controller is missing
     net.setMenu(open ? own[menuOf?.seat ?? Math.max(0, missing)] ?? null : null);
-    ui.hold(pause && (pause.countdown || !(open || own.includes(pause.by))) ? pause : null, waitingHere());
+    ui.hold(pause && (pause.countdown || !(open || own.includes(pause.by))) ? pause : null, waitingHere(), startText());
+  }
+
+  // ── Rounds of the arena ──────────────────────────────────────────
+
+  /** A round is about to begin */
+  const isFresh = () => !demo && !!sim.arena && sim.phase === 'wave' && sim.arena.t === 0;
+  const startText = () => (isFresh() ? `<h2>${roundName(sim)}</h2><span>${t.arena.lastStanding}</span>` : '');
+  /** A round is being counted down: the seconds as they are on the screen. 0: no countdown, or somebody is in a menu */
+  const countOf = () => (!isFresh() ? 0 : net ? net.pause?.countdown ?? 0 : mode === 'game' ? Math.ceil(startsIn) : 0);
+  /** A beat for every second, and the signal when it begins */
+  function beatCount(): void {
+    const n = countOf();
+    if (n && n !== beat) sound.ui('count');
+    if (beat && !isFresh() && sim.phase === 'wave') sound.ui('fight');
+    beat = isFresh() ? n || beat : 0;
+  }
+  /** What the arena has to say sounds different for winners and losers. The signal of a new wave comes too early here, see beatCount. */
+  function arenaSounds(events: readonly GameEvent[], own: readonly LocalPlayer[]): readonly GameEvent[] {
+    const { arena } = sim, mine = (pid: number) => own.some((l) => l.pid === pid);
+    if (!arena) return events;
+    return events.filter((e) => {
+      if (e.t === 'cleared') sound.ui(mine(arena.winner) ? 'won' : 'lost');
+      if (e.t === 'over') sound.ui(leaders(sim).some((p) => mine(p.id)) ? 'champion' : 'beaten');
+      if (e.t === 'frag' && mine(e.by)) sound.ui('frag');
+      return !['cleared', 'over', 'wave'].includes(e.t);
+    });
+  }
+  /** Counts down before every round on this screen, and announces the ring */
+  function followRound(dt: number): void {
+    if (demo || !sim.arena) return;
+    if (sim.phase === 'wave' && ringCloses(sim.arena) && warned !== sim.wave) { warned = sim.wave; ui.banner(t.arena.ringCloses, t.arena.stayInside, true); sound.ui('ring'); }
+    beatCount();
+    if (net || mode !== 'game') return;
+    if (isFresh() && counted !== sim.wave) { counted = sim.wave; startsIn = ARENA.countdown; }
+    else startsIn = Math.max(0, startsIn - dt);
   }
 
   /** Passes game events on to graphics, sound, rumble and banners. */
@@ -877,11 +1025,12 @@ async function boot(): Promise<void> {
     renderer.handle(events, sim);
     if (demo) return;
     const own = locals();
-    sound.play(events, sim.players, own.map((l) => l.pid));
+    sound.play(arenaSounds(events, own), sim.players, own.map((l) => l.pid));
     for (const e of events) {
       switch (e.t) {
-        case 'wave': ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining)); break;
-        case 'cleared': ui.banner(t.hud.cleared, t.hud.shopOpens); break;
+        case 'wave': if (!sim.arena) ui.banner(t.hud.wave(e.n), e.boss ? t.hud.boss : t.hud.zombies(sim.remaining)); break;
+        case 'cleared': if (sim.arena) ui.banner(roundWinner(sim), '', true); else ui.banner(t.hud.cleared, t.hud.shopOpens); break;
+        case 'frag': ui.frag(e.player, e.by, own.some((l) => l.pid === e.by) ? e.gold : 0); break;
         case 'fury': ui.banner(t.hud.fury, t.hud.furyHint); break;
         case 'buy': if (own.some((l) => l.pid === e.player)) sound.ui(e.ok ? 'buy' : 'no'); break;
         case 'hurt': own.find((l) => l.pid === e.player)?.device.rumble(0.7, 160); break;
@@ -893,13 +1042,15 @@ async function boot(): Promise<void> {
 
   /** When there was last somebody to fight in the lab. The music does not change with every single enemy. */
   let foughtAt = -Infinity;
+  /** Quiet before a round, loud with the ring, and calmer once it is decided */
+  const roundIntensity = () => (isFresh() ? 0.15 : sim.phase === 'cleared' ? 0.3 : warned === sim.wave ? 1 : 0.6);
   function musicScene(now: number): Scene {
     if (sim.lab && (sim.zn || opponents(sim).length)) foughtAt = now;
-    const s: Situation = { demo, phase: sim.phase, wave: sim.wave, fight: sim.lab && now - foughtAt < 4000, over: (now - overAt) / 1000 };
-    const own = locals().map((l) => sim.players[l.pid]);
+    const s: Situation = { demo, phase: sim.phase, wave: sim.wave, fight: sim.lab && now - foughtAt < 4000, ring: sim.arena ? warned === sim.wave : null, over: (now - overAt) / 1000 };
+    const own = locals().map((l) => sim.players[l.pid]), { arena } = sim;
     const down = !demo && sim.phase === 'wave' && own.length > 0 && own.every((p) => p && !p.alive);
     // Whoever changes the volume wants to hear the music as it is
-    return { track: trackFor(s), next: trackAfter(s), intensity: 0.15 + sim.remaining / 90, muffled: mode !== 'sound' && (held() || (!demo && PAUSED.has(mode)) || down) };
+    return { track: trackFor(s), next: trackAfter(s), intensity: arena ? roundIntensity() : 0.15 + sim.remaining / 90, muffled: mode !== 'sound' && ((held() && !countOf()) || (!demo && PAUSED.has(mode)) || down) };
   }
 
   // ── Browser events ───────────────────────────────────────────────
@@ -934,7 +1085,7 @@ async function boot(): Promise<void> {
     if (code === BROWSE_KEYS[0]) showcase.browse(-1);
     if (code === BROWSE_KEYS[1]) showcase.browse(1);
   };
-  for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'soundList', 'controlsList', 'overList'])
+  for (const id of ['titleList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'soundList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
       if (!b) return;
@@ -946,14 +1097,22 @@ async function boot(): Promise<void> {
       if (!demo && !menuOf && seatFor(inputs.keyboard) >= 0) claim(inputs.keyboard);
       pick(ui.menuIndex);
     });
-  // The arrows of a character: on the title screen seats are this screen's players, in the lobby player ids
+  /** The buttons on the cards by data-do */
+  const cardButtons: Record<string, (data: DOMStringMap) => void> = {
+    // On the title screen seats are this screen's players, in the lobby player ids
+    seat: ({ seat, step }) => { const i = mode === 'lobby' ? net?.own.indexOf(Number(seat)) ?? -1 : Number(seat); if (i >= 0) changeCharacter(i, Number(step)); },
+    add: addBot,
+    remove: ({ bot }) => removeBot(Number(bot)),
+    skill: ({ bot, skill }) => changeBot(Number(bot), { skill: skill as BotChoice['skill'] }),
+    char: ({ bot, step }) => stepBot(Number(bot), Number(step)),
+  };
   for (const id of ['slots', 'lobbySeats'])
     document.getElementById(id)!.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-step]');
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-do]');
       if (!b) return;
       b.blur();
-      const seat = Number(b.dataset.seat), i = mode === 'lobby' ? net?.own.indexOf(seat) ?? -1 : seat;
-      if (i >= 0) changeCharacter(i, Number(b.dataset.step));
+      if (b.dataset.do !== 'seat') sound.ui('ok');
+      cardButtons[b.dataset.do!]!(b.dataset);
     });
   for (const id of ['slots', 'lobbySeats']) {
     const box = document.getElementById(id)!;
@@ -1014,8 +1173,8 @@ async function boot(): Promise<void> {
     if (!demo && !net) reclaimPads();
     if (mode === 'game') { for (const d of inputs.devices) if (!padMenu.isBusy(d) && d.startPressed() && seatFor(d) >= 0) { pause(d); break; } }
     if (mode !== 'game') menus(now);
-    else if (net?.pause) confirmPause(inputs.devices, (d) => d.menu(now));
-    else operatePanels(now);
+    else inFight(now);
+    followRound(dt);
     followPause();
 
     let alpha = 1;
@@ -1023,7 +1182,7 @@ async function boot(): Promise<void> {
     if (net && playing()) {
       alpha = net.update(dt, readLocal);
       react(net.takeEvents());
-    } else if (demo || mode === 'game') {
+    } else if (demo || (mode === 'game' && startsIn <= 0)) {
       acc = Math.min(acc + dt, TICK * 5);
       while (acc >= TICK && (demo || sim.phase === 'wave' || sim.phase === 'cleared')) {
         acc -= TICK;

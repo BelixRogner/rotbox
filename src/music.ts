@@ -19,6 +19,8 @@ export interface Situation {
   wave: number;
   /** Lab only: whether there is or just was somebody to fight. null: not in the lab. */
   fight: boolean | null;
+  /** Arena only: whether the ring has begun to close in this round. null: not in the arena. */
+  ring: boolean | null;
   /** Seconds since the end of the game */
   over: number;
 }
@@ -26,13 +28,15 @@ export interface Situation {
 export const OVER_SECONDS = 1.6;
 
 const waveTrack = (wave: number): Track => (isBossWave(wave) ? 'boss' : 'wave');
+/** A round of the arena gets serious with the ring, whatever its number is */
+const fightTrack = (s: Situation): Track => (s.ring === null ? waveTrack(s.wave) : s.ring ? 'boss' : 'wave');
 
 /** The track of a situation, null for silence */
 export function trackFor(s: Situation): Track | null {
   if (s.demo) return 'menu';
   if (s.fight !== null) return s.fight ? 'wave' : 'menu';
   switch (s.phase) {
-    case 'wave': case 'cleared': return waveTrack(s.wave);
+    case 'wave': case 'cleared': return fightTrack(s);
     case 'over': return s.over < OVER_SECONDS ? null : 'menu';
     default: return 'menu';
   }
@@ -40,7 +44,8 @@ export function trackFor(s: Situation): Track | null {
 /** What probably comes after that, to have it ready in time */
 export function trackAfter(s: Situation): Track {
   if (s.demo || s.fight === false) return 'wave';
-  return s.phase === 'shop' ? waveTrack(s.wave + 1) : 'menu';
+  if (s.phase === 'shop') return s.ring === null ? waveTrack(s.wave + 1) : 'wave';
+  return s.phase === 'wave' && s.ring === false ? 'boss' : 'menu';
 }
 
 // ── How it sounds ──────────────────────────────────────────────────

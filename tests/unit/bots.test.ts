@@ -167,19 +167,19 @@ describe('Computer players', () => {
   });
 
   it('get further the more skilled they are', () => {
-    // Capped, so that this stays quick: the boss of wave 5 and what follows tell them apart
-    const CAP = 8, SEEDS = 20;
+    // Capped, so that this stays quick: the bosses and what comes between them tell them apart
+    const CAP = 20, SEEDS = 20;
     const average = (skill: BotSkill) => {
       let sum = 0;
       for (let seed = 1; seed <= SEEDS; seed++) {
         const s = game(seed, [skill]), bots = new Bots(seed);
-        for (let t = 0; t < 60000 && s.phase !== 'over' && s.wave < CAP; t++) advance(s, bots, 1);
+        for (let t = 0; t < 200000 && s.phase !== 'over' && s.wave < CAP; t++) advance(s, bots, 1);
         sum += s.wave;
       }
       return sum / SEEDS;
     };
     const [easy, normal, hard] = SKILLS.map(average) as [number, number, number];
     expect(normal).toBeGreaterThan(easy + 1);
-    expect(hard).toBeGreaterThan(normal + 0.3);
+    expect(hard).toBeGreaterThan(normal + 1);
   }, 240_000);
 });

@@ -3,19 +3,20 @@ import { t } from './i18n';
 import { SCROLL_SPEED, type Labels, type MenuInput } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, text } from './markup';
+import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
   ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
   type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
+import { isExtra } from './sim/arena';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
 import { shieldStrength } from './sim/kits/shield';
 import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
-import { growing, rangeOf } from './values';
+import { abilityText, growing, rangeOf } from './values';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -73,7 +74,7 @@ export class Shop {
   }
 
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
-    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: 1, lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false, denied: null }]));
+    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: first(sim.players[l.pid]), lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false, denied: null }]));
     this.html.clear();
     this.shown.clear();
     byId('shopCols').innerHTML = locals.map((l) => `<section class="col" data-p="${l.pid}" style="--c:${PLAYER_CSS[l.pid]}"></section>`).join('');
@@ -168,10 +169,11 @@ export class Shop {
   // ── Drawing ──────────────────────────────────────────────────────
 
   draw(sim: Sim, locals: readonly LocalPlayer[], secondsLeft: number): void {
-    text(byId('shopTitle'), t.shop.title(sim.wave));
-    text(byId('shopSub'), `${isBossWave(sim.wave + 1) ? t.shop.nextBoss : t.shop.next(sim.wave + 1)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
-    const others = sim.players.filter((p) => !p.gone && !locals.some((l) => l.pid === p.id));
-    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${p.ready ? icon('ui', 'check') : '…'}</span>`).join(''));
+    fill(byId('shopTitle'), sim.arena ? roundWinner(sim) : t.shop.title(sim.wave));
+    text(byId('shopSub'), `${upNext(sim)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
+    // In the arena everybody is on the list, because it is the standing as well
+    const others = sim.players.filter((p) => !p.gone && (sim.arena || !locals.some((l) => l.pid === p.id)));
+    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${sim.arena ? `<i>${sim.arena.wins[p.id] ?? 0}${icon('ui', 'crown')}</i> ` : ''}${p.ready ? icon('ui', 'check') : '…'}</span>`).join(''));
     locals.forEach((l, i) => {
       const p = sim.players[l.pid], v = this.views.get(l.pid), el = byId('shopCols').children[i] as HTMLElement | undefined;
       if (p && v && el) this.drawColumn(sim, p, l, v, el);
@@ -195,7 +197,15 @@ export class Shop {
   }
 }
 
+function upNext(sim: Sim): string {
+  const next = sim.wave + 1;
+  if (sim.arena) return isExtra(sim.arena, next) ? t.arena.nextExtra : t.arena.next(next, sim.arena.rounds);
+  return isBossWave(next) ? t.shop.nextBoss : t.shop.next(next);
+}
+
 const place = (v: View) => `${v.page} ${v.row}`;
+/** The first line worth looking at: a medkit is easy to see anyway */
+const first = (p: Player | undefined) => (!p || p.offers[0]?.kind === 'medkit' ? 1 : 0);
 /** Confirming here takes back being ready */
 const holdsReady = (v: View) => v.page === 'offers' || v.row > v.lines;
 
@@ -227,7 +237,7 @@ const target = (o: Offer, p: Player, chosen: 0 | 1): 0 | 1 => (o.kind !== 'weapo
 // ── A column ───────────────────────────────────────────────────────
 
 const LINES: Record<Page, (sim: Sim, p: Player, l: LocalPlayer, v: View) => string[]> = {
-  offers: (_, p, __, v) => p.offers.map((o, r) => offer(o, p, v, r)),
+  offers: (sim, p, __, v) => p.offers.map((o, r) => offer(sim, o, p, v, r)),
   stats: (sim, p) => statLines(sim, p),
   round: (sim, p, _, v) => roundLines(sim, p, v),
 };
@@ -265,8 +275,8 @@ const DOT = '&nbsp;· ';
 /** info: marks the card for the info box */
 interface Card { icon: string; name: string; tag: string; desc: string; info?: string }
 
-function offer(o: Offer, p: Player, v: View, r: number): string {
-  const c = card(o, p), { info = '' } = c, selected = r === v.row && !p.ready;
+function offer(sim: Sim, o: Offer, p: Player, v: View, r: number): string {
+  const c = card(sim, o, p), { info = '' } = c, selected = r === v.row && !p.ready;
   const useless = !o.sold && !helps(p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
   return `<div class="${cls}" data-row="${r}"${info}><em>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : isDenied(v, r) ? t.shop.poor : coins(o.price)}</strong><b>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
@@ -289,14 +299,14 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
   return `<div class="change">${change(sim, o, p, target(o, p, v.slot))}<p>${o.price > p.money ? `<span class="neg">${t.shop.poor}</span>` : `${key(device.menuLabels[0])}${enter} ${t.shop.buy}`}</p></div>`;
 }
 
-function card(o: Offer, p: Player): Card {
+function card(sim: Sim, o: Offer, p: Player): Card {
   switch (o.kind) {
     case 'medkit': return { icon: icon('thing', 'medkit'), ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
       icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '), info: about('item', o.id, p.id),
     };
     case 'weapon': return weaponCard(o.id, o.rarity, p);
-    case 'ability': return abilityCard(o.id, o.rarity, p);
+    case 'ability': return abilityCard(sim, o.id, o.rarity, p);
   }
 }
 
@@ -327,11 +337,14 @@ function shieldText(id: WeaponId, tier: number, stats: Stats): string {
   return d.spikes ? `${text} · ${t.shop.spikes(num(weaponPower(id, tier, stats).hit * zombieHpScale(1), 0))}` : text;
 }
 
-function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
+/** What a better level improves. In the arena nobody has friends. */
+const grows = (sim: Sim, id: AbilityId) => growing(id).filter((v) => !sim.arena || !v.team);
+
+function abilityCard(sim: Sim, id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
     icon: icon('ability', id), name: abilityName({ id, tier }), info: about('ability', id, p.id, tier), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
+    desc: `${upgrade(own)}${abilityText(id, !!sim.arena)} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...grows(sim, id).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
   };
 }
 
@@ -344,7 +357,7 @@ function change(sim: Sim, o: Offer, p: Player, slot: 0 | 1): string {
     case 'medkit': return changeLine(t.shop.medkit.tag, num(Math.ceil(p.hp), 0), num(Math.ceil(Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char))), 0), true);
     case 'item': return itemChange(sim, o.id, p);
     case 'weapon': return weaponChange(o.id, p, slot);
-    case 'ability': return abilityChange(o.id, p);
+    case 'ability': return abilityChange(sim, o.id, p);
   }
 }
 
@@ -370,13 +383,13 @@ function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
 }
 
 /** The cooldown and everything else that the next level changes */
-function abilityChange(id: AbilityId, p: Player): string {
+function abilityChange(sim: Sim, id: AbilityId, p: Player): string {
   const own = p.abilities.find((a) => a.id === id), old = own ?? p.abilities[abilitySlot(id)];
   const now = abilityCooldown(old.id, old.tier, p.stats.cooldown), next = abilityCooldown(id, nextTier(own, MAX_ABILITY_TIER), p.stats.cooldown);
   const show = (s: number) => t.shop.seconds(num(s));
   const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
   // Two different abilities have little to compare, a better one of the same has
-  return own ? cooldown + growing(id).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
+  return own ? cooldown + grows(sim, id).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
 }
 
 // ── Own stats ──────────────────────────────────────────────────────

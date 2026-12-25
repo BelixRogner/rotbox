@@ -13,7 +13,7 @@ import {
 import { SCENES, type Scene, type SceneId } from './sim/scenes';
 import type { Player } from './sim/sim';
 import { explain, statValue } from './statinfo';
-import { abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
+import { abilityText, abilityValues, cooldownText, enemyValues, weaponValues, type Value } from './values';
 
 /** note: a button whose name alone does not say enough, scene: a scene of the showcase */
 export type InfoKind = Exclude<IconKind, 'ammo' | 'thing' | 'ui'> | 'stat' | 'note' | 'scene';
@@ -24,7 +24,7 @@ export const about = (kind: InfoKind, id: string | number, pid?: number, tier?: 
 
 type Gear = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items'>;
 /** labels: their keys, if they play at this screen */
-export interface Owner { gear: Gear; labels?: Labels; wave: number }
+export interface Owner { gear: Gear; labels?: Labels; wave: number; arena?: boolean }
 
 /** What a character has before the first wave */
 export function starter(char: CharacterId): Gear {
@@ -54,8 +54,8 @@ const abilityInfo: Describe = (at, owner, wanted) => {
   const wait = stockOf(id, tier) > 1 ? t.info.refill : t.shop.cooldownName;
   return {
     picture: icon('ability', id), name: t.abilities[id].name, tags: [slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
-    key: keyOf(owner, has ? slot + 2 : -1), desc: t.abilities[id].desc,
-    rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id).slice(0, MOST_VALUES), tier)],
+    key: keyOf(owner, has ? slot + 2 : -1), desc: abilityText(id, owner?.arena),
+    rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id).filter((v) => !owner?.arena || !v.team).slice(0, MOST_VALUES), tier)],
     more: owner && Object.keys(owner.gear.items).length ? `<p class="dim">${t.info.plain}</p>` : '',
   };
 };

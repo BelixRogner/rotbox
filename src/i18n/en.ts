@@ -93,7 +93,7 @@ const abilities: Record<AbilityId, Described> = {
   inferno: { name: 'Inferno', desc: 'A ring of fire spreads outwards from you, and the ground at your feet keeps burning.' },
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of the health you have left. Then it hurts everybody close by, pulls them closer and heals you for each.' },
   medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
-  defib: { name: 'Defibrillator', desc: 'Hold it next to a fallen friend to bring them back. Any hit breaks it off. With nobody down: a shock that hurts and stuns all around.' },
+  defib: { name: 'Defibrillator', desc: 'A bolt that hits whoever is in front of you, jumps on from zombie to zombie and stuns them all. Next to a fallen friend: hold to bring them back, even while you are bitten. Both recharge separately.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -229,14 +229,16 @@ export const en = {
     lab: 'Lab',
   },
   setup: {
-    title: 'New game',
-    start: 'Start',
     friendlyFire: 'Friendly fire',
-    bots: 'Bots',
-    skill: 'Bot skill',
     skills,
-    back: 'Back',
-    summary: (friendlyFire: string, bots: number, skill: string) => `Friendly fire ${friendlyFire} · Bots: ${bots}${bots ? ` (${skill})` : ''}`,
+    addBot: 'Add a bot',
+    character: 'character',
+    skill: 'skill',
+    remove: 'remove',
+    change: 'change this bot',
+    back: 'back to you',
+    joinInstead: 'joins instead',
+    summary: (friendlyFire: string) => `Friendly fire ${friendlyFire}. Whoever created the game chooses that and the bots.`,
   },
   keys: {
     move: 'Move', aim: 'Aim', menu: 'Menu', leftStick: 'Left stick', rightStick: 'Right stick', mouse: 'Mouse',
@@ -261,7 +263,6 @@ export const en = {
     copied: 'Link copied',
     start: 'Start game',
     leave: 'Leave game',
-    here: 'at this screen',
     remote: 'online',
     away: 'disconnected',
     addHint: 'Another player at this screen:',
@@ -301,13 +302,36 @@ export const en = {
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
-    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', interrupted: 'Interrupted!', revived: 'Back on their feet!',
+    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', revived: 'Back on their feet!',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
     shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
     player: (n: number) => `Player ${n}`,
     short: (n: number) => `P${n}`,
     bot: 'Bot',
+  },
+
+  /** Everybody against everybody */
+  arena: {
+    mode: 'Mode',
+    modes: { waves: 'Zombies', arena: 'Arena' },
+    rounds: (n: number) => `Rounds: ${n}`,
+    about: 'Arena: everybody against everybody. The last one standing wins the round, the most rounds win the match.',
+    needTwo: 'The arena needs at least two players. Let somebody join or add a bot.',
+    summary: (rounds: number) => `Arena, everybody against everybody, ${rounds} rounds. Whoever created the game chooses that and the bots.`,
+    round: (n: number, of: number) => `Round ${n} of ${of}`,
+    extra: 'Tiebreaker',
+    ringIn: (s: number) => `The ring closes in ${s} s`,
+    ringCloses: 'The ring is closing', stayInside: 'It hurts outside. Stay in!',
+    wins: (who: string) => `${who} wins the round`, nobody: 'Nobody wins the round',
+    lastStanding: 'The last one standing wins',
+    down: 'Out, back in the next round',
+    out: 'is out',
+    next: (n: number, of: number) => `Up next: round ${n} of ${of}`, nextExtra: 'It is a tie. Up next: one more round for everybody.',
+    champion: (who: string) => `${who} wins`, after: (rounds: number, time: string) => `after ${rounds} rounds and ${time} minutes of fighting`,
+    abilities: { defib: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.' } as Partial<Record<AbilityId, string>>,
+    won: 'Rounds', rematch: 'Rematch',
+    dropped: (who: string) => `${who} lost connection and is out for now`,
   },
 
   shop: {
@@ -480,7 +504,7 @@ export const en = {
     ofYours: (share: string) => `${share} of yours`,
     values: {
       dps: 'Damage/s', dpsReloading: 'with reloading', rate: 'Attacks/s', supply: 'Ammunition', range: 'Range', spread: 'Spread', arc: 'Swing angle', blast: 'Blast radius', move: 'Speed while attacking',
-      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most',
+      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', again: 'Next revival after', targets: 'Hits at most', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most',
       health: 'Health', coins: 'Coins', knocked: 'Pushed back', from: 'From wave', waves: 'Waves',
       slow: 'Slows by', count: 'Number', weapons: 'Damage of your weapons', heal: 'Heals up to', draw: 'Time to draw', block: 'Blocks', guard: 'Covers', raised: 'Speed while raised', biters: 'Damage to biters',
       burning: 'Burning/s', burns: 'Burns for', ground: 'Burning ground/s', groundTime: 'Ground burns for', special: 'Special',
@@ -583,6 +607,7 @@ export const en = {
   hints: {
     join: 'Join', select: 'Select', change: 'Change', character: 'Character', name: 'Your name', back: 'Back', cancel: 'Cancel', erase: 'Delete', info: 'Info', close: 'Close', look: 'Look around', type: 'Type',
     scroll: 'Scroll', section: 'Section', page: 'Page', start: 'Start', resume: 'Resume', menu: 'Menu', ready: 'To the ready button', panels: 'Use the panels', toGame: 'Back to the game',
+    bots: 'Bots', skill: 'Skill', remove: 'Remove bot', self: 'Back to you',
   },
 
   fail: {

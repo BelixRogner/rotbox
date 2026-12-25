@@ -3,8 +3,8 @@
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ZOMBIES, abilitySlot, capacity, characterStats, raiseReach, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
-import { rising } from './corpses';
+import { ZOMBIES, abilitySlot, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
+import { dig, rising } from './corpses';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { MAX_ZOMBIES, TICK, akimbo, timerOf, type Player, type Sim } from './sim';
 
@@ -74,7 +74,7 @@ export function labStep(sim: Sim): void {
   }
   if (lab.unlimited) for (const p of sim.players) if (!p.team) sim.fillWeapons(p);
   lab.recent[(sim.tick + 1) % lab.recent.length] = 0;
-  dig(sim);
+  digUp(sim);
   if (!lab.endless) return;
   const alive = sim.players.filter((p) => p.alive && !p.team);
   if (!alive.length) return;
@@ -83,15 +83,10 @@ export function labStep(sim: Sim): void {
   });
 }
 
-/** Fresh graves in a ring around the first player, within reach of the first level */
-function dig(sim: Sim): void {
+/** Fresh graves around the first player, as soon as there are none left */
+function digUp(sim: Sim): void {
   const p = sim.players[0]!, all = sim.lab!.graves.flatMap(([type, amount]) => Array<number>(amount).fill(type));
-  if (!all.length || p.abilities[1].id !== 'raise' || rising(sim, p).length) return;
-  all.forEach((type, k) => {
-    const a = p.face + 0.4 + (k / all.length) * Math.PI * 2, d = raiseReach(1) * (k % 2 ? 0.55 : 0.85);
-    sim.map.collide(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, ZOMBIES[type]!.radius);
-    sim.corpses.push({ x: sim.map.ox, y: sim.map.oy, type, age: 0 });
-  });
+  if (all.length && p.abilities[1].id === 'raise' && !rising(sim, p).length) dig(sim, p, all);
 }
 
 /** Called for every hit, after the health of the zombie was reduced. */
@@ -113,6 +108,9 @@ export function labDuel(sim: Sim, victim: Player, by: number, dealt: number): vo
   if (dealt >= victim.hp) lab.duel[side]!++;
 }
 
+/** The side of the computer opponents of the lab, who are no part of the run */
+export const OPPONENTS = 1;
+export const opposes = (p: Player): boolean => p.team === OPPONENTS;
 export const opponents = (sim: Sim): Player[] => sim.players.filter((p) => p.team && !p.gone);
 
 /** A computer player that hunts the players. null if there are enough already. */
@@ -260,6 +258,7 @@ export function refill(sim: Sim, pid: number): void {
   p.hp = p.stats.maxHp;
   p.weaponCd = [0, 0];
   p.abilityCd = [0, 0];
+  p.mendCd = 0;
   sim.fillWeapons(p);
 }
 

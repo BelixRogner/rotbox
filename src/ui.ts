@@ -1,32 +1,50 @@
 import { DEFAULTS, LAYOUT_IDS, PAD_KEYS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
+import { leaders, ringCloses, standing } from './sim/arena';
 import { t } from './i18n';
 import { keyLabel, type Device, type Labels, type MenuButton, type Pad } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, fill, key, keys, name, named, num, playerName, roman, supply, fullSupply, text } from './markup';
+import { byId, clock, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
 import { CREDITS, TRACKS } from './music';
 import type { Osk } from './osk';
-import { CODE_LENGTH, NAME_LENGTH, type Pause, type Profile, type Seat } from './net/protocol';
+import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Pause, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
+import { opposes } from './sim/lab';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
 const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
+/** The second use of the defibrillator recharges on its own: a heart that is lit while somebody can be revived, otherwise the seconds until then */
+function reviving(sim: Sim, p: Player, a: AbilityId, cell: HTMLElement): void {
+  const mark = cell.querySelector<HTMLElement>('.mend')!, team = sim.players.some((o) => o !== p && !o.gone && o.team === p.team);
+  mark.hidden = a !== 'defib' || !team;
+  mark.classList.toggle('ready', p.mendCd <= 0);
+  text(mark.querySelector('i')!, p.mendCd > 0 ? String(Math.ceil(p.mendCd)) : '');
+}
 /** Without a medic the fallen have to wait for the end of the wave */
 function downText(sim: Sim, p: Player): string {
+  if (sim.arena) return t.arena.down;
   if (sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib')) return t.hud.downMedic;
   return sim.lab ? t.lab.down : t.hud.down;
 }
+/** Below the round: who has won it, or what the ring is up to */
+function roundState(sim: Sim): string {
+  const a = sim.arena!;
+  if (sim.phase !== 'wave') return roundWinner(sim);
+  return ringCloses(a) ? t.arena.ringCloses : t.arena.ringIn(Math.ceil(ARENA.ring.calm - a.t));
+}
+/** Name in the color of the player */
+const colored = (pid: number) => `<b style="--c:${PLAYER_CSS[pid]}">${playerName(pid)}</b>`;
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
-/** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
-function character(id: CharacterId, seat: number, own: boolean): string {
+/** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here */
+function character(id: CharacterId, seat: number, arrows: string | null): string {
   const c = CHARACTERS[id], text = t.characters[id];
-  const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
+  const arrow = (step: number, label: string) => (arrows ? `<button tabindex="-1" ${arrows} data-step="${step}" data-pad="${step < 0 ? 'left' : 'right'}">${label}</button>` : '');
   const tile = (info: string, picture: string, name: string, label = '') => `<span${info}>${label && `<i>${label}</i>`}<em>${picture}</em>${name}</span>`;
   const gear = c.weapons.map((w) => tile(about('weapon', w, seat), icon('weapon', w), t.weapons[w].name));
   const kit = c.abilities.map((a, n) => tile(about('ability', a, seat), icon('ability', a), t.abilities[a].name, n ? t.actions.ability2 : t.actions.ability1));
@@ -44,13 +62,22 @@ function ammo(id: WeaponId): string {
   return `${feed ? icon('ammo', feed) : ''}<i></i>`;
 }
 
-export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'pads' | 'catalogue' | 'over';
+export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'sound' | 'controls' | 'pads' | 'catalogue' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
 
 /** A device with its picture */
 const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind === 'pad' ? 'controller' : 'keyboard'), name);
+
+/**
+ * The bots on the overview of the players. change: whether this screen decides about them. at: the bot the cursor is
+ * on, the one after the last is the button for another bot, below 0: the cursor is in the menu. by: whose cursor it is.
+ */
+export interface Team { bots: readonly BotChoice[]; change: boolean; at: number; by: Device | null }
+
+const leftRight = () => `${key('ArrowLeft')} ${key('ArrowRight')}`, upDown = () => `${key('ArrowUp')} ${key('ArrowDown')}`;
+const hints = (...all: string[]) => `<small>${all.map((s) => `<span>${s}</span>`).join('')}</small>`;
 
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
@@ -88,7 +115,7 @@ export class Ui {
 
   /** Replaces only the slots that changed, otherwise somebody joining would interrupt others typing their name. */
   private slots(id: string, list: readonly string[]): void {
-    const box = $(id);
+    const box = $(id), before = box.querySelector('.cur');
     list.forEach((html, i) => {
       const old = box.children[i], k = `${id}${i}`;
       if (old && this.slotHtml.get(k) === html) return;
@@ -99,6 +126,9 @@ export class Ui {
       // Whoever joins or changes their character sees it, also in a small window
       if (html.includes('data-step')) box.children[i]!.scrollIntoView({ block: 'nearest' });
     });
+    // The cursor is more important than whatever else has changed
+    const cursor = box.querySelector('.cur');
+    if (cursor !== before) cursor?.scrollIntoView({ block: 'nearest' });
   }
   /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
   private fillNames(id: string, devices: readonly Device[]): void {
@@ -153,6 +183,7 @@ export class Ui {
   /** The window has another size: what is selected may be out of sight now */
   resized(): void {
     this.shownRow = '';
+    for (const e of document.querySelectorAll('.slots .cur')) e.scrollIntoView({ block: 'nearest' });
     this.shop.resized();
   }
 
@@ -172,19 +203,48 @@ export class Ui {
 
   // ── Title and lobby ──────────────────────────────────────────────
 
-  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], best: number, entries: readonly string[], layouts: Layouts): void {
-    this.slots('slots', [0, 1, 2, 3].map((i) => {
+  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], team: Team, best: number, entries: readonly string[], layouts: Layouts, note: { text: string; urgent: boolean }): void {
+    // The first seat always waits for a person
+    const people = Math.max(1, joined.length);
+    this.slots('slots', Array.from({ length: MAX_PLAYERS }, (_, i) => {
       const d = joined[i];
-      return d
-        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
-        : `<div class="slot" data-pad="confirm"><b>${t.title.free}</b><span>${this.joinHint(joined)}</span></div>`;
+      return d ? this.own(d, i, chars[i]!, team, true) : this.open(i, i - people, MAX_PLAYERS - people, team, joined);
     }));
     this.fillNames('slots', joined);
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
     text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);
+    text($('titleNote'), note.text);
+    $('titleNote').classList.toggle('urgent', note.urgent);
     text($('best'), best ? t.title.best(best) : '');
     this.list('titleList', entries);
     this.keysTable(layouts);
+  }
+
+  /** Somebody at this screen */
+  private own(d: Device, seat: number, char: CharacterId, team: Team, leaves: boolean): string {
+    // Left and right belong to a bot as long as the cursor of this player is there
+    const keys = team.by === d && team.at >= 0 ? [`${key(d.sign('back'))} ${t.setup.back}`] : [`${leftRight()} ${t.setup.character}`, ...(leaves ? [`${key(d.sign('back'))} ${t.title.leave}`] : [])];
+    return `<div class="slot on" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)}</b>${this.nameInput(d)}<span>${deviceTag(d.kind, d.name)}</span>${character(char, seat, `data-do="seat" data-seat="${seat}"`)}${hints(...keys)}</div>`;
+  }
+
+  /** A seat without a person, the nth of all: a bot has it, or nobody. n below 0: kept for a person */
+  private open(seat: number, n: number, all: number, team: Team, joined: readonly Device[], how = this.joinHint(joined)): string {
+    const bot = team.bots[n], here = team.at === n && n >= 0, next = n === team.bots.length;
+    if (bot) return this.bot(seat, n, bot, team, team.bots.length === all && n === all - 1 ? `${this.joinHint(joined)} ${t.setup.joinInstead}` : '');
+    const label = here ? ` ${key(team.by!.sign('confirm'))}` : next && joined.length ? ` ${key('ArrowUp')}` : '';
+    const add = team.change && n >= 0 ? `<button tabindex="-1" class="add${here ? ' cur' : ''}" data-do="add"${next ? '' : ' data-pad="confirm"'}>+ ${t.setup.addBot}${label}</button>` : '';
+    return `<div class="slot" data-pad="confirm"><b>${t.title.free}</b><span>${how}</span>${add}</div>`;
+  }
+
+  /** join: how a person takes this seat, empty if there are free ones */
+  private bot(seat: number, n: number, { char, skill }: BotChoice, { change, at, by }: Team, join: string): string {
+    const here = at === n && by, off = change ? '' : ' disabled';
+    const skills = Object.keys(BOT_SKILLS).map((k) => `<button tabindex="-1" class="${k === skill ? 'on' : ''}" data-pad="confirm" data-do="skill" data-bot="${n}" data-skill="${k}"${off}>${t.setup.skills[k as BotChoice['skill']]}</button>`);
+    const keys = here
+      ? [`${leftRight()} ${t.setup.character}`, `${key(by.sign('confirm'))} ${t.setup.skill}`, `${key(by.sign('extra'))} ${t.setup.remove}`]
+      : [change ? `${upDown()} ${t.setup.change}` : '', join].filter(Boolean);
+    return `<div class="slot on bot${here ? ' cur' : ''}" style="--c:${PLAYER_CSS[seat]}"><b>${t.hud.player(seat + 1)} <i class="tag">${t.hud.bot}</i></b>${change ? `<button tabindex="-1" class="remove" data-pad="extra" data-do="remove" data-bot="${n}" aria-label="${t.setup.remove}">${icon('ui', 'cross')}</button>` : ''}
+      <div class="skills">${skills.join('')}</div>${character(char, seat, change ? `data-do="char" data-bot="${n}"` : null)}${hints(...keys)}</div>`;
   }
 
   private keysTable(layouts: Layouts): void {
@@ -199,25 +259,22 @@ export class Ui {
     }).join(''));
   }
 
-  setup(entries: readonly string[]): void {
-    this.list('setupList', entries);
-  }
-
   code(letters: string, cursor: number): void {
     this.set('codeBoxes', Array.from({ length: CODE_LENGTH }, (_, i) => `<i class="${i === cursor ? 'cur' : ''}">${letters[i] ?? ''}</i>`).join(''));
   }
 
   /** summary: the settings as text, for those who cannot change them */
-  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], profiles: readonly Profile[], locals: readonly LocalPlayer[], entries: readonly string[], summary: string): void {
+  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], profiles: readonly Profile[], locals: readonly LocalPlayer[], team: Team, entries: readonly string[], summary: string): void {
     text($('lobbyCode'), code);
     text($('lobbySettings'), summary);
-    this.slots('lobbySeats', seats.slice(0, 4).map((s, i) => {
-      if (s === 'bot') return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${t.hud.bot}</span></div>`;
-      if (s === 'empty') return `<div class="slot" data-pad="confirm"><b>${t.title.free}</b><span>${t.online.addHint}<br>${this.joinHint(locals.map((l) => l.device))}</span></div>`;
-      const d = locals.find((l) => l.pid === i)?.device, kind = d?.kind ?? profiles[i]?.device, device = kind ? deviceTag(kind, d ? d.name : t.devices[kind]) : '';
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${d ? t.hud.player(i + 1) : this.name(i)}</b>${d ? this.nameInput(d) : ''}<span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, !!d)}${device ? `<small>${device}${d && locals.length > 1 ? ` ${key(d.menuLabels[2])} ${t.title.leave}` : ''}</small>` : ''}</div>`;
+    const devices = locals.map((l) => l.device), open = seats.flatMap((s, i) => (isOpen(s) ? [i] : []));
+    this.slots('lobbySeats', seats.slice(0, MAX_PLAYERS).map((s, i) => {
+      if (isOpen(s)) return this.open(i, open.indexOf(i), open.length, team, devices, `${t.online.addHint}<br>${this.joinHint(devices)}`);
+      const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device;
+      if (d) return this.own(d, i, chars[i]!, team, locals.length > 1);
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${this.name(i)}</b><span>${s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, null)}${kind ? `<small>${deviceTag(kind, t.devices[kind])}</small>` : ''}</div>`;
     }));
-    this.fillNames('lobbySeats', locals.map((l) => l.device));
+    this.fillNames('lobbySeats', devices);
     this.list('lobbyList', entries);
   }
 
@@ -227,7 +284,7 @@ export class Ui {
     const title = (name: string, tier: number) => `${name}${tier > 1 ? ` ${roman(tier)}` : ''}`;
     const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
     // Own players first. Opponents of the lab have no panel.
-    const list = sim.players.filter((p) => !p.gone && !p.team).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
+    const list = sim.players.filter((p) => !p.gone && !opposes(p)).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
     const k = list.map((p) => (labels.has(p.id) ? `${p.id}${p.char}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${p.char}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
@@ -237,7 +294,7 @@ export class Ui {
         const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
         return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u><i></i>${icon('thing', 'coin')}</u></div><div class="cells">${
           p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, `<b class="ammo">${ammo(w.id)}</b><i class="rl"></i>`)).join('')}${
-          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
+          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, `<b class="mend" hidden>${icon('item', 'heart')}<i></i></b><b class="left"></b>`)).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -257,6 +314,7 @@ export class Ui {
       if (!h.money) continue;
       text(h.money, String(Math.floor(p.money)));
       p.abilities.forEach((a, n) => {
+        reviving(sim, p, a.id, h.cells[n + 2]!);
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
       });
@@ -272,18 +330,30 @@ export class Ui {
         h.reloads[n]!.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
       });
     }
-    text($('wave'), t.hud.wave(sim.wave));
-    text($('left'), sim.phase === 'cleared' ? t.hud.cleared : t.hud.left(sim.remaining));
+    fill($('score'), sim.arena ? list.map((p) => `<span class="${p.alive ? '' : 'out'}">${colored(p.id)}${p.alive ? '' : icon('ui', 'dead')} ${sim.arena!.wins[p.id] ?? 0}${icon('ui', 'crown')}</span>`).join('') : '');
+    text($('wave'), sim.arena ? roundName(sim) : t.hud.wave(sim.wave));
+    if (sim.arena) fill($('left'), roundState(sim));
+    else text($('left'), sim.phase === 'cleared' ? t.hud.cleared : t.hud.left(sim.remaining));
   }
 
-  banner(title: string, sub: string): void {
+  /** small: in the middle of a fight, where it must not cover anybody */
+  banner(title: string, sub: string, small = false): void {
     const b = $('banner');
+    b.classList.toggle('small', small);
     b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
     b.classList.remove('go');
     void b.offsetWidth;
     b.classList.add('go');
     clearTimeout(this.bannerTimer);
     this.bannerTimer = window.setTimeout(() => b.classList.remove('go'), 2400);
+  }
+
+  /** Who got whom, for a moment. gold: what a player at this screen got for it */
+  frag(player: number, by: number, gold: number): void {
+    const e = document.createElement('div');
+    e.innerHTML = by < 0 ? `${icon('ui', 'dead')}${colored(player)} ${t.arena.out}` : `${colored(by)}${icon('ui', 'swords')}${colored(player)}${gold ? ` <u>+${gold}${icon('thing', 'coin')}</u>` : ''}`;
+    $('feed').append(e);
+    setTimeout(() => e.remove(), 5000);
   }
 
   // ── Pause and game over ──────────────────────────────────────────
@@ -317,14 +387,15 @@ export class Ui {
     return `${t.online.pausedForAll} ${pause.wait ? t.online.othersIn(wait) : t.online.othersNow}${hint}`;
   }
 
-  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say. waiting: players at this screen who could continue */
-  hold(pause: Pause | null, waiting: readonly LocalPlayer[] = []): void {
+  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say. waiting: players at this screen who could continue. start: what begins after the countdown, as HTML */
+  hold(pause: Pause | null, waiting: readonly LocalPlayer[] = [], start = ''): void {
     const e = $('hold');
     e.hidden = !pause;
-    if (!pause) return;
+    if (!pause) { document.body.classList.remove('starting'); return; }
     e.classList.toggle('count', pause.countdown > 0);
+    document.body.classList.toggle('starting', !!pause.countdown && !!start);
     const who = this.name(pause.by);
-    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2>${pause.wait ? `<span>${t.online.hasToContinue(who)}</span><span>${t.online.continueIn(clock(pause.wait))}</span>` : `<button tabindex="-1" data-pad="confirm">${this.continueHint(waiting)}</button>`}`);
+    fill(e, pause.countdown ? `<b>${pause.countdown}</b>${start || `<span>${t.online.goesOn}</span>`}` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2>${pause.wait ? `<span>${t.online.hasToContinue(who)}</span><span>${t.online.continueIn(clock(pause.wait))}</span>` : `<button tabindex="-1" data-pad="confirm">${this.continueHint(waiting)}</button>`}`);
   }
 
   settings(entries: readonly string[], pads: number): void {
@@ -349,10 +420,18 @@ export class Ui {
   }
 
   over(sim: Sim, record: boolean, entries: readonly string[]): void {
+    if (sim.arena) { this.finalStanding(sim, entries); return; }
     const summary = t.over.summary(sim.wave, clock(sim.time));
     this.set('overText', `<h2>${t.over.title}</h2><p>${record ? t.over.record + summary : summary[0]!.toUpperCase() + summary.slice(1)}</p><table><tr><th></th><th>${t.over.kills}</th><th>${t.over.damage}</th></tr>${
-      sim.players.filter((p) => !p.gone && !p.team).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${name(p)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
+      sim.players.filter((p) => !p.gone && !opposes(p)).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${name(p)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
+    this.list('overList', entries);
+  }
+
+  /** The end of a match in the arena */
+  private finalStanding(sim: Sim, entries: readonly string[]): void {
+    const { wins } = sim.arena!, [first] = leaders(sim), head = [t.arena.won, t.over.kills, t.over.damage].map((h) => `<th>${h}</th>`).join('');
+    const rows = standing(sim).map((p, i) => `<tr class="${p === first ? 'first' : ''}"><td>${i + 1}</td><td><b style="--c:${PLAYER_CSS[p.id]}">${icon('character', p.char)}${name(p)}</b></td><td>${wins[p.id] ?? 0}</td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`);
+    this.set('overText', `<h2 class="champion" style="--c:${PLAYER_CSS[first?.id ?? 0]}">${icon('ui', 'crown')}${first ? t.arena.champion(playerName(first.id)) : ''}</h2><p>${t.arena.after(sim.wave, clock(sim.time))}</p><table><tr><th></th><th></th>${head}</tr>${rows.join('')}</table>`);
     this.list('overList', entries);
   }
 }
-

@@ -166,7 +166,7 @@ export class NetGame {
         this.cb.seats();
         break;
       case 'run': {
-        const sim = new Sim(m.seed, m.count, { friendlyFire: m.friendlyFire });
+        const sim = new Sim(m.seed, m.count, { mode: m.mode, rounds: m.rounds, friendlyFire: m.friendlyFire });
         sim.replica = true;
         sim.events = [];
         sim.barrels = [];
@@ -337,6 +337,7 @@ export class NetGame {
     // Game time since a. Shorter than the real one if a pause lies in between.
     const since = b ? (b.time - a.time) * f : 0;
 
+    if (sim.arena && a.arena) Object.assign(sim.arena, a.arena, { t: a.arena.t + since });
     sim.zn = a.zn;
     // Only nearby zombies are known, the counter needs all of them
     sim.toSpawn = Math.max(0, a.remaining - a.zn);
@@ -378,8 +379,8 @@ export class NetGame {
 }
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
-  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.charge = f.charge; p.souls = f.souls; p.mend = f.mend; p.invuln = f.invuln;
-  p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.reload2 = f.reload2; p.storm = f.storm; p.raise = f.raise; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.guard = f.guard; p.form = f.form; p.charge = f.charge; p.souls = f.souls; p.mend = f.mend; p.mendCd = f.mendCd; p.invuln = f.invuln;
+  p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.reload2 = f.reload2; p.storm = f.storm; p.raise = f.raise; p.stun = f.stun; p.slow = f.slow; p.burn = f.burn; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
   p.ammo = [...f.ammo]; p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }
 

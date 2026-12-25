@@ -2,7 +2,7 @@
  * Vampire: see CHARACTERS, THIRST, BATS and NOVA in content.ts. The thirst, the strength of the hurt and the heal of
  * a close kill belong to the character. Bat form and blood nova belong to whoever has bought them.
  */
-import { byTier, BATS, NOVA, THIRST, batSeconds, bloodlust } from '../content';
+import { byTier, ARENA, BATS, NOVA, THIRST, batSeconds, bloodlust } from '../content';
 import { WORLD_H, WORLD_W } from '../map';
 import { PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
@@ -75,7 +75,7 @@ function nova(sim: Sim, p: Player, tier: number, power: number): void {
   for (const o of sim.players) {
     if (sim.replica || !o.alive || o.team === p.team || Math.hypot(o.x - p.x, o.y - p.y) > radius + PLAYER_RADIUS) continue;
     drain(o.x, o.y);
-    sim.strike(o, p.id, dmg, p.x, p.y);
+    sim.strike(o, p.id, dmg, p.x, p.y, { source: SOURCE.bloodnova, knock: -NOVA.pull });
   }
   if (!sim.replica) heal(p, Math.min(victims, Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier))) * NOVA.heal * p.stats.maxHp);
 }
@@ -100,7 +100,7 @@ export const vampire: Kit = {
   // The thirst never takes the last point of health
   step(sim, p) {
     if (sim.replica || sim.phase !== 'wave' || !prey(sim, p) || p.hp <= 1) return;
-    p.hp = Math.max(1, p.hp - THIRST.drain * TICK);
+    p.hp = Math.max(1, p.hp - THIRST.drain * (sim.arena ? ARENA.thirst : 1) * TICK);
   },
   kill(sim, p, x, y) {
     if (p.hp >= p.stats.maxHp || Math.hypot(x - p.x, y - p.y) > THIRST.killReach) return;
@@ -110,5 +110,5 @@ export const vampire: Kit = {
   // The less is left, the faster and stronger
   speed: (_sim, p) => 1 + THIRST.speed * bloodlust(p),
   haste: (p) => 1 + THIRST.attack * bloodlust(p),
-  deal: (_sim, p, _i, damage) => damage * (1 + THIRST.damage * bloodlust(p)),
+  deal: (p, damage) => damage * (1 + THIRST.damage * bloodlust(p)),
 };

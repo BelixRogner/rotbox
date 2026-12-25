@@ -2,12 +2,14 @@
  * Measures how far simple strategies get. Usage, from the root of the repository:
  *   npx vite build --ssr tools/strategies/bench.ts --outDir dist-bench --logLevel error && node dist-bench/server.mjs --seeds 40 --only stand-and-spin
  * --first 1000 is the first seed, --char ninja plays every strategy with that character instead of its own.
+ * --set FURY.after=60 tries out other numbers from content.ts without changing the file.
  * All strategies play the same arenas. The bench enforces human limits, so a strategy cannot win through perfect reactions.
  */
 import { AutoAim } from '../../src/sim/autoaim';
 import { botInput, botShop } from '../../src/sim/bot';
 import { CHARACTERS, DEFAULT_CHARACTER, type CharacterId } from '../../src/sim/content';
 import { BTN_ABILITY1, BTN_ABILITY2, Sim, TICK, type PlayerInput } from '../../src/sim/sim';
+import { applyChanges, arg } from './options';
 import type { Decision, Strategy } from './types';
 
 /** Ticks between two decisions, 0.15 s */
@@ -67,7 +69,6 @@ function playGameBot(seed: number, char: CharacterId = DEFAULT_CHARACTER): Run {
 
 const modules = import.meta.glob<{ default: Strategy[] }>('./players/*.ts', { eager: true });
 const strategies = Object.values(modules).flatMap((m) => m.default);
-const arg = (name: string, fallback: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]!; };
 const seeds = Number(arg('seeds', '40')), first = Number(arg('first', '1000')), only = arg('only', '').split(',').filter(Boolean);
 const wish = arg('char', '');
 if (wish && !Object.hasOwn(CHARACTERS, wish)) throw new Error(`No such character: ${wish}`);
@@ -83,6 +84,7 @@ function report(name: string, runs: Run[]): void {
     `kills ${mean((r) => r.kills).toFixed(0)}`, `min ${mean((r) => r.minutes).toFixed(1)}`, `stalled ${runs.filter((r) => r.end === 'stalled').length}`, `best: ${best.build}`].join('  '));
 }
 
+applyChanges();
 const range = Array.from({ length: seeds }, (_, i) => first + i * 7919);
 if (!only.length || only.includes('game-bot')) report('game-bot', range.map((seed) => playGameBot(seed, char)));
 for (const s of strategies) if (!only.length || only.includes(s.name)) report(s.name, range.map((seed) => play(s, seed, char)));

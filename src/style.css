@@ -31,7 +31,7 @@ h1, h2 { font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight:
 h2 { font-size: clamp(26px, 3.4vw, 46px); }
 
 .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; background: rgba(8, 9, 12, .72); overflow: clip; }
-[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=sound] #sound, [data-screen=controls] #controls, [data-screen=over] #over { display: flex; }
+[data-screen=title] #title, [data-screen=code] #code, [data-screen=connecting] #connecting, [data-screen=lobby] #lobby, [data-screen=shop] #shop, [data-screen=pause] #pause, [data-screen=settings] #settings, [data-screen=graphics] #graphics, [data-screen=sound] #sound, [data-screen=controls] #controls, [data-screen=over] #over { display: flex; }
 #hud, #banner { visibility: hidden; }
 [data-screen=game] #hud, [data-screen=game] #banner, [data-screen=pause] #hud, [data-screen=over] #hud { visibility: visible; }
 
@@ -39,12 +39,25 @@ h2 { font-size: clamp(26px, 3.4vw, 46px); }
 h1 { font-size: clamp(64px, 13vw, 170px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
 .lead { font-size: 18px; color: #d5d9e0; }
-.slots { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(4, minmax(150px, 256px)); gap: 12px; }
-.slot { min-height: 116px; padding: 14px; border: 2px dashed rgba(255, 255, 255, .22); border-radius: 12px; background: rgba(16, 18, 23, .66); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--dim); cursor: pointer; }
+.slots { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(4, minmax(150px, 340px)); gap: 12px; }
+.slot { position: relative; min-height: 116px; padding: 14px; border: 2px dashed rgba(255, 255, 255, .22); border-radius: 12px; background: rgba(16, 18, 23, .66); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; color: var(--dim); cursor: pointer; }
 .slot b { font-size: 16px; }
 .slot.on { cursor: default; border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 17%, #101217); color: var(--ink); }
 .slot.on b { color: var(--c); }
 .slot small { margin-top: auto; }
+.slot small > span { display: inline-block; margin-right: 10px; }
+.slot button { cursor: pointer; }
+.slot .add { margin: auto 0; padding: 10px 6px; border: 2px solid var(--line); border-radius: 9px; background: rgba(255, 255, 255, .1); color: var(--ink); font-size: 14px; font-weight: 700; line-height: 1.4; }
+.slot button:enabled:hover { background: rgba(255, 255, 255, .24); }
+.slot .add.cur { border-color: var(--red); background: #33191a; }
+.slot.bot { cursor: default; }
+.slot.bot.cur { border-color: #fff; box-shadow: inset 0 0 0 2px #fff, inset 0 0 26px var(--c); }
+.slot .tag { margin-left: 4px; padding: 1px 7px; border-radius: 6px; background: var(--c); color: #101217; font-style: normal; font-size: 12px; font-weight: 800; }
+.slot .remove { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255, 255, 255, .1); line-height: 1; }
+.slot .skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.slot .skills button { padding: 3px 0; border: 1px solid var(--line); border-radius: 7px; background: rgba(0, 0, 0, .3); color: var(--dim); font-size: 12.5px; line-height: 1.5; }
+.slot .skills button.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 45%, #101217); color: #fff; font-weight: 700; }
+.slot button:disabled { cursor: default; }
 .slot .who { display: flex; justify-content: center; align-items: center; gap: 14px; }
 .slot .who em { --icon: 88px; }
 .slot .who button { width: 32px; height: 40px; padding: 0; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .1); }
@@ -81,6 +94,8 @@ h1 span { color: var(--red); }
 /* What the buttons of the controller do right now */
 .guide { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 16px; font-size: 13px; color: #c9ced6; text-align: center; }
 .guide[hidden] { display: none; }
+/* Whoever sees these knows that the controller works */
+.screen:has(.guide:not([hidden])) #padinfo { display: none; }
 .guide span { white-space: nowrap; }
 [data-screen=game] > .guide { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 34vw; text-shadow: 0 1px 3px #000; pointer-events: none; }
 .note { color: var(--dim); font-size: 14px; max-width: 640px; text-align: center; }
@@ -123,6 +138,12 @@ h1 span { color: var(--red); }
 @container cells (max-width: 280px) { .cell .ammo { font-size: 11px; } .cell .ammo .icon { display: none; } }
 .cell.scarce .ammo { color: #ff6d5c; animation: blink .4s infinite alternate; }
 .cell .left { position: absolute; top: 2px; right: 4px; font-size: 11px; color: #ffd763; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+.cell .mend { --icon: 15px; position: absolute; top: 2px; left: 3px; display: flex; align-items: center; gap: 2px; padding: 1px 3px; border-radius: 6px; font-size: 11px; color: #ffd763; background: rgba(0, 0, 0, .6); font-variant-numeric: tabular-nums; }
+.cell .mend[hidden] { display: none; }
+.cell .mend .icon { opacity: .4; filter: grayscale(1); }
+.cell .mend i { font-style: normal; }
+.cell .mend.ready { background: #1f8f4c; }
+.cell .mend.ready .icon { opacity: 1; filter: none; }
 .cell .rl { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #ffd763; transform: scaleX(0); transform-origin: left; }
 @keyframes blink { to { opacity: .45; } }
 
@@ -206,10 +227,27 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #showcase input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--line); background: #0f1116; color: var(--ink); font: inherit; user-select: text; }
 #showcase footer button { width: 100%; }
 
+/* The arena: rounds won, and who got whom */
+.starting #waveBox { visibility: hidden; }
+#shopTeam i { margin: 0 4px; color: #fff; font-style: normal; } #shopTeam i .icon { margin-left: 3px; color: #ffcf63; }
+#score { display: flex; justify-content: center; gap: 8px; margin-top: 8px; font-size: 15px; }
+#score:empty { display: none; }
+#score span { display: flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 9px; background: rgba(8, 9, 12, .62); color: #fff; font-weight: 800; white-space: nowrap; }
+#waveBox #score b, #feed b { display: inline; color: var(--c); font: inherit; }
+#score .icon { width: .95em; height: .95em; color: #ffcf63; }
+#score .out { opacity: .55; } #score .out .icon.sign:first-of-type { color: #fff; }
+#feed { position: absolute; top: 14px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+#feed div { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 9px; background: rgba(8, 9, 12, .72); font-weight: 800; font-size: 16px; animation: toast .25s; }
+#feed u { display: flex; align-items: center; gap: 3px; color: #ffcf63; text-decoration: none; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.modes i { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 3px 0; border-radius: 7px; color: var(--dim); font-style: normal; }
+.modes i.on { background: #ffcf63; color: #14161b; }
+.note.urgent { color: #ffcf63; font-weight: 700; }
 #banner { position: fixed; top: 21%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; text-shadow: 0 4px 22px #000; }
 #banner b { display: block; font: 900 clamp(44px, 8vw, 104px)/1 "Arial Black", Impact, sans-serif; }
 #banner span { font-size: 21px; font-weight: 700; color: #ffcf63; }
 #banner.go { animation: banner 2.3s both; }
+#banner.small { top: 15%; } #banner.small b { font-size: clamp(24px, 3.4vw, 46px); }
 @keyframes banner { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px); } }
 
 #shop { justify-content: flex-start; gap: 6px; padding: 16px; }
@@ -298,6 +336,8 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #overText p { margin: 14px 0; font-size: 19px; }
 #overText table { margin: auto; border-spacing: 26px 4px; font-size: 17px; }
 #overText td b { color: var(--c); }
+#overText .champion { color: var(--c); } #overText .champion .icon { width: .8em; height: .8em; margin-right: .2em; color: #ffcf63; }
+#overText td .icon { width: 1.9em; height: 1.9em; margin-right: .5em; vertical-align: middle; } #overText .first td { font-size: 1.25em; font-weight: 800; }
 #overText th { color: var(--dim); font-size: 13px; }
 #codeField { position: relative; cursor: text; }
 #codeInput { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
@@ -318,6 +358,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #hold.count { padding-top: 6vh; gap: 0; background: none; }
 /* Next to an open menu, not on top of it */
 :is([data-screen=pause], [data-screen=settings], [data-screen=graphics], [data-screen=sound], [data-screen=controls], [data-screen=pads]) #hold.count { left: 62%; padding-top: 30vh; }
+#hold.count h2 { color: #fff; font-size: clamp(30px, 5vh, 54px); text-shadow: 0 4px 22px #000; }
 #hold b { font: 900 clamp(120px, 24vh, 260px)/1 "Arial Black", Impact, sans-serif; color: #ffcf63; text-shadow: 0 6px 34px #000; animation: count .9s both; }
 @keyframes count { 0% { opacity: 0; transform: scale(1.6); } 25% { opacity: 1; transform: none; } }
 #netStatus { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); padding: 10px 20px; border-radius: 10px; background: #7a1f18; font-weight: 800; z-index: 6; }
@@ -343,7 +384,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #fail[hidden] { display: none; }
 @media (max-width: 900px) { .slots { grid-template-columns: repeat(2, minmax(140px, 1fr)); } .keys { display: none; } .cell span { display: none; } }
 /* The character profiles make the title screen and the lobby tall */
-@media (max-height: 1190px) { #title { gap: 8px; } #title h1 { font-size: 72px; } #title .keys { display: none; } .slot { gap: 4px; } .slot .who em { --icon: 80px; } #title .list { gap: 5px; } #title .list button { padding: 6px; } #lobby .slot ul { display: none; } }
+@media (max-height: 1190px) { #title { gap: 8px; } #title h1 { font-size: 52px; } #title .keys { display: none; } .slot { gap: 4px; } .slot .who em { --icon: 68px; } #title .list { gap: 3px; } #title .list button { padding: 4px; } #lobby .slot ul { display: none; } }
 @media (max-height: 860px) {
   #title { gap: 8px; padding: 8px; }
   #title h1 { font-size: 60px; }
@@ -358,15 +399,15 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
   .slot .who button { height: 32px; }
   .slot .gear em, .slot .kit em { --icon: 26px; }
   .slot .kit { margin-top: 3px; }
-.slot .kit i { display: none; }
+  .slot .kit i { display: none; }
   #lobby h2 { font-size: 26px; }
   .slot .passive { --icon: 30px; }
   .slot .passive p { line-height: 1.25; }
-  #title .list, #lobby .list { gap: 5px; }
-  #title .list button, #lobby .list button { padding: 6px; font-size: 15px; }
+  #title .list, #lobby .list { gap: 4px; }
+  #title .list button, #lobby .list button { padding: 4px; font-size: 15px; }
 }
 @media (max-height: 760px) {
-  h1 { font-size: 84px; } .screen { gap: 11px; } .row p { font-size: 12px; } #title .list { gap: 3px; } #title .list button { padding: 4px; }
+  h1 { font-size: 84px; } .screen { gap: 11px; } .row p { font-size: 12px; } #title { gap: 6px; padding: 4px 8px; } #title .list { gap: 2px; } #title .list button { padding: 2px; font-size: 14px; } #title h1 { font-size: 34px; }
   #shop { gap: 2px; padding: 8px; } #shop h2 { font-size: 22px; } #shopSub, #shopTeam { font-size: 12.5px; }
   .col { padding: 8px; gap: 4px; } .col header { font-size: 15px; } .row { padding: 4px 8px; } .foot .row { font-size: 13px; }
   .page { gap: 4px; } .change { min-height: 84px; font-size: 12px; line-height: 1.25; } .change i { margin-bottom: 1px; }

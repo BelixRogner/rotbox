@@ -41,8 +41,8 @@ async function pick(page: Page, list: string, what: number | string): Promise<vo
   await quick(page, 0, A);
 }
 const join = async (page: Page, n = 1) => { for (let i = 0; i < n; i++) await quick(page, i, A); await expect(page.locator('#slots .slot.on')).toHaveCount(n); };
+const join0 = async (page: Page, confirm: number) => { await quick(page, 0, confirm); await expect(page.locator('#slots .slot.on')).toHaveCount(1); };
 async function play(page: Page): Promise<void> {
-  await quick(page, 0, START); await mode(page).toBe('setup');
   await quick(page, 0, START); await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
 }
@@ -68,19 +68,24 @@ function complete(t: Tour, screen: string, least: number, shortcuts: string[] = 
   expect.soft(t.seen, `${screen}: elements reached`).toBeGreaterThanOrEqual(least);
   expect.soft(t.shortcuts, `${screen}: these have a button of their own, a test in this file has to press it`).toEqual(shortcuts);
 }
-const CARD = ['.name: alt', '.slot: confirm', 'button: left', 'button: right'];
+/** The first button for a bot is part of the menu, those after it do the same */
+const CARD = ['.add: confirm', '.name: alt', '.slot: confirm', 'button: left', 'button: right'];
 
-test('title, setup, settings, graphics, sound, keys and code: every element can be reached', async ({ page }) => {
+test('title, bots, settings, graphics, sound, keys and code: every element can be reached', async ({ page }) => {
   test.setTimeout(120_000);
   await page.routeWebSocket('**/ws', () => {}); // never answers
   await open(page);
   await join(page);
   const list = [DOWN];
-  complete(await tour(page, list), 'title', 7, CARD);
-  await pick(page, 'titleList', 0);
-  complete(await tour(page, list), 'setup', 5);
-  await quick(page, 0, B); await mode(page).toBe('title');
-  await pick(page, 'titleList', 6);
+  complete(await tour(page, list), 'title', 9, CARD);
+  await quick(page, 0, A); // the last one reached was the button for a bot
+  await expect(page.locator('#slots .slot.bot.cur')).toHaveCount(1);
+  complete(await tour(page, list), 'title with a bot', 9, [...CARD, '.on: confirm', '.remove: extra', 'button: confirm'].sort());
+  for (let i = 0; i < 12 && !(await page.locator('#slots .slot.bot.cur').count()); i++) await quick(page, 0, UP);
+  await quick(page, 0, Y);
+  await expect(page.locator('#slots .slot.bot')).toHaveCount(0);
+  await quick(page, 0, B);
+  await pick(page, 'titleList', 'Settings');
   await mode(page).toBe('settings');
   complete(await tour(page, list), 'settings', 6);
   for (const [i, name, least] of [['Graphics', 'graphics', 7], ['Sound', 'sound', 4], ['Change keys', 'controls', 8]] as const) {
@@ -150,7 +155,7 @@ test('game over, pause and shop: every element can be reached', async ({ page })
 test('catalogue: sections, scrolling with the right stick, explanations and back', async ({ page }) => {
   await open(page);
   await join(page);
-  await pick(page, 'titleList', 5);
+  await pick(page, 'titleList', 'Catalog');
   await mode(page).toBe('catalogue');
   complete(await tour(page, [RB]), 'catalogue', 5, ['.back: back']);
   const cur = page.locator('#catalogue nav .cur');
@@ -177,7 +182,7 @@ test('lab: every button of both panels can be reached, tabs change, a note is wr
   test.setTimeout(240_000);
   await open(page);
   await join(page);
-  await pick(page, 'titleList', 4);
+  await pick(page, 'titleList', 'Lab');
   await mode(page).toBe('game');
   await quick(page, 0, BACK);
   await expect(page.locator('#showcase .cur')).toBeVisible();
@@ -232,7 +237,7 @@ test('everything the info box explains can be asked about: title, shop, pause an
   await quick(page, 0, UP); await quick(page, 0, B); await mode(page).toBe('shop');
   await open(page, '/?seed=5');
   await join(page);
-  await pick(page, 'titleList', 4);
+  await pick(page, 'titleList', 'Lab');
   await mode(page).toBe('game');
   await quick(page, 0, BACK);
   await look('#lab, #showcase', 40);
@@ -276,7 +281,7 @@ test('a name is written, corrected, kept and taken back, the card shows its keys
   await quick(page, 0, LEFT); await expect(who).toHaveText(first!);
   await quick(page, 0, X);
   const all = await tour(page, [DOWN, RIGHT, UP, LEFT]);
-  expect(all.missing.filter((n) => !n.includes('"i"'))).toEqual([]);
+  expect(all.missing.filter((n) => !/"i"|"add"/.test(n))).toEqual([]);
   expect(all.ugly).toEqual([]);
 });
 
@@ -335,7 +340,8 @@ test('online with controllers only: the code from the keys on the screen, the lo
   await join(host);
   await pick(host, 'titleList', 1);
   await mode(host).toBe('lobby');
-  complete(await tour(host, [DOWN]), 'lobby', 6, CARD);
+  await frames(host);
+  complete(await tour(host, [DOWN]), 'lobby', 5, CARD);
   const { code } = await state(host);
 
   await open(guest);
@@ -369,7 +375,6 @@ test('online with controllers only: the code from the keys on the screen, the lo
 /** Presses every button that a hint shows, from every selected entry, and looks whether something happens */
 const SCREENS: Record<string, { path: (number | string)[]; list: string }> = {
   title: { path: [], list: 'titleList' },
-  setup: { path: [0], list: 'setupList' },
   settings: { path: ['Settings'], list: 'settingsList' },
   graphics: { path: ['Settings', 'Graphics'], list: 'graphicsList' },
   sound: { path: ['Settings', 'Sound'], list: 'soundList' },
@@ -377,7 +382,7 @@ const SCREENS: Record<string, { path: (number | string)[]; list: string }> = {
 };
 for (const kind of Object.keys(KINDS) as Kind[])
   test(`every hint does what it says, whatever is selected (${kind})`, async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(900_000); // hundreds of presses, and each takes some frames
     await page.routeWebSocket('**/ws', () => {});
     const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A;
     await open(page, '/?seed=5', 1, [kind]);
@@ -409,6 +414,118 @@ for (const kind of Object.keys(KINDS) as Kind[])
         }
       }
     }
+  });
+
+for (const kind of Object.keys(KINDS) as Kind[])
+  test(`arena: mode, rounds, a refused start and a bot, as the hints say (${kind})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A, list = page.locator('#titleList');
+    const press = async (what: string) => {
+      const hint = (await hintsOf(page)).find((h) => h.what === what);
+      expect(hint, `a hint for "${what}"`).toBeDefined();
+      await quick(page, 0, number(hint!.labels.at(-1)!));
+      await frames(page, 2);
+    };
+    const to = async (text: string) => { for (let n = 0; n < 20 && !(await list.locator('.cur', { hasText: text }).count()); n++) await quick(page, 0, DOWN); await expect(list.locator('.cur')).toContainText(text); };
+    await open(page, '/?seed=5', 1, [kind]);
+    await join0(page, confirm);
+    await to('Arena');
+    await press('Change');
+    await expect(list.locator('.modes .on')).toHaveText('Arena');
+    await to('Rounds');
+    const rounds = await list.locator('.cur').textContent();
+    // Left and right stay with the own character
+    const own = page.locator('#slots .slot').first().locator('strong'), who = await own.textContent();
+    await press('Character');
+    await expect(own).not.toHaveText(who!);
+    await expect(list.locator('.cur')).toHaveText(rounds!);
+    await press('Change');
+    await expect(list.locator('.cur')).not.toHaveText(rounds!);
+    complete(await tour(page, [DOWN]), 'title for the arena', 9, CARD);
+    // Alone it does not start, neither from the menu nor with the start button
+    await to('Play on this screen');
+    await press('Select');
+    await mode(page).toBe('title');
+    await expect(page.locator('#titleNote')).toHaveClass(/urgent/);
+    await expect(page.locator('#titleNote')).toContainText('at least two');
+    // The cursor is at the button that helps, start leads back from there and is refused as well
+    await expect(page.locator('#slots .add.cur')).toHaveCount(1);
+    await quick(page, 0, START); await expect(list.locator('.cur')).toHaveText('Play on this screen');
+    await quick(page, 0, START); await expect(page.locator('#slots .add.cur')).toHaveCount(1);
+    await mode(page).toBe('title');
+    await press('Add a bot');
+    await expect(page.locator('#titleNote')).not.toHaveClass(/urgent/);
+    await press('Back to you');
+    await press('Select');
+    await mode(page).toBe('game');
+    await expect(page.locator('#hold')).toContainText('Round 1 of');
+    // The menu holds the countdown
+    await quick(page, 0, START);
+    await mode(page).toBe('pause');
+    await page.waitForTimeout(3500);
+    expect(await page.evaluate(() => (window as any).__ROTBOX__.sim.arena.t)).toBe(0);
+    await press('Resume');
+    await expect.poll(() => page.evaluate(() => (window as any).__ROTBOX__.sim.arena.t), { timeout: 20_000 }).toBeGreaterThan(0);
+  });
+
+for (const kind of Object.keys(KINDS) as Kind[])
+  test(`at the bots every hint does what it says, and back never removes anybody (${kind})`, async ({ page }) => {
+    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A, back = kind === 'nintendo' ? A : B;
+    const bots = page.locator('#slots .slot.bot'), people = page.locator('#slots .slot.on:not(.bot)'), card = page.locator('#slots .slot.bot.cur');
+    const press = async (what: string) => {
+      const hint = (await hintsOf(page)).find((h) => h.what === what);
+      expect(hint, `a hint for "${what}"`).toBeDefined();
+      await quick(page, 0, number(hint!.labels.at(-1)!));
+      await frames(page, 2);
+    };
+    await open(page, '/?seed=5', 2, [kind, kind]);
+    await join0(page, confirm);
+    await press('Bots');
+    await press('Add a bot');
+    await expect(card).toHaveCount(1);
+    // The card and the line below name the same buttons
+    const caps = await card.locator('small kbd').evaluateAll((all) => all.map((k) => k.getAttribute('aria-label') ?? k.textContent!));
+    const below = (await hintsOf(page)).filter((h) => ['Character', 'Skill', 'Remove bot'].includes(h.what)).flatMap((h) => h.labels);
+    expect(caps).toEqual(below);
+    const who = card.locator('strong'), before = await who.textContent();
+    await press('Character'); await expect(who).not.toHaveText(before!);
+    await press('Skill'); await expect(card.locator('.skills .on')).toHaveText('hard');
+    // The own name, without leaving the bot
+    await press('Your name');
+    await expect(page.locator(osk(0))).toBeVisible();
+    await quick(page, 0, back);
+    await expect(page.locator(osk(0))).toHaveCount(0);
+    await expect(card).toHaveCount(1);
+    // Explains what the bot has
+    await press('Info');
+    await expect(card.locator('.look')).toHaveCount(1);
+    await quick(page, 0, back);
+    await expect(card).toHaveCount(1);
+    // Back, also twice in a row: to the menu, everybody stays
+    await quick(page, 0, back); await quick(page, 0, back);
+    await expect(page.locator('#titleList .cur')).toHaveText('Play on this screen');
+    await expect(bots).toHaveCount(1); await expect(people).toHaveCount(1);
+
+    // Somebody else takes the cursor away in the moment in which back is pressed
+    await quick(page, 1, confirm);
+    await expect(people).toHaveCount(2);
+    await quick(page, 0, UP); await quick(page, 0, UP);
+    await expect(card).toHaveCount(1);
+    await quick(page, 1, DOWN); await quick(page, 0, back);
+    await expect(people).toHaveCount(2); await expect(bots).toHaveCount(1);
+    // Whoever is not at the bots sees that up and down lead away from there, and has their own card
+    const own = page.locator('#slots .slot').first().locator('strong'), mine = await own.textContent();
+    await expect.poll(async () => (await hintsOf(page)).map((h) => h.what)).toContain('Menu');
+    await press('Character'); await expect(own).not.toHaveText(mine!);
+
+    await quick(page, 0, UP);
+    await expect(card).toHaveCount(1);
+    await press('Remove bot');
+    await expect(bots).toHaveCount(0); await expect(people).toHaveCount(2);
+    await press('Back to you');
+    await expect.poll(async () => (await hintsOf(page)).map((h) => h.what), { timeout: 15_000 }).toContain('leave');
+    await press('leave');
+    await expect(people).toHaveCount(1);
   });
 
 for (const kind of Object.keys(KINDS) as Kind[])

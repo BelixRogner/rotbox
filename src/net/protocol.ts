@@ -3,11 +3,12 @@
  * Rare messages (lobby, shop, inventories) are JSON text frames. Inputs and snapshots are compact binary frames.
  */
 import type { BotSkill } from '../sim/bot';
-import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import type { Arena } from '../sim/arena';
+import { ABILITIES, ARENA, BOT_SKILLS, WEAPONS, toCharacter, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
 import { rising, type Corpse } from '../sim/corpses';
 import { roundTally } from '../sim/tally';
 import { UNIT_KINDS, ZONE_KINDS, type Unit, type Zone } from '../sim/units';
-import { BTN_ALL, type Coin, type GameEvent, type GameSetup, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
+import { BTN_ALL, MODES, type Coin, type GameEvent, type GameSetup, type Mode, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
 export const SNAPSHOT_TICKS = 3;
@@ -17,23 +18,27 @@ export const CODE_LENGTH = 4;
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const normalizeCode = (s: string) => [...s.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('').slice(0, CODE_LENGTH);
 
+/** A computer player as people have set it up */
+export interface BotChoice { char: CharacterId; skill: BotSkill }
 /** What can be chosen before a game, on one screen and in the online lobby */
-export interface MatchSettings extends Pick<GameSetup, 'friendlyFire'> {
-  /** Computer players wanted. There are never more than MAX_PLAYERS altogether. */
-  bots: number;
-  skill: BotSkill;
+export interface MatchSettings extends Pick<GameSetup, 'friendlyFire' | 'mode' | 'rounds'> {
+  /** In the order of their seats, after the people. Whoever finds no seat waits until people leave: the last ones first. */
+  bots: BotChoice[];
 }
-export const DEFAULT_SETTINGS: MatchSettings = { friendlyFire: false, bots: 0, skill: 'normal' };
+export const DEFAULT_SETTINGS: MatchSettings = { mode: 'waves', rounds: ARENA.usual, friendlyFire: false, bots: [] };
 
+const record = (v: unknown) => (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+function readBot(v: unknown): BotChoice {
+  const { char, skill } = record(v);
+  return { char: toCharacter(char), skill: typeof skill === 'string' && Object.hasOwn(BOT_SKILLS, skill) ? (skill as BotSkill) : 'normal' };
+}
 /** Settings from outside, a client or the browser storage: whatever is not valid gets its default. */
 export function readSettings(v: unknown): MatchSettings {
-  const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
-  const { friendlyFire, bots, skill } = o;
-  return {
-    friendlyFire: friendlyFire === true,
-    bots: typeof bots === 'number' && Number.isInteger(bots) && bots >= 0 && bots < MAX_PLAYERS ? bots : DEFAULT_SETTINGS.bots,
-    skill: typeof skill === 'string' && Object.hasOwn(BOT_SKILLS, skill) ? (skill as BotSkill) : DEFAULT_SETTINGS.skill,
-  };
+  const { mode, rounds, friendlyFire, bots, skill } = record(v);
+  // Older versions only stored how many bots there are, with one skill for all of them
+  const count = typeof bots === 'number' && bots < MAX_PLAYERS ? bots : 0;
+  const all: unknown[] = Array.isArray(bots) ? bots.slice(0, MAX_PLAYERS - 1) : Array.from({ length: count }, () => ({ skill }));
+  return { mode: MODES.find((m) => m === mode) ?? 'waves', rounds: ARENA.rounds.find((n) => n === rounds) ?? ARENA.usual, friendlyFire: friendlyFire === true, bots: all.map(readBot) };
 }
 
 export const NAME_LENGTH = 12;
@@ -67,6 +72,8 @@ export function slowState(p: Player, withScore: boolean): SlowState {
 
 /** bot: a computer player, or in the lobby a seat one will take. A person can still have it. */
 export type Seat = 'here' | 'remote' | 'away' | 'bot' | 'empty';
+/** A lobby seat that a person can still take */
+export const isOpen = (s: Seat): boolean => s === 'empty' || s === 'bot';
 
 export type ClientMessage =
   | { t: 'create'; players: number; chars?: CharacterId[]; profiles?: Profile[]; build: string }
@@ -94,7 +101,7 @@ export type ServerMessage =
   | { t: 'room'; code: string; token: string }
   /** seats, chars and profiles by player id. own lists the player ids that belong to the receiver in the order of its devices */
   | { t: 'seats'; seats: Seat[]; chars: CharacterId[]; profiles: Profile[]; own: number[]; running: boolean; settings: MatchSettings; host: boolean }
-  | { t: 'run'; seed: number; count: number; friendlyFire: boolean; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
+  | { t: 'run'; seed: number; count: number; mode: Mode; rounds: number; friendlyFire: boolean; coins: Pick<Coin, 'id' | 'x' | 'y' | 'value'>[] }
   | { t: 'player'; pid: number; s: SlowState }
   | { t: 'notice'; kind: NoticeKind; pid: number }
   | { t: 'error'; code: ErrorCode };
@@ -191,7 +198,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'interrupted', 'healed'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'bolt', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'healed', 'frag'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -205,7 +212,8 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'spit': case 'splash': case 'chip': w.coord(e.x); w.coord(e.y); break;
     case 'leech': w.u8(e.player); w.coord(e.x); w.coord(e.y); break;
     case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
-    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': case 'revived': case 'interrupted': w.u8(e.player); break;
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': case 'revived': w.u8(e.player); break;
+    case 'bolt': w.coord(e.x); w.coord(e.y); w.coord(e.tx); w.coord(e.ty); w.u8(e.n); break;
     case 'healed': w.u8(e.player); w.u8(Math.min(255, Math.round(e.hp))); break;
     case 'reload': case 'insert': case 'reloaded': case 'dry': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); break;
     case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
@@ -219,6 +227,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
     case 'cleared': w.u16(e.n); break;
     case 'buy': w.u8(e.player); w.u8(e.ok ? 1 : 0); break;
+    case 'frag': w.u8(e.player); w.i8(e.by); w.u16(e.gold); break;
   }
   return true;
 }
@@ -236,7 +245,8 @@ function readEvent(r: Reader): GameEvent {
     case 'spit': case 'splash': case 'chip': return { t, x: r.coord(), y: r.coord() };
     case 'leech': return { t, player: r.u8(), x: r.coord(), y: r.coord() };
     case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
-    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': case 'revived': case 'interrupted': return { t, player: r.u8() };
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': case 'drawn': case 'revived': return { t, player: r.u8() };
+    case 'bolt': return { t, x: r.coord(), y: r.coord(), tx: r.coord(), ty: r.coord(), n: r.u8() };
     case 'healed': return { t, player: r.u8(), hp: r.u8() };
     case 'reload': case 'insert': case 'reloaded': case 'dry': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]! };
     case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
@@ -251,6 +261,7 @@ function readEvent(r: Reader): GameEvent {
     case 'cleared': return { t, n: r.u16() };
     case 'shop': case 'over': case 'fury': return { t };
     case 'buy': return { t, player: r.u8(), ok: r.u8() === 1 };
+    case 'frag': return { t, player: r.u8(), by: r.i8(), gold: r.u16() };
     default: throw new Error('Unknown event');
   }
 }
@@ -258,7 +269,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'mend', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'raise', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'mend', 'mendCd', 'invuln', 'using', 'swap', 'reload', 'reload2', 'storm', 'raise', 'stun', 'slow', 'burn', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;
@@ -275,6 +286,9 @@ export interface FastState extends Record<(typeof FAST)[number], number> {
   bot: boolean;
   active: 0 | 1;
 }
+
+/** What clients know about the arena */
+export type Standings = Omit<Arena, 'hits'>;
 
 /** by: player id of whoever has paused the game. countdown: 0 while their menu is open, then 3, 2, 1. wait: seconds until anybody else may continue, 0 in the countdown */
 export interface Pause { by: number; countdown: number; wait: number }
@@ -295,6 +309,8 @@ export interface Snapshot {
   /** Pause messages of the receiver that the server has dealt with on this connection, modulo 256 */
   asked: number;
   players: FastState[];
+  /** null: a run against zombies */
+  arena: Standings | null;
   zn: number;
   zid: Uint16Array; zx: Float32Array; zy: Float32Array; zrot: Float32Array;
   /** type | state << 3 | stunned << 5 | flash << 6 | burning << 7 */
@@ -344,6 +360,12 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
     w.u16(p.ammo[0]); w.u16(p.ammo[1]);
     w.u8(p.buttons | (p.alive ? ALIVE : 0) | (p.gone ? GONE : 0) | (p.moving ? MOVING : 0));
     w.u8((info.bots.has(p.id) ? 1 : 0) | (p.active ? 2 : 0));
+  }
+  const { arena } = sim;
+  w.u8(arena ? arena.rounds : 0);
+  if (arena) {
+    w.i8(arena.winner); w.f32(arena.t); w.coord(arena.x); w.coord(arena.y);
+    for (const p of sim.players) w.u8(arena.wins[p.id] ?? 0);
   }
 
   const at = w.pos, bosses: number[] = [];
@@ -408,9 +430,11 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     f.bot = !!(c & 1); f.active = c & 2 ? 1 : 0;
     players.push(f);
   }
+  const rounds = r.u8();
+  const arena = rounds ? { rounds, winner: r.i8(), t: r.f32(), x: r.coord(), y: r.coord(), wins: players.map(() => r.u8()) } : null;
   const zn = r.u16();
   const s: Snapshot = {
-    frame, ack, phase, wave, remaining, time, shopLeft, pause: by === RUNNING ? null : { by, countdown, wait }, asked, players, zn,
+    frame, ack, phase, wave, remaining, time, shopLeft, pause: by === RUNNING ? null : { by, countdown, wait }, asked, players, arena, zn,
     zid: new Uint16Array(zn), zx: new Float32Array(zn), zy: new Float32Array(zn), zrot: new Float32Array(zn), zflags: new Uint8Array(zn), zanim: new Uint8Array(zn),
     index: new Map(), boss: new Map(), shots: [], barrels: [], units: [], zones: [], corpses: [], events: [],
   };

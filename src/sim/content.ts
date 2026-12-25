@@ -291,8 +291,8 @@ export const abilityPower = (tier: number) => nth(POWER, tier);
 export const byTier = (at: number, per: number, tier: number) =>
   // In hundredths, like times travel to the clients: otherwise their prediction ends on another tick
   Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
-export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) =>
-  ABILITIES[id].cooldown * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+const recharge = (seconds: number, tier: number, cdr: number) => seconds * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) => recharge(ABILITIES[id].cooldown, tier, cdr);
 /** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
 export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
 /** What the next level costs, compared with the price in ABILITIES */
@@ -700,15 +700,20 @@ export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARAC
 /** First aid packs land this far in front. self: share that whoever dropped it gets. full: with more of their health than this, nobody picks one up. */
 export const PACK = { throw: 60, self: 0.5, full: 0.95 };
 /**
- * Reviving a fallen friend: the medic stands still within reach until it is done, however close the zombies are. Any hit
- * breaks it off, then it takes `retry` seconds to begin again, from the start.
- * health: share the friend comes back with.
+ * Reviving a fallen friend: the medic stands still within reach until it is done. Bites hurt as always, but do not
+ * break it off. Letting go does, then it begins from the start.
+ * health: share the friend comes back with. cooldown: seconds until the next one, at level III. The shock has its own.
  */
-export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
+export const REVIVE = { seconds: 2.5, reach: 46, health: 0.35, healthPerTier: 0.1, invuln: 1.5, cooldown: 15 };
 export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
 export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
-/** The defibrillator with nobody to revive: a shock all around */
-export const DEFIB = { radius: 120, perTier: 15, damage: 34, stun: 1, knock: 320 };
+export const reviveCooldown = (tier: number, cdr: number) => recharge(REVIVE.cooldown, tier, cdr);
+/**
+ * The defibrillator with nobody to revive: a bolt at the first one in front (up to angle off the aim) or else at the
+ * closest around, which goes on to the closest one within jump, until it has hit as many as targets says.
+ */
+export const DEFIB = { reach: 200, reachPerTier: 20, angle: 0.7, jump: 110, targets: 10, targetsPerTier: 1, damage: 64, stun: 1, stunPerTier: 0.25, knock: 90 };
+export const boltTargets = (tier: number) => Math.round(byTier(DEFIB.targets, DEFIB.targetsPerTier, tier));
 /** Friends this close to the medic get back so much health per second */
 export const BEDSIDE = { range: 150, heal: 1 };
 
@@ -754,14 +759,63 @@ export interface ZombieDef {
 export const ZOMBIES: readonly ZombieDef[] = [
   { hp: 22, speed: 74, damage: 8, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
   { hp: 15, speed: 158, damage: 6, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 26, speed: 72, damage: 9, radius: 14, coins: 2, push: 1, from: 4, weight: 1.6 }, // spitter
-  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 3, weight: 1.3 }, // bloater
-  { hp: 190, speed: 56, damage: 20, radius: 25, coins: 6, push: 0.25, from: 6, weight: 0.7 }, // brute
-  { hp: 1500, speed: 66, damage: 28, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
+  { hp: 26, speed: 72, damage: 9, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
+  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 1.3 }, // bloater
+  { hp: 190, speed: 56, damage: 20, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
+  { hp: 1500, speed: 66, damage: 16, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
+/**
+ * How many zombies a wave has: base + perWave * w + square * w².
+ * For every further player there are perPlayer times as many on top, and the boss has bossPerPlayer times its health on top.
+ */
+export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1.3 };
+export const BOSS_EVERY = 5;
+export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
+/**
+ * A new kind is met gently: in its first wave only a few come, one at a time, and the whole wave is smaller.
+ * After that it needs some waves to become as common as its weight says.
+ */
+export const DEBUT = {
+  /** Size of the wave compared to a usual one, with a new kind and with the first bosses */
+  size: 0.65, bossSize: [0.65, 0.75, 0.85],
+  /** Share of the new kind in its first wave, and at least so many */
+  share: 0.15, least: 3,
+  /** Share of its weight in the waves after that, then all of it */
+  ramp: [0.4, 0.7],
+  /** Share of the health that the first bosses have, all later ones have all of it */
+  boss: [0.3, 0.4, 0.7],
+};
+/** The kind that is new in this wave, 0 = none: walkers are there from the start */
+export const newKind = (w: number): number => Math.max(0, ZOMBIES.findIndex((z) => z.from === w && z.from > 1));
+/** Entry for the boss of this wave in a list for the first bosses, 1 for later ones and without a boss */
+const bossShare = (list: readonly number[], w: number): number => (isBossWave(w) ? (list[w / BOSS_EVERY - 1] ?? 1) : 1);
+export const bossHealth = (w: number): number => bossShare(DEBUT.boss, w);
+
+const usualCount = (w: number) => WAVE.base + WAVE.perWave * w + WAVE.square * w * w;
+const debutSize = (w: number): number => (newKind(w) ? DEBUT.size : bossShare(DEBUT.bossSize, w));
+/** So many times the zombies of a single player */
+const teamSize = (players: number): number => 1 + WAVE.perPlayer * Math.max(0, players - 1);
 export const waveCount = (w: number, players: number) =>
-  Math.round((14 + 6 * w + 1.15 * w * w) * (1 + 0.6 * (players - 1)));
+  Math.round(usualCount(w) * debutSize(w) * teamSize(players));
+/**
+ * What a coin is worth. Every coin counts for everybody in the team and a team meets more zombies, so without this
+ * everybody in it would be much richer than somebody alone.
+ */
+export const coinShare = (players: number): number => 1 / teamSize(players);
+/** How often a kind comes in a wave compared to the others. The new one is not drawn, see newcomer. */
+export const spawnWeight = (kind: number, w: number): number => {
+  const { from, weight } = ZOMBIES[kind]!;
+  if (from === 1) return weight;
+  return w <= from ? 0 : weight * (DEBUT.ramp[w - from - 1] ?? 1);
+};
+/** The new kind when it is its turn as zombie n of the wave, spread evenly over all of them, otherwise 0 */
+export const newcomer = (w: number, n: number, total: number): number => {
+  const share = Math.max(DEBUT.share, DEBUT.least / total), turn = (at: number) => Math.floor(at * share + 0.5);
+  return turn(n) > turn(n - 1) ? newKind(w) : 0;
+};
+/** The ring of acid at the end of every charge of the boss */
+export const BOSS_RING = { shots: 14, speed: 210, damage: 7 };
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
@@ -781,6 +835,83 @@ export const AUTO_AIM = {
   /** Turning speed in rad/s */
   turn: 3.6,
 };
+
+/**
+ * What a hit does between players of different sides, in the arena and against the opponents of the lab, beyond the damage:
+ * shares of what a zombie would get. Players do not get to be held for long.
+ */
+export const DUEL = {
+  /** Longest stun in seconds, the share of the usual one, and for how long nobody can be stunned again afterwards */
+  stunMost: 0.8,
+  stun: 0.6,
+  steady: 2,
+  slow: 0.7,
+  /** A challenge cannot tell anybody where to go, so it holds on to them instead */
+  challenge: 0.45,
+  knock: 0.8,
+  /** Shots that turn towards their target follow a player only this well, so that stepping aside helps */
+  seek: 0.3,
+  /** Seconds between two bites of fire, spikes and caltrops */
+  bite: 0.5,
+  /** Seconds that nobody can be hit again after a ram has thrown them over */
+  thrown: 0.25,
+  /** A blade from behind, against players instead of BACKSTAB.factor */
+  stab: 1.5,
+  /** Fetch! holds a player for so many seconds at most, and stuns with the leap */
+  hold: 1.4,
+  pounce: 0.5,
+  /** Share of a hit that thorns give back per 100 of the stat, to whoever stands this close */
+  thorns: 0.25,
+  thornsReach: 120,
+};
+
+/** The arena: everybody against everybody over a number of rounds, see arena.ts */
+export const ARENA = {
+  /** Rounds to choose from */
+  rounds: [3, 5, 7, 10],
+  usual: 7,
+  /** Seconds before a round begins, without damage after that, and from the decision to the shop */
+  countdown: 3,
+  shelter: 1.5,
+  ending: 2.6,
+  /** Share of the usual damage, so that a fight is more than one burst. Shrinks a bit every round, because weapons grow faster than health. */
+  damage: 0.56,
+  tougher: 0.05,
+  /** What was measured in matches of bots, each against each: some characters are made for a crowd, others are better at duels */
+  power: { hunter: 0.6, knight: 0.77, gunner: 0.74, tank: 1.06, medic: 0.99, survivor: 1.02, engineer: 1.34, ninja: 1.71, vampire: 1.5, necromancer: 1.34, builder: 1.36, pyro: 0.92, acrobat: 1.1 } as Partial<Record<CharacterId, number>>,
+  /** Further share for what was made for crowds or never misses */
+  share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
+  /**
+   * How many times armour counts against a kind of weapon or an ability, the usual is once. Below 0 it makes things worse:
+   * steel gets hot. Only so that those in armour are not hopeless to fight for some and helpless against others.
+   * Armour beyond plate counts as usual, otherwise buying it would be a mistake.
+   */
+  armor: { fire: -3, inferno: -3, firedash: -3, bow: 3, sic: 3, heavy: 5 } as Partial<Record<string, number>>,
+  plate: 5,
+  /** The ring closes: seconds until it starts, and until nothing is left of it. Whoever is outside loses so much health per second, more with every second it is closing. */
+  ring: { calm: 20, closing: 40, damage: 5, growth: 0.35 },
+  /** Gold: for everybody after a round, for every kill, for winning the round, and for every won round somebody is behind the leader */
+  gold: { round: 48, kill: 20, win: 8, behind: 9, behindMost: 4 },
+  /** All of it grows by this share of the first round with every further one */
+  goldGrowth: 0.2,
+  /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
+  credit: 5,
+  /** A player counts like so many zombies for what a kill gives: recharging, refilling, healing */
+  prey: 8,
+  /** Share of the thirst of a vampire, who has nobody to bite most of the time */
+  thirst: 0.25,
+  /** Nobody has died here before, so Raise Dead finds old graves: [type of zombie, how many] by level */
+  graves: [[[0, 2]], [[0, 2], [1, 1]], [[0, 3], [1, 1]], [[0, 3], [1, 1], [2, 1]], [[0, 3], [2, 2], [4, 1]]] as readonly (readonly (readonly [number, number])[])[],
+  /** Items that do nothing here */
+  without: ['magnet'] as readonly string[],
+  /** Computer players aim this much worse than at zombies: one of them alone should not decide a round for somebody who plays now and then */
+  aim: { easy: 1.7, normal: 1.4, hard: 1 },
+  /** How far computer players see and hear */
+  sight: 750,
+  hearing: 650,
+};
+/** Gold of a round grows, because the prices do */
+export const arenaGold = (base: number, round: number) => Math.round(base * (1 + ARENA.goldGrowth * (round - 1)));
 
 /** Share of the damage that players deal to each other when friendly fire is on */
 export const FRIENDLY_FIRE = 0.35;
@@ -816,18 +947,22 @@ export const BOT_SKILLS = {
 
 /**
  * Income grows with the number of zombies, and items add up: without this, a run that got past wave 10 could not be lost any more.
- * After the first boss, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
+ * After wave `from`, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
  */
-export const LATE = { from: 5, hp: 0.06, damage: 0.012, price: 0.08 };
+export const LATE = { from: 10, hp: 0.025, damage: 0.011, price: 0.04 };
+/** What every wave adds, from the first one on */
+export const GROWTH = { hp: 0.05, damage: 0.015, price: 0.06 };
+/** Coins for surviving a wave: base + perWave * w */
+export const BONUS = { base: 10, perWave: 3 };
 const late = (w: number) => Math.max(0, w - LATE.from) ** 2;
-export const zombieHpScale = (w: number) => 1 + 0.09 * (w - 1) + 0.011 * (w - 1) ** 2 + LATE.hp * late(w);
-export const zombieDamageScale = (w: number) => 1 + 0.05 * (w - 1) + LATE.damage * late(w);
+export const zombieHpScale = (w: number) => 1 + GROWTH.hp * (w - 1) + LATE.hp * late(w);
+export const zombieDamageScale = (w: number) => 1 + GROWTH.damage * (w - 1) + LATE.damage * late(w);
 /** Whoever only runs away does not get to stay: when a wave takes too long, the zombies become faster than any player. */
 export const FURY = {
   /** Seconds after the last zombie should have appeared until they start to speed up, how much longer per wave and with a boss */
-  after: 120,
-  perWave: 5,
-  boss: 90,
+  after: 45,
+  perWave: 1,
+  boss: 45,
   /** Seconds from then until they are at full speed */
   rise: 45,
   speed: 270,
@@ -836,6 +971,5 @@ export const FURY = {
 export const furyStart = (w: number) => waveSpawnSeconds(w) + FURY.after + FURY.perWave * w + (isBossWave(w) ? FURY.boss : 0);
 /** 0 = calm, 1 = full speed */
 export const waveFury = (w: number, seconds: number) => Math.min(1, Math.max(0, seconds - furyStart(w)) / FURY.rise);
-export const isBossWave = (w: number) => w % 5 === 0;
-export const waveBonus = (w: number) => 10 + 3 * w;
-export const priceScale = (w: number) => 1 + 0.075 * (w - 1) + LATE.price * late(w);
+export const waveBonus = (w: number) => BONUS.base + BONUS.perWave * w;
+export const priceScale = (w: number) => 1 + GROWTH.price * (w - 1) + LATE.price * late(w);

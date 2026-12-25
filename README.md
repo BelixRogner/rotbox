@@ -13,6 +13,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Moving and aiming are separate: you can walk sideways or backwards and keep shooting, but you are only at full speed towards where you look. Attacking slows you too, the more the heavier the weapon, and strong guns push you away from where you aim. If you do not aim, you face where you walk. Nobody aims for you.
 - You carry two weapons (melee or ranged, depending on the character), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
+- Free seats can go to bots, right where people join: click "Add a bot", or press up until the cursor is on the button and confirm. On the card of a bot, left and right change its character, confirm its skill, the button for the special removes it, and back returns to your own card. The keys are on the card. People come first: whoever joins when every seat is taken gets that of the last bot. Online, whoever created the game decides about the bots.
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
 - The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on a controller the shoulder buttons. Enter buys whatever is selected, left and right choose the slot of a new weapon.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. Throwing weapons and magic staffs work the same way, with blades, bottles and mana; bows take their time with every arrow, and the giant shuriken has to come back first. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
@@ -20,6 +21,16 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 - The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
+
+### Arena
+
+The other mode, chosen on the title screen or by whoever created an online game: everybody against everybody, 2 to 4 people or bots, no zombies.
+
+- The last one standing wins the round, the most rounds win the match: 3, 5, 7 or 10, and more as long as there is a tie.
+- Every round pays everybody some coins, a kill and winning the round pay more, and whoever is behind gets a little extra. Between rounds you go shopping as usual. Everybody starts the next round healthy.
+- After 20 seconds a ring closes in. Outside of it you lose health, more and more.
+- Weapons and abilities do less damage to players than to zombies, stuns are short. Fire burns, traps slow down, stabs from behind hurt more, and the Necromancer finds old graves to raise the dead from.
+- Nobody plays for somebody who is gone: whoever loses the connection is out after 5 seconds and back in the next round.
 
 ### Characters
 
@@ -31,7 +42,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | Gunner | Dive Roll, which also loads part of both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and some kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
-| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: hold it next to a fallen friend to revive them in the middle of a wave, as long as nothing hits the medic; otherwise a shock all around | Bedside Manner: the medic and friends nearby slowly heal |
+| Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: a bolt that jumps from zombie to zombie and stuns them; next to a fallen friend, hold it to revive them in the middle of a wave, even while being bitten. Both recharge separately | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
 | Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby slowly repair themselves |
 | Necromancer | Wraith Walk: untouchable ghost, heals the raised | Raise Dead: whatever died nearby a moment ago gets up again and fights along until its health, which runs down by itself, is gone | Souls: deaths nearby give souls, which make the raised stronger |
@@ -97,6 +108,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 |---|---|
 | `src/sim/` | The complete game logic without browser or graphics. Fixed 60 Hz tick, the same seed and inputs give the same run. |
 | `src/sim/content.ts` | **Balancing:** weapons, abilities, items, zombies, waves and prices |
+| `src/sim/arena.ts`, `src/sim/duel.ts` | The arena: rounds, ring and gold, and what hits do to players of another side. Numbers in `ARENA` and `DUEL` in `content.ts`. |
 | `src/render/` | Drawing with PixiJS 8 (WebGL or WebGPU). All graphics are drawn at startup. |
 | `src/net/` | Wire format and the client side of online games |
 | `server/` | Game server: rooms, codes, bots for disconnected players |

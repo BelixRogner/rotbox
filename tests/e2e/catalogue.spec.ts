@@ -23,7 +23,7 @@ const entry = (page: Page) => page.locator('#titleList').getByRole('button', { n
 test('keyboard: open the catalogue, change sections, go down to the last entry and back', async ({ page }) => {
   await tap(page, 'Space');
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
-  for (let i = 0; i < 5; i++) await tap(page, 'ArrowDown');
+  for (let i = 0; i < 7; i++) await tap(page, 'ArrowDown');
   await expect(entry(page)).toHaveClass('cur');
   await tap(page, 'Enter');
   await mode(page).toBe('catalogue');

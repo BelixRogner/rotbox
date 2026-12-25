@@ -7,6 +7,7 @@ import { EFFECTS, Voices } from './voices';
 
 /** How much of the music goes away under a loud event, and for how many seconds */
 const DUCKS: Partial<Record<GameEvent['t'], readonly [depth: number, hold: number]>> = { explosion: [0.4, 0.18], wave: [0.35, 0.8], fury: [0.35, 0.6], down: [0.3, 0.5] };
+const UI_DUCKS: Partial<Record<UiSound, readonly [depth: number, hold: number]>> = { fight: [0.35, 0.8], ring: [0.35, 1], won: [0.3, 0.8], lost: [0.3, 0.8] };
 
 interface Place { x: number; y: number }
 interface Heard extends Place { alive: boolean }
@@ -65,7 +66,10 @@ export class Sound {
   }
 
   ui(kind: UiSound): void {
-    if (!this.muted) this.voices?.play(UI_SOUNDS[kind]);
+    if (this.muted) return;
+    this.voices?.play(UI_SOUNDS[kind]);
+    const duck = UI_DUCKS[kind];
+    if (duck) this.mixer?.duck(...duck);
   }
 
   /** players and own (ids at this screen): from where it is heard. Without them everything is in the middle. */

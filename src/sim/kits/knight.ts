@@ -161,5 +161,5 @@ function ramThrough(sim: Sim, p: Player, reach: number, tier: number, power: num
     const a = aside(x, y);
     sim.hurtZombie(i, dmg, Math.cos(a) * knock, Math.sin(a) * knock, p.id, false, false, SOURCE.bash);
   });
-  for (const o of sim.players) if (o !== p && o.alive && inWay(o.x, o.y, PLAYER_RADIUS)) sim.strike(o, p.id, dmg, p.x, p.y);
+  for (const o of sim.players) if (o !== p && o.alive && inWay(o.x, o.y, PLAYER_RADIUS)) sim.strike(o, p.id, dmg, p.x, p.y, { source: SOURCE.bash, knock, stun });
 }

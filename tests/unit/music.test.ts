@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOLUMES, VOLUME_STEPS, readVolumes, stepVolume, volumeGain } from '../../src/mixer';
 import { CREDITS, FADE_SECONDS, Music, OVER_SECONDS, TRACKS, equalPower, shapeOf, trackAfter, trackFor, type Scene, type Situation, type Track } from '../../src/music';
 
-const at = (s: Partial<Situation>): Situation => ({ demo: false, phase: 'wave', wave: 1, fight: null, over: 0, ...s });
+const at = (s: Partial<Situation>): Situation => ({ demo: false, phase: 'wave', wave: 1, fight: null, ring: null, over: 0, ...s });
 
 describe('Which track plays', () => {
   it('menu outside of fights, wave in waves, boss in every fifth', () => {
@@ -17,6 +17,11 @@ describe('Which track plays', () => {
       [{ wave: 5, phase: 'shop' }, 'menu', 'wave'],
       [{ fight: false }, 'menu', 'wave'], // the lab
       [{ fight: true, wave: 5 }, 'wave', 'menu'],
+      [{ ring: false, wave: 5 }, 'wave', 'boss'], // the arena: no bosses, but a ring
+      [{ ring: true, wave: 4 }, 'boss', 'menu'],
+      [{ ring: true, wave: 4, phase: 'cleared' }, 'boss', 'menu'],
+      [{ ring: false, wave: 4, phase: 'shop' }, 'menu', 'wave'],
+      [{ ring: false, phase: 'over', over: 0.5 }, null, 'menu'],
       [{ phase: 'over', over: 0.5 }, null, 'menu'], // the closing sound
       [{ phase: 'over', over: OVER_SECONDS }, 'menu', 'menu'],
     ];

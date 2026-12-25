@@ -347,7 +347,6 @@ const REVIVED = effect('alarm', 1.3, (s) => {
   s.burst(0.4, 0.14, 'bandpass', 500, 1900, 1, 0.22, 0.25);
   for (const [i, f] of [392, 523, 784].entries()) { bar(s, f, 0.7, 0.4, 0.36 + i * 0.09); s.tone('sine', f, f, 0.7, 0.1, 0.36 + i * 0.09, { attack: 0.08, fm: [1, 0.8] }); }
 }, { room: 'far', trim: -1 });
-const INTERRUPTED = effect('body', 0.36, (s) => { s.knock([260, 540], 0.09, 0.6); s.knock([205, 430], 0.12, 0.6, 0.12); s.tone('triangle', 240, 150, 0.26, 0.25); }, { gate: 200, trim: -4 });
 const APPEAR = effect('skill', 0.4, (s) => { s.burst(0.3, 0.5, 'bandpass', 450, 1900, 1.1, 0, 0.13); s.tone('sine', 220, 440, 0.24, 0.2, 0.05, { attack: 0.08, fm: [1.41, 0.5] }); }, { trim: -5 });
 // The bow creaks tight, then a small tock: it does not get any tighter
 const DRAWN = effect('load', 0.16, (s) => { s.grains(4, 0.05, 0.35, 700, 1200, 0, 9, 0.02); s.knock([1150, 2100], 0.05, 0.6, 0.06); }, { trim: 2 });
@@ -416,6 +415,21 @@ export const UI_SOUNDS = {
     drum(s, 1, 0.3); horn(s, 146.8, 146.8, 0.6, 0.3, 0.3, 0.03); horn(s, 220, 220, 0.6, 0.24, 0.3, 0.03);
     s.ring(880, 0.3, 0.05, 0.3, STEEL);
   }, { trim: 6, room: 'far' }),
+  // The arena: a beat for every second before a round, then the signal
+  count: effect('menu', 0.2, (s) => { s.knock([330, 720], 0.09, 0.7); bar(s, 330, 0.16, 0.4); }, { trim: 2, room: 'near' }),
+  fight: effect('alarm', 1.5, (s) => { drum(s, 1); horn(s, 146.8, 146.8, 1.1, 0.3, 0.02, 0.03); horn(s, 220, 220, 1.1, 0.24, 0.04, 0.03); horn(s, 293.7, 293.7, 1, 0.14, 0.06, 0.03); }, { room: 'far', variants: 1 }),
+  // Two calls from far away that sink, nothing good comes with them
+  ring: effect('alarm', 2, (s) => { for (const at of [0, 0.8]) { horn(s, 174.6, 155.6, 0.8, 0.28, at, 0.1); horn(s, 247, 220, 0.75, 0.16, at + 0.02, 0.12); s.thump(115, 45, 0.4, 0.8, at, 0.08); } }, { room: 'far', variants: 1 }),
+  // Own work: short and bright over the noise of the fight
+  frag: effect('body', 0.55, (s) => { s.thump(150, 62, 0.16, 0.8); bar(s, 659.3, 0.3, 0.5, 0.05); bar(s, 987.8, 0.42, 0.5, 0.12); }, { room: 'near' }),
+  won: CLEARED,
+  lost: effect('alarm', 1.4, (s) => { drum(s, 0.7); horn(s, 164.8, 164.8, 0.4, 0.2, 0.05, 0.04); horn(s, 130.8, 127, 0.8, 0.22, 0.45, 0.05); }, { room: 'far', variants: 1, trim: -3 }),
+  champion: effect('alarm', 3.2, (s) => {
+    for (const [i, f] of [392, 392, 523.3, 659.3, 784].entries()) { bar(s, f, 0.7, 0.4, i * 0.14); horn(s, f / 2, f / 2, i < 4 ? 0.26 : 2, 0.16, i * 0.14, 0.03); }
+    horn(s, 261.6, 261.6, 2, 0.12, 0.56, 0.05); horn(s, 196, 196, 2, 0.12, 0.56, 0.05); horn(s, 130.8, 130.8, 2, 0.14, 0.56, 0.06);
+    drum(s, 0.7); drum(s, 1, 0.56); drum(s, 0.8, 1.3);
+  }, { room: 'far', variants: 1 }),
+  beaten: OVER,
 } as const satisfies Record<string, Effect>;
 export type UiSound = keyof typeof UI_SOUNDS;
 
@@ -457,7 +471,6 @@ export const EVENT_SOUNDS: Heard = {
   saved: (_, say) => say(SAVED),
   appear: (_, say) => say(APPEAR),
   revived: (_, say) => say(REVIVED),
-  interrupted: (_, say) => say(INTERRUPTED),
   healed: (_, say) => say(HEALED),
   chip: (_, say) => say(CHIP),
   fury: (_, say) => say(FURY),
@@ -472,9 +485,11 @@ export const EVENT_SOUNDS: Heard = {
   wave: (e, say) => say(e.boss ? BOSS : WAVE),
   cleared: (_, say) => say(CLEARED),
   over: (_, say) => say(OVER),
+  // The lightning crackles in the sound of the defibrillator
+  bolt: null,
   landed: null, spark: null, drop: null, spawn: null, shop: null,
   // Only for whoever sits at this screen, see main.ts
-  buy: null,
+  buy: null, frag: null,
 };
 /** Heard first and most often, so they are rendered before all others */
 export const COMMON: readonly Effect[] = [

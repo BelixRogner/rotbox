@@ -1,5 +1,5 @@
 /** The dead of the last seconds, for whoever can raise them: see RAISE in content.ts and kits/necromancer.ts */
-import { RAISE, RISEN, raiseMost, raiseReach, raiseWindow, unit } from './content';
+import { RAISE, RISEN, ZOMBIES, raiseMost, raiseReach, raiseWindow, unit } from './content';
 import { TICK, type Player, type Sim } from './sim';
 
 /** Where a zombie died. type: place in ZOMBIES, age: seconds since then */
@@ -13,6 +13,15 @@ export function bury(sim: Sim, x: number, y: number, type: number): void {
   if (!sim.players.some(raises)) return;
   sim.corpses.push({ x, y, type, age: 0 });
   if (sim.corpses.length > RAISE.remember) sim.corpses.shift();
+}
+
+/** Graves in a ring around a player, within reach of the first level */
+export function dig(sim: Sim, p: Player, types: readonly number[]): void {
+  types.forEach((type, k) => {
+    const a = p.face + 0.4 + (k / types.length) * Math.PI * 2, d = raiseReach(1) * (k % 2 ? 0.55 : 0.85);
+    sim.map.collide(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, ZOMBIES[type]!.radius);
+    sim.corpses.push({ x: sim.map.ox, y: sim.map.oy, type, age: 0 });
+  });
 }
 
 export function stepCorpses(sim: Sim): void {

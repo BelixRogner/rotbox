@@ -1,4 +1,5 @@
 import { flight, AMBUSH_SECONDS, CLONE, WEAPONS } from '../../sim/content';
+import { opposes } from '../../sim/lab';
 import type { Sim } from '../../sim/sim';
 import { effect } from '../../voices';
 import type { Unit } from '../../sim/units';
@@ -67,7 +68,7 @@ function clone(r: Renderer, u: Unit, x: number, y: number, sim: Sim): void {
   const c = Math.cos(u.face), s = Math.sin(u.face), at = (fx: number, fy: number) => [x + c * fx - s * fy, y + s * fx + c * fy] as const;
   let parts = figures.get(key);
   if (!parts) figures.set(key, (parts = figure(A, p.char, w, other)));
-  for (const q of parts) r.fxBatch.put(q.tex, ...at(q.x, q.y), u.face + partAngle(q, r.time), q.sx, q.sy, !q.tinted ? 0xffffff : p.team ? 0x6a5670 : color, 1, q.ax);
+  for (const q of parts) r.fxBatch.put(q.tex, ...at(q.x, q.y), u.face + partAngle(q, r.time), q.sx, q.sy, !q.tinted ? 0xffffff : opposes(p) ? 0x6a5670 : color, 1, q.ax);
   r.fxBatch.put(A.extra.ninjaRing!, x, y, 0, 1, 1, color, 0.95);
   const [ax, ay] = at(33, 0);
   r.fxBatch.put(A.extra.ninjaArrow!, ax, ay, u.face, 1, 1, color, 0.9);

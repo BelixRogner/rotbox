@@ -23,7 +23,6 @@ const reload = async (page: Page) => { await page.reload(); await expect(page.lo
 /** From the title screen into a game, with the entry at the top each time */
 async function start(page: Page): Promise<void> {
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await frames(page);
@@ -192,7 +191,7 @@ test('a restored run belongs to the first one who presses something', async ({ p
 test('only the clicks of the owner count, also while a new button is asked for', async ({ page }) => {
   await pads(page, 1);
   await press(page, 0, A);
-  await page.locator('#slots .slot').nth(1).click();
+  await page.locator('#slots .slot').nth(1).click({ position: { x: 20, y: 20 } });
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
   await start(page);
 

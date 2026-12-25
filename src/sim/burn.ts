@@ -2,6 +2,7 @@
 import { BURN, FIRE, WEAPONS, ZOMBIES, damageBoost, weaponTierFactor, zombieHpScale, type WeaponDef, type WeaponId } from './content';
 import { SOURCE, SOURCES } from './tally';
 import { KITS } from './kits';
+import { stepScalds } from './duel';
 import { addZone } from './units';
 import { TICK, visible, type Player, type Sim } from './sim';
 
@@ -32,6 +33,7 @@ let searing = false;
 
 /** Damage every few ticks, and passing it on */
 export function stepBurn(sim: Sim): void {
+  stepScalds(sim);
   const bite = (sim.tick & 7) === 0, every = Math.round(FIRE.every / TICK);
   for (let i = 0; i < sim.zn; i++) {
     if (sim.zburn[i]! <= 0 || sim.zhp[i]! <= 0) continue;
@@ -95,7 +97,7 @@ export function burstShot(sim: Sim, i: number, def: WeaponDef): boolean {
     sim.hurtZombie(z, dmg * f, Math.cos(a) * def.knock, Math.sin(a) * def.knock, owner, false, true, source);
   });
   for (const b of sim.barrels) if (Math.hypot(b.x - x, b.y - y) < r) { b.hp -= dmg; if (!b.keg) b.by = owner; }
-  for (const p of sim.players) if (KITS[p.char]?.fireproof === undefined && Math.hypot(p.x - x, p.y - y) < r) sim.strike(p, owner, dmg * 0.6, x, y);
+  for (const p of sim.players) if (KITS[p.char]?.fireproof === undefined && Math.hypot(p.x - x, p.y - y) < r) sim.strike(p, owner, dmg * 0.6, x, y, { source, knock: def.knock });
   addZone(sim, sim.players[owner]!, def.burst!, x, y, weaponPower(sim, i));
   sim.events.push({ t: 'ignite', x, y, r, big: source !== SOURCE.flaregun });
   return hit;

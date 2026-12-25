@@ -8,7 +8,7 @@ import { fakePads, frames, press, shot, state } from './helpers';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SIZES = [[1920, 1080], [1366, 768], [1024, 640], [800, 600], [640, 360], [390, 844], [2560, 720]] as const;
 
-test.describe.configure({ mode: 'parallel' });
+test.describe.configure({ mode: 'parallel', timeout: 240_000 });
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
@@ -30,7 +30,6 @@ async function join(page: Page, players: number): Promise<void> {
 }
 async function start(page: Page): Promise<void> {
   await page.locator('#titleList [data-i="0"]').click();
-  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
 }
@@ -98,8 +97,8 @@ const problems = (page: Page): Promise<string[]> => page.evaluate(() => {
 });
 
 /** Selected buttons and lines that cannot be seen, because the window or their list ends before them */
-const hidden = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.list .cur, .col:first-child .cur, .entries .cur, .card.sel')].filter((e) => e.checkVisibility()).flatMap((e) => {
-  const r = e.getBoundingClientRect(), box = e.closest('.list, .page, .entries, .cards')?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+const hidden = (page: Page): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.list .cur, .slots .cur, .col:first-child .cur, .entries .cur, .card.sel')].filter((e) => e.checkVisibility()).flatMap((e) => {
+  const r = e.getBoundingClientRect(), box = e.closest('.list, .slots, .page, .entries, .cards')?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
   const top = Math.max(0, box.top), bottom = Math.min(innerHeight, box.bottom), room = Math.min(r.height, bottom - top);
   const seen = Math.min(r.bottom, bottom) - Math.max(r.top, top);
   return room > 12 && seen >= room - 2 ? [] : [`${e.textContent!.slice(0, 30)}: ${Math.round(seen)} of ${Math.round(r.height)}`];
@@ -129,19 +128,23 @@ async function walk(page: Page, key = 'ArrowDown', steps = 3): Promise<void> {
 }
 const seen = (page: Page) => () => walk(page);
 
-test('title, setup, code, connecting, settings, graphics, sound and keys', async ({ page }) => {
+test('title, code, connecting, settings, graphics, sound and keys', async ({ page }) => {
   test.setTimeout(120_000);
   await page.routeWebSocket('**/ws', () => {}); // never answers
   await open(page);
   await everySize(page, 'title', seen(page));
+  await join(page, 1);
+  for (let i = 0; i < 3; i++) await page.locator('#slots .add').first().click();
+  await tap(page, 'ArrowUp');
+  await everySize(page, 'title-bots', () => walk(page, 'ArrowUp', 13));
+  for (let i = 0; i < 3; i++) await page.locator('#slots .remove').first().click();
+  await tap(page, 'KeyQ');
+  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
   await join(page, 4);
   await everySize(page, 'title4', seen(page));
   await page.locator('#slots .name').first().focus();
   await everySize(page, 'names');
 
-  await entry(page, 'titleList', 'Play on this screen').click();
-  await everySize(page, 'setup', seen(page));
-  await entry(page, 'setupList', 'Back').click();
   await entry(page, 'titleList', 'Settings').click();
   await everySize(page, 'settings', seen(page));
   await entry(page, 'settingsList', 'Graphics').click();
@@ -165,6 +168,26 @@ test('title, setup, code, connecting, settings, graphics, sound and keys', async
   await everySize(page, 'connecting');
 });
 
+test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
+  await open(page);
+  await entry(page, 'titleList', 'Arena').click();
+  await everySize(page, 'arena-title', seen(page));
+  await join(page, 2);
+  await everySize(page, 'arena-title2', seen(page));
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await everySize(page, 'arena-countdown');
+  await expect(page.locator('#hold')).toBeHidden();
+  await everySize(page, 'arena-round');
+  const fall = () => page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[1], 9999, 0, 0, 0, { seeping: true }); s.players[1].invuln = 0; s.hurtPlayer(s.players[1], 9999, 0, 0, 0, { seeping: true }); });
+  await fall();
+  await expect.poll(async () => (await state(page)).mode, { timeout: 20_000 }).toBe('shop'); // the winner has a moment to look around
+  await everySize(page, 'arena-shop');
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.arena.rounds = 1; s.finish(); });
+  await mode(page).toBe('over');
+  await everySize(page, 'arena-over', seen(page));
+});
+
 test('the controller test, with none, one and four of them, and while teaching', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { (window as any).pads[1].id = 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)'; (window as any).pads[2].id = 'Joy-Con (R) (STANDARD GAMEPAD Vendor: 057e Product: 2007)'; });
@@ -183,7 +206,7 @@ test('the controller test, with none, one and four of them, and while teaching',
 
 test('all sections of the catalogue', async ({ page }) => {
   await open(page);
-  await page.locator('#titleList [data-i="5"]').click();
+  await page.locator('#titleList [data-i="7"]').click();
   await mode(page).toBe('catalogue');
   for (let i = 0; i < 5; i++) {
     await page.setViewportSize({ width: 1920, height: 1080 });
