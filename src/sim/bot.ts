@@ -189,17 +189,28 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   wraith: escape,
   // It jumps away from where the bot aims, so there has to be somebody in front
   leap: (s) => escape(s) && !!s.target && s.target.d < 130,
-  firedash: escape,
+  firedash: (s) => escape(s) || s.crowd >= 4,
   bats: escape,
   taunt: (s) => s.around >= 5,
-  clone: (s) => s.crowd >= 3,
+  clone: (s) => s.crowd >= 3 || (s.danger && s.crowd >= 1),
   trap: (s) => s.around >= 4,
-  raise: (s) => s.around >= 3,
+  raise: (s) => s.around >= 3 && (s.p.souls >= 3 || s.crowd >= 2 || s.boss || s.health < 0.5),
   sic: (s) => !!s.target && s.target.d < DOG.range - 40,
-  inferno: (s) => s.crowd >= 4,
+  inferno: (s) => s.crowd >= 3 || (s.boss && s.near < 200),
   bloodnova: (s) => s.crowd >= 3,
 };
 
+/** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
+const RECAST: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
+  // Swap places with the clone to get out of a bite, if there is less going on over there
+  clone: (s) => {
+    const u = s.sim.units.find((o) => o.owner === s.p.id && o.kind === 'decoy');
+    if (!u || (!s.danger && s.near >= 40)) return false;
+    let there = 0;
+    s.sim.forNear(u.x, u.y, 90, () => { there++; });
+    return there === 0;
+  },
+};
 /** How crowded a place is: 0 = nobody within reach */
 const pressure = (seen: readonly Enemy[], x: number, y: number) => seen.reduce((sum, e) => sum + Math.max(0, 1 - Math.max(0, Math.hypot(e.x - x, e.y - y) - e.r) / 220) ** 2, 0);
 /** The same for the end of a leap: a place at the border is a trap */
@@ -363,7 +374,8 @@ class SkillBot implements Bot {
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
-      if (p.abilityCd[i]! > l.reaction || !USE[a.id](scene) || this.rng.next() >= l.abilities) return;
+      const wanted = p.abilityCd[i]! > l.reaction ? RECAST[a.id]?.(scene) : USE[a.id](scene);
+      if (!wanted || this.rng.next() >= l.abilities) return;
       const search = WAYS[a.id], way = search?.(sim, p, seen, this.rng, l.clumsy);
       if (search && !way) return;
       if (way) move = { ...move, ...way };

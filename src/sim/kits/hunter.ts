@@ -15,9 +15,8 @@ export const hunter: Kit = {
       p.dash = LEAP.dash + LEAP.perTier * (tier - 1);
       p.dashA = p.face + Math.PI;
       p.invuln = Math.max(p.invuln, p.dash + 0.1);
-      if (sim.replica) return;
-      addZone(sim, p, 'caltrops', p.x, p.y, power);
-      sim.zones[sim.zones.length - 1]!.r *= 1 + LEAP.spread * (tier - 1);
+      const zone = addZone(sim, p, 'caltrops', p.x, p.y, power);
+      if (zone) zone.r *= 1 + LEAP.spread * (tier - 1);
     },
     sic(sim, p, _tier, power) {
       if (sim.replica) return;

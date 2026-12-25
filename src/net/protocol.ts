@@ -168,7 +168,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'drawn'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'ignite', 'drawn'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -187,6 +187,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
     case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); w.u8(Math.round(e.strength * 255)); break;
     case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
+    case 'ignite': w.coord(e.x); w.coord(e.y); w.u8(e.r); w.u8(e.big ? 1 : 0); break;
     case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
     case 'broken': w.u8(UNIT_KINDS.indexOf(e.kind)); w.coord(e.x); w.coord(e.y); break;
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
@@ -214,6 +215,7 @@ function readEvent(r: Reader): GameEvent {
     case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
     case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord(), strength: r.u8() / 255 };
     case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
+    case 'ignite': return { t, x: r.coord(), y: r.coord(), r: r.u8(), big: r.u8() === 1 };
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
     case 'broken': return { t, kind: UNIT_KINDS[r.u8()]!, x: r.coord(), y: r.coord() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
@@ -258,7 +260,7 @@ export interface Snapshot {
   players: FastState[];
   zn: number;
   zid: Uint16Array; zx: Float32Array; zy: Float32Array; zrot: Float32Array;
-  /** type | state << 3 | stunned << 5 | flash << 6 */
+  /** type | state << 3 | stunned << 5 | flash << 6 | burning << 7 */
   zflags: Uint8Array;
   /** walk phase | rise << 2 */
   zanim: Uint8Array;
@@ -308,7 +310,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
     n++;
     w.u16(sim.zid[i]! & 0xffff); w.coord(sim.zx[i]!); w.coord(sim.zy[i]!);
     w.u8(Math.round((((sim.zrot[i]! % TAU) + TAU) % TAU) / TAU * 256) & 255);
-    w.u8(sim.ztype[i]! | (sim.zstate[i]! << 3) | (sim.zstun[i]! > 0 ? 32 : 0) | (sim.zflash[i]! > 0 ? 64 : 0));
+    w.u8(sim.ztype[i]! | (sim.zstate[i]! << 3) | (sim.zstun[i]! > 0 ? 32 : 0) | (sim.zflash[i]! > 0 ? 64 : 0) | (sim.zburn[i]! > 0 ? 128 : 0));
     w.u8(((sim.zwalk[i]! | 0) & 3) | (Math.min(63, Math.max(0, Math.ceil(sim.zrise[i]! * 30))) << 2));
     if (boss) bosses.push(i);
   }

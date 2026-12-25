@@ -79,6 +79,8 @@ function drawing(id: WeaponId) {
   };
 }
 
+const DRAWN: Partial<Record<WeaponId, ReturnType<typeof drawing>>> = { bow: drawing('bow'), tribow: drawing('tribow') };
+
 /** An arrow in the air: the faster it is, the longer its streak */
 const flying = (tex: string, tint: number) => (r: Renderer, x: number, y: number, a: number): void => {
   r.things.put(r.atlas.extra[tex]!, x, y, a);
@@ -209,7 +211,23 @@ export const hunter: Look = {
     dogLeg: [12, 10, (g) => rr(g, -3.6, -2.6, 7.6, 5.2, 2.6, PALE, undefined, 1.1)],
   },
   units: { dog },
-  held: { bow: drawing('bow'), tribow: drawing('tribow') },
+  // Drawing belongs to the weapon, so this is for everybody who holds a bow
+  every(r, _sim, p, v, x, y) {
+    DRAWN[p.weapons[p.active].id]?.(r, p, v, x, y);
+  },
+  // A yelp when the dog is gone
+  broken: {
+    dog(r, e) {
+      r.puff(e.x, e.y);
+      r.emit({ tex: r.atlas.ring, x: e.x, y: e.y, life: 0.5, size: 0.9, grow: -1.5, tint: 0x8dff7a, glow: true });
+    },
+  },
+  brokenSounds: {
+    dog(s) {
+      s.tone('sawtooth', 900, 420, 0.12, 0.2);
+      s.tone('sawtooth', 760, 260, 0.28, 0.18, 0.14);
+    },
+  },
   bullets: { bow: flying('arrow', 0xfff0c8), tribow: flying('arrow', 0xffe070), crossbow: flying('bolt', 0xbfd8ff) },
   shots: { bow: twang, tribow: twang, crossbow: twang },
   shotSounds: { bow: string(300, 0.28), tribow: string(380, 0.3), crossbow: string(170, 0.42) },
