@@ -3,9 +3,10 @@
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ZOMBIES, abilitySlot, capacity, characterStats, rescuer, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
+import { ZOMBIES, Z_BOSS, Z_RUNNER, abilitySlot, capacity, characterStats, rescuer, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
 import { dig, rising } from './corpses';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
+import { gather } from './omens';
 import { MAX_ZOMBIES, TICK, akimbo, timerOf, type Player, type Sim } from './sim';
 
 /** The damage per second is averaged over this time */
@@ -169,12 +170,15 @@ function place(sim: Sim, p: Player, a: number, d: number, type: number): void {
 
 /** A group of one type in rings around the player, the first one straight ahead. */
 export function spawnGroup(sim: Sim, pid: number, type: number, amount: number): void {
-  const p = sim.players[pid]!, n = Math.min(amount, MAX_ZOMBIES - sim.zn), perRing = 24;
+  const p = sim.players[pid]!, perRing = 24;
+  // Items that bring more of them or other kinds do so here as well, only the ones in shops have to wait for the next wave
+  const n = Math.min(Math.round(amount * (1 + sim.omen.count / 100)), MAX_ZOMBIES - sim.zn);
   for (let k = 0; k < n; k++) {
     const ring = Math.floor(k / perRing), inRing = Math.min(perRing, n - ring * perRing);
-    place(sim, p, p.face + ((k % perRing) / inRing + ring / (2 * perRing)) * Math.PI * 2, 260 + ring * 55, type);
+    const kind = type !== Z_BOSS && sim.omen.runners > 0 && sim.rng.next() * 100 < sim.omen.runners ? Z_RUNNER : type;
+    place(sim, p, p.face + ((k % perRing) / inRing + ring / (2 * perRing)) * Math.PI * 2, 260 + ring * 55, kind);
+    sim.lab!.want[kind]!++;
   }
-  sim.lab!.want[type]! += n;
 }
 
 export function clearEnemies(sim: Sim): void {
@@ -237,9 +241,12 @@ export function removeItem(sim: Sim, pid: number, id: ItemId): void {
 function rebuildStats(sim: Sim, p: Player): void {
   const items = p.items;
   p.items = {};
+  p.fresh = {};
+  p.grown = {};
   p.stats = characterStats(p.char);
   for (const [item, count] of Object.entries(items) as [ItemId, number][])
     for (let n = 0; n < count; n++) sim.giveItem(p, item);
+  sim.omen = gather(sim);
 }
 
 /** Another character with its own start weapons and abilities. Items and score stay, allies and effects on the ground go with the old one. */
@@ -276,4 +283,5 @@ export function resetLab(sim: Sim): void {
   sim.barrels = [];
   sim.coins = [];
   for (const p of sim.players) if (!p.team) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face, p.char));
+  sim.omen = gather(sim);
 }

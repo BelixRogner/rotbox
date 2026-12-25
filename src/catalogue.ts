@@ -8,6 +8,7 @@ import { icon, type IconKind } from './icons';
 import { about } from './info';
 import { SCROLL_SPEED, type MenuInput } from './input';
 import { coins, modifiers, named, num, roman } from './markup';
+import { itemEffects } from './omentext';
 import {
   ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ENEMIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, abilitySlot, weapon,
   type AbilityId, type Category, type CharacterId, type ItemId, type Rarity, type WeaponId,
@@ -82,7 +83,7 @@ function abilityEntry(id: AbilityId): Entry {
 function itemEntry(id: ItemId): Entry {
   const d = ITEMS[id];
   return entry('item', id, icon('item', id), {
-    name: t.items[id], tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.itemDescs[id], beside: `<div class="mods">${modifiers(d.mods).join('')}</div>`,
+    name: t.items[id], tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.itemDescs[id], beside: `<div class="mods">${itemEffects(id).map((e) => `<div>${e}</div>`).join('')}</div>`,
   });
 }
 

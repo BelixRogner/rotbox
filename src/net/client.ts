@@ -4,6 +4,7 @@
  * - everything else is shown slightly in the past, interpolated between two snapshots
  */
 import type { CharacterId } from '../sim/content';
+import { gather } from '../sim/omens';
 import { Sim, TICK, angleDiff, type GameEvent, type PlayerInput } from '../sim/sim';
 import {
   DEFAULT_SETTINGS, decodeSnapshot, encodeInput, quantizeInput,
@@ -325,6 +326,8 @@ export class NetGame {
     sim.phase = s.phase;
     sim.wave = s.wave;
     sim.time = s.time;
+    // The server counts the bosses, here it is only about what everybody sees
+    sim.omen = gather(sim);
     this.shopLeft = s.shopLeft;
     this.bots = new Set(s.players.flatMap((p, i) => (p.bot ? [i] : [])));
   }
@@ -348,6 +351,7 @@ export class NetGame {
       sim.zx[i] = sim.zpx[i] = x; sim.zy[i] = sim.zpy[i] = y; sim.zrot[i] = rot; sim.zid[i] = id;
       sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0; sim.zburn[i] = fl & 128 ? 1 : 0;
       sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - since);
+      sim.zelite[i] = a.elite.has(id) ? 1 : 0;
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }
     // A teleport is a jump, however short it was: nobody must be shown sliding there

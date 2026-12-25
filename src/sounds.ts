@@ -509,7 +509,7 @@ export const EVENT_SOUNDS: Heard = {
   surge: null,
   landed: null, spark: null, drop: null, spawn: null, shop: null,
   // Only for whoever sits at this screen, see main.ts
-  buy: null, frag: null,
+  buy: null, frag: null, bet: null,
 };
 /** Heard first and most often, so they are rendered before all others */
 export const COMMON: readonly Effect[] = [

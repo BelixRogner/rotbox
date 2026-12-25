@@ -10,7 +10,8 @@ import { t } from '../i18n';
 import { categoryIcon, icon } from '../icons';
 import { about } from '../info';
 import { keyLabel } from '../input';
-import { byId, coins, escape, fill, key, keys, modifiers, named, num, roman, supply } from '../markup';
+import { byId, coins, escape, fill, key, keys, named, num, roman, supply } from '../markup';
+import { itemEffects } from '../omentext';
 import { PLAYER_CSS, type Renderer } from '../render/renderer';
 import { createBot, type Bot } from '../sim/bot';
 import { helps } from '../sim/benefit';
@@ -393,7 +394,7 @@ export class Showcase {
 
   private itemCard(v: View, id: ItemId): string {
     const { p } = v, show = t.lab.show, def = ITEMS[id], count = p.items[id] ?? 0, useless = !helps(p, itemOffer(id));
-    const sub = `${modifiers(def.mods).join(' · ')}${count ? ` <b class="count">×${count}</b>` : ''}`;
+    const sub = `${itemEffects(id).join(' · ')}${count ? ` <b class="count">×${count}</b>` : ''}`;
     return this.card(v, 'item', id, `<em class="picture">${icon('item', id)}</em>`, sub, () => {
       const good = usefulFor(id);
       const who = characterIds().map((c) => `<span class="${good.includes(c) ? '' : 'no'}${c === p.char ? ' own' : ''}">${named(icon('character', c), t.characters[c].name, about('character', c))}</span>`);

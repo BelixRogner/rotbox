@@ -1,7 +1,7 @@
 /** Explains stats and weapons in numbers a player can use. Takes everything from the formulas of the game. No DOM in here. */
 import type { Messages } from './i18n/en';
 import {
-  AMBUSH_SECONDS, ARENA, DODGE_MAX, DUEL, ITEMS, REFUND, SECOND_WIND, THORNS, ZOMBIES, Z_WALKER, MIN_COOLDOWN, STAT_FLAG, STAT_PERCENT, abilityCooldown, arenaShare, armorFactor, attackRate, damageBoost, heated, rarityWeights, weaponAt,
+  addMods, item, rerollFactor, takenFactor, AMBUSH_SECONDS, ARENA, DODGE_MAX, DUEL, REFUND, SECOND_WIND, THORNS, ZOMBIES, Z_WALKER, MIN_COOLDOWN, STAT_FLAG, STAT_PERCENT, abilityCooldown, arenaShare, armorFactor, attackRate, damageBoost, heated, rarityWeights, weaponAt,
   weaponTierFactor, zombieDamageScale, zombieHpScale, type ItemId, type Stats, type WeaponId,
 } from './sim/content';
 import type { Player, Sim } from './sim/sim';
@@ -29,8 +29,8 @@ const worth = (arena: boolean) => (arena ? ARENA.prey : 1);
 
 const EXPLAIN: Record<keyof Stats, Explain> = {
   maxHp: (t, { stats }, wave, arena) => {
-    if (arena) return t.effects.maxHp(number(t, stats.maxHp / armorFactor(stats.armor), 0));
-    const bite = Math.max(1, ZOMBIES[Z_WALKER]!.damage * zombieDamageScale(wave + 1) * armorFactor(stats.armor));
+    if (arena) return t.effects.maxHp(number(t, stats.maxHp / (armorFactor(stats.armor) * takenFactor(stats.taken)), 0));
+    const bite = Math.max(1, ZOMBIES[Z_WALKER]!.damage * zombieDamageScale(wave + 1) * armorFactor(stats.armor) * takenFactor(stats.taken));
     return t.effects.maxHp(number(t, Math.ceil(stats.maxHp / bite)));
   },
   regen: (t, { stats }) => t.effects.regen(number(t, Math.abs(stats.regen) * 60, 0), stats.regen >= 0),
@@ -67,16 +67,19 @@ const EXPLAIN: Record<keyof Stats, Explain> = {
   recharge: (t, { stats }, _wave, arena) => t.effects.recharge(percent(t, Math.min(100, plus(stats.recharge) * worth(arena)), 1)),
   refund: (t, { stats }, _wave, arena) => t.effects.refund(chance(t, stats.refund * worth(arena)), percent(t, REFUND * 100)),
   secondWind: (t, { stats }) => t.effects.secondWind(number(t, plus(stats.secondWind)), number(t, stats.maxHp * SECOND_WIND.health, 0)),
+  bulk: (t, { stats }) => t.effects.bulk(...versus(t, 1 + stats.bulk / 100)),
+  taken: (t, { stats }) => t.effects.taken(...versus(t, takenFactor(stats.taken))),
+  reroll: (t, { stats }) => t.effects.reroll(...versus(t, rerollFactor(stats.reroll))),
 };
 /** wave: the one that was just finished. In the arena t has to be the words of the arena. */
 export const explain = (t: Messages, k: keyof Stats, p: Buyer, wave: number, arena = false): string => EXPLAIN[k](t, p, wave, arena);
 
-/** The stats after buying an item, with the same limits as Sim.giveItem */
+/** The stats after buying an item, what only lasts for a wave included, with the same limits as Sim.giveItem */
 export function statsWith(stats: Stats, id: ItemId): Stats {
-  const next = { ...stats };
-  for (const [k, v] of Object.entries(ITEMS[id].mods) as [keyof Stats, number][]) next[k] += v;
-  next.maxHp = Math.max(10, next.maxHp);
-  return next;
+  const after = { ...stats }, { mods, next } = item(id);
+  addMods(after, mods);
+  if (next) addMods(after, next);
+  return after;
 }
 
 /** In the arena: the share of their damage that gets through to others. In a shop that of the next round. undefined: against zombies */

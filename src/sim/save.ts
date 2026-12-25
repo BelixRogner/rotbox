@@ -3,7 +3,7 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, fits, weapon, weaponTierFactor, type ItemId, type Stats, type UnitKind, type WeaponId,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, NO_OMEN, OMEN_MOST, type Omen, type OmenId, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, fits, weapon, weaponTierFactor, type ItemId, type Stats, type UnitKind, type WeaponId,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
@@ -17,23 +17,23 @@ const MAX_SIDES = 5;
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
 
-export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen'] as const;
-/** Older saves do not have these, nothing burns then */
-const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen']);
+export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zelite'] as const;
+/** Older saves do not have these, nothing burns then and nobody is elite */
+const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zelite']);
 export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame', 'bsource'] as const;
 
 /** Parts of the result still point into the running sim, so turn it into JSON right away. Events are left out. */
 export function saveSim(sim: Sim) {
   const rows = <K extends (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number]>(names: readonly K[], n: number) =>
     Object.fromEntries(names.map((k) => [k, Array.from(sim[k].subarray(0, n))])) as Record<K, number[]>;
-  const { phase, wave, tick, time, god, friendlyFire, toSpawn, arena, players, shots, grenades, units, zones, corpses, barrels, coins } = sim;
+  const { phase, wave, tick, time, god, friendlyFire, toSpawn, arena, omen, guests, players, shots, grenades, units, zones, corpses, barrels, coins } = sim;
   const { solid, props, lamps, dist } = sim.map;
   return {
     version: SAVE_VERSION,
     // Without it: from when abilities had three levels and began with what is level III now
     levels: MAX_ABILITY_TIER,
     rng: sim.rng.state,
-    phase, wave, tick, time, god, friendlyFire, toSpawn, arena,
+    phase, wave, tick, time, god, friendlyFire, toSpawn, arena, omen, guests,
     ...sim.internals,
     map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
     players, shots, grenades, units, zones, corpses, barrels, coins,
@@ -138,7 +138,7 @@ function player(v: unknown, fresh: Player, more: number): Player {
     weapons: pair(gear(WEAPONS, MAX_WEAPON_TIER)), abilities: pair(gear(ABILITIES, MAX_ABILITY_TIER)),
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
-    stats: stats(characterStats(char)), items, offers: list(offer),
+    stats: stats(characterStats(char)), items, fresh: items, grown: items, offers: list(offer),
     team: int(0, MAX_SIDES), rushTier: int(0, MAX_ABILITY_TIER), lifeline: int(0, 1),
     cpu: (c) => (c === null ? null : id(BOT_SKILLS)(c)),
   };
@@ -185,6 +185,9 @@ function read(data: unknown): Sim {
   sim.friendlyFire = o.friendlyFire === undefined ? false : bool(o.friendlyFire);
   sim.arena = arena(saved.length)(o.arena);
   sim.toSpawn = int(0)(o.toSpawn);
+  // Older saves are from before items could change a wave
+  sim.omen = o.omen === undefined ? { ...NO_OMEN } : shape<Omen>(Object.fromEntries((Object.keys(NO_OMEN) as OmenId[]).map((k) => [k, int(0, OMEN_MOST[k])])) as Shape<Omen>)(o.omen);
+  sim.guests = o.guests === undefined ? 0 : int(0, OMEN_MOST.bosses)(o.guests);
   sim.events = [];
 
   const pos = { x: num, y: num }, moving = { ...pos, px: num, py: num, vx: num, vy: num };

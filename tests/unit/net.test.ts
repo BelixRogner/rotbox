@@ -6,8 +6,10 @@ import {
   readSettings, type BotChoice,
 } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
-import { weapon } from '../../src/sim/content';
+import { waveCount, weapon } from '../../src/sim/content';
+import { blame } from '../../src/sim/omens';
 import { BTN_ABILITY1, BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+import { usual } from './usual';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -369,13 +371,33 @@ describe('Online game', () => {
     expect(b.events.filter((e) => e.t === 'buy')).toHaveLength(0);
     const c = w.client(); c.net.join('TEST', 1); w.run(0.4);
     expect(c.net.own).toEqual([2]);
-    expect(c.me.offers).toHaveLength(5);
+    expect(usual(c.me)).toHaveLength(5);
     expect(a.log).toContain('joined 2');
     a.net.send({ t: 'ready', pid: 0, on: true }); w.run(0.5);
     expect(s.phase).toBe('shop');
     w.run(SHOP_SECONDS);
     expect(s.wave).toBe(2);
     expect(a.net.sim!.phase).toBe('wave');
+  });
+
+  it('an item that changes the next wave: everybody knows who bought it, and everybody gets the zombies', () => {
+    const w = new World(40), a = w.client(), b = w.client();
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2); a.net.send({ t: 'start' }); w.run(1);
+    const s = w.room.sim!;
+    s.openShop();
+    s.players[1]!.money = 100;
+    s.players[1]!.offers.push({ kind: 'item', id: 'bell', rarity: 0, price: 16, sold: false });
+    w.run(0.5);
+    b.net.send({ t: 'buy', pid: 1, index: s.players[1]!.offers.length - 1, slot: 0 });
+    w.run(0.4);
+    for (const c of [a, b]) expect(blame(c.net.sim!)).toEqual([{ what: 'count', n: 50, who: [1] }]);
+    a.net.send({ t: 'ready', pid: 0, on: true }); b.net.send({ t: 'ready', pid: 1, on: true }); w.run(0.5);
+    expect([s.phase, s.spawnTotal]).toEqual(['wave', Math.round(waveCount(2, 2) * 1.5)]);
+    // As long as the wave lasts, for the announcement and the light
+    for (const c of [a, b]) { expect(c.net.sim!.omen).toEqual(s.omen); expect(c.net.sim!.players.map((p) => p.stats.attackSpeed)).toEqual(s.players.map((p) => p.stats.attackSpeed)); }
+    s.openShop();
+    w.run(0.5);
+    for (const c of [a, b]) expect(blame(c.net.sim!)).toEqual([]);
   });
 
   it('leaving frees the seat, an empty room gets deleted', () => {

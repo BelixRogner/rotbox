@@ -6,6 +6,7 @@ import { ITEMS, STRAFE_SLOW, WEAPONS, Z_BOSS, Z_WALKER, coinShare, waveCount, we
 import { COLS, GameMap, ROWS, TILE } from '../../src/sim/map';
 import { Rng } from '../../src/sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, PLAYER_RADIUS, Sim, type PlayerInput } from '../../src/sim/sim';
+import { usual } from './usual';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -231,7 +232,7 @@ describe('Shop', () => {
     for (let seed = 1; seed < 40; seed++) {
       const s = new Sim(seed, 1);
       (s as unknown as { openShop: () => void }).openShop();
-      expect(s.players[0]!.offers).toHaveLength(5);
+      expect(usual(s.players[0]!)).toHaveLength(5);
       expect(s.players[0]!.offers[0]!.kind).toBe('medkit');
     }
   });
