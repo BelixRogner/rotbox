@@ -2,7 +2,8 @@
  * Which browser tests matter when a file changes, for `npm run test:changed`. The first line that fits counts.
  * What is not in here means all of them: main.ts, ui.ts, input.ts, style.css, index.html and everything new.
  */
-const LAYOUT = ['viewport', 'phone', 'icons', 'characters'];
+const LAYOUT = ['viewport', 'phone', 'icons', 'characters', 'levels'];
+/** Everything that runs over the server */
 const ONLINE = ['online', 'pause', 'medic', 'builder', 'arena'];
 /** [files, specs without .spec.ts] */
 export const TABLE = [
@@ -16,7 +17,7 @@ export const TABLE = [
   [/^src\/i18n\//, [...LAYOUT, 'shop', 'info', 'controller', 'touch', 'local', 'settings', 'arena', 'bots', 'pads', 'catalogue', 'soundlab', 'lab', 'back', 'online', 'pause']],
   [/^src\/icons(\.ts|\/)/, ['icons', 'viewport', 'phone']],
 
-  [/^src\/render\//, ['draws', 'lab', 'characters']],
+  [/^src\/render\//, ['draws', 'lab', 'characters', 'levels']],
   [/^src\/graphics\.ts$/, ['draws', 'local', 'viewport']],
 
   [/^src\/(audio|mixer|sounds|synth|voices)\.ts$|^src\/music(\.ts|\/)/, ['music', 'soundlab', 'settings']],
@@ -31,15 +32,15 @@ export const TABLE = [
   [/^src\/(padmenu|focus|osk)\.ts$/, ['controller', 'pads', 'bots', 'shop', 'lab', 'soundlab', 'catalogue', 'info', 'local', 'online', 'viewport']],
   [/^src\/controls\.ts$/, ['settings', 'local', 'controller', 'info', 'lab', 'bots', 'pads', 'touch']],
   [/^src\/touch|^src\/phone\.(ts|css)$/, ['touch', 'phone', 'viewport', 'back', 'soundlab', 'icons', 'controller']],
-  [/^src\/back\.ts$/, ['back', 'phone', 'touch']],
+  [/^src\/(back|fullscreen)\.ts$/, ['back', 'phone', 'touch', 'settings', 'viewport']],
 
-  [/^src\/net\/|^server\//, [...ONLINE, 'bots', 'back', 'touch', 'controller']],
+  [/^src\/net\/|^server\//, [...ONLINE, 'levels', 'bots', 'back', 'touch', 'controller']],
   [/^src\/sim\/lab\.ts$|^src\/sim\/scenes\.ts$/, ['lab', 'controller', 'soundlab', 'draws']],
   [/^src\/sim\/save\.ts$/, ['local', 'back', 'characters']],
   [/^src\/sim\/(arena|duel)\.ts$/, ['arena', 'online', 'music', 'draws']],
   [/^src\/sim\/bot\.ts$/, ['bots', 'arena', 'lab', 'local']],
   // Rules are the matter of the unit tests. Here: the abilities, prices and texts that the browser shows, and the prediction.
-  [/^src\/sim\/kits\//, ['characters', 'medic', 'builder', 'lab', 'draws', 'info', 'catalogue', 'online']],
+  [/^src\/sim\/kits\//, ['characters', 'medic', 'builder', 'lab', 'draws', 'info', 'catalogue', 'online', 'levels']],
   [/^src\/sim\//, [...LAYOUT, ...ONLINE, 'local', 'ammo', 'shop', 'info', 'lab', 'draws', 'catalogue', 'bots', 'touch', 'music']],
 ];
 /** Quick, and says at once if nothing works at all */
