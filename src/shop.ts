@@ -3,7 +3,7 @@ import { t } from './i18n';
 import type { Labels, MenuInput } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, feedText, fill, key, modifiers, name, num, playerName, roman, text } from './markup';
+import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
   ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
@@ -57,6 +57,12 @@ export class Shop {
   /** Forget cached HTML after a change of language */
   refresh(): void {
     this.html.clear();
+  }
+
+  /** The window has another size: scrolls to the selected line again */
+  resized(): void {
+    this.html.clear();
+    this.shown.clear();
   }
 
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
@@ -143,7 +149,7 @@ export class Shop {
     text(byId('shopTitle'), t.shop.title(sim.wave));
     text(byId('shopSub'), `${isBossWave(sim.wave + 1) ? t.shop.nextBoss : t.shop.next(sim.wave + 1)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
     const others = sim.players.filter((p) => !p.gone && !locals.some((l) => l.pid === p.id));
-    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${p.ready ? '✓' : '…'}</span>`).join(''));
+    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${p.ready ? icon('ui', 'check') : '…'}</span>`).join(''));
     locals.forEach((l, i) => {
       const p = sim.players[l.pid], v = this.views.get(l.pid), el = byId('shopCols').children[i] as HTMLElement | undefined;
       if (p && v && el) this.drawColumn(sim, p, l, v, el);
@@ -162,8 +168,8 @@ export class Shop {
     // Stay where the player has scrolled to, unless another line was selected
     if (before.startsWith(v.page)) page.scrollTop = top;
     if (at === before) return;
-    if (v.row === 0) page.scrollTop = 0;
-    else el.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+    if (v.row === 0) page.scrollTop = 0; // what stands above the first line, as far as there is room
+    el.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -210,12 +216,12 @@ function column(sim: Sim, p: Player, l: LocalPlayer, v: View): string {
   v.row = Math.min(v.row, v.lines + 1);
   const cur = (r: number) => (r === v.row && !(p.ready && shopping) ? 'cur' : ''), price = sim.rerollPrice(p);
   const lines = shopping ? content : content.map((html, r) => `<div class="line ${cur(r)}" data-row="${r}">${html}</div>`);
-  return `<header><b>${playerName(p.id)}</b><strong>${Math.floor(p.money)} 🪙</strong></header>
+  return `<header><b>${playerName(p.id)}</b><strong>${coins(p.money)}</strong></header>
     <div class="hp"><i style="transform:scaleX(${p.hp / p.stats.maxHp})"></i><span>${t.shop.health(Math.ceil(p.hp), Math.round(p.stats.maxHp))}</span></div>
     <nav>${PAGES.map((x) => `<button tabindex="-1" data-page="${x}" class="${x === v.page ? 'on' : ''}">${t.shop.pages[x]}</button>`).join('')}${key(device.pageLabel)}</nav>
     <div class="page">${shopping ? loadout(p, device.labels) : ''}${lines.join('')}</div>
     ${shopping ? details(sim, p, l, v) : ''}
-    <div class="foot"><div class="row btn ${price > p.money ? 'poor' : ''} ${cur(v.lines)}" data-row="${v.lines}">${shopping ? key(device.menuLabels[3]) : ''} ${t.shop.reroll} <b>${price} 🪙</b></div>
+    <div class="foot"><div class="row btn ${price > p.money ? 'poor' : ''} ${cur(v.lines)}" data-row="${v.lines}">${shopping ? key(device.menuLabels[3]) : ''} ${t.shop.reroll} <b>${coins(price)}</b></div>
     <div class="row btn go ${cur(v.lines + 1)}" data-row="${v.lines + 1}">${p.ready ? t.shop.waiting : t.shop.ready}</div></div>`;
 }
 
@@ -241,14 +247,14 @@ function offer(o: Offer, p: Player, v: View, r: number): string {
   const c = card(o, p), { info = '' } = c, selected = r === v.row && !p.ready;
   const useless = !o.sold && !helps(p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
-  return `<div class="${cls}" data-row="${r}"><em${info}>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : `${o.price} 🪙`}</strong><b${info}>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
+  return `<div class="${cls}" data-row="${r}"><em${info}>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : coins(o.price)}</strong><b${info}>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
 }
 
 const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
 
 /** Where a new weapon can go. The lines keep their height whatever is selected, so nothing jumps away from the mouse. */
 function slots(p: Player, id: WeaponId, chosen: number): string {
-  const slot = (w: { id: WeaponId }, i: number) => `<button tabindex="-1" data-slot="${i}" class="${i === chosen ? 'on' : ''}">${i ? '' : '◀ '}${t.shop.replaces(t.weapons[w.id].name)}${i ? ' ▶' : ''}</button>`;
+  const slot = (w: { id: WeaponId }, i: number) => `<button tabindex="-1" data-slot="${i}" class="${i === chosen ? 'on' : ''}">${i ? '' : icon('ui', 'left')} ${t.shop.replaces(t.weapons[w.id].name)} ${i ? icon('ui', 'right') : ''}</button>`;
   return `<div class="places">${p.weapons.map((w, i) => (fits(p.char, i as 0 | 1, id) ? slot(w, i) : '')).join('')}</div>`;
 }
 
@@ -263,7 +269,7 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
 
 function card(o: Offer, p: Player): Card {
   switch (o.kind) {
-    case 'medkit': return { icon: '⛑️', ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
+    case 'medkit': return { icon: icon('thing', 'medkit'), ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
       icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '), info: about('item', o.id, p.id),
     };
@@ -356,15 +362,15 @@ function abilityChange(id: AbilityId, p: Player): string {
 function statLines(sim: Sim, p: Player): string[] {
   const line = (info: string, title: string, value: string, why: string, cls = '') => `<div class="top"${info}><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
   const { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
-  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => `<span${about('item', id, p.id)}>${icon('item', id)} ${t.items[id]}${n > 1 ? ` ×${n}` : ''}</span>`);
+  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => named(icon('item', id), `${t.items[id]}${n > 1 ? ` ×${n}` : ''}`, about('item', id, p.id)));
   const weapons = p.weapons.map((w) => {
     const info = about('weapon', w.id, p.id, w.tier);
-    if (weapon(w.id).kind === 'shield') return line(info, `${icon('weapon', w.id)} ${weaponName(w)}`, '', `${shieldText(w.id, w.tier, p.stats)}.`);
+    if (weapon(w.id).kind === 'shield') return line(info, named(icon('weapon', w.id), weaponName(w)), '', `${shieldText(w.id, w.tier, p.stats)}.`);
     const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats);
-    return line(info, `${icon('weapon', w.id)} ${weaponName(w)}`, '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
+    return line(info, named(icon('weapon', w.id), weaponName(w)), '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
   });
   return [
-    line(about('passive', passive), `${icon('passive', passive)} ${t.passives[passive].name}`, '', t.passives[passive].desc),
+    line(about('passive', passive), named(icon('passive', passive), t.passives[passive].name), '', t.passives[passive].desc),
     ...used.map((k) => line(about('stat', k, p.id), t.stats[k], statValue(t, k, p.stats[k]), explain(t, k, p, sim.wave), p.stats[k] < 0 ? 'neg' : '')),
     ...weapons,
     ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
@@ -374,14 +380,14 @@ function statLines(sim: Sim, p: Player): string[] {
 
 // ── Statistics ─────────────────────────────────────────────────────
 
-const EXTRA_ICONS = { thorns: '🌵', barrel: '💥', bloater: '☣️' } as const;
+const EXTRA_ICONS = { thorns: icon('item', 'cactus'), barrel: icon('thing', 'barrel'), bloater: icon('enemy', 'bloater') } as const;
 const isWeapon = (s: Source): s is WeaponId => Object.hasOwn(WEAPONS, s);
 const isAbility = (s: Source): s is AbilityId => Object.hasOwn(ABILITIES, s);
 
 function sourceName(s: Source, pid: number): string {
-  if (isWeapon(s)) return `<span${about('weapon', s, pid)}>${icon('weapon', s)} ${t.weapons[s].name}</span>`;
-  if (isAbility(s)) return `<span${about('ability', s, pid)}>${icon('ability', s)} ${t.abilities[s].name}</span>`;
-  return `${EXTRA_ICONS[s]} ${t.tally.sources[s]}`;
+  if (isWeapon(s)) return named(icon('weapon', s), t.weapons[s].name, about('weapon', s, pid));
+  if (isAbility(s)) return named(icon('ability', s), t.abilities[s].name, about('ability', s, pid));
+  return named(EXTRA_ICONS[s], t.tally.sources[s]);
 }
 
 const isShield = (s: Source) => isWeapon(s) && weapon(s).kind === 'shield';
@@ -399,7 +405,7 @@ function roundLines(sim: Sim, p: Player, v: View): string[] {
   const scope = (id: string, label: string, on: boolean) => `<button tabindex="-1" data-scope="${id}" class="${on ? 'on' : ''}">${label}</button>`;
   const big = (value: string, label: string) => `<div><b>${value}</b>${label}</div>`;
   return [
-    `<div class="scope">${scope('wave', `◀ ${t.tally.wave(sim.wave)}`, !v.run)}${scope('run', `${t.tally.run} ▶`, v.run)}</div>
+    `<div class="scope">${scope('wave', `${icon('ui', 'left')} ${t.tally.wave(sim.wave)}`, !v.run)}${scope('run', `${t.tally.run} ${icon('ui', 'right')}`, v.run)}</div>
     <div class="big">${big(num(sum, 0), t.tally.damage)}${big(num(kills, 0), t.tally.kills)}${big(num(s.alive ? sum / s.alive : 0), t.tally.dps)}</div>${rows.length ? '' : `<p>${t.tally.nothing}</p>`}`,
     ...rows.map(([id, r]) => sourceLine(p.id, id, r, sum ? r.damage / sum : 0, r.damage / most)),
     facts(s),

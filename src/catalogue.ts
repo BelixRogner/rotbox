@@ -7,9 +7,9 @@ import { t } from './i18n';
 import { icon, type IconKind } from './icons';
 import { about } from './info';
 import type { MenuInput } from './input';
-import { modifiers, num, roman } from './markup';
+import { coins, modifiers, named, num, roman } from './markup';
 import {
-  ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, abilitySlot, weapon,
+  ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ENEMIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, abilitySlot, weapon,
   type AbilityId, type Category, type CharacterId, type ItemId, type Rarity, type WeaponId,
 } from './sim/content';
 import { PLAYER_RADIUS } from './sim/sim';
@@ -40,20 +40,19 @@ interface Parts { name: string; tag?: string; rarity?: Rarity; price?: number; d
 const entry = (kind: IconKind, id: string, picture: string, p: Parts): Entry => ({
   kind, id,
   html: `<article class="row r${p.rarity ?? 0}" data-kind="${kind}" data-id="${id}"><em>${picture}</em><div><b>${p.name}</b>${p.tag ? `<small>${p.tag}</small>` : ''}<p>${p.desc}</p>${p.below ?? ''}</div><div>${p.beside}</div>${
-    p.price === undefined ? '' : `<strong>${p.price} 🪙</strong>`}</article>`,
+    p.price === undefined ? '' : `<strong>${coins(p.price)}</strong>`}</article>`,
 });
 
 function characterEntry(id: CharacterId): Entry {
   const c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
-  const chip = (kind: 'weapon' | 'ability', of: WeaponId | AbilityId, picture: string, name: string) => `<span${about(kind, of)}>${picture} ${name}</span>`;
   // One line per button: what it starts with, and what else fits there
-  const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${chip('weapon', w, icon('weapon', w), t.weapons[w].name)}</dd></div>
+  const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${named(icon('weapon', w), t.weapons[w].name, about('weapon', w))}</dd></div>
     <div><dt>${t.catalogue.carries}</dt><dd>${(c.slots[n] as readonly Category[]).map((k) => t.categories[k]).join(', ')}</dd></div>`);
-  const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${chip('ability', a, icon('ability', a), t.abilities[a].name)}</dd></div>`);
+  const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${named(icon('ability', a), t.abilities[a].name, about('ability', a))}</dd></div>`);
   return entry('character', id, icon('character', id), {
     name: text.name, desc: text.desc,
-    below: `<p class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</p><dl class="gear">${hands.join('')}${abilities.join('')}</dl>`,
+    below: `<p class="passive"><b>${named(icon('passive', c.passive), passive.name)}</b> ${passive.desc}</p><dl class="gear">${hands.join('')}${abilities.join('')}</dl>`,
     beside: `<div class="profile"><ul>${points.join('')}</ul><div class="mods">${modifiers(c.stats).join('') || `<span class="dim">${t.catalogue.plain}</span>`}</div></div>`,
   });
 }
@@ -88,7 +87,8 @@ function itemEntry(id: ItemId): Entry {
 }
 
 function enemyEntry(_: unknown, i: number): Entry {
-  return entry('enemy', String(i), icon('enemy', i), { name: t.enemies[i] ?? `#${i}`, desc: t.enemyDescs[i] ?? '', beside: values(enemyValues(i), 1).facts });
+  const id = ENEMIES[i]!;
+  return entry('enemy', id, icon('enemy', id), { name: t.enemies[i] ?? `#${i}`, desc: t.enemyDescs[i] ?? '', beside: values(enemyValues(i), 1).facts });
 }
 
 /** Common things first, otherwise in the order of content.ts */
@@ -99,7 +99,7 @@ export function sections(): Section[] {
   const n = t.catalogue.notes, weapons = byRarity(WEAPONS), abilities = byRarity(ABILITIES);
   return [
     { id: 'characters', note: n.characters(num(BASE_STATS.maxHp), num(BASE_STATS.crit)), entries: keysOf(CHARACTERS).map(characterEntry) },
-    { id: 'weapons', note: n.weapons(num(PLAYER_RADIUS * 2)), entries: keysOf(CATEGORIES).flatMap((c) => weapons.filter((id) => weapon(id).cat === c)).map(weaponEntry) },
+    { id: 'weapons', note: n.weapons(num(PLAYER_RADIUS * 2)), entries: CATEGORIES.flatMap((c) => weapons.filter((id) => weapon(id).cat === c)).map(weaponEntry) },
     { id: 'abilities', note: n.abilities, entries: ([0, 1] as const).flatMap((slot) => abilities.filter((id) => abilitySlot(id) === slot)).map(abilityEntry) },
     { id: 'items', note: n.items, entries: byRarity(ITEMS).map(itemEntry) },
     { id: 'enemies', note: n.enemies, entries: ZOMBIES.map(enemyEntry) },
@@ -170,6 +170,11 @@ export class Catalogue {
     } else return false;
     this.sound('move');
     return false;
+  }
+
+  /** The window has another size: the selected row stays in sight */
+  resized(): void {
+    if (this.rows[this.cursor]?.classList.contains('cur')) this.reveal(this.rows[this.cursor]!);
   }
 
   /** Call once per frame while the screen is open */

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, reviveHealth, reviveSeconds, stockOf,
+  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, reviveHealth, reviveSeconds, stockOf,
   abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
@@ -16,11 +16,12 @@ vi.stubGlobal('location', { search: '' });
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
 vi.stubGlobal('document', { documentElement: {}, querySelectorAll: () => [] });
 
-let catalogue: typeof import('../../src/catalogue'), setLang: typeof import('../../src/i18n').setLang, icon: typeof import('../../src/icons').icon;
+let catalogue: typeof import('../../src/catalogue'), setLang: typeof import('../../src/i18n').setLang, icon: typeof import('../../src/icons').icon, coins: typeof import('../../src/markup').coins;
 beforeAll(async () => {
   catalogue = await import('../../src/catalogue');
   ({ setLang } = await import('../../src/i18n'));
   ({ icon } = await import('../../src/icons'));
+  ({ coins } = await import('../../src/markup'));
 });
 
 describe('Catalogue', () => {
@@ -38,10 +39,10 @@ describe('Catalogue', () => {
       };
       for (const id of Object.keys(CHARACTERS) as CharacterId[]) check(html('character', id), icon('character', id), t.characters[id].name, t.characters[id].desc, ...t.characters[id].plus, ...t.characters[id].minus,
         icon('passive', CHARACTERS[id].passive), t.passives[CHARACTERS[id].passive].desc, ...CHARACTERS[id].slots.flat().map((c) => t.categories[c]), ...CHARACTERS[id].abilities.map((a) => t.abilities[a].name));
-      for (const id of Object.keys(WEAPONS) as WeaponId[]) check(html('weapon', id), icon('weapon', id), t.weapons[id].name, t.weapons[id].desc, t.rarity[WEAPONS[id].rarity], `${WEAPONS[id].price} 🪙`);
-      for (const id of Object.keys(ABILITIES) as AbilityId[]) check(html('ability', id), icon('ability', id), t.abilities[id].name, t.abilities[id].desc, t.rarity[ABILITIES[id].rarity], `${ABILITIES[id].price} 🪙`);
-      for (const id of Object.keys(ITEMS) as ItemId[]) check(html('item', id), icon('item', id), t.items[id], t.itemDescs[id], t.rarity[ITEMS[id].rarity], `${ITEMS[id].price} 🪙`);
-      ZOMBIES.forEach((_, i) => check(html('enemy', String(i)), icon('enemy', i), t.enemies[i], t.enemyDescs[i]));
+      for (const id of Object.keys(WEAPONS) as WeaponId[]) check(html('weapon', id), icon('weapon', id), t.weapons[id].name, t.weapons[id].desc, t.rarity[WEAPONS[id].rarity], coins(WEAPONS[id].price));
+      for (const id of Object.keys(ABILITIES) as AbilityId[]) check(html('ability', id), icon('ability', id), t.abilities[id].name, t.abilities[id].desc, t.rarity[ABILITIES[id].rarity], coins(ABILITIES[id].price));
+      for (const id of Object.keys(ITEMS) as ItemId[]) check(html('item', id), icon('item', id), t.items[id], t.itemDescs[id], t.rarity[ITEMS[id].rarity], coins(ITEMS[id].price));
+      ENEMIES.forEach((id, i) => check(html('enemy', id), icon('enemy', id), t.enemies[i], t.enemyDescs[i]));
       const total = [CHARACTERS, WEAPONS, ABILITIES, ITEMS, ZOMBIES].reduce((n, o) => n + Object.keys(o).length, 0);
       expect(all.flatMap((s) => s.entries)).toHaveLength(total);
       expect(all.map((s) => s.id)).toEqual(['characters', 'weapons', 'abilities', 'items', 'enemies']);
@@ -49,8 +50,7 @@ describe('Catalogue', () => {
   }
 
   it('has a picture of its own for every enemy', () => {
-    const all = ZOMBIES.map((_, i) => icon('enemy', i));
-    expect(new Set([...all, icon('enemy', -1)]).size).toBe(ZOMBIES.length + 1);
+    expect(new Set(ENEMIES.map((id) => icon('enemy', id))).size).toBe(ZOMBIES.length);
   });
 });
 
@@ -69,6 +69,7 @@ describe('Values of the catalogue', () => {
       expect(at('raise', tier).seconds).toBeCloseTo(raiseSeconds(tier));
       expect(at('defib', tier)).toMatchObject({ revive: reviveSeconds(tier), revived: reviveHealth(tier) });
       expect(at('medpack', tier).mends).toBeCloseTo(ZONES.medpack.heals * pow);
+      expect(at('firedash', tier).seconds).toBeCloseTo(byTier(ZONES.trail.life, FIRE.trailPerTier, tier), 1);
       expect(at('wraith', tier).seconds).toBeCloseTo(wraithSeconds(tier), 1);
       expect(at('storm', tier).weapons).toBeCloseTo(pow);
       expect(at('bloodnova', tier).radius).toBeCloseTo(byTier(NOVA.radius, NOVA.perTier, tier), -1);

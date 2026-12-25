@@ -246,6 +246,8 @@ export const en = {
     Space: 'Space', MouseLeft: 'Mouse L', MouseMiddle: 'Mouse wheel', MouseRight: 'Mouse R', ShiftLeft: 'Shift', AltLeft: 'Alt', ShiftRight: 'Right Shift', Tab: 'Tab', CapsLock: 'Caps Lock', Backspace: 'Backspace',
     Insert: 'Ins', Delete: 'Del', Home: 'Home', End: 'End', PageUp: 'Page up', PageDown: 'Page down',
   },
+  /** Read out where a key is drawn instead of written */
+  signNames: { ArrowUp: 'Arrow up', ArrowLeft: 'Arrow left', ArrowDown: 'Arrow down', ArrowRight: 'Arrow right', PsCross: 'Cross', PsSquare: 'Square', PsCircle: 'Circle', PsTriangle: 'Triangle' },
   devices: { pad: 'Controller', keyboard: 'Keyboard', padNumber: (n: number) => `Controller ${n}` },
 
   online: {
@@ -473,10 +475,10 @@ export const en = {
       close: 'Close',
       tabs: { character: 'Characters', weapon: 'Weapons', ability: 'Abilities', item: 'Items' },
       scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', rescue: 'Rescue', graveyard: 'Graveyard', duel: 'Opponent' },
-      tryIt: (scene: string) => `▶ Try it: ${scene}`,
-      demo: '🎬 Demo',
+      tryIt: (scene: string) => `Try it: ${scene}`,
+      demo: 'Demo',
       demoHint: 'The computer is playing. Press any key to take over.',
-      reset: '↺ Reset',
+      reset: 'Reset',
       invulnerable: 'Invulnerable',
       isNew: 'NEW',
       reworked: 'REWORKED',
@@ -496,7 +498,7 @@ export const en = {
       damage: 'Damage', rate: 'Attacks per second', dps: 'Damage per second', ammo: 'Loaded', reload: 'Reload', range: 'Range', arc: 'Swing',
       pierce: 'Goes through', blast: 'Explosion radius', block: 'Shield strength', move: 'Speed while used', recoil: 'Recoil', recoils: { light: 'light', heavy: 'heavy, pushes you back' }, cooldown: 'Cooldown', price: 'Price',
       note: 'Note: what do you think?',
-      copy: (n: number) => `📋 Copy verdicts (${n})`,
+      copy: (n: number) => `Copy verdicts (${n})`,
       copied: 'Verdicts copied',
       heading: 'Rotbox lab verdicts',
     },

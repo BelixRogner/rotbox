@@ -1,6 +1,6 @@
 /** Weapons and abilities as lists of labelled values. Shop, showcase and catalogue pick from the same lists. */
 import { t } from './i18n';
-import { feedText, num } from './markup';
+import { coins, feedText, num } from './markup';
 import { abilityEffect, meleeRange, shotRange, walkingSpeed, weaponDps, type Effect } from './measure';
 import {
   BASE_STATS, BURN, MAX_ABILITY_TIER, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, throwDistance, weapon, weaponAt, weaponTierFactor,
@@ -111,7 +111,7 @@ export function enemyValues(i: number): Value[] {
     { label: v.health, at: () => num(d.hp, 0) },
     { label: t.stats.damage, at: () => num(d.damage) },
     { label: t.stats.speed, at: () => t.catalogue.ofYours(share(d.speed / walkingSpeed())) },
-    { label: v.coins, at: () => `${d.coins} 🪙` },
+    { label: v.coins, at: () => coins(d.coins) },
     { label: v.knocked, at: () => share(d.push) },
     { label: i === Z_BOSS ? v.waves : v.from, at: () => (i === Z_BOSS ? `${bossWaves.join(', ')} …` : num(d.from)) },
   ];
