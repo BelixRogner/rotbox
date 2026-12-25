@@ -90,7 +90,7 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await expect.poll(async () => (await state(b)).bots).toEqual([1]);
 });
 
-test('a menu pauses the game for everybody, only that player continues it, after a countdown', async ({ browser }) => {
+test('a menu pauses the game for everybody, that player continues it, after a countdown', async ({ browser }) => {
   const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 60 }); await frames(page); };
   const hold = (page: Page) => page.locator('#hold'), time = async (page: Page) => (await state(page)).time;
   const runs = async (page: Page) => { const t = await time(page); await expect.poll(() => time(page)).toBeGreaterThan(t + 0.3); };
@@ -108,7 +108,7 @@ test('a menu pauses the game for everybody, only that player continues it, after
   for (const p of [a, b]) { await mode(p).toBe('game'); await runs(p); }
 
   await tap(a, 'Escape');
-  await expect(a.locator('#pause .whose')).toHaveText('Paused for everybody. The game goes on when you continue.');
+  await expect(a.locator('#pause .whose')).toHaveText(/^Paused for everybody\. The game goes on when you continue\. The others can do so in 0:\d\d\.$/);
   await expect(hold(b).locator('h2')).toHaveText('Paused by <i>Ann</i>');
   await expect(hold(a)).toBeHidden();
   await mode(b).toBe('game');
@@ -119,7 +119,7 @@ test('a menu pauses the game for everybody, only that player continues it, after
   // The own menu can be used meanwhile, closing it does not continue the game
   await tap(b, 'Escape');
   await mode(b).toBe('pause');
-  await expect(b.locator('#pause .whose')).toHaveText('Paused by <i>Ann</i>. Close your menu and wait.');
+  await expect(b.locator('#pause .whose')).toHaveText(/^Paused by <i>Ann<\/i>\. Close your menu and wait\. You can continue in 0:\d\d\.$/);
   await expect(hold(b)).toBeHidden();
   await shot(b, 'online-pause-menu');
   await tap(b, 'Escape');
@@ -154,6 +154,68 @@ test('a menu pauses the game for everybody, only that player continues it, after
   await mode(b).toBe('title');
   await expect(hold(b)).toBeHidden();
   await runs(a);
+});
+
+test('a forgotten pause can be ended by anybody else, with a key, a controller or a click', async ({ browser }) => {
+  test.setTimeout(300_000); // against a published version it is a whole minute each time
+  const later = { timeout: 75_000 };
+  const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 60 }); await frames(page); };
+  const hold = (page: Page) => page.locator('#hold'), go = (page: Page) => hold(page).locator('button');
+  const waits = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.net.pause?.wait ?? -1);
+  const a = await open(browser, '/', 1);
+  await a.locator('#slots .slot').first().click();
+  await press(a, 0, 0);
+  await expect(a.locator('#slots .slot.on')).toHaveCount(2);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  const b = await open(browser, `/?lang=de#${(await state(a)).code}`);
+  await b.locator('#slots .slot').first().click();
+  await b.locator('#slots .name').fill('Anna');
+  await b.locator('#titleList [data-i="2"]').click();
+  await mode(b).toBe('lobby');
+  await a.locator('#lobbyList [data-i="0"]').click();
+  for (const p of [a, b]) await mode(p).toBe('game');
+
+  // Too early: the key does nothing. Below the menu as well as in it.
+  await tap(a, 'Escape');
+  await a.locator('#pauseList button', { hasText: 'Settings' }).click();
+  await expect(hold(b)).toContainText(/Weiter in 0:\d\d möglich\./);
+  await expect(go(b)).toHaveCount(0);
+  await shot(b, 'pause-before');
+  await tap(b, 'Space');
+  expect(await waits(b)).toBeGreaterThan(0);
+  await expect(hold(b)).not.toHaveClass(/count/);
+  await expect(go(b)).toHaveText('Leertaste Fortsetzen', later);
+  await expect(a.locator('#settings .whose')).toContainText('The others can do so now, too. A Continue');
+  await shot(b, 'pause-after');
+  await tap(b, 'Space');
+  await expect(hold(a).locator('b')).toHaveText(/[123]/);
+  await mode(a).toBe('game'); // the menu has gone before the countdown is over
+  await expect(hold(a).locator('b')).toHaveText(/[123]/);
+  await expect(a.locator('#toasts')).toContainText('Anna continued the game');
+  await tap(a, 'Escape'); // meant for the menu that has just closed
+  for (const p of [a, b]) { await expect(hold(p)).toBeHidden(); await mode(p).toBe('game'); }
+  const time = (await state(b)).time;
+  await expect.poll(async () => (await state(b)).time).toBeGreaterThan(time + 0.3);
+
+  // The second player of the same screen, by controller
+  await a.waitForTimeout(6000);
+  await tap(a, 'Escape');
+  await expect(a.locator('#pause .whose')).toContainText('The others can do so in 0:');
+  await expect(a.locator('#pause .whose kbd')).toHaveText('A', later);
+  await press(a, 0, 0);
+  await mode(a).toBe('game');
+  await expect(a.locator('#toasts')).toContainText('Player 2 continued the game');
+  for (const p of [a, b]) await expect(hold(p)).toBeHidden();
+
+  // And by click
+  await b.waitForTimeout(500);
+  await tap(b, 'Escape');
+  await mode(b).toBe('pause');
+  await expect(go(a)).toHaveText('Space A Continue', later);
+  await go(a).click();
+  await mode(b).toBe('game');
+  await expect(b.locator('#toasts')).toContainText('Spieler 1 hat das Spiel fortgesetzt');
 });
 
 test('a guest sees the statistics of the last round', async ({ browser }) => {
@@ -191,9 +253,16 @@ test('the code can be entered with a controller, the lobby takes more local play
   await press(b, 0, 0);
   await expect(b.locator('#slots .slot.on')).toHaveCount(1);
   await b.locator('#titleList [data-i="2"]').click();
-  for (let i = 0; i < 4; i++) {
-    for (let n = 0; n <= letters.indexOf(code[i]!); n++) { await stick(b, 0, 0, 1); await b.waitForTimeout(40); await stick(b, 0, 0, 0); await b.waitForTimeout(40); }
-    if (i < 3) { await stick(b, 0, 1, 0); await b.waitForTimeout(40); await stick(b, 0, 0, 0); await b.waitForTimeout(40); }
+  // Three rows of eight letters: the first one is selected
+  const push = async (button: number, n: number) => { for (let k = 0; k < n; k++) await press(b, 0, button); };
+  let [x, y] = [0, 0];
+  for (const c of code) {
+    const i = letters.indexOf(c), to = [i % 8, Math.floor(i / 8)] as const;
+    // The last row is a letter shorter, so its places differ a little: sideways in the first one
+    await push(12, y); await push(to[0] > x ? 15 : 14, Math.abs(to[0] - x)); await push(13, to[1]);
+    [x, y] = to;
+    await expect(b.locator('#codeKeys .cur')).toHaveText(c);
+    await press(b, 0, 0);
   }
   await expect(b.locator('#codeBoxes')).toHaveText(code);
   await press(b, 0, 0);

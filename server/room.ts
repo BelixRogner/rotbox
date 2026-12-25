@@ -5,7 +5,7 @@ import { WORLD_H, WORLD_W } from '../src/sim/map';
 import { BTN_ALL, Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
 import {
   DEFAULT_SETTINGS, MAX_PLAYERS, SNAPSHOT_TICKS, Writer, cleanProfile, decodeInput, encodeSnapshot, readSettings, slowState, statistics,
-  type ClientMessage, type MatchSettings, type Profile, type Seat, type ServerMessage,
+  type ClientMessage, type MatchSettings, type NoticeKind, type Profile, type Seat, type ServerMessage,
 } from '../src/net/protocol';
 
 /** A disconnected player's character is played by a bot for this long, then the slot becomes free. */
@@ -17,6 +17,10 @@ export const SHOP_SECONDS = 60;
 const BOT_SHOP_SECONDS = 1.5;
 /** From closing the menu until the game goes on */
 export const COUNTDOWN_SECONDS = 3;
+/** A pause this old can be ended by anybody else in the room. At most 255, it is sent as one byte. */
+export const PAUSE_SECONDS = 60;
+/** For so long after such an end the same player cannot pause again, counted from the end of the countdown */
+export const REPAUSE_SECONDS = 5;
 const HZ = 60;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -55,15 +59,17 @@ export class Room {
   private frame = 0;
   private emptyFor = 0;
   private shopTicks = 0;
-  /** Somebody has opened their menu. left: ticks until the game goes on, null while the menu is still open */
-  private pause: { member: Member; pid: number; left: number | null } | null = null;
+  /** Somebody has opened their menu. left: ticks until the game goes on, null while the menu is still open. open: ticks it has been open */
+  private pause: { member: Member; pid: number; left: number | null; open: number } | null = null;
+  /** Somebody else has ended the pause of this player. left: ticks until they may pause again */
+  private barred: { member: Member; pid: number; by: number; left: number } | null = null;
   /** Chosen character by player id */
   private chars: CharacterId[] = [];
   private settings: MatchSettings = DEFAULT_SETTINGS;
   /** Plays the seats that are bots. Not to be confused with botInput, which takes over for people. */
   private bots = new Bots(0);
 
-  constructor(readonly code: string, private readonly makeSeed: () => number) {}
+  constructor(readonly code: string, private readonly makeSeed: () => number, private readonly pauseSeconds = PAUSE_SECONDS) {}
 
   /** True when the room can be deleted */
   get dead(): boolean {
@@ -132,6 +138,8 @@ export class Room {
     this.release(m);
     this.send(m, { t: 'room', code: this.code, token });
     this.welcome(m);
+    // The message may have got lost with the old connection
+    if (this.barred?.member === m) this.send(m, { t: 'notice', kind: 'continued', pid: this.barred.by });
     if (!was) m.own.forEach((pid) => this.notice('returned', pid, m));
     return m;
   }
@@ -169,6 +177,29 @@ export class Room {
   /** Whoever has paused the game closes the menu or is gone: the countdown starts. */
   private release(m: Member): void {
     if (this.pause?.member === m && this.pause.left === null) this.pause.left = COUNTDOWN_SECONDS * HZ;
+  }
+
+  /** Seconds until somebody else may end the open pause */
+  private get pauseWait(): number {
+    return this.pause?.left === null ? Math.max(0, Math.ceil(this.pauseSeconds - this.pause.open / HZ)) : 0;
+  }
+
+  /** Called when a player opens their menu, and again when they come back with an open one. */
+  private hold(m: Member, pid: number): void {
+    const old = this.pause;
+    if (!this.sim || this.sim.phase === 'over' || (this.barred?.member === m && this.barred.pid === pid)) return;
+    // A countdown belongs to nobody any more, an open menu to its owner
+    if (old?.left === null && old.member !== m) return;
+    this.pause = { member: m, pid, left: null, open: old?.member === m ? old.open : 0 };
+  }
+
+  /** Somebody else continues for the owner of the pause, who may have walked away. */
+  private overrule(pid: number): void {
+    const { pause } = this;
+    if (!pause || pause.left !== null || pid === pause.pid || this.pauseWait) return;
+    this.release(pause.member);
+    this.barred = { member: pause.member, pid: pause.pid, by: pid, left: (COUNTDOWN_SECONDS + REPAUSE_SECONDS) * HZ };
+    this.send(pause.member, { t: 'notice', kind: 'continued', pid });
   }
 
   message(m: Member, msg: ClientMessage): void {
@@ -215,10 +246,11 @@ export class Room {
       case 'pause':
         m.asked = (m.asked + 1) & 255; // refused ones count as well, they are answered
         if (!mine(msg.pid)) return;
-        if (!msg.on) this.release(m);
-        // A countdown belongs to nobody any more, an open menu to its owner
-        else if (this.sim && this.sim.phase !== 'over' && (this.pause?.left !== null || this.pause.member === m)) this.pause = { member: m, pid: msg.pid, left: null };
+        if (msg.on) { this.hold(m, msg.pid); return; }
+        this.release(m);
+        if (this.pause?.member === m) this.pause.open = 0; // closed on purpose: the next pause is a new one
         break;
+      case 'continue': if (mine(msg.pid)) this.overrule(msg.pid); break;
       case 'leave': this.leave(m); break;
     }
   }
@@ -242,7 +274,7 @@ export class Room {
     for (const p of this.sim.players.slice(next)) p.cpu = skill;
     this.bots = new Bots(this.seed);
     this.shopTicks = 0;
-    this.pause = null;
+    this.pause = this.barred = null;
     for (const m of this.members) { m.sentSlow = []; m.queue = []; m.last = []; m.ack = 0; m.events = []; m.silent = 0; }
     this.sendSeats();
     for (const m of this.members) this.sendRun(m);
@@ -258,9 +290,10 @@ export class Room {
     const sim = this.sim;
     if (!sim) return;
 
+    if (this.barred && --this.barred.left <= 0) this.barred = null;
     if (this.pause?.left === 0 || sim.phase === 'over') this.pause = null;
     if (this.pause) {
-      if (this.pause.left) this.pause.left--;
+      if (this.pause.left === null) this.pause.open++; else this.pause.left--;
       for (const m of this.members) this.discard(m);
     } else if (sim.phase === 'wave' || sim.phase === 'cleared') {
       this.shopTicks = 0;
@@ -319,7 +352,7 @@ export class Room {
     m.link?.send(JSON.stringify(msg));
   }
 
-  private notice(kind: 'joined' | 'left' | 'dropped' | 'returned', pid: number, except: Member): void {
+  private notice(kind: NoticeKind, pid: number, except: Member): void {
     for (const m of this.members) if (m !== except) this.send(m, { t: 'notice', kind, pid });
   }
 
@@ -361,7 +394,7 @@ export class Room {
     const events = m.events;
     m.events = [];
     const bots = new Set(this.members.filter((x) => this.isBot(x)).flatMap((x) => x.own));
-    const pause = this.pause && { by: this.pause.pid, countdown: this.pause.left === null ? 0 : Math.floor(this.pause.left / HZ) + 1 };
+    const pause = this.pause && { by: this.pause.pid, countdown: this.pause.left === null ? 0 : Math.floor(this.pause.left / HZ) + 1, wait: this.pauseWait };
     m.link.send(encodeSnapshot(writer, sim, {
       frame: this.frame, ack: m.ack, pause, asked: m.asked, shopLeft: sim.phase === 'shop' ? Math.max(0, Math.ceil(SHOP_SECONDS - this.shopTicks / HZ)) : 0,
       area: this.area(m, sim), bots, events, own: new Set(m.own),

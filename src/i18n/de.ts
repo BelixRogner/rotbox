@@ -225,7 +225,7 @@ export const de: Messages = {
 
   online: {
     enterCode: 'Spielcode eingeben',
-    codeHint: 'Tippen oder mit dem Stick: hoch/runter ändert den Buchstaben, links/rechts geht weiter.',
+    codeHint: 'Tippen oder die Buchstaben mit dem Controller auswählen.',
     join: 'Beitreten',
     back: 'Zurück',
     lobby: 'Online-Spiel',
@@ -248,6 +248,12 @@ export const de: Messages = {
     pausedBy: (who) => `Pause von ${who}`,
     hasToContinue: (who) => `Weiter geht es, sobald ${who} fortsetzt.`,
     closeAndWait: 'Schließ dein Menü und warte.',
+    closeToContinue: 'Schließ dein Menü, dann kannst du fortsetzen.',
+    continueIn: (time) => `Weiter in ${time} möglich.`,
+    continue: 'Fortsetzen',
+    othersIn: (time) => `Die anderen können das in ${time} auch.`,
+    othersNow: 'Die anderen können das jetzt auch.',
+    continued: (who) => `${who} hat das Spiel fortgesetzt`,
     goesOn: 'Gleich geht’s weiter',
     errors: {
       notFound: 'Zu diesem Code gibt es kein Spiel.',
@@ -288,7 +294,7 @@ export const de: Messages = {
     ready: 'Bereit',
     waiting: 'Warte auf die anderen …',
     sold: 'Gekauft',
-    buy: 'kaufen',
+    buy: 'kaufen', poor: 'Zu wenig Münzen',
     useless: 'Bringt dir nichts',
     fullHealth: 'Leben ist voll',
     shield: 'Schild',
@@ -354,6 +360,40 @@ export const de: Messages = {
     openMenu: 'Menü öffnen',
   },
 
+  pads: {
+    title: 'Controller testen',
+    hint: 'Drück jeden Knopf und beweg die Sticks: Was ankommt, leuchtet auf. Wer einen Knopf eine Sekunde hält, löst aus, was daneben steht.',
+    none: 'Kein Controller zu sehen',
+    connect: 'Verbinde ihn per Kabel oder Bluetooth und drück dann einen beliebigen Knopf. Erst danach zeigt ihn der Browser.',
+    press: 'Drück einen Knopf, dann steht hier, was er im Menü und im Spiel macht.',
+    leaveHeld: (buttons) => `Zurück: ${buttons} halten, Esc oder Klick`,
+    models: {
+      xbox: 'Xbox', playstation: 'PlayStation', dualsense: 'PlayStation 5', switchPro: 'Switch Pro Controller', joyconPair: 'Joy-Con, beide', joyconLeft: 'Joy-Con, links', joyconRight: 'Joy-Con, rechts',
+      nintendo: 'Nintendo Switch', bitdo: '8BitDo', unknown: 'Unbekannte Art',
+    },
+    families: { xbox: 'Xbox', playstation: 'PlayStation', nintendo: 'Nintendo' },
+    menu: { move: 'Auswahl bewegen', confirm: 'Bestätigen', back: 'Zurück', alt: 'Zweiter Platz, Namen tippen', extra: 'Neu würfeln', prev: 'Vorige Seite', next: 'Nächste Seite', info: 'Erklären', start: 'Menü öffnen oder schließen', page: 'Umblättern' },
+    nothing: 'nichts',
+    rumble: 'Vibrieren', noRumble: 'Dieser Browser kann diesen Controller nicht vibrieren lassen.',
+    labels: 'Beschriftung', auto: 'automatisch',
+    teach: 'Anlernen', taught: 'angelernt', learned: 'Gelernt. Ab jetzt funktioniert dieser Controller so.', reset: 'Zurück zu automatisch', forgotten: 'Der Controller wird wieder automatisch erkannt.',
+    step: (n, of) => `${n} von ${of}`,
+    firstLesson: 'Es zählt, wo der Knopf liegt, nicht was darauf steht.',
+    skipHint: 'Gibt es nicht? Drück noch einmal den unteren Knopf. Halten bricht ab.',
+    skip: 'Überspringen', stop: 'Abbrechen',
+    used: 'Dieser Knopf steht schon für etwas anderes.',
+    lessons: {
+      A: 'Drück den unteren der vier Knöpfe', B: 'Drück den rechten der vier Knöpfe', X: 'Drück den linken der vier Knöpfe', Y: 'Drück den oberen der vier Knöpfe',
+      LB: 'Drück die linke Schultertaste', RB: 'Drück die rechte Schultertaste', LT: 'Zieh den linken Trigger, unter der Schultertaste', RT: 'Zieh den rechten Trigger, unter der Schultertaste',
+      Back: 'Drück den kleinen Knopf links der Mitte', Start: 'Drück den kleinen Knopf rechts der Mitte', L3: 'Drück den linken Stick hinein', R3: 'Drück den rechten Stick hinein',
+      Up: 'Steuerkreuz: nach oben', Down: 'Steuerkreuz: nach unten', Left: 'Steuerkreuz: nach links', Right: 'Steuerkreuz: nach rechts',
+      lx: 'Schieb den linken Stick nach rechts', ly: 'Zieh den linken Stick zu dir', rx: 'Schieb den rechten Stick nach rechts', ry: 'Zieh den rechten Stick zu dir',
+    },
+    raw: (id, mapping, buttons, axes, pressed) => `${id} | Mapping: ${mapping} | Knöpfe: ${buttons} | Achsen: ${axes} | gedrückt: ${pressed}`,
+    noMapping: 'keins',
+    copy: 'Diese Daten kopieren', copied: 'Daten kopiert',
+  },
+
   graphics: {
     title: 'Grafik',
     limit: 'FPS-Grenze', display: 'Bildschirm',
@@ -362,8 +402,14 @@ export const de: Messages = {
     hint: 'Zu langsam? Senk zuerst die Auflösung. Eine Grenze macht langsame Rechner gleichmäßiger und spart Akku.',
   },
 
+  sound: {
+    title: 'Ton',
+    music: 'Musik', effects: 'Effekte', all: 'Ton',
+    credits: 'Musik:',
+  },
+
   menu: {
-    pause: 'Pause', whose: (who) => `Menü von ${who}`, device: 'Spielen mit', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
+    pause: 'Pause', whose: (who) => `Menü von ${who}`, device: 'Spielen mit', resume: 'Weiter', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', noFullscreen: 'Das erlaubt der Browser nur mit einem Klick oder einer Taste. F11 geht auch.', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',
   },
 
@@ -472,6 +518,7 @@ export const de: Messages = {
       note: 'Notiz: Was meinst du?',
       copy: (n: number) => `Urteile kopieren (${n})`,
       copied: 'Urteile kopiert',
+      notCopied: 'Das erlaubt der Browser nur mit Maus oder Tastatur.',
       heading: 'Rotbox: Urteile aus dem Labor',
     },
   },
@@ -497,6 +544,12 @@ export const de: Messages = {
       vote: 'Dein Urteil. Es bleibt nur in diesem Browser, der Knopf ganz unten kopiert alle als Text.',
       copy: 'Kopiert alle Daumen und Notizen als Text, zum Einfügen in eine Nachricht.',
     },
+  },
+
+  osk: { letters: ['qwertzuiop', 'asdfghjklß', 'yxcvbnmäöü'], shift: 'Großbuchstaben', signs: 'Ziffern und Zeichen', space: 'Leerzeichen', erase: 'Löschen', done: 'Fertig', cancel: 'Abbrechen' },
+  hints: {
+    join: 'Mitspielen', select: 'Auswählen', change: 'Ändern', character: 'Figur', name: 'Dein Name', back: 'Zurück', cancel: 'Abbrechen', erase: 'Löschen', info: 'Info', close: 'Schließen', look: 'Umsehen', type: 'Tippen',
+    scroll: 'Blättern', section: 'Abschnitt', page: 'Seite', start: 'Los', resume: 'Weiter', menu: 'Menü', ready: 'Zu „Fertig“', panels: 'Tafeln bedienen', toGame: 'Zurück ins Spiel',
   },
 
   fail: {

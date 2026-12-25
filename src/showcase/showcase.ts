@@ -58,7 +58,7 @@ export const thingName = (kind: Kind, id: string): string => {
 };
 
 /** What the player is doing with the showcase, between two frames */
-interface View { sim: Sim; pid: number; p: Player; labels: readonly string[] }
+interface View { sim: Sim; pid: number; p: Player; labels: readonly string[]; keys: boolean }
 
 export class Showcase {
   private open = true;
@@ -154,10 +154,10 @@ export class Showcase {
       this.shown = '';
       this.god = true;
     }
-    this.view = { sim, pid: local.pid, p: sim.players[local.pid]!, labels: local.device.labels };
+    this.view = { sim, pid: local.pid, p: sim.players[local.pid]!, labels: local.device.labels, keys: local.device.kind === 'keyboard' };
     this.root.hidden = !this.open;
     this.opener.hidden = this.open;
-    fill(this.opener, `${named(icon('ui', 'sparkle'), t.lab.show.open)} ${key(keyLabel(SHOWCASE_KEY))}`);
+    fill(this.opener, `${named(icon('ui', 'sparkle'), t.lab.show.open)}${this.view.keys ? ` ${key(keyLabel(SHOWCASE_KEY))}` : ''}`);
     if (!this.open) return;
     this.build(this.view);
     if (now - this.painted >= PAINT_EVERY) { this.painted = now; this.paint(this.view, now / 1000); }
@@ -241,6 +241,21 @@ export class Showcase {
     this.demo = createBot(v.pid, 'hard', v.sim.tick);
   }
 
+  /** Changes a note from outside: the keyboard on the screen */
+  note(k: string, text: string): void {
+    this.keep(write(this.judged, k, text));
+    const field = this.root.querySelector<HTMLInputElement>(`input[data-k="${k}"]`);
+    if (field) field.value = text;
+  }
+  /** The tab before or after */
+  turn(step: 1 | -1): string {
+    this.tab = TABS[(TABS.indexOf(this.tab) + step + TABS.length) % TABS.length]!;
+    this.reveal = 'start';
+    this.built = '';
+    this.clicked();
+    return this.tab;
+  }
+
   private judge(k: string, v: 1 | -1): void {
     this.keep(vote(this.judged, k, v));
     this.votes++;
@@ -260,7 +275,7 @@ export class Showcase {
       area.select();
       const ok = document.execCommand('copy');
       area.remove();
-      if (ok) done();
+      if (ok) done(); else this.toast(t.lab.show.notCopied);
     };
     if (navigator.clipboard) navigator.clipboard.writeText(all).then(done, old); else old();
   }
@@ -290,7 +305,7 @@ export class Showcase {
     if (now !== this.shown) this.reveal ??= 'start';
     this.shown = now;
     const cards: Record<Kind, () => string> = {
-      character: () => `<p class="hint">${show.browse(keys(BROWSE_KEYS))}</p>${characterIds().map((id) => this.characterCard(v, id)).join('')}`,
+      character: () => `${v.keys ? `<p class="hint">${show.browse(keys(BROWSE_KEYS))}</p>` : ''}${characterIds().map((id) => this.characterCard(v, id)).join('')}`,
       weapon: () => CATEGORIES.map((c) => {
         const ids = weaponIds().filter((id) => weapon(id).cat === c);
         return ids.length ? `<h3>${named(categoryIcon(c), t.categories[c])}</h3>${ids.map((id) => this.weaponCard(v, id)).join('')}` : '';

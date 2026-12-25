@@ -14,7 +14,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - You carry two weapons (melee or ranged, depending on the character), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
-- The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on a controller Back. Enter buys whatever is selected, left and right choose the slot of a new weapon.
+- The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on a controller the shoulder buttons. Enter buys whatever is selected, left and right choose the slot of a new weapon.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. Throwing weapons and magic staffs work the same way, with blades, bottles and mana; bows take their time with every arrow, and the giant shuriken has to come back first. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
@@ -56,9 +56,11 @@ The keyboard can also use J, K, L and I. These are the defaults: every key and b
 
 The pause menu and the settings below it belong to the player who opened it, nobody else at the screen can operate it. Its first entry switches to another device in the middle of a game. If a controller is missing, the keyboard and free controllers can step in for it.
 
-Everyone can enter a name in their player slot, on the title screen or in the online lobby. It is remembered in the browser and online everybody sees it. Typing needs a keyboard, also for players with a controller.
+Everyone can enter a name in their player slot, on the title screen or in the online lobby. It is remembered in the browser and online everybody sees it. On a controller X opens a small keyboard in the own card, so several can type at once.
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
+All menus work with a controller alone: stick or d-pad select, A confirms, B goes back, the shoulder buttons turn tabs and pages, the right stick scrolls, a click on it explains what is selected. In the lab Back hands over the panels at the sides. Every screen shows what works at the moment, with the letters of the controller in use.
+
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter, under Settings → Sound the volumes of music and effects. The interface is available in English and German.
 
 Rest the mouse on a weapon, ability, item, stat or character to read what it is: on the title screen, in the lobby, in the shop, in the lab and on your panel during a game, where it takes a little longer so that aiming never opens it.
 
@@ -74,7 +76,7 @@ The lab in the title menu is an open arena for trying every weapon, ability and 
 
 The game lives on the server. If somebody drops out, a bot plays their character for 90 seconds. The browser reconnects by itself, and joining again with the same code brings the character back. The shop closes after 60 seconds so that nobody blocks the others.
 
-Opening the menu pauses the game for everybody. The others see who it was and can use their own menu meanwhile, but only that player can continue. Then a countdown from 3 runs for everybody.
+Opening the menu pauses the game for everybody. The others see who it was and can use their own menu meanwhile, but at first only that player can continue. After a minute anybody else can, too: the overlay counts down to that and then shows the button. Then a countdown from 3 runs for everybody.
 
 ## Development
 
@@ -100,7 +102,10 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `server/` | Game server: rooms, codes, bots for disconnected players |
 | `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
 | `src/input.ts` | Controllers, keyboard and mouse |
-| `src/audio.ts` | Sounds and music, synthesized live |
+| `src/focus.ts`, `src/osk.ts`, `src/padmenu.ts` | Menus with a controller: moving the selection, typing, explanations, the panels of the lab |
+| `src/audio.ts`, `src/mixer.ts` | What is heard when, and the volumes |
+| `src/sounds.ts`, `src/synth.ts`, `src/voices.ts` | The effects, all synthesized: what everything sounds like, the building blocks, and the playback with the level plan. Sounds of characters are in `src/render/looks/`. |
+| `src/music.ts`, `src/music/` | The music: which track plays when, loops and crossfades. `tools/music/build.sh` exchanges tracks, authors are in [docs/credits.md](docs/credits.md) |
 | `src/ui.ts`, `src/shop.ts` | Lobby, HUD, menus, and the shop |
 | `src/statinfo.ts` | Explains stats, weapons and abilities in concrete numbers, with the formulas of the game |
 | `src/catalogue.ts` | The catalog: everything in `content.ts` as one long list |
@@ -139,6 +144,7 @@ To go back to an older version, open its run and choose "Re-run all jobs" (possi
 | `SOCKET` | Path of a Unix socket to use instead of a port | none |
 | `ORIGINS` | Allowed page origins, comma separated | all |
 | `MAX_ROOMS` | Maximum number of games at once | 20 |
+| `PAUSE_SECONDS` | Age of an online pause from which anybody can end it, at most 255 | 60 |
 
 `/healthz` reports status and load.
 

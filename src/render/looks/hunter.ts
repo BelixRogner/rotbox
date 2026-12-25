@@ -1,7 +1,7 @@
 import { DOG_STATE, drawnAt, weapon, type WeaponId } from '../../sim/content';
 import type { Player } from '../../sim/sim';
 import type { Unit } from '../../sim/units';
-import type { Sound } from '../../audio';
+import { effect, type Effect } from '../../voices';
 import { GRIP, WEAPON_W, circle, eyes, face, rr, shade, type Ctx } from '../draw';
 import type { PlayerView, Renderer } from '../renderer';
 import type { Look } from './types';
@@ -100,12 +100,13 @@ function twang(r: Renderer, e: { x: number; y: number; a: number }): void {
   for (let i = -1; i <= 1; i += 2)
     r.emit({ tex: r.atlas.bullet, x: e.x, y: e.y, vx: Math.cos(e.a + i * 1.2) * 130, vy: Math.sin(e.a + i * 1.2) * 130, rot: e.a + i * 1.2, life: 0.12, size: 0.6, tint: 0xf4f1e6, glow: true });
 }
-const string = (f: number, vol: number) => (s: Sound): void => {
-  if (!s.gate('twang', 40)) return;
-  s.tone('triangle', f, f * 0.45, 0.14, vol);
-  s.tone('square', f * 2.02, f * 1.4, 0.05, vol * 0.2);
-  s.burst(0.09, vol * 0.7, 'highpass', 1800, 6000);
-};
+/** The string snaps back against the wood, the arrow is off. f: the more tension, the lower and heavier */
+const string = (f: number, trim: number): Effect => effect('gun', 0.42, (s) => {
+  s.crack(0.25, 1800, 0, 0.008);
+  s.tone('triangle', f * 1.25, f, 0.34, 0.55, 0, { drop: 0.03, fm: [2.01, 0.9] });
+  s.knock([f * 2.3, f * 4.9], 0.09, 1); s.thump(180, 90, 0.07, 0.3);
+  s.burst(0.24, 0.3, 'bandpass', 2600, 900, 1.2, 0.012, 0.03);
+}, { gate: 40, trim });
 
 // ── The dog ──────────────────────────────────────────────────────
 
@@ -231,14 +232,23 @@ export const hunter: Look = {
     },
   },
   brokenSounds: {
-    dog(s) {
-      s.tone('sawtooth', 900, 420, 0.12, 0.2);
-      s.tone('sawtooth', 760, 260, 0.28, 0.18, 0.14);
-    },
+    // It whimpers and runs off
+    dog: effect('body', 0.6, (s) => {
+      s.growl(620, 390, 0.17, 0.5, [900, 1900], 0, 0.03); s.growl(560, 270, 0.32, 0.45, [800, 1700], 0.2, 0.04);
+    }, { trim: -4, gate: 60 }),
   },
   bullets: { bow: flying('arrow', 0xfff0c8), tribow: flying('arrow', 0xffe070), crossbow: flying('bolt', 0xbfd8ff) },
   shots: { bow: twang, tribow: twang, crossbow: twang },
-  shotSounds: { bow: string(300, 0.28), tribow: string(380, 0.3), crossbow: string(170, 0.42) },
+  weaponSounds: {
+    bow: { shot: string(175, -2) },
+    tribow: { shot: string(220, -1) },
+    // No string to hear but a mechanism: steel limbs, a nut that lets go
+    crossbow: { shot: effect('gun', 0.42, (s) => {
+      s.crack(0.4, 1600); s.driven(2.5, 0.8, (d) => { d.thump(215, 84, 0.13, 0.8); d.burst(0.08, 1, 'lowpass', 2900, 400, 0.8); });
+      s.knock([330, 790, 1650], 0.1, 1.1); s.tone('triangle', 122, 98, 0.24, 0.35, 0, { drop: 0.03, fm: [2.01, 1.2] });
+      s.burst(0.26, 0.22, 'bandpass', 2400, 800, 1.2, 0.015, 0.03); s.click(1900, 0.25, 0.09);
+    }, { gate: 40, trim: 1, room: 'near' }) },
+  },
   abilities: {
     // The whistle goes out, chevrons run towards where it points
     sic(r, _e, p) {
@@ -260,17 +270,17 @@ export const hunter: Look = {
     },
   },
   sounds: {
-    // Two whistled notes and a bark
-    sic(s) {
-      s.tone('sine', 1500, 2300, 0.12, 0.2);
-      s.tone('sine', 2300, 1900, 0.14, 0.18, 0.13);
-      for (const at of [0.28, 0.42]) { s.tone('sawtooth', 420, 180, 0.09, 0.26, at); s.burst(0.07, 0.24, 'bandpass', 900, 500, 2, at); }
-    },
-    leap(s) {
-      s.burst(0.24, 0.3, 'bandpass', 600, 2400, 0.9);
-      s.tone('triangle', 220, 560, 0.16, 0.18);
-      for (let i = 0; i < 4; i++) s.tone('square', 1900 + i * 230, 1500, 0.03, 0.05, 0.05 + i * 0.035);
-    },
+    // Two whistled notes and a bark, then another
+    sic: effect('skill', 0.75, (s) => {
+      s.tone('sine', 1400, 2050, 0.14, 0.3, 0, { attack: 0.02 }); s.tone('sine', 2050, 1650, 0.16, 0.28, 0.15, { attack: 0.02 });
+      s.burst(0.3, 0.03, 'bandpass', 2000, 2000, 3, 0, 0.03);
+      for (const at of [0.34, 0.52]) { s.growl(330, 165, 0.13, 1.1, [650, 1300, 2500], at, 0.008); s.thump(190, 100, 0.07, 0.3, at); }
+    }),
+    // Away with a push, and three small things land in the dirt
+    leap: effect('skill', 0.5, (s) => {
+      s.thump(160, 85, 0.09, 0.5); s.burst(0.3, 0.6, 'bandpass', 450, 1700, 0.9, 0, 0.09);
+      for (let i = 0; i < 4; i++) s.ring(2300 + i * 210, 0.09, 0.09, 0.16 + i * 0.05, [1, 2.41]);
+    }, { trim: -3 }),
   },
   // Up in the air: bigger, above its shadow
   frame(r, _sim, p, v) {

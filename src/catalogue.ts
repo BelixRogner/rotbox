@@ -6,7 +6,7 @@ import './catalogue.css';
 import { t } from './i18n';
 import { icon, type IconKind } from './icons';
 import { about } from './info';
-import type { MenuInput } from './input';
+import { SCROLL_SPEED, type MenuInput } from './input';
 import { coins, modifiers, named, num, roman } from './markup';
 import {
   ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ENEMIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, abilitySlot, weapon,
@@ -143,7 +143,7 @@ export class Catalogue {
   /** Call it after the screen has become visible */
   open(): void {
     const all = sections(), text = t.catalogue;
-    this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${all.map((s, i) => `<button tabindex="-1" data-tab="${i}">${text.sections[s.id]}</button>`).join('')}</nav><button tabindex="-1" class="back">${text.back}</button></header>
+    this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${all.map((s, i) => `<button tabindex="-1" data-tab="${i}">${text.sections[s.id]}</button>`).join('')}</nav><button tabindex="-1" class="back" data-pad="back">${text.back}</button></header>
       <div class="entries" tabindex="-1">${all.map((s) => `<section><h3>${text.sections[s.id]}</h3><p class="note">${s.note}</p>${grouped(s.entries)}</section>`).join('')}</div>
       <p class="note">${text.hint}</p>`;
     const find = (what: string) => [...this.root.querySelectorAll<HTMLElement>(what)];
@@ -162,7 +162,8 @@ export class Catalogue {
   input(m: MenuInput): boolean {
     if (m.back || (m.start && !m.enter)) return true;
     const n = this.tabs.length, by = m.down ? 1 : m.up ? -1 : 0;
-    if (m.left || m.right) this.jump((this.of[this.cursor]! + (m.right ? 1 : n - 1)) % n);
+    if (m.scroll) { this.target = null; this.list.scrollBy(0, m.scroll * SCROLL_SPEED); }
+    if (m.left || m.right || m.prev || m.next) this.jump((this.of[this.cursor]! + (m.right || m.next ? 1 : n - 1)) % n);
     else if (by) {
       const next = Math.min(this.rows.length - 1, Math.max(0, this.cursor + by));
       this.select(next, true);
