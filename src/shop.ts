@@ -3,12 +3,13 @@ import { t } from './i18n';
 import type { Labels, MenuInput } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, text } from './markup';
+import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
   ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
   type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
+import { isExtra } from './sim/arena';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
@@ -66,7 +67,7 @@ export class Shop {
   }
 
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
-    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: 1, lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false }]));
+    this.views = new Map(locals.map((l) => [l.pid, { page: 'offers', row: first(sim.players[l.pid]), lines: sim.players[l.pid]?.offers.length ?? 0, slot: 0, run: false }]));
     this.html.clear();
     this.shown.clear();
     byId('shopCols').innerHTML = locals.map((l) => `<section class="col" data-p="${l.pid}" style="--c:${PLAYER_CSS[l.pid]}"></section>`).join('');
@@ -146,10 +147,11 @@ export class Shop {
   // ── Drawing ──────────────────────────────────────────────────────
 
   draw(sim: Sim, locals: readonly LocalPlayer[], secondsLeft: number): void {
-    text(byId('shopTitle'), t.shop.title(sim.wave));
-    text(byId('shopSub'), `${isBossWave(sim.wave + 1) ? t.shop.nextBoss : t.shop.next(sim.wave + 1)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
-    const others = sim.players.filter((p) => !p.gone && !locals.some((l) => l.pid === p.id));
-    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${p.ready ? icon('ui', 'check') : '…'}</span>`).join(''));
+    fill(byId('shopTitle'), sim.arena ? roundWinner(sim) : t.shop.title(sim.wave));
+    text(byId('shopSub'), `${upNext(sim)}${secondsLeft ? ` · ${t.shop.timeLeft(secondsLeft)}` : ''}`);
+    // In the arena everybody is on the list, because it is the standing as well
+    const others = sim.players.filter((p) => !p.gone && (sim.arena || !locals.some((l) => l.pid === p.id)));
+    fill(byId('shopTeam'), others.map((p) => `<span class="${p.ready ? 'ok' : ''}" style="--c:${PLAYER_CSS[p.id]}">${name(p)} ${sim.arena ? `<i>${sim.arena.wins[p.id] ?? 0}${icon('ui', 'crown')}</i> ` : ''}${p.ready ? icon('ui', 'check') : '…'}</span>`).join(''));
     locals.forEach((l, i) => {
       const p = sim.players[l.pid], v = this.views.get(l.pid), el = byId('shopCols').children[i] as HTMLElement | undefined;
       if (p && v && el) this.drawColumn(sim, p, l, v, el);
@@ -173,7 +175,15 @@ export class Shop {
   }
 }
 
+function upNext(sim: Sim): string {
+  const next = sim.wave + 1;
+  if (sim.arena) return isExtra(sim.arena, next) ? t.arena.nextExtra : t.arena.next(next, sim.arena.rounds);
+  return isBossWave(next) ? t.shop.nextBoss : t.shop.next(next);
+}
+
 const place = (v: View) => `${v.page} ${v.row}`;
+/** The first line worth looking at: a medkit is easy to see anyway */
+const first = (p: Player | undefined) => (!p || p.offers[0]?.kind === 'medkit' ? 1 : 0);
 /** Confirming here takes back being ready */
 const holdsReady = (v: View) => v.page === 'offers' || v.row > v.lines;
 

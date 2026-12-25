@@ -279,6 +279,27 @@ export const de: Messages = {
     bot: 'Bot',
   },
 
+  arena: {
+    mode: 'Modus',
+    modes: { waves: 'Zombies', arena: 'Arena' },
+    rounds: (n) => `Runden: ${n}`,
+    about: 'Arena: jeder gegen jeden. Wer als Letztes steht, gewinnt die Runde. Die meisten Runden gewinnen das Match.',
+    needTwo: 'Für die Arena braucht es mindestens zwei. Lass jemanden beitreten oder hol einen Bot dazu.',
+    summary: (rounds) => `Arena, jeder gegen jeden, ${rounds} Runden. Das und die Bots bestimmt, wer das Spiel erstellt hat.`,
+    round: (n, of) => `Runde ${n} von ${of}`,
+    extra: 'Entscheidungsrunde',
+    ringIn: (s) => `Der Ring schließt sich in ${s} s`,
+    ringCloses: 'Der Ring schließt sich', stayInside: 'Draußen tut es weh. Bleib drin!',
+    wins: (who) => `${who} gewinnt die Runde`, nobody: 'Niemand gewinnt die Runde',
+    lastStanding: 'Wer als Letztes steht, gewinnt',
+    down: 'Raus, zurück in der nächsten Runde',
+    out: 'ist raus',
+    next: (n, of) => `Als Nächstes: Runde ${n} von ${of}`, nextExtra: 'Gleichstand. Als Nächstes: noch eine Runde für alle.',
+    champion: (who) => `${who} gewinnt`, after: (rounds, time) => `nach ${rounds} Runden und ${time} Minuten Kampf`,
+    won: 'Runden', rematch: 'Revanche',
+    dropped: (who) => `${who} ist getrennt und erst mal raus`,
+  },
+
   shop: {
     title: (wave) => `Welle ${wave} überstanden`,
     next: (wave) => `Als Nächstes: Welle ${wave}`,

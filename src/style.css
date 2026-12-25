@@ -196,10 +196,27 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #showcase input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--line); background: #0f1116; color: var(--ink); font: inherit; user-select: text; }
 #showcase footer button { width: 100%; }
 
+/* The arena: rounds won, and who got whom */
+.starting #waveBox { visibility: hidden; }
+#shopTeam i { margin: 0 4px; color: #fff; font-style: normal; } #shopTeam i .icon { margin-left: 3px; color: #ffcf63; }
+#score { display: flex; justify-content: center; gap: 8px; margin-top: 8px; font-size: 15px; }
+#score:empty { display: none; }
+#score span { display: flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 9px; background: rgba(8, 9, 12, .62); color: #fff; font-weight: 800; white-space: nowrap; }
+#waveBox #score b, #feed b { display: inline; color: var(--c); font: inherit; }
+#score .icon { width: .95em; height: .95em; color: #ffcf63; }
+#score .out { opacity: .55; } #score .out .icon.sign:first-of-type { color: #fff; }
+#feed { position: absolute; top: 14px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+#feed div { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 9px; background: rgba(8, 9, 12, .72); font-weight: 800; font-size: 16px; animation: toast .25s; }
+#feed u { display: flex; align-items: center; gap: 3px; color: #ffcf63; text-decoration: none; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.modes i { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 3px 0; border-radius: 7px; color: var(--dim); font-style: normal; }
+.modes i.on { background: #ffcf63; color: #14161b; }
+.note.urgent { color: #ffcf63; font-weight: 700; }
 #banner { position: fixed; top: 21%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; text-shadow: 0 4px 22px #000; }
 #banner b { display: block; font: 900 clamp(44px, 8vw, 104px)/1 "Arial Black", Impact, sans-serif; }
 #banner span { font-size: 21px; font-weight: 700; color: #ffcf63; }
 #banner.go { animation: banner 2.3s both; }
+#banner.small { top: 15%; } #banner.small b { font-size: clamp(24px, 3.4vw, 46px); }
 @keyframes banner { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px); } }
 
 #shop { justify-content: flex-start; gap: 6px; padding: 16px; }
@@ -286,6 +303,8 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #overText p { margin: 14px 0; font-size: 19px; }
 #overText table { margin: auto; border-spacing: 26px 4px; font-size: 17px; }
 #overText td b { color: var(--c); }
+#overText .champion { color: var(--c); } #overText .champion .icon { width: .8em; height: .8em; margin-right: .2em; color: #ffcf63; }
+#overText td .icon { width: 1.9em; height: 1.9em; margin-right: .5em; vertical-align: middle; } #overText .first td { font-size: 1.25em; font-weight: 800; }
 #overText th { color: var(--dim); font-size: 13px; }
 #codeField { position: relative; cursor: text; }
 #codeInput { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
@@ -305,6 +324,7 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #hold.count { padding-top: 6vh; gap: 0; background: none; }
 /* Next to an open menu, not on top of it */
 :is([data-screen=pause], [data-screen=settings], [data-screen=graphics], [data-screen=controls]) #hold.count { left: 62%; padding-top: 30vh; }
+#hold.count h2 { color: #fff; font-size: clamp(30px, 5vh, 54px); text-shadow: 0 4px 22px #000; }
 #hold b { font: 900 clamp(120px, 24vh, 260px)/1 "Arial Black", Impact, sans-serif; color: #ffcf63; text-shadow: 0 6px 34px #000; animation: count .9s both; }
 @keyframes count { 0% { opacity: 0; transform: scale(1.6); } 25% { opacity: 1; transform: none; } }
 #netStatus { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); padding: 10px 20px; border-radius: 10px; background: #7a1f18; font-weight: 800; z-index: 6; }

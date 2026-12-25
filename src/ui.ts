@@ -1,14 +1,16 @@
 import { DEFAULTS, LAYOUT_IDS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
+import { leaders, ringCloses, standing } from './sim/arena';
 import { t } from './i18n';
 import type { Device, Labels } from './input';
 import { icon } from './icons';
 import { about } from './info';
-import { byId, clock, fill, key, keys, name, named, num, playerName, roman, supply, fullSupply, text } from './markup';
+import { byId, clock, fill, key, keys, name, named, num, playerName, roman, roundName, roundWinner, supply, fullSupply, text } from './markup';
 import { CODE_LENGTH, MAX_PLAYERS, NAME_LENGTH, isOpen, type BotChoice, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { ARENA, BOT_SKILLS, CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
 import { rising } from './sim/corpses';
+import { opposes } from './sim/lab';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
@@ -16,9 +18,18 @@ const $ = byId;
 const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, defib: (p) => (p.mend > 0 ? reviveSeconds(p.abilities[1].tier) - p.mend : 0) };
 /** Without a medic the fallen have to wait for the end of the wave */
 function downText(sim: Sim, p: Player): string {
+  if (sim.arena) return t.arena.down;
   if (sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib')) return t.hud.downMedic;
   return sim.lab ? t.lab.down : t.hud.down;
 }
+/** Below the round: who has won it, or what the ring is up to */
+function roundState(sim: Sim): string {
+  const a = sim.arena!;
+  if (sim.phase !== 'wave') return roundWinner(sim);
+  return ringCloses(a) ? t.arena.ringCloses : t.arena.ringIn(Math.ceil(ARENA.ring.calm - a.t));
+}
+/** Name in the color of the player */
+const colored = (pid: number) => `<b style="--c:${PLAYER_CSS[pid]}">${playerName(pid)}</b>`;
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
 /** Who sits there, what they start with and what they are good and bad at. arrows: what a click on them changes, null: nothing to change here */
@@ -155,7 +166,7 @@ export class Ui {
 
   // ── Title and lobby ──────────────────────────────────────────────
 
-  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], team: Team, best: number, entries: readonly string[], layouts: Layouts): void {
+  title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], team: Team, best: number, entries: readonly string[], layouts: Layouts, note: { text: string; urgent: boolean }): void {
     // The first seat always waits for a person
     const people = Math.max(1, joined.length);
     this.slots('slots', Array.from({ length: MAX_PLAYERS }, (_, i) => {
@@ -165,6 +176,8 @@ export class Ui {
     this.fillNames('slots', joined);
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
     text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);
+    text($('titleNote'), note.text);
+    $('titleNote').classList.toggle('urgent', note.urgent);
     text($('best'), best ? t.title.best(best) : '');
     this.list('titleList', entries);
     this.keysTable(layouts);
@@ -234,7 +247,7 @@ export class Ui {
     const title = (name: string, tier: number) => `${name}${tier > 1 ? ` ${roman(tier)}` : ''}`;
     const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
     // Own players first. Opponents of the lab have no panel.
-    const list = sim.players.filter((p) => !p.gone && !p.team).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
+    const list = sim.players.filter((p) => !p.gone && !opposes(p)).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
     const k = list.map((p) => (labels.has(p.id) ? `${p.id}${p.char}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${p.char}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
@@ -279,18 +292,30 @@ export class Ui {
         h.reloads[n]!.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
       });
     }
-    text($('wave'), t.hud.wave(sim.wave));
-    text($('left'), sim.phase === 'cleared' ? t.hud.cleared : t.hud.left(sim.remaining));
+    fill($('score'), sim.arena ? list.map((p) => `<span class="${p.alive ? '' : 'out'}">${colored(p.id)}${p.alive ? '' : icon('ui', 'dead')} ${sim.arena!.wins[p.id] ?? 0}${icon('ui', 'crown')}</span>`).join('') : '');
+    text($('wave'), sim.arena ? roundName(sim) : t.hud.wave(sim.wave));
+    if (sim.arena) fill($('left'), roundState(sim));
+    else text($('left'), sim.phase === 'cleared' ? t.hud.cleared : t.hud.left(sim.remaining));
   }
 
-  banner(title: string, sub: string): void {
+  /** small: in the middle of a fight, where it must not cover anybody */
+  banner(title: string, sub: string, small = false): void {
     const b = $('banner');
+    b.classList.toggle('small', small);
     b.innerHTML = `<b>${title}</b><span>${sub}</span>`;
     b.classList.remove('go');
     void b.offsetWidth;
     b.classList.add('go');
     clearTimeout(this.bannerTimer);
     this.bannerTimer = window.setTimeout(() => b.classList.remove('go'), 2400);
+  }
+
+  /** Who got whom, for a moment. gold: what a player at this screen got for it */
+  frag(player: number, by: number, gold: number): void {
+    const e = document.createElement('div');
+    e.innerHTML = by < 0 ? `${icon('ui', 'dead')}${colored(player)} ${t.arena.out}` : `${colored(by)}${icon('ui', 'swords')}${colored(player)}${gold ? ` <u>+${gold}${icon('thing', 'coin')}</u>` : ''}`;
+    $('feed').append(e);
+    setTimeout(() => e.remove(), 5000);
   }
 
   // ── Pause and game over ──────────────────────────────────────────
@@ -305,14 +330,15 @@ export class Ui {
     for (const e of document.querySelectorAll<HTMLElement>('.whose')) fill(e, html);
   }
 
-  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say */
-  hold(pause: { by: number; countdown: number } | null): void {
+  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say. start: what begins after the countdown, as HTML */
+  hold(pause: { by: number; countdown: number } | null, start = ''): void {
     const e = $('hold');
     e.hidden = !pause;
-    if (!pause) return;
+    if (!pause) { document.body.classList.remove('starting'); return; }
     e.classList.toggle('count', pause.countdown > 0);
+    document.body.classList.toggle('starting', !!pause.countdown && !!start);
     const who = this.name(pause.by);
-    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
+    fill(e, pause.countdown ? `<b>${pause.countdown}</b>${start || `<span>${t.online.goesOn}</span>`}` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${icon('ui', 'pause')}${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
   }
 
   settings(entries: readonly string[], pads: number): void {
@@ -332,9 +358,18 @@ export class Ui {
   }
 
   over(sim: Sim, record: boolean, entries: readonly string[]): void {
+    if (sim.arena) { this.finalStanding(sim, entries); return; }
     const summary = t.over.summary(sim.wave, clock(sim.time));
     this.set('overText', `<h2>${t.over.title}</h2><p>${record ? t.over.record + summary : summary[0]!.toUpperCase() + summary.slice(1)}</p><table><tr><th></th><th>${t.over.kills}</th><th>${t.over.damage}</th></tr>${
-      sim.players.filter((p) => !p.gone && !p.team).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${name(p)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
+      sim.players.filter((p) => !p.gone && !opposes(p)).map((p) => `<tr style="--c:${PLAYER_CSS[p.id]}"><td><b>${name(p)}</b></td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`).join('')}</table>`);
+    this.list('overList', entries);
+  }
+
+  /** The end of a match in the arena */
+  private finalStanding(sim: Sim, entries: readonly string[]): void {
+    const { wins } = sim.arena!, [first] = leaders(sim), head = [t.arena.won, t.over.kills, t.over.damage].map((h) => `<th>${h}</th>`).join('');
+    const rows = standing(sim).map((p, i) => `<tr class="${p === first ? 'first' : ''}"><td>${i + 1}</td><td><b style="--c:${PLAYER_CSS[p.id]}">${icon('character', p.char)}${name(p)}</b></td><td>${wins[p.id] ?? 0}</td><td>${p.kills}</td><td>${num(p.damage, 0)}</td></tr>`);
+    this.set('overText', `<h2 class="champion" style="--c:${PLAYER_CSS[first?.id ?? 0]}">${icon('ui', 'crown')}${first ? t.arena.champion(playerName(first.id)) : ''}</h2><p>${t.arena.after(sim.wave, clock(sim.time))}</p><table><tr><th></th><th></th>${head}</tr>${rows.join('')}</table>`);
     this.list('overList', entries);
   }
 }

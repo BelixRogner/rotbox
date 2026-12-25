@@ -4,7 +4,8 @@ import { icon } from './icons';
 import { KEY_SIGNS, keyLabel } from './input';
 import { number, statValue } from './statinfo';
 import { FEEDS, STAT_FLAG, supplyAmount, type Stats, type WeaponDef } from './sim/content';
-import type { Player } from './sim/sim';
+import { isExtra } from './sim/arena';
+import type { Player, Sim } from './sim/sim';
 
 export const byId = (id: string) => document.getElementById(id)!;
 export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n] ?? String(n);
@@ -50,3 +51,8 @@ export function fill(e: HTMLElement, html: string): void {
   e.dataset.html = html;
   e.innerHTML = html;
 }
+
+/** Which round of the arena it is, those after the last one break a tie */
+export const roundName = (sim: Sim) => (isExtra(sim.arena!, sim.wave) ? t.arena.extra : t.arena.round(sim.wave, sim.arena!.rounds));
+/** Who has won the last round, as HTML */
+export const roundWinner = (sim: Sim) => { const { winner } = sim.arena!; return winner < 0 ? t.arena.nobody : t.arena.wins(playerName(winner)); };

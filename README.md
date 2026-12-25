@@ -22,6 +22,16 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Melee swats acid balls away, red barrels explode.
 - The Knight carries only blades and shields. Holding the button of a shield raises it: it takes what comes from the front until it breaks, and refills while lowered. Raised just in time it costs nothing, stuns the biter and throws acid back.
 
+### Arena
+
+The other mode, chosen on the title screen or by whoever created an online game: everybody against everybody, 2 to 4 people or bots, no zombies.
+
+- The last one standing wins the round, the most rounds win the match: 3, 5, 7 or 10, and more as long as there is a tie.
+- Every round pays everybody some coins, a kill and winning the round pay more, and whoever is behind gets a little extra. Between rounds you go shopping as usual. Everybody starts the next round healthy.
+- After 20 seconds a ring closes in. Outside of it you lose health, more and more.
+- Weapons and abilities do less damage to players than to zombies, stuns are short. Fire burns, traps slow down, stabs from behind hurt more, and the Necromancer finds old graves to raise the dead from.
+- Nobody plays for somebody who is gone: whoever loses the connection is out after 5 seconds and back in the next round.
+
 ### Characters
 
 | Character | Utility | Special | Passive |
@@ -96,6 +106,7 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 |---|---|
 | `src/sim/` | The complete game logic without browser or graphics. Fixed 60 Hz tick, the same seed and inputs give the same run. |
 | `src/sim/content.ts` | **Balancing:** weapons, abilities, items, zombies, waves and prices |
+| `src/sim/arena.ts`, `src/sim/duel.ts` | The arena: rounds, ring and gold, and what hits do to players of another side. Numbers in `ARENA` and `DUEL` in `content.ts`. |
 | `src/render/` | Drawing with PixiJS 8 (WebGL or WebGPU). All graphics are drawn at startup. |
 | `src/net/` | Wire format and the client side of online games |
 | `server/` | Game server: rooms, codes, bots for disconnected players |

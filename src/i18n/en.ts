@@ -305,6 +305,28 @@ export const en = {
     bot: 'Bot',
   },
 
+  /** Everybody against everybody */
+  arena: {
+    mode: 'Mode',
+    modes: { waves: 'Zombies', arena: 'Arena' },
+    rounds: (n: number) => `Rounds: ${n}`,
+    about: 'Arena: everybody against everybody. The last one standing wins the round, the most rounds win the match.',
+    needTwo: 'The arena needs at least two players. Let somebody join or add a bot.',
+    summary: (rounds: number) => `Arena, everybody against everybody, ${rounds} rounds. Whoever created the game chooses that and the bots.`,
+    round: (n: number, of: number) => `Round ${n} of ${of}`,
+    extra: 'Tiebreaker',
+    ringIn: (s: number) => `The ring closes in ${s} s`,
+    ringCloses: 'The ring is closing', stayInside: 'It hurts outside. Stay in!',
+    wins: (who: string) => `${who} wins the round`, nobody: 'Nobody wins the round',
+    lastStanding: 'The last one standing wins',
+    down: 'Out, back in the next round',
+    out: 'is out',
+    next: (n: number, of: number) => `Up next: round ${n} of ${of}`, nextExtra: 'It is a tie. Up next: one more round for everybody.',
+    champion: (who: string) => `${who} wins`, after: (rounds: number, time: string) => `after ${rounds} rounds and ${time} minutes of fighting`,
+    won: 'Rounds', rematch: 'Rematch',
+    dropped: (who: string) => `${who} lost connection and is out for now`,
+  },
+
   shop: {
     title: (wave: number) => `Wave ${wave} survived`,
     next: (wave: number) => `Up next: wave ${wave}`,
