@@ -2,6 +2,7 @@ import { AUTO_AIM } from './content';
 import { TICK, angleDiff, type PlayerInput, type Sim } from './sim';
 
 /**
+ * Only for scripted test players (tools/strategies), people aim themselves.
  * Turns a player towards the nearest visible enemy, with a delay and at a limited speed.
  * It fills in the aim of the input instead of being part of the simulation step: online, the server and the
  * prediction then see a normal aim and need to know nothing about zombies. One instance per player.

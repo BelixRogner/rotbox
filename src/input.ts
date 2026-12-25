@@ -46,7 +46,6 @@ export abstract class Device {
   }
 
   /** The player aims by hand right now */
-  get aiming(): boolean { return this.ax !== 0 || this.ay !== 0; }
   /** Direction in menus. The right stick moves through them, too. */
   protected get menuMove(): readonly [number, number] { return Math.hypot(this.mx, this.my) < 0.5 ? [this.ax, this.ay] : [this.mx, this.my]; }
   /** Buttons that count in menus */

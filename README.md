@@ -11,7 +11,6 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
 - Moving and aiming are separate: you can walk backwards and keep shooting, but you are slower then. If you do not aim, you face where you walk.
-- Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
 - You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
 - Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear: All-Rounder, Acrobat, Bulldozer, Gunner and Tinkerer.
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
@@ -20,7 +19,7 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 
-| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Pause |
+| | Move | Aim | Primary weapon | Secondary weapon | Utility | Special | Reload | Pause |
 |---|---|---|---|---|---|---|---|---|
 | Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
 | Keyboard + mouse | WASD | mouse | left button | right button | Q | E | R | Esc |

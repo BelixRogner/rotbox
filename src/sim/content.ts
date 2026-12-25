@@ -334,7 +334,7 @@ export const waveCount = (w: number, players: number) =>
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking backwards is slower, otherwise shooting on the run would be too strong. Sideways stays at full speed. */
 export const BACKWARD_SLOW = 0.3;
-/** Automatic aiming is sluggish on purpose, so that aiming by hand pays off. */
+/** Automatic aiming of scripted test players, see AutoAim. It is sluggish on purpose. */
 export const AUTO_AIM = {
   range: 560,
   /** Seconds until it reacts to a new target */
