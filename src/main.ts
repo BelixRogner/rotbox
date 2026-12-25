@@ -5,6 +5,8 @@ import { Catalogue } from './catalogue';
 import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type LayoutId } from './controls';
 import { applyStatic, nextLang, t } from './i18n';
 import { EFFECTS, FPS_LIMITS, FrameLimiter, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
+import { describe, starter, type Owner } from './info';
+import { InfoBox } from './infobox';
 import { Inputs, Pad, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
 import { names } from './markup';
@@ -131,6 +133,15 @@ async function boot(): Promise<void> {
     if (pid !== undefined) net!.choose(pid, next);
     sound.ui('move');
   }
+
+  /** Whose values and keys the info box shows. Before a game: what the chosen character starts with. */
+  function owner(pid: number): Owner | null {
+    const labels = locals().find((l) => l.pid === pid)?.device.labels;
+    if (!playing()) return { gear: starter(net ? toCharacter(net.chars[pid]) : choice(pid)), labels, wave: 0 };
+    const gear = sim.players[pid];
+    return gear ? { gear, labels, wave: sim.wave } : null;
+  }
+  new InfoBox((ref) => describe(ref, owner));
 
   // ── Starting and leaving games ───────────────────────────────────
 

@@ -168,7 +168,7 @@ describe('Saved runs', () => {
   it('know every field of the simulation', () => {
     const saved = [
       'rng', 'map', 'players', 'phase', 'wave', 'tick', 'time', 'god', 'friendlyFire', 'toSpawn', 'spawnTotal', 'spawnAcc', 'bossPending', 'phaseT',
-      'nextId', 'nextShot', 'nextCoin', 'nextUnit', 'zn', 'bn', ...ZOMBIE_ARRAYS, ...BULLET_ARRAYS, 'blast', 'shots', 'grenades', 'units', 'zones', 'barrels', 'coins', 'fuses',
+      'nextId', 'nextShot', 'nextCoin', 'nextUnit', 'zn', 'bn', ...ZOMBIE_ARRAYS, ...BULLET_ARRAYS, 'blast', 'shots', 'grenades', 'units', 'zones', 'corpses', 'barrels', 'coins', 'fuses',
     ];
     // Pending events, the online flag, the lab, and the collision grid that every step rebuilds
     const ignored = ['events', 'replica', 'lab', 'cellStart', 'cellItems', 'zcell', 'zslow'];

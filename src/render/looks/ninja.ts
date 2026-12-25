@@ -83,12 +83,13 @@ export function stabEffect(r: Renderer, e: { x: number; y: number; a: number }):
 /** A blade leaving the hand: only a glint, no flash, no smoke, no shell */
 const glint = (r: Renderer, e: { x: number; y: number; a: number }) => r.emit({ tex: r.atlas.extra.ninjaCut!, x: e.x, y: e.y, rot: e.a + Math.PI / 2, life: 0.09, size: 0.45, tint: 0xcfe0ff, glow: true, drag: 0 });
 
-/** A star or blade in the air: spinning, with a faint streak behind */
-function flying(r: Renderer, name: string, x: number, y: number, a: number, rot: number, streak: number, tint: number): void {
-  r.shadows.put(r.atlas.shadow, x + 5, y + 8, 0, 0.25);
-  r.glow.put(r.atlas.bullet, x, y, a, streak, 1.4, tint, 0.55, 1, 0.5);
-  r.fxBatch.put(r.atlas.extra[name]!, x, y, rot);
-  r.glow.put(r.atlas.extra[name]!, x, y, rot, 1, 1, tint, 0.3);
+/** A star or blade in the air: spinning, with a faint streak behind. age: from 0 to 1, it fades at the end of its range */
+function flying(r: Renderer, name: string, x: number, y: number, a: number, rot: number, streak: number, tint: number, age = 0): void {
+  const fade = Math.min(1, (1 - age) * 6);
+  r.shadows.put(r.atlas.shadow, x + 5, y + 8, 0, 0.25, 0.25, 0xffffff, fade);
+  r.glow.put(r.atlas.bullet, x, y, a, streak, 1.4, tint, 0.55 * fade, 1, 0.5);
+  r.fxBatch.put(r.atlas.extra[name]!, x, y, rot, 1, 1, 0xffffff, fade);
+  r.glow.put(r.atlas.extra[name]!, x, y, rot, 1, 1, tint, 0.3 * fade);
 }
 /** Every bullet needs its own angle, or all stars turn in step */
 const spin = (r: Renderer, x: number, y: number, speed: number) => r.time * speed + (x + y) * 0.01;
@@ -134,9 +135,9 @@ export const ninja: Look = {
     fuma: (s) => { for (let i = 0; i < 7; i++) s.burst(0.1, 0.3 - i * 0.025, 'bandpass', 700, 2400, 4, i * 0.095); s.tone('sawtooth', 220, 330, 0.5, 0.05); },
   },
   bullets: {
-    shuriken: (r, x, y, a) => flying(r, 'ninjaStar', x, y, a, spin(r, x, y, 30), 0.8, 0xbcd4ff),
-    kunai: (r, x, y, a) => flying(r, 'ninjaKunai', x, y, a, a, 1, 0xbcd4ff),
-    axe: (r, x, y, a) => flying(r, 'ninjaAxe', x, y, a, spin(r, x, y, 17), 0.9, 0xffc890),
+    shuriken: (r, x, y, a, age) => flying(r, 'ninjaStar', x, y, a, spin(r, x, y, 30), 0.8, 0xbcd4ff, age),
+    kunai: (r, x, y, a, age) => flying(r, 'ninjaKunai', x, y, a, a, 1, 0xbcd4ff, age),
+    axe: (r, x, y, a, age) => flying(r, 'ninjaAxe', x, y, a, spin(r, x, y, 17), 0.9, 0xffc890, age),
     fuma(r, x, y, a) {
       const rot = spin(r, x, y, 21);
       flying(r, 'ninjaFuma', x, y, a, rot, 1.5, 0xff7080);

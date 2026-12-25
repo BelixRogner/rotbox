@@ -1,0 +1,68 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { de } from '../../src/i18n/de';
+import { en } from '../../src/i18n/en';
+import { place, type Box } from '../../src/infobox';
+import { ABILITIES, BASE_STATS, CHARACTERS, ITEMS, PASSIVES, WEAPONS, ZOMBIES, type ItemId, type Stats } from '../../src/sim/content';
+import { SCENES } from '../../src/sim/scenes';
+
+vi.stubGlobal('location', { search: '' });
+vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+vi.stubGlobal('document', { documentElement: {}, querySelectorAll: () => [] });
+
+let info: typeof import('../../src/info'), setLang: typeof import('../../src/i18n').setLang;
+beforeAll(async () => {
+  info = await import('../../src/info');
+  ({ setLang } = await import('../../src/i18n'));
+});
+const ref = (...a: Parameters<typeof info.about>) => /"(.*)"/.exec(info.about(...a))![1]!;
+
+describe('Info box', () => {
+  for (const [lang, t] of [['en', en], ['de', de]] as const) it(`explains everything there is (${lang})`, () => {
+    setLang(lang);
+    const all: [Parameters<typeof info.about>[0], object, (id: string) => string][] = [
+      ['weapon', WEAPONS, (id) => t.weapons[id as keyof typeof WEAPONS].desc], ['ability', ABILITIES, (id) => t.abilities[id as keyof typeof ABILITIES].desc],
+      ['character', CHARACTERS, (id) => t.characters[id as keyof typeof CHARACTERS].plus[0]!], ['passive', PASSIVES, (id) => t.passives[id as keyof typeof PASSIVES].desc],
+      ['item', ITEMS, (id) => t.itemDescs[id as ItemId]], ['enemy', ZOMBIES, (id) => t.enemyDescs[Number(id)]!], ['stat', BASE_STATS, (id) => t.stats[id as keyof Stats]],
+      ['note', t.info.notes, (id) => t.info.notes[id as keyof typeof t.info.notes]], ['scene', SCENES, () => t.info.scene],
+    ];
+    const owner = { gear: { ...info.starter('gunner'), items: { steak: 2, supply: 1 } as Partial<Record<ItemId, number>> }, wave: 3 };
+    for (const [kind, ids, says] of all) for (const id of Object.keys(ids)) for (const pid of [undefined, 0]) {
+      const html = info.describe(ref(kind, id, pid), () => owner);
+      expect(html, `${kind} ${id}`).toContain(says(id));
+      expect(html, `${kind} ${id}`).not.toMatch(/undefined|NaN|Infinity|null/);
+    }
+  });
+
+  it('uses the values, the level and the key of whoever has the thing', () => {
+    setLang('en');
+    const gear = info.starter('builder');
+    gear.stats.ranged = 100;
+    gear.abilities[0].tier = 3;
+    const say = (...a: Parameters<typeof info.about>) => info.describe(ref(...a), () => ({ gear, labels: ['K1', 'K2', 'K3', 'K4'], wave: 1 }));
+    expect(say('ability', 'wall', 0)).toMatch(/Level 3 of 5.*<kbd>K3<.*Pieces saved up<\/dt><dd>5</s);
+    expect(say('weapon', 'pistol', 0)).toMatch(/Level 1 of 4.*<kbd>K2<.*Range<\/dt><dd>\d/s);
+    expect(say('weapon', 'pistol', 0)).toContain(`<dd>${WEAPONS.pistol.damage * 2}</dd>`);
+    expect(say('weapon', 'pistol', 0, 2)).toContain('Level 2 of 4');
+    // Not in anybody's hands
+    expect(say('weapon', 'smg', 0)).not.toContain('<kbd>');
+    expect(say('weapon', 'pistol')).toContain(`<dd>${WEAPONS.pistol.damage}</dd>`);
+  });
+
+  it('says where a stat comes from', () => {
+    setLang('en');
+    const gear = { ...info.starter('acrobat'), items: { steak: 2 } };
+    expect(info.describe(ref('stat', 'maxHp', 0), () => ({ gear, wave: 1 }))).toMatch(new RegExp(`Everybody</dt><dd>${BASE_STATS.maxHp}<.*Acrobat</dt><dd>-30<.*Old Steak ×2</dt><dd>\\+${ITEMS.steak.mods.maxHp * 2}<`, 's'));
+  });
+
+  it('stays inside of the window and off what it is about, wherever that is', () => {
+    const size = { width: 320, height: 210 };
+    for (const view of [{ width: 1920, height: 1080 }, { width: 1280, height: 640 }, { width: 700, height: 400 }, { width: 340, height: 300 }])
+      for (let x = 0; x < view.width - 60; x += 35) for (let y = 0; y < view.height - 30; y += 25) for (const panel of [undefined, { left: 0, top: 0, right: 400, bottom: view.height }]) {
+        if (panel && x + 60 > panel.right) continue;
+        const anchor: Box = { left: x, top: y, right: x + 60, bottom: y + 30 }, p = place(anchor, size, view, panel), height = p.height ?? size.height;
+        const where = JSON.stringify({ view, anchor, p });
+        expect(p.left >= 0 && p.top >= 0 && p.left + size.width <= view.width && p.top + height <= view.height, where).toBe(true);
+        expect(p.left >= anchor.right || p.left + size.width <= anchor.left || p.top >= anchor.bottom || p.top + height <= anchor.top, where).toBe(true);
+      }
+  });
+});

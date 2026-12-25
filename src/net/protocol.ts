@@ -4,6 +4,7 @@
  */
 import type { BotSkill } from '../sim/bot';
 import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import { rising, type Corpse } from '../sim/corpses';
 import { roundTally } from '../sim/tally';
 import { UNIT_KINDS, ZONE_KINDS, type Unit, type Zone } from '../sim/units';
 import { BTN_ALL, type Coin, type GameEvent, type GameSetup, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
@@ -301,6 +302,8 @@ export interface Snapshot {
   barrels: { x: number; y: number }[];
   units: Unit[];
   zones: Zone[];
+  /** The dead that the receiver's own players could raise */
+  corpses: Corpse[];
   events: GameEvent[];
 }
 
@@ -316,6 +319,9 @@ export interface SnapshotInfo {
   events: readonly GameEvent[];
   own: ReadonlySet<number>;
 }
+
+/** Corpses this far out of reach are sent as well, because the prediction is ahead */
+const CORPSE_SLACK = 40;
 
 const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry', 'drawn']);
 
@@ -362,6 +368,10 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   w.u8(Math.min(255, sim.zones.length));
   for (const o of sim.zones.slice(0, 255)) { w.u8(ZONE_KINDS.indexOf(o.kind)); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.coord(o.r); w.u8(Math.min(255, Math.ceil(o.life * 10))); }
 
+  const corpses = [...new Set(sim.players.flatMap((p) => (info.own.has(p.id) && p.alive ? rising(sim, p, CORPSE_SLACK) : [])))];
+  w.u8(corpses.length);
+  for (const c of corpses) { w.u8(c.type); w.coord(c.x); w.coord(c.y); w.u8(Math.min(255, Math.round(c.age * 20))); }
+
   const evAt = w.pos;
   let ev = 0;
   w.u16(0);
@@ -397,7 +407,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   const s: Snapshot = {
     frame, ack, phase, wave, remaining, time, shopLeft, pause: by === RUNNING ? null : { by, countdown }, asked, players, zn,
     zid: new Uint16Array(zn), zx: new Float32Array(zn), zy: new Float32Array(zn), zrot: new Float32Array(zn), zflags: new Uint8Array(zn), zanim: new Uint8Array(zn),
-    index: new Map(), boss: new Map(), shots: [], barrels: [], units: [], zones: [], events: [],
+    index: new Map(), boss: new Map(), shots: [], barrels: [], units: [], zones: [], corpses: [], events: [],
   };
   for (let i = 0; i < zn; i++) {
     s.index.set((s.zid[i] = r.u16()), i);
@@ -414,6 +424,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     s.units.push({ kind, id, owner, x, y, px: x, py: y, face: r.angle(), hp: r.u8() / 255, max: 1, life: r.u8() / 10, cd: 0, power: 1, state: r.u8() });
   }
   for (let n = r.u8(); n > 0; n--) s.zones.push({ kind: ZONE_KINDS[r.u8()]!, owner: r.u8(), x: r.coord(), y: r.coord(), r: r.coord(), life: r.u8() / 10, power: 1 });
+  for (let n = r.u8(); n > 0; n--) s.corpses.push({ type: r.u8(), x: r.coord(), y: r.coord(), age: r.u8() / 20 });
   for (let n = r.u16(); n > 0; n--) s.events.push(readEvent(r));
   return s;
 }

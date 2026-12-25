@@ -2,11 +2,13 @@ import { DEFAULTS, LAYOUT_IDS, actionsOf, isMouse, type Action, type LayoutId, t
 import { t } from './i18n';
 import type { Device, Labels } from './input';
 import { icon } from './icons';
+import { about } from './info';
 import { byId, clock, fill, key, keys, name, num, playerName, roman, supply, fullSupply, text } from './markup';
 import { CODE_LENGTH, NAME_LENGTH, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId } from './sim/content';
+import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId, type WeaponId } from './sim/content';
+import { rising } from './sim/corpses';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
@@ -23,14 +25,14 @@ const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale
 function character(id: CharacterId, seat: number, own: boolean): string {
   const c = CHARACTERS[id], text = t.characters[id];
   const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}">${label}</button>` : '');
-  const gear = c.weapons.map((w) => `${icon('weapon', w)} ${t.weapons[w].name}`);
-  const kit = c.abilities.map((a, n) => `<span><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${icon('ability', a)} ${t.abilities[a].name}</span>`);
-  const passive = t.passives[c.passive];
-  return `<div class="who">${arrow(-1, '◀')}<em>${icon('character', id)}</em>${arrow(1, '▶')}</div><strong>${text.name}</strong><p>${text.desc}</p>
-    <div class="gear">${gear.map((g) => `<span>${g}</span>`).join('')}</div>
+  const gear = c.weapons.map((w) => `<span${about('weapon', w, seat)}>${icon('weapon', w)} ${t.weapons[w].name}</span>`);
+  const kit = c.abilities.map((a, n) => `<span${about('ability', a, seat)}><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${icon('ability', a)} ${t.abilities[a].name}</span>`);
+  const passive = t.passives[c.passive], self = about('character', id, seat);
+  return `<div class="who">${arrow(-1, '◀')}<em${self}>${icon('character', id)}</em>${arrow(1, '▶')}</div><strong${self}>${text.name}</strong><p>${text.desc}</p>
+    <div class="gear">${gear.join('')}</div>
     <div class="kit">${kit.join('')}</div>
-    <div class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</div>
-    <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
+    <div class="passive"${about('passive', c.passive)}><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</div>
+    <ul${self}>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
 export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
@@ -171,16 +173,16 @@ export class Ui {
     const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
     // Own players first. Opponents of the lab have no panel.
     const list = sim.players.filter((p) => !p.gone && !p.team).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
-    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
+    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${p.char}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${p.char}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
-        const l = labels.get(p.id), bar = '<div class="bar"><i></i><span></span></div>';
-        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
-        const cell = (picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
-        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}<u></u></div><div class="cells">${
-          p.weapons.map((w, n) => cell(icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
-          p.abilities.map((a, n) => cell(icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
+        const l = labels.get(p.id), who = `<b${about('character', p.char, p.id)}>${playerName(p.id, true)}</b>`, bar = '<div class="bar"><i></i><span></span></div>';
+        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
+        const cell = (kind: 'weapon' | 'ability', id: WeaponId | AbilityId, picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"${about(kind, id, p.id, tier)}><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
+        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top">${who}${bar}<u></u></div><div class="cells">${
+          p.weapons.map((w, n) => cell('weapon', w.id, icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
+          p.abilities.map((a, n) => cell('ability', a.id, icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -201,7 +203,7 @@ export class Ui {
       text(h.money, `${Math.floor(p.money)} 🪙`);
       p.abilities.forEach((a, n) => {
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
-        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
+        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
       });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
