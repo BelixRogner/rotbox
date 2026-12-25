@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const state = (page: Page) => page.evaluate(() => {
@@ -73,3 +73,8 @@ export const fight = (page: Page, pads: number) => page.evaluate((n) => {
   }, 30);
 }, pads);
 export const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+/**
+ * The build of the tests does not draw the field, that is most of the work. Whatever looks at the picture calls this
+ * before it opens the page. Everything else of the game is the same: simulation, menus, input, effects and sounds.
+ */
+export const draws = (at: Page | BrowserContext) => at.addInitScript(() => { (window as any).DRAWS = true; });

@@ -1,25 +1,29 @@
 import { defineConfig } from '@playwright/test';
+import { ports } from './tests/e2e/ports.mjs';
 
 // Uses the installed Chrome. ROTBOX_URL tests a published version instead of the local build.
 const url = process.env.ROTBOX_URL;
-// Nobody waits a whole minute for the end of a pause here
-const env = { ROTBOX_SERVER_PORT: '18081', ROTBOX_BUILD: 'e2e' };
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
-  workers: 1,
+  // They mostly wait for frames, but more of them disturb each other
+  workers: process.env.CI ? 2 : 4,
+  fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   use: {
-    baseURL: url ?? 'http://localhost:4178',
+    baseURL: url ?? `http://127.0.0.1:${ports.web}`,
     channel: 'chrome',
     locale: 'en-US',
     viewport: { width: 1920, height: 1080 },
-    // GitHub's machines have no graphics card
-    // Scrollbars are shown like in a real window, tests/e2e/viewport.spec.ts looks for them
-    launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'], args: process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] },
+    launchOptions: {
+      // Scrollbars are shown like in a real window, tests/e2e/viewport.spec.ts looks for them
+      ignoreDefaultArgs: ['--hide-scrollbars'],
+      // Putting the page together on the graphics card is slow where there is none, 1 instead of 60 frames per second on GitHub
+      args: ['--disable-gpu-compositing', ...(process.env.CI ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'])],
+    },
   },
-  webServer: url ? undefined : [
-    { command: 'npm run build:server && node dist-server/server.mjs', url: 'http://127.0.0.1:18081/healthz', env: { ...env, PORT: '18081', PAUSE_SECONDS: '12' }, reuseExistingServer: false },
-    { command: 'npm run build:client && npx vite preview --port 4178 --strictPort', port: 4178, env, reuseExistingServer: false },
-  ],
+  // Waits for its turn when others are testing, so it may take a while until it is ready
+  webServer: url ? undefined : {
+    command: 'node tests/e2e/serve.mjs', wait: { stdout: /READY/ }, timeout: 60 * 60_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 3000 },
+  },
 });

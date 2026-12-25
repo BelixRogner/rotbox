@@ -19,7 +19,8 @@ const versionFile = (): Plugin => ({
 const proxy = { '/ws': { target: `ws://127.0.0.1:${process.env.ROTBOX_SERVER_PORT ?? 8080}`, ws: true } };
 
 export default defineConfig(({ isSsrBuild }) => ({
-  define: { __BUILD__: JSON.stringify(buildId()) },
+  // __STILL__: the build of the browser tests does not draw the field. It does not exist in any other build.
+  define: { __BUILD__: JSON.stringify(buildId()), __STILL__: JSON.stringify(process.env.ROTBOX_STILL === '1') },
   plugins: [versionFile()],
   server: { proxy },
   preview: { proxy },
