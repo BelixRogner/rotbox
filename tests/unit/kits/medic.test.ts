@@ -38,12 +38,12 @@ describe('reviving', () => {
     expect(p!.abilityCd[1]).toBeGreaterThan(5);
     expect([events(s, 'revived'), p!.round.revived]).toEqual([1, 1]);
   });
-  it('is slow and weak at first', () => {
+  it('gets faster and stronger with every level', () => {
     for (let n = 2; n <= 5; n++) {
       expect(reviveSeconds(n)).toBeLessThan(reviveSeconds(n - 1));
       expect(reviveHealth(n)).toBeGreaterThan(reviveHealth(n - 1));
     }
-    expect(reviveSeconds(1)).toBeGreaterThan(7);
+    expect(reviveSeconds(1)).toBeLessThan(4);
     expect(reviveHealth(1)).toBeLessThan(0.2);
   });
   it('letting go starts all over', () => {
@@ -54,28 +54,16 @@ describe('reviving', () => {
     run(s, 1, HOLD);
     expect(o!.alive).toBe(false);
   });
-  it('a zombie close to either of them breaks it off, and only after a while it can begin again', () => {
-    // Close to the medic, close to the friend, and just far enough from both
-    for (const [x, broken] of [[900 - 80, true], [930 + 80, true], [900 - REVIVE.clear - 30, false]] as const) {
-      const s = arena(), [p] = s.players;
-      run(s, 1, HOLD);
-      expect(p!.mend).toBeGreaterThan(0.9);
-      zombie(s, x);
-      run(s, 0.1, HOLD);
-      expect(p!.mend === 0, String(x)).toBe(broken);
-      expect(p!.abilityCd[1] > 1.5).toBe(broken);
-      expect(events(s, 'interrupted')).toBe(broken ? 1 : 0);
-    }
-  });
-  it('does not even begin with a zombie there, which costs nothing', () => {
-    const s = arena(), [p] = s.players;
-    zombie(s, 850);
-    run(s, 0.1, HOLD);
-    expect([p!.mend, p!.abilityCd[1], events(s, 'interrupted')]).toEqual([0, 0, 1]);
+  it('works with zombies close by, as long as they do not hit', () => {
+    const s = arena(), [, o] = s.players;
+    zombie(s, 850); zombie(s, 980);
+    run(s, reviveSeconds(3) + 0.1, HOLD);
+    expect([o!.alive, events(s, 'interrupted')]).toEqual([true, 0]);
   });
   it('a hit breaks it off', () => {
     const s = arena(), [p] = s.players;
     run(s, 1, HOLD);
+    expect(p!.mend).toBeGreaterThan(0.9);
     s.hurtPlayer(p!, 5, 0, 0);
     expect([p!.mend, p!.abilityCd[1]]).toEqual([0, REVIVE.retry]);
   });
@@ -161,6 +149,15 @@ describe('computer players', () => {
     s.zx[0] = 2000; s.zy[0] = 200;
     const bots = new Bots(4);
     for (let t = 0; t < 60 * 25 && !o!.alive; t++) s.step(bots.drive(s, [IDLE, IDLE]));
+    expect(o!.alive).toBe(true);
+  });
+  it('get to a friend between zombies, however much room they like to keep', () => {
+    const s = arena(), [p, o] = s.players;
+    p!.cpu = 'hard';
+    p!.x = p!.px = 600;
+    for (const [dx, dy] of [[-70, -60], [-70, 60], [60, 0]] as const) zombie(s, o!.x + dx, o!.y + dy);
+    const bots = new Bots(4);
+    for (let t = 0; t < 60 * 15 && !o!.alive; t++) s.step(bots.drive(s, [IDLE, IDLE]));
     expect(o!.alive).toBe(true);
   });
   it('the rescue scene of the lab has somebody to revive', () => {

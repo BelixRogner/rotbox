@@ -5,8 +5,6 @@ import { TICK, angleDiff, visible, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addUnit, addZone, type Unit } from '../units';
 
-/** Length of a leap in seconds */
-
 export const hunter: Kit = {
   abilities: {
     // Away from where the player is aiming. It only depends on the player, so the prediction agrees.

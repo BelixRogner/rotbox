@@ -7,6 +7,7 @@ import { CODE_LENGTH, NAME_LENGTH, type Profile, type Seat } from './net/protoco
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
 import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId } from './sim/content';
+import { rising } from './sim/corpses';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
@@ -201,7 +202,7 @@ export class Ui {
       text(h.money, `${Math.floor(p.money)} 🪙`);
       p.abilities.forEach((a, n) => {
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, abilityWait(p, n as 0 | 1) / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
-        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
+        text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, a.id === 'raise' && abilityWait(p, n as 0 | 1) <= 0 ? String(rising(sim, p).length) : stockOf(a.id, a.tier) > 1 ? `${abilityStock(p, n as 0 | 1)}/${stockOf(a.id, a.tier)}` : timeLeft(LASTING[a.id]?.(p) ?? 0));
       });
       h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {

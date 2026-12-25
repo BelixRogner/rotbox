@@ -15,12 +15,6 @@ export function patient(sim: Sim, p: Player): Player | null {
   const away = (o: Player) => Math.hypot(o.x - p.x, o.y - p.y);
   return fallen(sim, p).filter((o) => away(o) <= REVIVE.reach).sort((a, b) => away(a) - away(b))[0] ?? null;
 }
-/** A zombie is too close to this place to revive anybody */
-export function crowded(sim: Sim, at: { x: number; y: number }): boolean {
-  let near = false;
-  sim.forNear(at.x, at.y, REVIVE.clear, () => { near = true; });
-  return near;
-}
 
 function interrupt(sim: Sim, p: Player): void {
   p.mend = 0;
@@ -74,11 +68,8 @@ export const medic: Kit = {
   recasts: {
     // Next to somebody who is down the key revives instead, as long as it is held
     defib(sim, p) {
-      const o = patient(sim, p);
-      if (!o) return false;
+      if (!patient(sim, p)) return false;
       if (p.abilityCd[1] > 0) return true;
-      // Only the server knows for sure where the zombies are
-      if (!sim.replica && (crowded(sim, p) || crowded(sim, o))) { sim.events.push({ t: 'interrupted', player: p.id }); return true; }
       p.mend = TICK;
       return true;
     },
@@ -90,7 +81,6 @@ export const medic: Kit = {
       if (!o || !(input.buttons & BTN_ABILITY2)) { p.mend = 0; return; }
       p.mend = Math.min(full, p.mend + TICK);
       if (sim.replica) return;
-      if (crowded(sim, p) || crowded(sim, o)) { interrupt(sim, p); return; }
       if (p.mend >= full - TICK / 2) revive(sim, p, o);
     },
   },

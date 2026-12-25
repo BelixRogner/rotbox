@@ -12,6 +12,8 @@ import type { Player, PlayerInput, Sim } from '../sim';
 export interface Kit {
   /** Runs when the key is pressed and the ability is ready. The cooldown and the event are done by the caller. */
   abilities: Partial<Record<AbilityId, (sim: Sim, p: Player, tier: number, power: number) => void>>;
+  /** Whether an ability has anything to do right now. Without that a press does nothing and costs nothing. Runs as prediction too. */
+  usable?: Partial<Record<AbilityId, (sim: Sim, p: Player) => boolean>>;
   /**
    * The key of an ability is pressed, ready or not. True if the press did something of its own, then the ability is
    * not used. Runs as prediction too, and belongs to whoever has the ability.
@@ -42,8 +44,6 @@ export interface Kit {
   lasting?: (sim: Sim, p: Player) => void;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
-  /** A melee swing reached a unit of the player. Only on the server and in local games. */
-  mend?: (sim: Sim, p: Player, u: Unit, def: WeaponDef) => void;
   /** A zombie was killed at this place */
   kill?: (sim: Sim, p: Player, x: number, y: number) => void;
   /** A zombie died, whoever killed it. Only the server and local games run this. */

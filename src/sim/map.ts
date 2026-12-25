@@ -97,6 +97,14 @@ export class GameMap {
     this.oy = y;
   }
 
+  /** A wall that somebody built stands between these two places */
+  walled(x0: number, y0: number, x1: number, y1: number): boolean {
+    if (!this.walls) return false;
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6);
+    for (let i = 0; i <= n; i++) if (this.isBlocked(x0 + ((x1 - x0) * i) / n || x0, y0 + ((y1 - y0) * i) / n || y0)) return true;
+    return false;
+  }
+
   lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 18);
     for (let i = 1; i < n; i++) {
