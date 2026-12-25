@@ -298,7 +298,7 @@ export class Renderer {
         }
         case 'dodge': {
           const p = sim.players[e.player]!, a = rand(0, 6.28);
-          this.emit({ tex: A.slash, x: p.x, y: p.y, rot: a, vr: 16, life: 0.22, size: 0.62, tint: 0xbfe8ff, glow: true, drag: 0 });
+          this.emit({ tex: A.slash, x: p.x, y: p.y, rot: a, vr: 16, life: 0.3, size: 0.72, tint: 0xbfe8ff, glow: true, drag: 0 });
           this.label(t.hud.dodged, p.x, p.y - 14, 0xbfe8ff, 17);
           break;
         }
@@ -600,8 +600,8 @@ export class Renderer {
       // Red edge while the extra damage of an ambush lasts
       if (p.ambush > 0) {
         const fade = Math.min(1, (p.ambush / AMBUSH_SECONDS) * 2.5);
-        this.glow.put(this.atlas.ring, x, y, 0, 0.42, 0.42, 0xff2030, (0.7 + 0.2 * Math.sin(this.time * 14)) * fade);
-        this.glow.put(this.atlas.glow, x, y, 0, 0.85, 0.85, 0xff1028, 0.28 * fade);
+        this.glow.put(this.atlas.ring, x, y, 0, 0.56, 0.56, 0xff2030, (0.7 + 0.2 * Math.sin(this.time * 14)) * fade);
+        this.glow.put(this.atlas.glow, x, y, 0, 0.95, 0.95, 0xff1028, 0.3 * fade);
       }
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: colorOf(p), glow: true, alpha: 0.5 });
 

@@ -166,15 +166,23 @@ h1 span { color: var(--red); }
 #fail { position: fixed; inset: 0; padding: 12vh 10vw; background: #111318; z-index: 9; }
 #fail[hidden] { display: none; }
 @media (max-width: 900px) { .slots { grid-template-columns: repeat(2, minmax(140px, 1fr)); } .keys { display: none; } .cell span { display: none; } }
-/* The character profiles make the title screen tall */
-@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } }
+/* The character profiles make the title screen and the lobby tall */
+@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } #lobby .slot ul { display: none; } }
 @media (max-height: 860px) {
   #title { gap: 8px; padding: 8px; }
   #title h1 { font-size: 60px; }
   #lobby { gap: 8px; padding: 8px; }
-  #lobbyCode { font-size: 56px; }
+  #lobbyCode { font-size: 40px; }
   #title .lead, .slot p { display: none; }
+  #title h1 { font-size: 46px; }
+  /* No room for pros and cons: utility, special and passive say what the character is about */
+  .slot ul { display: none; }
   .slot { gap: 2px; padding: 8px 12px; line-height: 1.5; }
+  .slot .who em { font-size: 28px; }
+  .slot .kit { flex-wrap: nowrap; gap: 4px; }
+  .slot .kit span { flex: 1 1 auto; white-space: nowrap; }
+  #lobby h2 { font-size: 26px; }
+  .slot .passive { line-height: 1.25; }
   #title .list, #lobby .list { gap: 5px; }
   #title .list button, #lobby .list button { padding: 6px; font-size: 15px; }
 }

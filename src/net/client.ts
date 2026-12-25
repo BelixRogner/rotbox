@@ -291,8 +291,7 @@ export class NetGame {
     const jumped = new Set(b?.events.flatMap((e) => (e.t === 'ability' && e.id === 'blink' ? [e.player] : [])));
     a.players.forEach((p, i) => {
       if (this.ownSet.has(i) && !p.bot) return;
-      const q = sim.players[i]!, n = b?.players[i];
-      applyFast(q, p);
+      const q = sim.players[i]!, n = b?.players[i];      applyFast(q, p);
       // Keeps the tumble of others smooth between two snapshots
       if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
       if (n && n.alive && !jumped.has(i) && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }

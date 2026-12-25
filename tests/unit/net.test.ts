@@ -4,7 +4,7 @@ import { NetGame, type SocketHandlers } from '../../src/net/client';
 import { Writer, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
 import { weapon } from '../../src/sim/content';
-import { BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY1, BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -134,6 +134,30 @@ describe('Online game', () => {
       expect(k.events.some((e) => e.t === 'hit')).toBe(true);
     }
     expect(server.players.reduce((n, p) => n + p.kills, 0)).toBeGreaterThan(3);
+  });
+
+  it('somebody else who teleports is shown jumping, not sliding, however short the jump', () => {
+    const w = new World(60, 0);
+    let input: PlayerInput = idle;
+    const a = w.client(() => [input]), b = w.client();
+    a.net.create(1); w.run(0.3); b.net.join('TEST', 1); w.run(0.3); a.net.send({ t: 'start' }); w.run(1);
+    const sim = w.room.sim!, p = sim.players[0]!;
+    sim.god = true;
+    p.abilities[0] = { id: 'blink', tier: 1 };
+    // Close to the edge of the map the jump ends early, far below what would count as a jump by its length alone
+    // The watcher stands nearby, so that the jump is in their sight
+    const q = sim.players[1]!;
+    p.x = p.px = 140;
+    q.x = q.px = 300;
+    w.run(1);
+    const seen = () => b.net.sim!.players[0]!.x, from = seen(), trail: number[] = [];
+    input = { mx: -1, my: 0, ax: -1, ay: 0, buttons: BTN_ABILITY1 }; w.run(1 / 30);
+    input = idle; w.run(1, () => trail.push(seen()));
+    const to = seen();
+    expect(from - to).toBeGreaterThan(40);
+    expect(from - to).toBeLessThan(200);
+    // Every frame shows the start or the end of the jump, give or take one step of walking
+    expect(trail.filter((x) => Math.abs(x - from) > 12 && Math.abs(x - to) > 12)).toEqual([]);
   });
 
   it('own movement reacts immediately and matches the server exactly', () => {
