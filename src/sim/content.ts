@@ -836,6 +836,10 @@ export type EnemyId = (typeof ENEMIES)[number];
 export interface ZombieDef {
   hp: number;
   speed: number;
+  /** Share by which some are faster or slower than that */
+  vary: number;
+  /** So much faster they get over the waves at most, as a share */
+  haste: number;
   damage: number;
   radius: number;
   coins: number;
@@ -846,12 +850,13 @@ export interface ZombieDef {
   weight: number;
 }
 export const ZOMBIES: readonly ZombieDef[] = [
-  { hp: 16, speed: 74, damage: 5, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
-  { hp: 11, speed: 158, damage: 4, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 20, speed: 72, damage: 5, radius: 14, coins: 2, push: 1, from: 7, weight: 1 }, // spitter
-  { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 0.8 }, // bloater
-  { hp: 190, speed: 56, damage: 13, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.4 }, // brute
-  { hp: 1500, speed: 66, damage: 13, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
+  { hp: 16, speed: 74, vary: 0.15, haste: 0.3, damage: 5, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
+  // Nobody can simply run away from it: faster than every character without items for that, also while it zigzags
+  { hp: 8, speed: 275, vary: 0.04, haste: 0, damage: 2.5, radius: 12, coins: 1, push: 1.1, from: 2, weight: 1.7 }, // runner
+  { hp: 20, speed: 72, vary: 0.15, haste: 0.3, damage: 5, radius: 14, coins: 2, push: 1, from: 7, weight: 1 }, // spitter
+  { hp: 48, speed: 60, vary: 0.15, haste: 0.3, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 0.8 }, // bloater
+  { hp: 190, speed: 56, vary: 0.15, haste: 0.3, damage: 13, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.4 }, // brute
+  { hp: 1500, speed: 66, vary: 0.15, haste: 0.3, damage: 13, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
 /**

@@ -1172,7 +1172,7 @@ export class Sim {
     this.zkx[i] = this.zky[i] = 0;
     const hp = d.hp * health * zombieHpScale(this.wave) * (type === Z_BOSS ? 1 + WAVE.bossPerPlayer * (this.headcount - 1) : 1);
     this.zhp[i] = this.zmax[i] = hp;
-    this.zspd[i] = d.speed * this.rng.range(0.85, 1.15) * (1 + Math.min(0.3, this.wave * 0.01));
+    this.zspd[i] = d.speed * this.rng.range(1 - d.vary, 1 + d.vary) * (1 + Math.min(d.haste, this.wave * 0.01));
     this.zrot[i] = this.rng.range(-3, 3);
     this.zcd[i] = this.rng.range(0.5, 2);
     this.zflash[i] = 0; this.zstun[i] = 0; this.zrise[i] = rise; this.zstate[i] = 0; this.zt[i] = 0;
