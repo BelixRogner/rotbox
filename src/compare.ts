@@ -1,5 +1,6 @@
 /** Is it worth it? Compares a weapon with the one it would replace, and an item with going without. No DOM in here. */
 import { t } from './i18n';
+import { formName } from './levelwords';
 import { num } from './markup';
 import { weaponFight } from './measure';
 import { DODGE_MAX, armorFactor, weapon, weaponAt, type ItemId, type Stats, type WeaponId } from './sim/content';
@@ -48,7 +49,7 @@ export function weaponVerdict(old: Held, next: Held, left: Held, stats: Stats, t
     [side(b.move / a.move), b.move > a.move ? T.faster : T.slower],
   ];
   if (side(single) * side(crowd) < 0) return sentence(0, crowd > single ? T.forCrowds : T.forSingles, more);
-  const all = Math.sqrt(single * crowd), way = side(all), much = all > LOT || all < 1 / LOT;
+  const all = Math.sqrt(single * crowd), way = side(all) || Math.sign(side(single) + side(crowd)), much = all > LOT || all < 1 / LOT;
   const head = way ? (way > 0 ? (much ? T.muchMore : T.more) : (much ? T.muchLess : T.less)) : T.equal;
   return sentence(way, head, more);
 }
@@ -76,7 +77,7 @@ const toughness = (s: Stats) => s.maxHp / armorFactor(s.armor) / (1 - Math.min(D
 export function itemSummary(id: ItemId, p: Pick<Player, 'stats' | 'weapons'>): string {
   const after = statsWith(p.stats, id), T = t.shop.compare, armed = p.weapons.filter(isFighting);
   const damage = (w: Held, s: Stats) => { const f = weaponFight(w.id, w.tier, s); return Math.sqrt(f.single * f.crowd); };
-  const each = armed.map((w): [string, number] => [t.weapons[w.id].name, sane(damage(w, after) / damage(w, p.stats))]), alike = each.every(([, r]) => Math.abs(r - each[0]![1]) < 0.02);
+  const each = armed.map((w): [string, number] => [formName(w.id, w.tier), sane(damage(w, after) / damage(w, p.stats))]), alike = each.every(([, r]) => Math.abs(r - each[0]![1]) < 0.02);
   const parts: [string, number][] = [...(alike && each[0] ? [[T.damage, each[0][1]] as [string, number]] : each), [T.toughness, toughness(after) / toughness(p.stats)], [T.pace, (100 + after.speed) / (100 + p.stats.speed)]];
   return parts.map(([label, r]) => [label, Math.round((sane(r) - 1) * 100)] as const).filter(([, n]) => n)
     .map(([label, n]) => `<span class="${n > 0 ? 'pos' : 'neg'}">${label}&nbsp;${n > 0 ? '+' : ''}${percent(t, n)}</span>`).join(' · ');

@@ -1,0 +1,701 @@
+# Levels
+
+What a level of a weapon or an ability is, what every one of them becomes, and who builds what.
+The first three (turret, pistol, sword) are finished and serve as the model. How a level is added in code is at the end.
+
+## Principles
+
+1. **No level is only a number.** Every level up brings at least one thing one can see and one thing one can feel in the fight.
+2. **A rising line.** Level II teaches the item a habit, the middle level brings a new effect, the last level is a form of its own: a new name, a new shape, a new sound and an effect that nothing else in the game has.
+3. **Still the same thing.** The last form is held, aimed and timed like the first. Whoever liked the pistol likes the Judge. A slow weapon stays slow, a short one stays short.
+4. **It fits whoever carries it.** An effect should give the character something to do: refill the shield of the knight, bring the dead to the necromancer, set alight what the pyromaniac then hits harder.
+5. **A rhythm beats a percentage.** "Every third cut" and "the last round" are things to play for. "15 % chance" is not. Chances are only used where nobody could plan anyway.
+6. **One idea per level.** One sentence has to be enough in the shop: what is new. If it needs two, it is two levels.
+7. **Two weapons never end up at the same effect.** Before a level is changed, look through the tables here.
+
+### Balance
+
+- The total power of a level stays near what it was, within about 10 %. `tools/levels/measure.ts` plays every level with a good computer player, and `tools/levels/baseline.json` has the values from before. What counts is the mean of `crowd` and `single`. When one goes up, the other has to pay.
+- An effect is paid with plain damage. Instead of +35 % per level, start with a `power` of about 1 / 1.2 / 1.35 / 1.5 and measure from there.
+- Whatever cannot be measured in damage (stuns, slowing, health, shields) is paid as well: a second of stun for a whole crowd is worth about as much as 10 % damage.
+- **Arena.** There one player is the whole crowd. An effect that needs a crowd (chains, ricochets, spreading) may do nothing there. One that stops somebody goes through `daze()`, which limits it. Extra damage from marks, combos and last rounds is at most half as much as against zombies. Where a table says nothing, that is the rule; exceptions are named below the table.
+
+### Limits
+
+- **Cheap.** Hundreds of zombies on a phone. An effect looks for its targets with `sim.forNear`, never through all zombies, and never touches more than 12 per use. No more than 8 new bullets per shot, and bullets made by bullets make no further ones. Looks go through `r.emit` and leave out half with `r.lowEffects`.
+- **The field stays visible.** Whatever stays longer than half a second lies on the ground, below the zombies, and is no brighter than fire is today. Nothing covers a zombie that is winding up.
+- **Who plays what.** Every last form has one colour of its own, shown on the weapon, on its shots and on its effect, so that friends can tell who did it.
+- **Without sound.** Whatever a sound announces (last round, third cut, ready again) can also be seen on the weapon or on the character. **Without colour** as well: size, shape or movement changes too.
+- **Without flicker.** Nothing flashes the whole screen. `r.shake` only for last forms and explosions.
+
+### The moment itself
+
+The shop says before buying what the next level brings: name, picture and one sentence. Buying it is a moment of about a second: the card flips over to the new picture, light runs over it, a chord sounds. The last level gets a longer chord, rays and its name in gold. It never blocks a button, and with `prefers-reduced-motion` only the picture changes.
+
+## Weapons
+
+Level I is always the weapon as it was. Numbers are where to start, the measurement decides.
+**Sees** and **hears** only name what is new.
+
+### Guns
+
+**pistol**, finished
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Last Word | The last round of a magazine is a heavy one: 3.5 times the damage, goes through 3 and throws back | a longer slide with a gold front sight; the last round glows in the muzzle before it is fired and flies as a gold bolt | the last shot is deeper and rings out |
+| III | Tapper | Every third hit in a row on the same zombie cracks it: 60 % on top, and everybody within 60 takes half of that | a compensator; the crack is a white star on the zombie, two dots before it count along | a dry snap on the third hit |
+| IV | **The Judge** | A hand cannon with 6 rounds, slow and hard. Whoever dies to it passes the bullet on: it turns to the next zombie within 220, once. The last round hits 2.6 times as hard and passes on up to 3 times | a big revolver in black and gold, thick gold tracers that bend at every kill, a drum that turns | a cannon, and a ping for every zombie the bullet moves on to, each a note higher |
+
+Arena: nobody passes a bullet on. The last round does twice the damage at most.
+
+**smg**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Stitcher | Held down it gets steadier instead of wilder: after 10 rounds a third of the spread | folding stock; the tracers move closer together | the rattle gets higher while it is held |
+| III | Double Stack | Reloading before it is empty puts what was left on top: those rounds are fired two at a time | two magazines taped together, double tracers | a double click when loading, a doubled rattle |
+| IV | **Hornet** | Every tenth round is a hornet: it leaves the line, buzzes around its target for 2 s and stings three times | yellow and black, a round drum; small glowing hornets with a curved trail | a buzz under the fire that gets louder the more are in the air |
+
+**shotgun**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Slam Fire | The first shell after loading a full gun has double the pellets and throws the shooter back a step | a red shell in the open chamber | both barrels at once |
+| III | Breaching | Whoever is thrown against a wall, a barrel or another zombie by it takes the push as damage and lies there for 0.8 s | dust and a dent where they hit | a thud of the body, not of the gun |
+| IV | **Thunderhead** | The pellets of one shot remember each other: a zombie hit by 5 or more bursts and throws its own pellets on, away from the shooter | four short barrels, blue steel, a shockwave in the shape of the fan | a clap of thunder with a rolling echo |
+
+**rifle**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Spotter | Whoever is hit first by a shot stays marked for 4 s; marked ones take 20 % more from everybody | a scope that glints; a thin red bracket around the marked one | a soft tick when the mark sits |
+| III | Overpenetration | The shot gets stronger with every body it goes through, 25 % each | the tracer gets wider behind every zombie | the hits climb a scale |
+| IV | **Longinus** | Standing still for 0.7 s braces it: the next shot is a beam across the whole field and hits along its line again half a second later | a rifle taller than its owner, legs that fold out when braced; the line stays as a white seam and tears open | silence for a moment, then a crack and the tear |
+
+Arena: the second hit along the line does not happen, the mark is 10 %.
+
+**launcher**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Bouncer | Grenades that hit nobody bounce once off walls and the ground and go another 150 | a green band; the grenade hops | a hollow clonk |
+| III | Bomblets | The explosion throws out 4 small ones that go off after 0.4 s, 25 % each | small orange balls in a square | four pops after the boom |
+| IV | **Hole in One** | Every fourth grenade is an implosion: it pulls everybody within 170 together for 0.6 s before it explodes | a wide purple muzzle; a dark ball with a ring that shrinks | a sound running backwards, then the boom |
+
+**minigun**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Warm Barrels | After 1.5 s of fire its rounds are tracers that set alight for 1 s | the barrels go from grey to red | the whirr gets a second voice |
+| III | Bulwark of Lead | While it fires, acid in front of the shooter is shot out of the air | sparks where the acid was | small pings |
+| IV | **Hurricane** | Every 50 rounds without a pause a whirl of brass bursts out of it and cuts everybody within 110, and its owner walks at full speed for 2 s | six white barrels with a turbine; the brass flies as a visible ring | a turbine that howls up to the burst |
+
+### Heavy weapons
+
+**bat**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Slugger | Whoever is knocked away knocks over whom they fly into, for half of the damage | tape on the grip, a dent; flying zombies tumble | a wooden crack |
+| III | Home Run | Waiting 1.2 s before a swing makes it a home run: 2.5 times the damage, and the first one hit flies 400 far | nails; the bat twitches on the shoulder when it is ready | a rising whistle of the one who flies |
+| IV | **Grand Slam** | A home run also hits a ball of light that jumps between 5 zombies, each hit harder than the one before | a glowing white bat with wings on the knob | a stadium horn, very short |
+
+**sledge**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Cracked Ground | Every blow leaves a crack straight ahead, 140 long: whoever steps on it in the next 2 s stumbles | a black crack in the ground | stone splitting |
+| III | Anvil | Whoever is stunned or lies down takes 60 % more and cannot be pushed away from the blow | a heavier head with a glowing edge, sparks like in a forge | an anvil |
+| IV | **Meteor** | Holding the button after a blow swings it once around and lets it come down as a meteor where one looks, up to 220 away | a head of glowing rock on a chain; a shadow on the ground shows where it lands | a roar from above, then the impact |
+
+**chainsaw**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Bite | It holds on to whoever it saws: they cannot walk away, and neither can they bite | longer teeth; blood runs along the blade | the motor labours while it is in somebody |
+| III | Red Line | Every kill revs it up for 2 s, up to 3 times: faster, and it pulls its owner forward | the exhaust glows, smoke | the motor climbs a gear with every kill |
+| IV | **Butcher's Waltz** | At full revs a swing in any direction becomes a turn: 1 s of spinning, during which its owner can walk but not be bitten from in front | two blades, one on each side; a red disc | two motors out of tune |
+
+**hammer**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Nail Gun | A blow against nobody drives a nail into the ground that holds the first zombie for 1.2 s, 3 at most | a big shining nail head | a clean "tock" |
+| III | Foreman | Hitting an own wall sends the blow out on its other side, 90 far | dust and splinters jump out behind the wall | wood booming |
+| IV | **Master Builder** | Every tenth zombie killed near an own wall drops a plank: walking over it repairs the closest wall and gives the hammer a golden blow that throws a whole row | a golden hammer with a level in the handle whose bubble moves | a gong of brass |
+
+### Blades
+
+**sword**, finished
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Whirling Blade | The third cut in a row goes all the way around and throws everybody back | a broader blade with a red ribbon; the ribbon and a full ring of steel show the turn | a rising swoosh, three notes in all |
+| III | Oathblade | Every cut sends a crescent of light ahead, 170 far, through everybody | runes along the blade light up one after the other with every cut | a thin silver tone under the swing |
+| IV | **Dawnbringer** | The third cut calls a great sword of light down ahead: it hits everybody within 95, throws them up, and leaves hallowed ground for 3 s that slows zombies and gives a shield its strength back | a blade of white and gold light, a sword that falls out of the sky, a sun on the ground | a choir of three voices when it falls |
+
+Arena: the great sword does 60 % and only dazes as long as `daze()` allows.
+
+**machete**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Path Cutter | Cutting while walking forward makes one faster, 5 % per cut up to 20 % | a green cord; leaves fly | the cuts come closer to each other |
+| III | Lopper | A cut against somebody below a quarter of their health takes the arm off: they bite only half as hard | a jagged back; the arm flies | a wet chop |
+| IV | **Jungle King** | At full speed a leap to the next zombie in reach comes with every cut, up to 90 far | a black blade with a green edge that leaves leaves of light | a drum with every leap |
+
+**katana**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Clean Cut | Cuts show their damage half a second late: until then the victim stands still | a thin white line on the zombie, then two halves | silence, then the cut |
+| III | Sheath | After 1.5 s without a cut the next one is drawn: three times as far, a straight line, and its owner is at the other end | the blade is in its sheath, light at the guard when ready | a click of the guard, the draw |
+| IV | **Thousand Petals** | Everybody a drawn cut has touched is cut again once for every other one it has touched, at most 6 times | blossoms that fall slowly and become the cuts | a flute note, then many small cuts |
+
+Arena: a drawn cut does not move its owner more than 160.
+
+**claws**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Open Wounds | The same victim bleeds more with every hit, up to 5 times; bleeding stops when it is left alone for 2 s | drops that fall ever faster | the scratches get wetter |
+| III | Feast | Killing somebody who bleeds 5 times gives 4 health and makes the next 3 hits certain criticals | red drops fly back into the claws | a gulp |
+| IV | **Elder Blood** | The blood on the ground comes along: every hit pulls it together to a third claw that strikes 0.2 s later, twice as far | long red claws of blood behind the real ones | an echo of every scratch, an octave lower |
+
+**scythe**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Harvest | The more it pulls in at once, the more the next swing does: 8 % per head, 6 at most | ears of pale light on the blade, one per head | the pull gets a deeper voice |
+| III | Reaper's Due | Whoever has less than 15 % health left after a swing dies, brutes and bosses excepted | a thin skull over them for a moment | a bell, once per swing |
+| IV | **Last Harvest** | A due soul stays with the blade: with 8 of them the next swing is thrown, circles once around its owner and returns | a blade of red moonlight with souls behind it | wind, and the bell rung three times |
+
+### Shields
+
+**buckler**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Quick Hand | A perfect block makes the next attack of the other hand twice as fast | a polished rim that flashes | a bright ring |
+| III | Discus | Letting go right after a perfect block throws it: it hits 3 and comes back | it flies flat and spinning | a humming disc |
+| IV | **Echo** | Every perfect block is stored, up to 3: a thrown buckler strikes a ringing wave at each stop per stored block | a silver mirror with up to 3 rings on it | the notes of the stored blocks, played as a chord |
+
+**kite**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Standard | Friends behind the raised shield take a fifth less | a pennant; a soft blue wedge behind the shield | a flag in the wind |
+| III | Phalanx | Standing still with it raised for 1 s plants it: nothing pushes any more, and biters fall back twice as far | spikes at the bottom dig in | a dull ram into the ground |
+| IV | **Lionheart** | A planted shield stores what it blocks; letting go sends a lion of light ahead with half of it, 260 far | a golden lion on the shield whose eyes fill up | a roar |
+
+**spiked**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Barbs | Biters keep a spike: 3 s of damage, and they cannot be cured of it by falling back | small spikes stick in them | a snap |
+| III | Porcupine | After 8 blocked bites the spikes shoot out ahead as a fan | the spikes grow with every bite | a crossbow, many times |
+| IV | **Iron Maiden** | The bash closes the shield around the first one hit: held for 2 s, everything others do to it is done to its neighbours too, at a third | two halves of iron with a red glow inside | iron doors |
+
+**tower**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Loophole | Raised, it lets own and friendly shots through and adds 15 % to them | a slit with light in it | a slide of metal |
+| III | Drawbridge | The bash throws it flat on the ground first: everybody in front lies under it for 1 s | it falls over like a gate | chains, then a crash |
+| IV | **Castle** | Raised for 2 s it grows walls to both sides, 60 each, which stay up to 6 s after moving on | two stone wings with battlements | stone on stone, a horn |
+
+Arena: the walls of the castle stay for 2 s.
+
+### Thrown weapons
+
+**shuriken**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Return to Sender | A star that has hit two comes back into the hand, its shot is not used up | a red cord; a curved way back | a small catch |
+| III | Star Chart | Stars that hit a wall stay there for 5 s; a new throw past them makes them fly at the same target | they glitter in the wall | a chime when they come loose |
+| IV | **Constellation** | Every fifth throw draws lines between all stars that hit something in the last 3 s: whoever stands on a line is cut | thin lines of blue light with the stars at their corners | a string plucked per line |
+
+**kunai**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Pinned | Two in the same body pin it to the ground for 1 s | they stick out of the zombie | a double thud |
+| III | Paper Seals | Every kunai carries a seal: hitting a sealed one with a blade sets it off, 70 around | a small sheet flutters on it, it glows when a blade is near | paper, then a pop |
+| IV | **Flying Thunder** | Vanishing while a sealed one is alive comes out behind it, and all seals go off one after the other | yellow seals with lightning, a line from place to place | a tear, then a quick row of pops |
+
+Arena: coming out behind somebody works up to 300 away and not again for 6 s.
+
+**axe**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Splitting Axe | It stays in the ground where it ends; picking it up loads it at once | it sticks out of the ground, its handle shakes | wood humming |
+| III | Berserk | Every axe in the hand less makes the next one 15 % harder | the hands glow | a deeper breath with every throw |
+| IV | **Ragnarok** | The last axe is as big as its owner: it rolls through everybody, and at its end all axes in the ground fly back to the owner | a giant axe of ice and iron, a furrow in the ground | a horn, then many whistles |
+
+**fuma**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Hover | It stays at its farthest point for 0.6 s and cuts there | a grey disc that stands still | the hum holds its note |
+| III | Dance | Walking bends its way: it follows the thrower's side steps | the way is drawn as a thin curve | the hum follows the curve |
+| IV | **Black Moon** | While it is out, a shadow of it circles its owner, 70 away; catching it makes both strike once more | black with a white rim like an eclipse | two hums that beat against each other |
+
+**molotov**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | House Blend | Two pools of oil that touch become one bigger pool that burns 50 % longer | the flames join and grow | a deep "whoomp" |
+| III | Cocktail Hour | The bottles take turns: fire, tar that holds on, spirits that explode | red, black and blue bottles; the next one is in the hand | three different kinds of glass |
+| IV | **Last Orders** | The third bottle is a whole crate: 6 bottles in a row, each lit by the one before | a crate with a burning rag | a crate of glass, then a run of flames |
+
+### Fire
+
+**torch**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Pitch | Drops fall from it while its owner walks: a trail of small fires | burning drops | dripping and hissing |
+| III | Fire Eater | Every fifth swing is a breath of fire, 130 far | a stream of fire from the mouth | a sharp breath out |
+| IV | **Phoenix Feather** | Killing five burning ones in 4 s lets a bird of fire rise that flies one circle around the owner and lights whatever it passes | a feather of fire in the hand, the bird | a cry, wings |
+
+**flaregun**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Signal | Zombies turn towards the flare for 1.5 s | a flare that stands in the air and flickers | a whistle |
+| III | Illumination | In the light of a flare friends hit 15 % more often critically | a soft red circle of light on the ground | a fuse burning |
+| IV | **Fire Mission** | Two flares within 80 of each other call in shells from off the field, 5 in 1.5 s | red smoke, shadows of the shells before they land | a radio click, whistling, impacts |
+
+**sprayer**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Sticky Mix | It wets: whoever is wet burns twice as long the next time they catch fire | dark, shining zombies | a gurgle |
+| III | Pressure | Letting go for 1 s builds up pressure: then a jet, twice as far | a gauge on the tank, its needle trembles | a valve |
+| IV | **Hellhound** | Three streams that search for wet ones by themselves | three nozzles shaped like dog heads | three voices that snarl |
+
+**flamer**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Backdraft | Whoever dies while burning flares up and lights whoever stands around | a ball of fire where they fell | a gulp of air |
+| III | Blue Flame | Held on the same one for 1 s it turns blue: armour and size do not matter, and the damage doubles | a blue core that gets longer | the roar becomes a hiss |
+| IV | **Dragon's Lung** | The tank breathes: emptying it in one go ends with a wall of fire that walks 250 ahead | a tank with ribs that move; a wall of flames across | a long breath, the roar of the wall |
+
+**dragon**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Young Dragon | Two shots in a row circle around each other and hit wider | two balls like a double helix | a pair of roars |
+| III | Hoard | Kills in the napalm give the tank a shot back | coins of glowing metal roll to the owner | molten metal |
+| IV | **Ancient One** | Every sixth shot is the dragon itself: it winds from zombie to zombie for 2 s and leaves napalm behind | a dragon of fire with a body of 10 parts | wings and a roar over the whole field |
+
+### Magic
+
+**wand**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Whisper | Its bolts pass through the caster's own dead and take their strength along: 30 % each | a bolt that gets greener with every one | voices |
+| III | Hex | Every sixth bolt puts a hex on its victim: the next kill nearby comes back on it as damage | a small sign turns over the hexed one | a word spoken backwards |
+| IV | **Bone Conductor** | Bolts that hit nobody stay as notes in the air; the sixth one plays them: all of them fly at once | a conductor's baton, notes of soul fire | a short tune that depends on how many there are |
+
+**skullstaff**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Chatterer | The skull bites everybody it passes a second time | a jaw that moves | teeth |
+| III | Company | A killed zombie's skull joins the flying one and is as strong as half of it, up to 3 | a row of skulls | the teeth of all of them |
+| IV | **Lich Lord** | The skulls gather around the staff instead of being lost: up to 6 keep watch and bite whoever comes close, the next shot sends all of them | a crown of skulls that circles the owner | a low choir that gets fuller |
+
+**soulstorm**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Undertow | Souls that find nobody circle back and wait around the caster | souls going round | a sigh |
+| III | Lament | Four souls in one body make it scream: everybody around stops for 0.6 s | rings of sound | a scream, not loud |
+| IV | **Eye of the Storm** | Holding the button for 2 s opens an eye: a whirl that moves slowly ahead and spits a soul every 0.2 s | a green whirl with an eye | wind that keeps growing |
+
+### Bows
+
+**bow**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Sweet Spot | Letting go within 0.25 s after the full draw is a perfect shot: +40 % and straight through everybody | the tip flashes once | a clean high note |
+| III | Pin Cushion | Arrows stay in whoever survives; the dog's bite pulls them out, and each does its damage again | arrows in the zombie | a snap per arrow |
+| IV | **Wild Hunt** | Perfect shots call a spirit stag that runs along the arrow's way and throws everybody aside | a bow of antlers, a white stag | hooves, a horn far away |
+
+**crossbow**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Harpoon | The bolt nails the first one it hits to the second or to a wall | a bolt through two | a chain that tightens |
+| III | Tripwire | Between a nailed one and the shooter a wire stays for 3 s: whoever walks into it falls | a thin shining line | a twang per fall |
+| IV | **Ballista** | A bolt as long as its owner carries everybody it hits along to the end of its way and explodes there | huge, on a wooden frame, a bundle of zombies at its tip | a rope under load, a boom far off |
+
+**tribow**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Crossfire | The three arrows meet at the aimed distance instead of flying apart | three ways that cross | three whistles that meet |
+| III | Elements | One of them freezes, one burns, one is a spark; two different ones in a body do 50 % more | white, orange and yellow feathers | three different hits |
+| IV | **Rain of Heaven** | A shot at full draw also goes up: 9 arrows come down around the target a second later | the shadow of every arrow on the ground | a second of nothing, then rain |
+
+### Tools
+
+**trap**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Spring | The first one on it is thrown into the air and comes down on others | a coil under the spikes | a spring |
+| III | Linked | Traps within 160 of each other are joined by a wire that cuts | wires between them | a hum between them |
+| IV | **Assembly Line** | Traps are saw blades on rails: they run to and fro between each other | round blades, rails | a sawmill |
+
+Arena: thrown players are not in the air for longer than `daze()` allows.
+
+**defib**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Live Wire | Whoever is shocked shocks the next one they touch | small sparks jump along | a crackle that travels |
+| III | Aftershock | A revived friend stands in a shock that throws everybody back | a white ring | a heartbeat, then the shock |
+| IV | **Lazarus Machine** | The shock leaves a beating heart for 5 s: friends near it cannot fall below 1, and it shocks in the rhythm of the beat | a heart of light on the ground, waves | a heartbeat that everybody hears |
+
+Arena: the heart only shocks.
+
+## Abilities
+
+Level III is what the ability was made for. I is weak on purpose, so levels I and II are allowed to be small forms.
+
+### Turret, finished
+
+**turret**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| I | Turret | single shots, 340 far | as before | as before |
+| II | Flame Tower | a cone of fire, 165 far, burns up to 4 at a time and sets them alight; sweeps across the crowd | a tank and a wide nozzle with a pilot light, flames | a roar as long as it burns |
+| III | Rocket Tower | a rocket every 2.4 s, 430 far, area of 85; it aims where most of them stand | a rack with two tubes, rockets with a tail of smoke | a hiss and a boom |
+| IV | Storm Tower | lightning every 1.35 s into 5 of them, each jump a bit weaker, stops them for 0.35 s; a broken tower discharges once more | a coil with rings, sparks that run up it before every strike | humming that rises to the strike |
+| V | **Bastion** | all of it at once: fire for whoever is close, a gun for whoever is far, 3 rockets every 4 s for the crowd, lightning back at whoever bites it | a fortress on feet with a double gun, tubes on the shoulders and a coil in the middle, white and gold | the gun with a deep second voice, a horn before the salvo |
+
+Arena: lightning goes through `daze()`, the salvo is one rocket.
+
+### Movement
+
+**dash**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Slipstream | A shot right after it (0.4 s) flies twice as fast and through one more | streaks around the weapon | a whip |
+| III | Shoulder | It throws aside whoever is in the way | dust to both sides | a bump per zombie |
+| IV | Encore | Killing somebody within 1 s after it gives the dash back, once | a second shadow waits at the feet | a finger snap |
+| V | **Afterimage** | An image stays at the start for 1.5 s, draws the zombies and repeats the next shot | a blue outline that fires as well | the shot twice, the second muffled |
+
+**roll**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Hands on the Gun | Rolling loads both guns by a third | shells fly in a circle | a drum turning |
+| III | Low Profile | Acid and bites that miss during it make the next shot critical | a glint at the muzzle | a "tsk" |
+| IV | Bowling | Whoever is rolled into falls | a line of falling ones | pins |
+| V | **Action Hero** | Coming out of it slows everybody else within 250 to half for 1 s | time rings, the own colours stay full | everything drops by a fifth for a moment |
+
+Arena: slowed by a fifth for 0.6 s.
+
+**ram**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Snowplough | Whoever is hit is pushed along and lies in a heap at the end | the heap grows in front | scraping |
+| III | Wrecking Ball | Hitting a wall ends it in a quake: 120 around, 0.8 s of stun | stones break out | a wall falling |
+| IV | Second Gear | Tapping again turns once in the middle of it | sparks at the feet | brakes |
+| V | **Juggernaut** | A train: twice as long, brutes too, and the heap explodes at the end | horns of light, smoke like a locomotive | a steam whistle |
+
+**blink**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Static | Leaves a spark at the start that shocks the first one to touch it | a small blue ball | a crackle |
+| III | Swap Meet | Aiming at an own turret swaps places with it | two flashes | two pops, high and low |
+| IV | Return Ticket | The key again within 2 s goes back | a ring stays at the start and runs out | a clock |
+| V | **Wormhole** | Both ends stay open for 3 s: friends, shots and rockets go through | two round windows that show the other side | a low hum in two places |
+
+**hop**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Hard Hat | Landing on somebody does damage and throws them flat | a yellow helmet of light | a bonk |
+| III | Scaffold | Taking off from an own wall goes half as far again and repairs it | dust off the wall | a spring board |
+| IV | Double Jump | The key again in the air jumps once more | a second puff in the air | the same note a fifth higher |
+| V | **Crane Drop** | The second jump comes down as a load of bricks: the landing leaves a piece of wall that lasts 4 s | the shadow of a crane, bricks | a winch, then the load |
+
+**leap**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Barbed | The caltrops stay in the feet: slow for 2 s after leaving them | spikes at their feet | small clinks |
+| III | Parting Shot | An arrow is loosed at the closest one while in the air | an arrow backwards | string and flight |
+| IV | Bait | It leaves a piece of meat among the caltrops that draws them for 2 s | a bone with meat | flies, then growling |
+| V | **Owl's Flight** | The time in the air doubles, and 5 arrows are aimed with the mouse or stick while it lasts | wings of light, 5 lines | soft wings, five strings |
+
+**firedash**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Rocket Boots | The start is a small explosion that lights | a black star on the ground | a burst |
+| III | Burning Circle | A trail that closes a loop burns inside as well | the inside glows up | a deep rush |
+| IV | Smoke Screen | Whoever chases through the trail loses sight for 1.5 s | grey smoke over the ground, low | a hiss of water |
+| V | **Comet** | The dash can be bent, and the trail explodes from start to end afterwards | a head of white fire | a fuse running, then the row |
+
+**vanish**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Smoke Bomb | Zombies at the start fall over each other for 0.8 s | a purple ball of smoke | a soft pop |
+| III | Footsteps | Walking past somebody marks them for the ambush, up to 3: it hits all of them | a small blade over them | a heartbeat per mark |
+| IV | Borrowed Time | A kill out of hiding hides again for 1 s | a shadow closes and opens | a reversed breath |
+| V | **Night Falls** | It becomes night around the ninja: within 220 nobody sees anything, and every hit there counts as from behind | a dark circle with stars, zombies as outlines | crickets, muffled steps |
+
+Arena: the circle is 120 and only hides its owner.
+
+**wraith**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Cold Touch | Whoever is passed through shivers: 30 % slower for 2 s | breath turning to frost | glass |
+| III | Collector | Passing through the living takes a soul from every fourth | a soul torn out | a sigh |
+| IV | Possession | Ending it inside a zombie takes it along: it fights for the caster for 5 s | green eyes in it | two voices |
+| V | **Banshee** | The end is a scream: everybody who was passed through runs away for 2 s and leaves a soul when dying | a white face as big as the field of the scream | a scream that sinks |
+
+**bats**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Blood Trail | The bats bite whoever they pass and bring 1 health each | red eyes | squeaks |
+| III | Scatter | They leave in three groups; the key again decides where the vampire appears | three swarms | wings from three sides |
+| IV | Roost | Two bats stay and circle for 6 s, biting | two small bats | a squeak per bite |
+| V | **Night Court** | The roost stays for the whole wave and grows by one with every tenth kill, up to 6 | up to 6 bats in a ring | a flutter that gets fuller |
+
+Arena: the roost is 2 bats.
+
+**bash**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Follow Through | The next cut within 1 s counts as the third one of a row | the blade glows after it | a drum roll |
+| III | Domino | Whoever is hit falls against others, up to 3 deep | a wedge that falls over | blows one after the other |
+| IV | Bounce Back | Ending at a wall or a brute throws the knight back to the start, shield full | a spring of light | a rebound |
+| V | **Siege Ram** | The bash drives a ram of light ahead, 200 beyond the knight, and leaves a lane friends walk faster in | a ram's head | a gate being broken |
+
+**medpack**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Good Throw | Thrown at somebody it sticks to them | it flies in an arc | a clip |
+| III | Second Dose | What is too much stays as a shield for 5 s | a white rim around them | a bubble |
+| IV | House Call | It has legs: it runs to the most hurt friend | small feet | hurried steps |
+| V | **Field Hospital** | It unfolds to a tent for 8 s: heals inside, takes burns away, and biters who come in fall asleep for 1 s | a small tent with a red cross | a zip, calm breathing |
+
+Arena: it heals half as fast, nobody falls asleep.
+
+### Specials
+
+**grenade**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Pineapple | Splinters: whoever was at the edge bleeds for 2 s | splinters | pattering |
+| III | Cooked | Holding it for as long as the fuse makes it go off in the air on arrival, 30 % bigger | the pin flies, the fuse shows on the hand | ticking |
+| IV | Pocketful | A tap right after throwing sends a second, smaller one after it | two in an arc | two pins |
+| V | **Holy Ordnance** | It hovers for a second, counts to three in rings, and every ring pulls the crowd closer | gold with a cross, three rings | three rising bells |
+
+**knives**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Cold Steel | They stay in the ground at the end for 4 s; walking over them takes them back, each shortens the wait | knives in the ground | a clink each |
+| III | Full Circle | All around instead of ahead when the key is held | a ring of blades | one long hiss |
+| IV | Magnet | The key again calls them back through everybody | lines back to the hand | a steel hum |
+| V | **Blade Dancer** | They do not fall any more: for 5 s they circle and fly out one by one at whoever comes close | a crown of knives | a rhythm of steel |
+
+**shockwave**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Aftershock | A second, smaller one after 0.6 s | a second ring | the same an octave lower |
+| III | Upheaval | Those in the inner third are thrown up and fall on others | bodies in the air | a drum skin |
+| IV | Fault Line | Cracks run out to 4 sides, 300 far | cracks | stone tearing |
+| V | **Tectonic** | The ground stays broken for 4 s: every step of the tank sends a small wave | plates that stand up at an angle | a rumble with every step |
+
+**mine**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Jumping Jack | It jumps up first, nobody is behind cover | it hops | a click |
+| III | Cluster | It throws 3 small mines around itself | small ones with a light | three clicks |
+| IV | Magnetised | Zombies slide towards it for 0.5 s before it goes off | field lines | a magnet's hum |
+| V | **Minefield** | It buries 6 at once that know each other: the next one waits until the first crowd has gone | lights that blink in turn | a sonar |
+
+**rage**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Adrenal | Kills make it longer, 0.2 s each | the veins glow with every kill | a pulse |
+| III | Thick Skin | The first bite of every second does nothing | a red skin that flares | a growl |
+| IV | War Cry | Friends who hear it get half of it | a red wave | a shout |
+| V | **Avatar** | Twice as big for its time: steps shake the ground, blows reach further | the character grows, eyes of fire | every step a drum |
+
+**storm**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Brass Rain | The shells on the ground trip whoever walks over them | a carpet of brass | tinkling |
+| III | Crescendo | It gets faster until the end | the muzzle flashes become a ring | rising |
+| IV | Encirclement | Everybody hit is pushed towards the aim of the last turn | a turning wedge | a wind |
+| V | **Grand Finale** | It ends with all that was not hit: missed rounds stop in the air and come back at once | a dome of still bullets | a second of silence, then all of it |
+
+Arena: the missed rounds do not come back.
+
+**taunt**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Insult | Challenged ones bite each other in passing | small stars | a laugh |
+| III | Duel | The strongest one is marked: beating it gives the shield back | a gauntlet over it | a trumpet |
+| IV | Hold the Line | Every challenged one gives a point of armour, 12 at most | plates around the knight | metal per plate |
+| V | **King's Challenge** | A banner stays where it was called: friends near it share the knight's armour, fallen ones get up faster | a banner as high as a tree | a whole brass section |
+
+**clone**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Shadow Boxing | It strikes when its owner strikes, at a quarter | a black twin that moves along | an echo |
+| III | Parting Gift | It bursts into 6 stars | stars in a ring | paper and steel |
+| IV | Two Places | Swapping works twice | a thread between both | two breaths |
+| V | **Three Shadows** | Three of them, each with the owner's blade at a third, and none can tell who is real | three twins with red eyes | whispering all around |
+
+Arena: one shadow, at a quarter.
+
+**wall**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Barbed Wire | Biting it hurts | wire along the top | scratching |
+| III | Reinforced | Corners hold together: joined pieces share what they take | iron clamps | a beam settling |
+| IV | Gate | Friends walk through, zombies do not | a door that swings | hinges |
+| V | **Fortress** | Four joined pieces get a small tower with an archer | a tower with a flag | a bowstring now and then |
+
+**raise**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Pallbearers | The dead bring the damage they take to the closest coffin: 20 % less for each next to another | a black cloth over them | steps in time |
+| III | Old Habits | They keep what they were: runners leap, spitters spit pools, brutes charge | the colour of their kind in the eyes | their old voices, lower |
+| IV | Again | Whoever falls gets up once more at half | dust runs backwards | bones |
+| V | **King of Graves** | Six of them become a hydra of bones when the key is pressed again | a body with six heads | all voices in one |
+
+**sic**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Good Boy | It brings coins and dropped things back | a coin in its mouth | a proud bark |
+| III | Hamstring | Whoever it held limps for the rest | a bandage of blood at the leg | a snap |
+| IV | Pack Call | Two ghost dogs jump along | two grey dogs | three barks |
+| V | **Cerberus** | Three heads: it holds three at once and breathes fire at a fourth | three heads, glowing eyes | three voices, deep |
+
+Arena: it holds one, the other heads only bite.
+
+**inferno**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Kindling | It gets bigger for everybody already burning, 5 % each | the ring jumps outward | wood catching |
+| III | Firestorm | The ring comes back inward and pulls them along | a second ring inward | wind being sucked in |
+| IV | Ash | Whoever dies in it stays as a statue of ash for 3 s that blocks others and falls apart | grey figures | crumbling |
+| V | **Sunrise** | A small sun stands over the pyromaniac for 5 s and throws rays at burning ones | a sun with slow rays | a deep, warm chord |
+
+**bloodnova**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Clot | What it heals too much becomes the next 3 hits that do not hurt | drops that circle | a drop |
+| III | Red Tide | A pool stays in which the vampire is faster and zombies slower | a red pool with waves | surf |
+| IV | Transfusion | Friends within it get half of the health | red threads | two hearts |
+| V | **Blood Moon** | For 6 s every zombie dying anywhere on the screen sends its blood to the vampire, who strikes with it | a red moon's light on the ground | a bell and a heartbeat |
+
+Arena: it lasts for 2 s and gives a fifth.
+
+**adrenaline**
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| II | Shared Needle | Friends touched during it get it as well, for half the time | yellow threads | a click per friend |
+| III | Overdose | At the end the wait for the utility is over | a burst of yellow | a deep breath |
+| IV | Second Life | It blocks a killing blow, as before, and throws everybody back | a white heart | one heartbeat |
+| V | **Code Red** | Every kill of anybody under its effect makes it longer for all, up to 4 s in all | everybody pulses in the same rhythm | a monitor that beeps in time |
+
+## Work packages
+
+Eight packages of about the same size. Everything a package needs is in files that nobody else touches. The files exist already and are wired up.
+
+| Package | Weapons | Abilities |
+|---|---|---|
+| `guns` | smg, shotgun, rifle, launcher, minigun | storm, mine |
+| `heavy` | bat, sledge, chainsaw | ram, shockwave, dash, grenade, rage |
+| `shields` | buckler, kite, spiked, tower | bash, taunt, blink |
+| `blades` | machete, katana, shuriken, kunai, axe, fuma | vanish, clone |
+| `fire` | flamer, torch, flaregun, sprayer, molotov, dragon | firedash, inferno |
+| `undead` | wand, skullstaff, soulstorm, claws, scythe | wraith, raise, bats, bloodnova |
+| `hunt` | bow, crossbow, tribow | leap, sic, knives, roll |
+| `support` | hammer, trap, defib | hop, wall, medpack, adrenaline |
+
+The files of a package `x`:
+
+| File | What is in it |
+|---|---|
+| `src/sim/levels/x.ts` | rules and numbers of every level |
+| `src/render/levels/x.ts` | the weapon in the hand, shots, hits, swings, units, effects and sounds of every level |
+| `src/i18n/levels/en/x.ts`, `src/i18n/levels/de/x.ts` | name of the level and the sentence about what is new |
+| `tools/icons/drawings/levels_x.py`, `src/icons/<kind>-<id>-<level>.svg` | pictures |
+| `tests/unit/levels/x.test.ts` | the list of what is still open, and the tests of the rules |
+
+Shared places that a package may have to touch, one line each: a new kind of ground in `ZONES`, a new ally in `UNITS` (both in `content.ts`), when a bot uses something in `src/sim/bot.ts`. The kits of the characters stay where they are; what a level changes in them goes through the hooks.
+
+What several packages need and what is therefore built centrally: numbers per level with the level before as the default, the hooks of the rules, special shots (`mode`) and combos (`beat`) that clients can predict, marks and chill on zombies, splash, chains, throwing up, splitting and turning shots, the `form` event for effects, art per level on the atlas, sounds per level with their place in the sound lab, texts, icons, the cards of the shop, and the moment of the level up.
+
+## How a level is added in code
+
+One level is one entry at the same place of the list in each file of its package. Level I is the first entry and mostly empty; whatever a level leaves out is as on the one before, `null` switches it off.
+
+1. Rules, `src/sim/levels/guns.ts`. The numbers stand at the head of the file, `stats` and `power` replace those of `WEAPONS`:
+
+   ```ts
+   const HAIL = { every: 4, damage: 2 };
+
+   export const weapons: Partial<Record<WeaponId, WeaponLevels>> = {
+     smg: {
+       levels: [
+         {},
+         {
+           stats: { cooldown: 0.08 }, power: 1.25,
+           attack(s) { const { beat } = s.p; if (!(beat[s.slot] = (beat[s.slot] + 1) % HAIL.every)) s.mode = 1; },
+           shape(s) { if (s.mode === 1) s.boost *= HAIL.damage; },
+         },
+       ],
+     },
+   };
+   ```
+
+   `src/sim/levels/types.ts` lists all hooks with what they may do as prediction, `toolbox.ts` has splash, chain, toss, chill, mark, extra shots and `show()` for the `form` event.
+2. Looks and sounds, `src/render/levels/guns.ts`: `smg: [{}, { art: (g) => ..., bullet: (r, b) => ..., modes: { 1: { shot: effect(...) } } }]`, see `src/render/levels/types.ts`. Every sound shows up in the sound lab by itself.
+3. Texts, `src/i18n/levels/en/guns.ts` and `de/guns.ts`: `smg: [{}, { name: 'Hail', what: '...', sounds: { mode1: '...' } }]`. `arena` if it is something else there.
+4. Icon: a drawing in `tools/icons/drawings/levels_guns.py`, built as `src/icons/weapon-smg-2.svg`. Without a picture of its own a level shows the one before.
+5. `tests/unit/levels/guns.test.ts`: take the id off the list there once all of its levels are done, and test the rules with `scene.ts`. `check.ts` then wants a text in both languages, a picture and a difference besides damage for every level.
+6. Balance: `npx vite build --ssr tools/levels/measure.ts --outDir <somewhere>` and `node <somewhere>/server.mjs smg`. `power` should stay within 10 % of `baseline.json`, which holds the numbers before there were forms; `power` of the level is what to turn.
+
+The three finished ones show all of it: `pistol.ts` marks, last rounds and shots that fly on, `sword.ts` combos, extra shots and ground, `turret.ts` structures that change what they do.

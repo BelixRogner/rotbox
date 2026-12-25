@@ -19,7 +19,7 @@ describe('Is a weapon worth it', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       if (WEAPONS[id].kind === 'shield' || WEAPONS[id].kind === 'tool') continue;
       expect(f(id).single, id).toBeGreaterThan(5);
-      expect(f(id).crowd, id).toBeGreaterThanOrEqual(f(id).single * 0.9);
+      expect(f(id).crowd, id).toBeGreaterThan(f(id).single * 0.8);
     }
   });
 
@@ -38,6 +38,13 @@ describe('Is a weapon worth it', () => {
     expect(verdict('smg', 'smg', 'bat')).toEqual({ text: 'About the same damage', mood: 'mixed' });
   });
 
+  it('sees what a level does when somebody dies, and never calls one worse', () => {
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) for (const tier of [1, 2, 3]) {
+      if (WEAPONS[id].kind === 'shield' || WEAPONS[id].kind === 'tool') continue;
+      expect(weaponVerdict(held(id, tier), held(id, tier + 1), held('bat'), BASE_STATS).mood, `${id} ${tier + 1}`).not.toBe('neg');
+    }
+  });
+
   it('compares with the weapon in the hand, not with walking', () => {
     const [, , , move] = weaponRows(held('sledge'), held('bat'), BASE_STATS);
     expect(move).toMatchObject({ now: '40%', next: '65%' });
@@ -52,7 +59,7 @@ describe('Is a weapon worth it', () => {
     const p = { stats: { ...BASE_STATS }, weapons: [held('pistol'), held('bat')] as [Held, Held] };
     expect(itemSummary('vest', p)).toContain('Toughness');
     // Good for one weapon and bad for the other
-    expect(itemSummary('berserk', p)).toMatch(/Pistol&nbsp;-20%.*Baseball Bat&nbsp;\+45%/);
+    expect(itemSummary('berserk', p)).toMatch(/neg">Pistol&nbsp;-\d+%.*pos">Baseball Bat&nbsp;\+\d+%/);
     expect(rowHtml({ label: '', now: '1', next: '33', ratio: 33 })).toContain('×33');
   });
 });

@@ -6,8 +6,12 @@
 import { t } from './i18n';
 import { icon } from './icons';
 import { ABILITIES, CATEGORIES, ENEMIES, UNITS, WEAPONS, abilitySlot, weapon, weaponAt, type AbilityId, type Feed, type UnitKind, type WeaponId } from './sim/content';
+import { LEVELS } from './render/levels';
+import { formIcon, formName, soundName } from './levelwords';
+import { roman } from './markup';
 import type { GameEvent } from './sim/sim';
 import { ABILITY_SOUNDS, EVENT_SOUNDS, FEED_SOUNDS, UI_SOUNDS, WEAPON_SOUNDS, brokenSound, killSound, type Say, type UiSound } from './sounds';
+import type { WeaponSound } from './render/looks/types';
 import type { Effect } from './voices';
 
 export type Group = 'weapon' | 'ability' | 'enemy' | 'player' | 'arena' | 'menu';
@@ -29,21 +33,25 @@ export interface Sample {
   every: number;
   /** An event of the game, or a sound that belongs to this screen and no place */
   play: { event: (at: At) => GameEvent } | { ui: UiSound };
+  /** The level of the weapon or ability it is about, I if left out. Whoever does it has to hold it, see held(). */
+  level?: { of: WeaponId | AbilityId; tier: number };
 }
 
 /** The effects behind an event */
-function behind(e: GameEvent): Effect[] {
+function behind(e: GameEvent, tier = 1): Effect[] {
   const all: Effect[] = [];
-  (EVENT_SOUNDS[e.t] as ((e: GameEvent, say: Say) => void) | null)?.(e, (x) => { if (x) all.push(x); });
+  (EVENT_SOUNDS[e.t] as ((e: GameEvent, say: Say, tier: number) => void) | null)?.(e, (x) => { if (x) all.push(x); }, tier);
   return all;
 }
-export const effectsOf = ({ play }: Pick<Sample, 'play'>): Effect[] => ('ui' in play ? [UI_SOUNDS[play.ui]] : behind(play.event({ x: 0, y: 0, player: 0 })));
+export const effectsOf = ({ play, level }: Pick<Sample, 'play' | 'level'>): Effect[] => ('ui' in play ? [UI_SOUNDS[play.ui]] : behind(play.event({ x: 0, y: 0, player: 0 }), level?.tier));
+/** What whoever plays it has to carry, see tierOf() */
+export const held = ({ level }: Pick<Sample, 'level'>) => ({ weapons: level ? [{ id: level.of, tier: level.tier }] : [] });
 
 /** A pause after it, for whatever has no rate of its own */
 const GAP = 250;
-const calm = (play: Sample['play']) => Math.max(...effectsOf({ play }).map((e) => e.len)) * 1000 + GAP;
+const calm = (d: Pick<Sample, 'play' | 'level'>) => Math.max(...effectsOf(d).map((e) => e.len)) * 1000 + GAP;
 type Draft = Omit<Sample, 'every'> & { every?: number };
-const sample = (d: Draft): Sample => ({ ...d, every: d.every ?? calm(d.play) });
+const sample = (d: Draft): Sample => ({ ...d, every: d.every ?? calm(d) });
 const idsOf = <K extends string>(table: Partial<Record<K, unknown>>) => Object.keys(table) as K[];
 
 // ── From the tables ────────────────────────────────────────────────
@@ -91,6 +99,26 @@ function abilities(): Sample[] {
   });
 }
 
+/** Sounds that only a level has, see src/render/levels. Its name comes from src/i18n/levels. */
+function levels(): Sample[] {
+  return Object.entries(LEVELS).flatMap(([at, all]) => all!.flatMap((look, i) => {
+    const id = at as WeaponId | AbilityId, tier = i + 1, armed = id in WEAPONS, wid = id as WeaponId, own = (key: string) => soundName(id, tier, key);
+    const one = (key: string, what: () => string, event: (at: At) => GameEvent) => sample({
+      group: armed ? 'weapon' : 'ability', id: `${key}:${id}:${tier}`, head: () => t.soundlab.heads.levels, icon: formIcon(id, tier), name: () => `${formName(id, tier)} ${roman(tier)}`, what, level: { of: id, tier }, play: { event },
+    });
+    const attacks = (sound: WeaponSound, mode: number) => (['shot', 'swing', 'strike'] as const).filter((part) => sound[part]).map((part) => one(
+      mode ? `${part}${mode}` : part, () => [t.soundlab.parts[part], mode ? own(`mode${mode}`) : ''].filter(Boolean).join(', '),
+      (at) => (part === 'shot' ? { t: 'shot', ...at, a: 0, weapon: wid, mode } : { t: 'swing', player: at.player, weapon: wid, hits: part === 'strike' ? 1 : 0, mode })));
+    return [
+      ...attacks(look.sounds ?? {}, 0),
+      ...Object.entries(look.modes ?? {}).flatMap(([mode, sound]) => attacks(sound, Number(mode))),
+      ...(['reload', 'insert', 'reloaded'] as const).filter((step) => look.sounds?.[step]).map((step) => one(step, () => `${t.actions.reload}, ${t.soundlab.parts[step]}`, ({ player }) => ({ t: step, player, weapon: wid }))),
+      ...(look.sounds?.used ? [one('used', () => t.soundlab.parts.used, (at) => ({ t: 'ability', ...at, id: id as AbilityId, strength: 0 }))] : []),
+      ...Object.keys(look.formSounds ?? {}).map((kind) => one(`form${kind}`, () => own(`form${kind}`), (at) => ({ t: 'form', ...at, of: id, tier, kind: Number(kind), a: 0, n: 0, seen: false }))),
+    ];
+  }));
+}
+
 /** Things with the same effect are one entry with all their names */
 function byEffect<K>(all: readonly K[], effect: (k: K) => Effect): K[][] {
   const found = new Map<Effect, K[]>();
@@ -115,11 +143,11 @@ const kills = (): Sample[] => byEffect(ENEMIES.map((_, i) => i), killSound).map(
 }));
 
 const UI_ICONS: Record<UiSound, string> = {
-  move: icon('ui', 'down'), ok: icon('ui', 'check'), no: icon('ui', 'cross'), buy: icon('thing', 'coin'), start: icon('ui', 'play'), count: icon('ui', 'pause'), fight: icon('ui', 'swords'), ring: icon('ui', 'reset'),
+  move: icon('ui', 'down'), ok: icon('ui', 'check'), no: icon('ui', 'cross'), buy: icon('thing', 'coin'), level: icon('ui', 'up'), lastLevel: icon('ui', 'sparkle'), start: icon('ui', 'play'), count: icon('ui', 'pause'), fight: icon('ui', 'swords'), ring: icon('ui', 'reset'),
   frag: icon('ui', 'dead'), won: icon('ui', 'check'), lost: icon('ui', 'cross'), champion: icon('ui', 'crown'), beaten: icon('ui', 'dead'),
 };
 /** Everything else is about a match in the arena */
-const IN_MENUS: readonly UiSound[] = ['move', 'ok', 'no', 'buy', 'start'];
+const IN_MENUS: readonly UiSound[] = ['move', 'ok', 'no', 'buy', 'level', 'lastLevel', 'start'];
 const ui = (): Sample[] => idsOf(UI_SOUNDS).map((id) => sample({
   group: IN_MENUS.includes(id) ? 'menu' : 'arena', id: `ui:${id}`, head: IN_MENUS.includes(id) ? undefined : () => t.arena.modes.arena, icon: UI_ICONS[id], name: () => t.soundlab.ui[id], play: { ui: id },
 }));
@@ -171,6 +199,8 @@ const EXAMPLES: Record<GameEvent['t'], readonly Example[] | null> = (() => {
     shot: null, swing: null, reload: null, insert: null, reloaded: null, tool: null, ability: null, dash: null, broken: null, kill: null,
     // Silent, or a sound of the screen
     landed: null, spark: null, drop: null, bolt: null, spawn: null, shop: null, buy: null, frag: null, surge: null, dealt: null,
+    // Its sounds stand with the level they belong to, see levels()
+    form: null,
   };
 })();
 const examples = (): Sample[] => Object.values(EXAMPLES).flatMap((all) => all ?? []).map(({ id, event, ...rest }) => sample({ ...rest, id, name: () => t.soundlab.effects[id], play: { event } }));
@@ -179,7 +209,7 @@ let made: readonly Sample[] | null = null;
 /** All of them, in the order of the screen. Put together when they are needed for the first time. */
 export function samples(): readonly Sample[] {
   if (made) return made;
-  const all = [...weapons(), ...reloading(), ...examples(), ...kills(), ...abilities(), ...broken(), ...ui()], rank = new Map<string, number>();
+  const all = [...weapons(), ...reloading(), ...levels(), ...examples(), ...kills(), ...abilities(), ...broken(), ...ui()], rank = new Map<string, number>();
   // The same headline stands there once: whatever comes later joins the first one
   const place = (s: Sample) => `${s.group} ${s.head?.() ?? ''}`;
   for (const s of all) if (!rank.has(place(s))) rank.set(place(s), rank.size);

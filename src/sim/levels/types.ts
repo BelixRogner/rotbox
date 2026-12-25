@@ -1,0 +1,69 @@
+import type { LevelNumbers, WeaponDef, WeaponId } from '../content';
+import type { FormEvent, Player, Sim } from '../sim';
+import type { Unit } from '../units';
+
+/** One pull of the trigger or one swing, before it happens. attack() decides on the mode, shape() changes def (a copy) and boost. */
+export interface Strike {
+  sim: Sim;
+  p: Player;
+  slot: 0 | 1;
+  id: WeaponId;
+  tier: number;
+  def: WeaponDef;
+  /** Factor on the damage, and levelPower of this level, which comes on top */
+  boost: number;
+  readonly power: number;
+  /** What is special about this shot, 0 = nothing, at most 254. It travels to every client and stays with the bullets as sim.bmode. */
+  mode: number;
+  /** Rounds in the weapon, this one included. 0 if it never runs empty. */
+  left: number;
+}
+
+/**
+ * The rules of one weapon level. A level has everything that the one before it had, unless it sets something else, null
+ * switches off. All of it also runs as prediction in the browser, where sim.replica is true: change nothing but the own
+ * player and bullets then. hurtZombie, addZone and everything in toolbox.ts take care of that themselves.
+ */
+export interface WeaponRules {
+  /** Before a shot or a swing: counts, and decides on the mode */
+  attack?: ((s: Strike) => void) | null;
+  /** Right after attack(), and on every client that shows somebody else's: what the mode does to def and boost. Only from mode, def and the level. */
+  shape?: ((s: Strike) => void) | null;
+  /** After a swing. hits: how many it hit */
+  swung?: ((s: Strike, hits: number) => void) | null;
+  /** The blade is about to hit zombie z. Returns a factor on the damage. */
+  cut?: ((s: Strike, z: number) => number) | null;
+  /** Bullet b has just hit zombie z, on the server or in a local game. dead: that was the end of it. True: the bullet flies on, whatever it can go through. */
+  hit?: ((sim: Sim, b: number, z: number, dead: boolean) => boolean) | null;
+  /** Bullet b flies, every tick */
+  fly?: ((sim: Sim, b: number) => void) | null;
+  /** The way of bullet b is over, before it is taken away */
+  ends?: ((sim: Sim, b: number) => void) | null;
+  /** A step of reloading is done. full: the last one */
+  loaded?: ((sim: Sim, p: Player, slot: 0 | 1, full: boolean) => void) | null;
+  /** Every tick for whoever carries it, in the hand or not */
+  carried?: ((sim: Sim, p: Player, slot: 0 | 1) => void) | null;
+}
+
+/** The rules of one ability level, with the same defaults. Its projectiles are made with shoot() in toolbox.ts. */
+export interface AbilityRules {
+  /** Instead of what the ability does otherwise. The cooldown and the event are done by the caller. */
+  use?: ((sim: Sim, p: Player, tier: number, power: number) => void) | null;
+  /** Right after it was used */
+  used?: ((sim: Sim, p: Player, tier: number, power: number) => void) | null;
+  /** Every tick for whoever has it */
+  carried?: ((sim: Sim, p: Player, slot: 0 | 1) => void) | null;
+  /** What a structure or ally of this level does every tick. Its level is unitLevel(sim, u). Server and local games only. */
+  act?: ((sim: Sim, u: Unit) => void) | null;
+  /** The way of one of its projectiles is over, see WeaponRules */
+  ends?: WeaponRules['ends'];
+  /** It was destroyed or its time is up. Server and local games only. */
+  falls?: ((sim: Sim, u: Unit) => void) | null;
+}
+
+/** Shows a `form` event of this weapon or ability on a client that did not calculate it, e.g. by letting its bullets fly */
+type Replay = (sim: Sim, e: FormEvent) => void;
+
+/** One entry per level, the first one is level I. Whatever is left out is as on the level before. */
+export interface WeaponLevels { levels: readonly (LevelNumbers & WeaponRules)[]; replay?: Replay }
+export interface AbilityLevels { levels: readonly AbilityRules[]; replay?: Replay }

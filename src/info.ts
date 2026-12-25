@@ -6,6 +6,7 @@ import { t } from './i18n';
 import { categoryIcon, icon, type IconKind } from './icons';
 import { comparable, rowHtml, weaponRows } from './compare';
 import type { Labels } from './input';
+import { formIcon, formName, rootName, whatIsNew } from './levelwords';
 import { key, modifiers, named, num, sign } from './markup';
 import {
   BASE_STATS, CHARACTERS, ENEMIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, STAT_FACTOR, STAT_FLAG, abilitySlot, characterStats, stockOf, weapon,
@@ -37,7 +38,7 @@ export function starter(char: CharacterId): Gear {
 }
 
 /** All of it is HTML */
-interface Parts { picture?: string; name?: string; tags?: string[]; key?: string; desc?: string; more?: string; rows?: [string, string][] }
+interface Parts { picture?: string; name?: string; tags?: string[]; key?: string; desc?: string; news?: string; more?: string; rows?: [string, string][] }
 type Describe = (id: string, owner: Owner | null, tier: number | undefined, instead?: number) => Parts;
 
 const MOST_VALUES = 6;
@@ -45,14 +46,17 @@ const rows = (all: readonly Value[], tier: number) => all.map((v): [string, stri
 const mods = (m: Partial<Stats>, owner: Owner | null) => { const all = modifiers(m, say(owner)); return all.length ? `<p class="mods">${all.join('')}</p>` : ''; };
 const keyOf = (owner: Owner | null, button: number) => (button >= 0 && owner?.labels ? key(owner.labels[button]!) : '');
 
+/** Its first name, if it is called differently by now */
+const known = (id: WeaponId | AbilityId, tier: number) => (rootName(id, tier) ? [rootName(id, tier)] : []);
+
 const weaponInfo: Describe = (at, owner, wanted, instead) => {
   const id = at as WeaponId, d = weapon(id), hand = owner?.gear.weapons.findIndex((w) => w.id === id) ?? -1, tier = wanted ?? owner?.gear.weapons[hand]?.tier ?? 1;
   const values = weaponValues(id, owner?.gear.stats, owner?.through).filter((v) => !v.minor), old = instead === undefined ? undefined : owner?.gear.weapons[instead], next = { id, tier };
   // What is compared does not stand there a second time
-  const versus = owner && old && comparable(old, next) ? weaponRows(old, next, owner.gear.stats, owner.through) : [], known = [t.catalogue.values.dps, t.catalogue.values.range, t.catalogue.values.move];
+  const versus = owner && old && comparable(old, next) ? weaponRows(old, next, owner.gear.stats, owner.through) : [], compared = [t.catalogue.values.dps, t.catalogue.values.range, t.catalogue.values.move];
   return {
-    picture: icon('weapon', id), name: t.weapons[id].name, tags: [t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
-    desc: say(owner).weapons[id].desc, rows: [...versus.map((r): [string, string] => [r.label, rowHtml(r)]), ...rows(versus.length ? values.filter((v) => !known.includes(v.label)) : values, tier)],
+    picture: formIcon(id, tier), name: formName(id, tier), tags: [...known(id, tier), t.shop[d.kind], t.shop.level(num(tier), num(MAX_WEAPON_TIER))], key: keyOf(owner, hand),
+    desc: say(owner).weapons[id].desc, news: whatIsNew(id, tier, owner?.through !== undefined), rows: [...versus.map((r): [string, string] => [r.label, rowHtml(r)]), ...rows(versus.length ? values.filter((v) => !compared.includes(v.label)) : values, tier)],
   };
 };
 
@@ -60,8 +64,8 @@ const abilityInfo: Describe = (at, owner, wanted) => {
   const id = at as AbilityId, slot = abilitySlot(id), own = owner?.gear.abilities[slot], has = own?.id === id, tier = wanted ?? (has ? own.tier : 1);
   const wait = stockOf(id, tier) > 1 ? t.info.refill : t.shop.cooldownName;
   return {
-    picture: icon('ability', id), name: t.abilities[id].name, tags: [slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
-    key: keyOf(owner, has ? slot + 2 : -1), desc: say(owner).abilities[id].desc,
+    picture: formIcon(id, tier), name: formName(id, tier), tags: [...known(id, tier), slot ? t.actions.ability2 : t.actions.ability1, t.shop.level(num(tier), num(MAX_ABILITY_TIER))],
+    key: keyOf(owner, has ? slot + 2 : -1), desc: say(owner).abilities[id].desc, news: whatIsNew(id, tier, owner?.through !== undefined),
     rows: [[wait, cooldownText(id, tier, owner?.gear.stats.cooldown)], ...rows(abilityValues(id, owner?.through).slice(0, MOST_VALUES), tier)],
     more: owner && Object.keys(owner.gear.items).length ? `<p class="dim">${t.info.plain}</p>` : '',
   };
@@ -131,8 +135,8 @@ const DESCRIBE: Record<InfoKind, Describe> = {
 /** The content of the box as HTML. ref: what about() has written. Names of players never appear in it. */
 export function describe(ref: string, ownerOf: (pid: number) => Owner | null): string {
   const [kind, id, pid, tier, instead] = ref.split(':') as [InfoKind, string, string, string, string?];
-  const { picture = '', name, tags = [], key: button = '', desc, more = '', rows: list = [] } = DESCRIBE[kind](id, pid ? ownerOf(Number(pid)) : null, tier ? Number(tier) : undefined, instead ? Number(instead) : undefined);
+  const { picture = '', name, tags = [], key: button = '', desc, news = '', more = '', rows: list = [] } = DESCRIBE[kind](id, pid ? ownerOf(Number(pid)) : null, tier ? Number(tier) : undefined, instead ? Number(instead) : undefined);
   const head = name ? `<header>${picture}<b>${name}</b>${tags.length ? `<small>${tags.join(' · ')}</small>` : ''}${button}</header>` : '';
   const values = list.length ? `<dl>${list.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : '';
-  return `${head}${desc ? `<p>${desc}</p>` : ''}${values}${more}`;
+  return `${head}${desc ? `<p>${desc}</p>` : ''}${news ? `<p class="news">${news}</p>` : ''}${values}${more}`;
 }

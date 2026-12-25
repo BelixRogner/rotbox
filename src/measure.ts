@@ -10,6 +10,7 @@ import { openLab } from './sim/lab';
 import { WORLD_H, WORLD_W } from './sim/map';
 import { Rng } from './sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, PLAYER_RADIUS, Sim, TICK, moving, type GameEvent, type Player } from './sim/sim';
+import { towerDps, towerRange } from './sim/levels/turret';
 import type { Zone } from './sim/units';
 import { weaponPower } from './statinfo';
 
@@ -147,6 +148,7 @@ const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partia
   storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
   bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
   adrenaline: (tier) => ({ radius: rushRadius(tier), lifeline: lifelineHealth(tier) }),
+  turret: (tier, power) => ({ dps: towerDps(tier, power), range: towerRange(tier) }),
   medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),
   sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
 };
@@ -197,6 +199,8 @@ export const walkingSpeed = once(tryWalk);
 /** Damage per second of a weapon in a real fight, with reloading: to a single zombie, and to a dense crowd */
 export interface Fight { single: number; crowd: number }
 const FIGHT_SECONDS = 12;
+/** Health of everybody in the crowd: between a walker and a brute. They die and others take their place, because some weapons do something then. */
+const CROWD_HEALTH = 60;
 function tryFight(id: WeaponId, tier: number, stats: Stats, crowd: boolean): number {
   const { sim, p, step } = arena(), dice = new Rng(7), melee = weapon(id).kind === 'melee';
   sim.rng.next = () => dice.next();
@@ -207,13 +211,23 @@ function tryFight(id: WeaponId, tier: number, stats: Stats, crowd: boolean): num
   const near = melee ? 45 : Math.min(150, weaponAt(id, tier).range! * 0.5), at: [number, number][] = [];
   if (crowd) for (let row = 0; row < 4; row++) for (let n = -2; n <= 2; n++) at.push([near + row * 32, n * 32]);
   else at.push([near, 0]);
-  for (const [x, y] of at) sim.spawnZombie(Z_WALKER, p.x + x, p.y + y, 0);
-  sim.zhp.fill(1e9);
-  const home = { x: p.x, y: p.y }, before = p.damage;
+  const home = { x: p.x, y: p.y }, before = p.damage, ids = at.map(() => -1);
+  /** Nobody is pushed out of place, and whoever has died is replaced */
+  const line = (n: number) => {
+    const [x, y] = at[n]!;
+    let i = ids[n]! < 0 ? -1 : sim.zid.subarray(0, sim.zn).indexOf(ids[n]!);
+    if (i < 0) {
+      i = sim.zn;
+      sim.spawnZombie(Z_WALKER, home.x + x, home.y + y, 0);
+      ids[n] = sim.zid[i]!;
+      sim.zhp[i] = sim.zmax[i] = crowd ? CROWD_HEALTH : 1e9;
+    }
+    sim.zx[i] = home.x + x; sim.zy[i] = home.y + y; sim.zkx[i] = sim.zky[i] = 0;
+  };
   for (let n = 0; n < FIGHT_SECONDS / TICK; n++) {
-    // Nobody is pushed out of place, neither by hits nor by the recoil
     Object.assign(p, home, { kx: 0, ky: 0 });
-    at.forEach(([x, y], i) => { sim.zx[i] = home.x + x; sim.zy[i] = home.y + y; sim.zkx[i] = sim.zky[i] = 0; });
+    for (let z = 0; z < at.length; z++) line(z);
+    sim.coins = [];
     step(!weaponAt(id, tier).draw || p.charge < 1 ? BTN_PRIMARY : 0);
   }
   return ((p.damage - before) / FIGHT_SECONDS) * (1 + Math.min(1, Math.max(0, stats.crit) / 100));
