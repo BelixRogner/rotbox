@@ -68,9 +68,10 @@ const TOOL_VALUES: Partial<Record<WeaponId, (stats: Stats) => Value[]>> = {
 function toolValues(id: WeaponId, d: WeaponDef, stats: Stats): Value[] {
   const v = t.catalogue.values, wait = (n: number) => seconds(toolWait(id, n, stats.cooldown));
   return list([
+    !d.feed && { label: t.shop.cooldownName, at: wait },
     ...(TOOL_VALUES[id]?.(stats) ?? []),
     d.feed && { label: v.hoard, at: () => `${icon('ammo', d.feed!)}&nbsp;${t.feeds[d.feed!].amount(num(d.capacity!))}` },
-    { label: d.feed ? v.another : t.stats.cooldown, at: wait },
+    d.feed && { label: v.another, at: wait },
   ]);
 }
 

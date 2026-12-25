@@ -55,6 +55,19 @@ function slam(r: Renderer, e: { x: number; y: number }, p: Player): void {
 
 export const medic: Look = {
   character: { build: [13, 14, 0], head },
+  weapons: {
+    // Never in the hand, only in pictures: two pads with their grips, joined by a cable, and a spark between them
+    defib: (g) => {
+      g.beginPath(); g.moveTo(-3, 0); g.bezierCurveTo(4, 14, 40, 14, 49, 0); g.lineWidth = 2.4; g.strokeStyle = '#2b2f36'; g.stroke();
+      for (const [x, way] of [[8, 1], [40, -1]] as const) {
+        rr(g, x - 13 * way - 5, -3, 14, 6, 2.5, '#e8a02c');
+        rr(g, x - 6, -11, 12, 22, 3, '#d8222e');
+        rr(g, x + 5 * way - 2.5, -10, 5, 20, 1.6, '#dfe6f0');
+      }
+      g.beginPath(); g.moveTo(17, -2); g.lineTo(22, 3); g.lineTo(25, -5); g.lineTo(31, 2);
+      g.lineWidth = 3.4; g.strokeStyle = '#2f7fb0'; g.stroke(); g.lineWidth = 1.6; g.strokeStyle = '#dff6ff'; g.stroke();
+    },
+  },
   textures: {
     rushHeart: [18, 18, (g) => {
       g.beginPath(); g.moveTo(0, 7); g.bezierCurveTo(-13, -2, -5, -11, 0, -4); g.bezierCurveTo(5, -11, 13, -2, 0, 7); g.closePath();

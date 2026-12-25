@@ -398,7 +398,8 @@ function abilityChange(sim: Sim, id: AbilityId, p: Player): string {
   const show = (s: number) => t.shop.seconds(num(s));
   const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
   // Two different abilities have little to compare, a better one of the same has
-  return own ? cooldown + grows(sim, id).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
+  const to = nextTier(own, MAX_ABILITY_TIER);
+  return own ? cooldown + grows(sim, id).filter((v) => v.at(own.tier) !== v.at(to)).map((v) => changeLine(v.label, v.at(own.tier), v.at(to), true)).join('') : cooldown;
 }
 
 // ── Own stats ──────────────────────────────────────────────────────

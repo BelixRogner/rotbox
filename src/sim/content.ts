@@ -213,7 +213,7 @@ export const WEAPONS = {
   // Builder: what a trap does is in ZONES.spikes and trapPower, reload is the time until one more is ready
   trap: { cat: 'tool', kind: 'tool', rarity: 0, price: 26, damage: 0, cooldown: 0.45, knock: 0, move: 1, feed: 'traps', capacity: 3, reload: 9, tiers: [{ reload: 7.5 }, { reload: 6 }, { reload: 5 }] },
   // Medic: what the shock does is in DEFIB, cooldown is the time until the next one. Reviving has its own, see REVIVE.
-  defib: { cat: 'tool', kind: 'tool', rarity: 1, price: 34, damage: 0, cooldown: 6.5, knock: 90, move: 1, tiers: [{ cooldown: 5.5 }, { cooldown: 4.6 }, { cooldown: 3.8 }] },
+  defib: { cat: 'tool', kind: 'tool', rarity: 1, price: 34, damage: 0, cooldown: 6.5, knock: 90, move: 1, tiers: [{ cooldown: 5.6 }, { cooldown: 4.8 }, { cooldown: 4 }] },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 /** What is left of a bow's values after a mere tap, a full draw gives all of them */
@@ -744,7 +744,7 @@ export const reviveCooldown = (tier: number, cdr: number) => nth(REVIVE.cooldown
  * which goes on to the closest one within jump, until it has hit as many as targets says. By tier: reach of the first
  * jump, targets, damage to each and the seconds they are stunned.
  */
-export const DEFIB = { angle: 0.7, jump: 110, reach: [170, 190, 210, 230], targets: [4, 5, 7, 9], damage: [20, 32, 46, 62], stun: [0.45, 0.6, 0.8, 1] };
+export const DEFIB = { angle: 0.7, jump: 110, reach: [200, 215, 230, 245], targets: [4, 5, 6, 8], damage: [20, 29, 40, 52], stun: [0.45, 0.6, 0.8, 1] };
 export const shockOf = (tier: number) => ({ reach: nth(DEFIB.reach, tier), targets: nth(DEFIB.targets, tier), damage: nth(DEFIB.damage, tier), stun: nth(DEFIB.stun, tier) });
 /** The tier of the defibrillator somebody has, 0: none, so they cannot bring back the fallen */
 export const rescuer = (p: { weapons: readonly { id: WeaponId; tier: number }[] }): number => p.weapons.find((w) => w.id === 'defib')?.tier ?? 0;
