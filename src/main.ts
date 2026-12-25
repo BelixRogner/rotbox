@@ -29,6 +29,7 @@ import { openLab, opponents } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { MODES, Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import type { ShopActions } from './shop';
+import { Touch } from './touch';
 import { Ui, type LocalPlayer, type Screen, type Team } from './ui';
 
 declare const __BUILD__: string;
@@ -59,7 +60,7 @@ const store = {
 async function boot(): Promise<void> {
   applyStatic();
   const layouts = readLayouts(store.get('keys'));
-  const ui = new Ui(), sound = new Sound(), padPrefs = new PadPrefs(store.get('pads'), (all) => store.set('pads', all)), inputs = new Inputs(layouts, padPrefs);
+  const ui = new Ui(), sound = new Sound(), padPrefs = new PadPrefs(store.get('pads'), (all) => store.set('pads', all)), touch = new Touch(), inputs = new Inputs(layouts, padPrefs, touch);
   const pictures = loadIcons(); // while the graphics are being drawn
   const renderer = await Renderer.create(document.getElementById('stage')!, query.get('renderer') === 'webgpu' ? 'webgpu' : 'webgl');
   renderer.shakeOn = store.get('shake') !== '0';
@@ -472,8 +473,10 @@ async function boot(): Promise<void> {
     if (mode === 'pause') ui.menuIndex = Math.max(0, ui.menuIndex + entries().length - before);
   }
   const claim = (d: Device) => setOwner({ seat: seatFor(d), by: d });
+  /** Whoever clicks right now: a finger or the mouse, which belongs to the keyboard */
+  const pointer = (): Device => (touch.active ? touch : inputs.keyboard);
   /** The mouse belongs to whoever plays with the keyboard. If nobody does, everybody may click. */
-  const mouseSeat = () => locals().findIndex((l) => !isPad(l.device));
+  const mouseSeat = () => { const own = locals().findIndex((l) => l.device === pointer()); return own >= 0 ? own : locals().findIndex((l) => !isPad(l.device)); };
   const mayClick = () => demo || !menuOf || mouseSeat() < 0 || mouseSeat() === menuOf.seat;
   /** Whose presses answer the question for a new key. Whoever holds no such device needs somebody else's. */
   function mayAnswer(d: Device): boolean {
@@ -644,7 +647,7 @@ async function boot(): Promise<void> {
   }
   function openControls(): void {
     const d = joined[Math.max(0, menuSeat())];
-    if (d) editing = d.kind;
+    if (d && d.kind !== 'touch') editing = d.kind;
     setMode('controls');
   }
   function closeControls(): void {
@@ -770,8 +773,8 @@ async function boot(): Promise<void> {
       default: return [];
     }
   }
-  /** Clicking without having joined means: play with the keyboard */
-  const withPlayer = (run: () => void) => () => { if (!joined.length) joined = [inputs.keyboard]; run(); };
+  /** Clicking without having joined means: play with the keyboard, or by touch after a tap */
+  const withPlayer = (run: () => void) => () => { if (!joined.length) joined = [pointer()]; run(); };
   /** by: the device, if it was one. Its buttons do nothing in a game that starts or goes on, until they are pressed again. */
   function pick(i: number, by?: Device): void {
     const entry = entries()[i];
@@ -1094,7 +1097,7 @@ async function boot(): Promise<void> {
       if (!PAUSED.has(mode)) { pick(i); return; }
       if (!mayClick()) return;
       ui.menuIndex = i; // go on from there with the keys
-      if (!demo && !menuOf && seatFor(inputs.keyboard) >= 0) claim(inputs.keyboard);
+      if (!demo && !menuOf && seatFor(pointer()) >= 0) claim(pointer());
       pick(ui.menuIndex);
     });
   /** The buttons on the cards by data-do */

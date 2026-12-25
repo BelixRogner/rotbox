@@ -68,7 +68,8 @@ export type Screen = 'title' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop'
 export interface LocalPlayer { pid: number; device: Device }
 
 /** A device with its picture */
-const deviceTag = (kind: Device['kind'], name: string) => named(icon('ui', kind === 'pad' ? 'controller' : 'keyboard'), name);
+const DEVICE_ICONS = { keyboard: icon('ui', 'keyboard'), pad: icon('ui', 'controller'), touch: icon('ui', 'touch') };
+const deviceTag = (kind: Device['kind'], name: string) => named(DEVICE_ICONS[kind], name);
 
 /**
  * The bots on the overview of the players. change: whether this screen decides about them. at: the bot the cursor is

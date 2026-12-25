@@ -250,7 +250,7 @@ export const en = {
   },
   /** Read out where a key is drawn instead of written */
   signNames: { ArrowUp: 'Arrow up', ArrowLeft: 'Arrow left', ArrowDown: 'Arrow down', ArrowRight: 'Arrow right', PsCross: 'Cross', PsSquare: 'Square', PsCircle: 'Circle', PsTriangle: 'Triangle' },
-  devices: { pad: 'Controller', keyboard: 'Keyboard', padNumber: (n: number) => `Controller ${n}` },
+  devices: { pad: 'Controller', keyboard: 'Keyboard', touch: 'Touch', padNumber: (n: number) => `Controller ${n}` },
 
   online: {
     enterCode: 'Enter the game code',
