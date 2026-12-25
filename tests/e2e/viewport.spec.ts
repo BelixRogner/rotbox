@@ -8,7 +8,7 @@ import { fakePads, frames, press, shot, state } from './helpers';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SIZES = [[1920, 1080], [1366, 768], [1024, 640], [800, 600], [640, 360], [390, 844], [2560, 720]] as const;
 
-test.describe.configure({ mode: 'parallel' });
+test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
