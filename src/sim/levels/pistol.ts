@@ -50,7 +50,7 @@ export const weapons: Partial<Record<WeaponId, WeaponLevels>> = {
         },
       },
       {
-        stats: { range: 460, capacity: 6, cooldown: 0.52, reload: 1.6, knock: 220, recoil: 150, speed: 1050 }, power: 2.6,
+        stats: { range: 460, capacity: 6, cooldown: 0.52, reload: 1.6, knock: 220, recoil: 150, speed: 1050 }, power: 2.5,
         shape: word(JUDGE.damage),
         // Whoever dies to it passes the bullet on
         hit(sim, b, z, dead) {
