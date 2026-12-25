@@ -569,7 +569,7 @@ class SkillBot implements Bot {
         if (k === 16 && at < 0.3) danger = true;
       }
       if (goal?.way) score += towards(p, goal, dx, dy) * 2;
-      else if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
+      if (goal && !goal.way) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
       if (arena) score -= Math.max(0, beyondRing(arena, x, y) + 70) / 25;
       if (weave) score += weave * towards(p, { x: p.x - (goal!.y - p.y), y: p.y + (goal!.x - p.x) }, dx, dy);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
