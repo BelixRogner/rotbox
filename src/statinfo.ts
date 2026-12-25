@@ -1,19 +1,44 @@
 /** Explains stats and weapons in numbers a player can use. Takes everything from the formulas of the game. No DOM in here. */
 import type { Messages } from './i18n/en';
 import {
-  AMBUSH_SECONDS, ARENA, DODGE_MAX, DUEL, ITEMS, REFUND, SECOND_WIND, THORNS, ZOMBIES, Z_WALKER, MIN_COOLDOWN, STAT_FLAG, STAT_PERCENT, abilityCooldown, arenaShare, armorFactor, attackRate, damageBoost, heated, rarityWeights, weaponAt,
+  AMBUSH_SECONDS, ARENA, DODGE_MAX, DUEL, ITEMS, REFUND, SECOND_WIND, THORNS, ZOMBIES, Z_WALKER, MIN_COOLDOWN, STAT_FACTOR, STAT_FLAG, STAT_LIMITS, STAT_PERCENT, abilityCooldown, arenaShare, armorFactor, attackRate, characterStats, damageBoost, heated, rarityWeights, weaponAt,
   weaponTierFactor, zombieDamageScale, zombieHpScale, type ItemId, type Stats, type WeaponId,
 } from './sim/content';
 import type { Player, Sim } from './sim/sim';
 
 export const number = (t: Messages, v: number, digits = 1) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
 export const percent = (t: Messages, v: number, digits = 0) => `${number(t, v, digits)}${t.locale.startsWith('de') ? ' %' : '%'}`;
-/** The value of a stat as it is, without a sign for a plus */
+/** The value of a stat as it is kept, without a sign for a plus. Good for a change, statLevel() says what somebody has. */
 export function statValue(t: Messages, k: keyof Stats, v: number): string {
   if (STAT_FLAG.has(k)) return '';
   if (k === 'regen') return t.shop.perSecond(number(t, v));
   return STAT_PERCENT.has(k) ? percent(t, v, 1) : number(t, v);
 }
+
+/** How the stats page sorts them: survival, attack, ammunition and abilities, everything else. A test makes sure that none is missing. */
+export const STAT_GROUPS: readonly (readonly (keyof Stats)[])[] = [
+  ['maxHp', 'armor', 'regen', 'dodge', 'lifesteal', 'thorns', 'secondWind'],
+  ['damage', 'ranged', 'melee', 'attackSpeed', 'crit', 'knock', 'pierce', 'ambush'],
+  ['refund', 'endless', 'cooldown', 'recharge'],
+  ['speed', 'pickup', 'greed', 'luck'],
+];
+/** base: what the character starts with, change: everything since then, total: what counts in the game. limit: it stops there. */
+export interface StatRow { stat: keyof Stats; base: number; change: number; total: number; limit: 'min' | 'max' | null }
+/** Without what is left over from adding decimals, and never -0 */
+const tidy = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+/** What of a value counts in the game */
+export function counted(k: keyof Stats, v: number): Pick<StatRow, 'total' | 'limit'> {
+  const { min = -Infinity, max = Infinity } = STAT_LIMITS[k] ?? {}, total = tidy(v);
+  if (total >= max) return { total: max, limit: 'max' };
+  return total < min ? { total: min, limit: 'min' } : { total, limit: null };
+}
+export function statRow(k: keyof Stats, { char, stats }: Pick<Player, 'char' | 'stats'>): StatRow {
+  const base = characterStats(char)[k];
+  return { stat: k, base: tidy(base), change: tidy(stats[k] - base), ...counted(k, stats[k]) };
+}
+export const statTable = (p: Pick<Player, 'char' | 'stats'>): StatRow[][] => STAT_GROUPS.map((group) => group.map((k) => statRow(k, p)));
+/** How much of a stat somebody has. Factors as a share of the normal value, because a difference of nothing says nothing. */
+export const statLevel = (t: Messages, k: keyof Stats, v: number): string => (STAT_FACTOR.has(k) ? percent(t, 100 + v, 1) : statValue(t, k, v));
 
 type Buyer = Pick<Player, 'stats' | 'abilities'>;
 type Explain = (t: Messages, p: Buyer, wave: number, arena: boolean) => string;
@@ -48,7 +73,7 @@ const EXPLAIN: Record<keyof Stats, Explain> = {
   cooldown: (t, { stats, abilities }) => {
     const [utility, special] = abilities.map((a) => `${t.abilities[a.id].name} ${t.shop.seconds(number(t, abilityCooldown(a.id, a.tier, stats.cooldown)))}`);
     // The rate is the inverse of the waiting time, so this is exactly the value of the stat
-    return t.effects.cooldown(...versus(t, 1 + Math.max(-50, stats.cooldown) / 100), utility!, special!);
+    return t.effects.cooldown(...versus(t, 1 + counted('cooldown', stats.cooldown).total / 100), utility!, special!);
   },
   lifesteal: (t, { stats }) => t.effects.lifesteal(number(t, plus(stats.lifesteal))),
   pickup: (t, { stats }) => t.effects.pickup(...versus(t, 1 + stats.pickup / 100)),
@@ -60,7 +85,7 @@ const EXPLAIN: Record<keyof Stats, Explain> = {
   },
   knock: (t, { stats }) => t.effects.knock(...versus(t, 1 + stats.knock / 100)),
   pierce: (t, { stats }) => t.effects.pierce(number(t, plus(stats.pierce))),
-  endless: (t) => t.effects.endless(),
+  endless: (t, { stats }) => t.effects.endless(stats.endless > 0),
   dodge: (t, { stats }) => t.effects.dodge(chance(t, stats.dodge, DODGE_MAX)),
   thorns: (t, { stats }, wave, arena) => t.effects.thorns(arena ? percent(t, DUEL.thorns * plus(stats.thorns)) : number(t, (THORNS.damage * zombieHpScale(wave + 1) * plus(stats.thorns)) / 100, 0)),
   ambush: (t, { stats }) => t.effects.ambush(percent(t, plus(stats.ambush)), number(t, AMBUSH_SECONDS)),
