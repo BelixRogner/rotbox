@@ -2,8 +2,9 @@ import { expect, it, vi } from 'vitest';
 
 interface Frame { x: number; y: number; w: number; h: number }
 const frames: Frame[] = [];
-vi.mock('pixi.js', async (original) => ({
-  ...(await original<object>()),
+// All of Pixi in one file: reading its thousand single ones takes up to half a minute on a busy machine
+vi.mock('pixi.js', async () => ({
+  ...(await vi.importActual<object>('../../node_modules/pixi.js/dist/pixi.mjs')),
   Rectangle: class { constructor(public x: number, public y: number, public w: number, public h: number) {} },
   Texture: class { source = { update: () => {} }; static from = () => new this({}); constructor({ frame }: { frame?: Frame }) { if (frame) frames.push(frame); } },
 }));

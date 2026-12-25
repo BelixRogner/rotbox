@@ -12,7 +12,8 @@
     "build:client": "vite build",
     "build:server": "vite build --ssr server/index.ts --outDir dist-server",
     "start": "node dist-server/server.mjs",
-    "test": "vitest run --dir tests/unit",
+    "test": "vitest run",
+    "test:changed": "node scripts/test-changed.mjs",
     "test:e2e": "playwright test",
     "deploy": "bash scripts/deploy.sh"
   },
