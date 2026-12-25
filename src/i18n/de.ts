@@ -142,6 +142,8 @@ export const de: Messages = {
   },
 
   hud: {
+    dodged: 'Ausgewichen!',
+    seconds: (v) => `${v} s`,
     wave: (n) => `Welle ${n}`,
     left: (n) => `${n} übrig`,
     cleared: 'Geschafft!',
@@ -209,7 +211,7 @@ export const de: Messages = {
     player: 'Spieler',
     character: 'Charakter',
     weapon: (n) => `Waffe ${n}`,
-    ability: (n) => `Fähigkeit ${n}`,
+    ability: (n) => (n === 1 ? 'Hilfsfähigkeit' : 'Spezialfähigkeit'),
     enemies: 'Gegner dazu',
     wave: 'Wellenstärke',
     items: 'Gegenstände',
