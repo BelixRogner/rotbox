@@ -144,10 +144,10 @@ test('pointing at an offer shows what it changes without buying it', async ({ pa
   expect((await state(page)).players[0].money).toBe(500);
 });
 
-test('controllers and keyboard 2 turn pages for themselves, also while waiting', async ({ page }) => {
+test('controllers and the keyboard turn pages for themselves, also while waiting', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 1; });
   await press(page, 0, 0);
-  await tap(page, 'Numpad1');
+  await tap(page, 'Space');
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
   await press(page, 0, 9);
   await mode(page).toBe('setup');
@@ -156,11 +156,11 @@ test('controllers and keyboard 2 turn pages for themselves, also while waiting',
   await openShop(page);
   const on = (i: number) => page.locator('.col').nth(i).locator('nav .on');
   await expect(page.locator('.col').nth(0).locator('nav kbd')).toHaveText('Back');
-  await expect(page.locator('.col').nth(1).locator('nav kbd')).toHaveText('Num +');
+  await expect(page.locator('.col').nth(1).locator('nav kbd')).toHaveText('Tab');
   await press(page, 0, 8);
   await expect(on(0)).toHaveText('My stats');
   await expect(on(1)).toHaveText('Offers');
-  await tap(page, 'NumpadAdd'); await tap(page, 'NumpadAdd');
+  await tap(page, 'Tab'); await tap(page, 'Tab');
   await expect(on(1)).toHaveText('Last round');
   // B: back to the offers, once more to the ready button
   await press(page, 0, 1); await press(page, 0, 1); await press(page, 0, 0);
@@ -205,4 +205,24 @@ test('fits on small and large screens with one to four players', async ({ page }
       }
     }
   }
+});
+
+test('names, tiers and one decimal: the card shows what an upgrade changes', async ({ page }) => {
+  await page.locator('#slots .slot').first().click();
+  await page.locator('#slots .name').fill('<b>Max');
+  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await openShop(page);
+  await page.evaluate(() => {
+    const p = (window as any).__ROTBOX__.sim.players[0];
+    p.abilities[1] = { id: 'rage', tier: 1 };
+    p.offers[1] = { kind: 'ability', id: 'rage', rarity: 2, price: 58, sold: false };
+    p.offers[4] = { kind: 'item', id: 'watch', rarity: 1, price: 28, sold: false };
+  });
+  await expect(page.locator('#shopCols header b')).toHaveText('<b>Max');
+  await expect(page.locator('[data-row="1"]')).toContainText('13.6 s cooldown · Lasts: 6.5 s');
+  await expect(page.locator('.change')).toContainText('Cooldown 16 s → 13.6 s');
+  await expect(page.locator('.change')).toContainText('Lasts 5 s → 6.5 s');
+  await expect(page.locator('[data-row="4"]')).toContainText('+18% Recharge speed');
 });

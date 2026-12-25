@@ -1,11 +1,12 @@
-import { DEFAULTS, LAYOUT_IDS, actionsOf, type Action, type LayoutId, type Layouts } from './controls';
+import { DEFAULTS, LAYOUT_IDS, actionsOf, isMouse, type Action, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
-import { keyLabel, type Device, type Labels } from './input';
-import { byId, clock, fill, key, keys, kindIcon, name, num, roman, supply, fullSupply, text } from './markup';
-import { CODE_LENGTH, type Seat } from './net/protocol';
+import type { Device, Labels } from './input';
+import { icon } from './icons';
+import { byId, clock, fill, key, keys, name, num, playerName, roman, supply, fullSupply, text } from './markup';
+import { CODE_LENGTH, NAME_LENGTH, type Profile, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
-import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId } from './sim/content';
+import { CHARACTERS, FEEDS, LOW_AMMO, abilityCooldown, reviveSeconds, stockOf, weapon, type AbilityId, type CharacterId } from './sim/content';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
@@ -19,32 +20,38 @@ function downText(sim: Sim, p: Player): string {
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
 /** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
-function profile(id: CharacterId, seat: number, own: boolean): string {
+function character(id: CharacterId, seat: number, own: boolean): string {
   const c = CHARACTERS[id], text = t.characters[id];
   const arrow = (step: number, label: string) => (own ? `<button tabindex="-1" data-seat="${seat}" data-step="${step}">${label}</button>` : '');
-  const gear = c.weapons.map((w) => `${kindIcon(w)} ${t.weapons[w].name}`);
-  const kit = c.abilities.map((a, n) => `<span><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${ABILITIES[a].icon} ${t.abilities[a].name}</span>`);
+  const gear = c.weapons.map((w) => `${icon('weapon', w)} ${t.weapons[w].name}`);
+  const kit = c.abilities.map((a, n) => `<span><i>${n ? t.actions.ability2 : t.actions.ability1}</i>${icon('ability', a)} ${t.abilities[a].name}</span>`);
   const passive = t.passives[c.passive];
-  return `<div class="who">${arrow(-1, '◀')}<em>${c.icon}</em>${arrow(1, '▶')}</div><strong>${text.name}</strong><p>${text.desc}</p>
+  return `<div class="who">${arrow(-1, '◀')}<em>${icon('character', id)}</em>${arrow(1, '▶')}</div><strong>${text.name}</strong><p>${text.desc}</p>
     <div class="gear">${gear.map((g) => `<span>${g}</span>`).join('')}</div>
     <div class="kit">${kit.join('')}</div>
-    <div class="passive"><b>${PASSIVES[c.passive].icon} ${passive.name}</b> ${passive.desc}</div>
+    <div class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</div>
     <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
-export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'over';
+export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'catalogue' | 'over';
 
 /** A player at this screen and the device that controls it */
 export interface LocalPlayer { pid: number; device: Device }
 
 /** All menus and displays as HTML above the playing field. Works with every controller, keyboard and mouse. */
 export class Ui {
+  private slotHtml = new Map<string, string>();
   private hudParts = new Map<number, { hp: HTMLElement; hpText: HTMLElement; money: HTMLElement | null; cells: HTMLElement[]; cds: HTMLElement[]; ammo: HTMLElement[]; names: HTMLElement[]; reloads: HTMLElement[]; root: HTMLElement }>();
   private hudKey = '';
   private bannerTimer = 0;
   menuIndex = 0;
   sound: (k: 'move' | 'ok' | 'no') => void = () => {};
+  /** Chosen names as plain text, empty if there is none */
+  deviceName: (d: Device) => string = () => '';
   readonly shop = new Shop((k) => this.sound(k));
+
+  /** What a player is called, as HTML */
+  name(pid: number): string { return playerName(pid); }
 
   show(s: Screen): void {
     document.body.dataset.screen = s;
@@ -57,8 +64,34 @@ export class Ui {
     this.shop.refresh();
   }
 
-  private set(id: string, html: string): void {
-    fill($(id), html);
+  private set(id: string, html: string): void { fill($(id), html); }
+
+  /** Replaces only the slots that changed, otherwise somebody joining would interrupt others typing their name. */
+  private slots(id: string, list: readonly string[]): void {
+    const box = $(id);
+    list.forEach((html, i) => {
+      const old = box.children[i], k = `${id}${i}`;
+      if (old && this.slotHtml.get(k) === html) return;
+      this.slotHtml.set(k, html);
+      // Changing the own character while typing: the name so far is kept
+      if (old?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      if (old) old.outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+    });
+  }
+  /** Fills in the names outside of the HTML, so that a changed name does not replace its own input */
+  private fillNames(id: string, devices: readonly Device[]): void {
+    for (const e of $(id).querySelectorAll('input')) {
+      const d = devices.find((x) => x.id === e.dataset.device), name = d ? this.deviceName(d) : '';
+      if (e !== document.activeElement && e.value !== name) e.value = name;
+    }
+  }
+  private nameInput(d: Device): string {
+    return `<input class="name" data-device="${d.id}" maxlength="${NAME_LENGTH}" placeholder="${t.title.name}" aria-label="${t.title.name}" autocomplete="off" spellcheck="false">`;
+  }
+
+  /** One way to join per kind of device. There is only one keyboard, so it is not offered twice. */
+  private joinHint(joined: readonly Device[]): string {
+    return `${joined.some((d) => d.kind === 'keyboard') ? '' : `${key(t.keyNames.Space)} ${t.devices.keyboard}<br>`}${key('A')} ${t.devices.pad}`;
   }
 
   /** Vertical menu. The entry at menuIndex is highlighted. */
@@ -83,12 +116,13 @@ export class Ui {
   // ── Title and lobby ──────────────────────────────────────────────
 
   title(joined: readonly Device[], devices: readonly Device[], chars: readonly CharacterId[], best: number, entries: readonly string[], layouts: Layouts): void {
-    this.set('slots', [0, 1, 2, 3].map((i) => {
+    this.slots('slots', [0, 1, 2, 3].map((i) => {
       const d = joined[i];
       return d
-        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${d.name}</span>${profile(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
-        : `<div class="slot"><b>${t.title.free}</b><span>${t.title.joinHint(key('A'), ...(['kb1', 'kb2'] as const).map((id) => key(devices.find((x) => x.id === id)!.menuLabels[0])) as [string, string])}<br>${t.title.joinMouse}</span></div>`;
-    }).join(''));
+        ? `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b>${this.nameInput(d)}<span>${d.name}</span>${character(chars[i]!, i, true)}<small>${key(d.menuLabels[2])} ${t.title.leave}</small></div>`
+        : `<div class="slot"><b>${t.title.free}</b><span>${this.joinHint(joined)}</span></div>`;
+    }));
+    this.fillNames('slots', joined);
     const pads = devices.filter((d) => d.id.startsWith('pad') && d.connected).length;
     text($('padinfo'), pads ? t.title.pads(pads) : t.title.noPads);
     text($('best'), best ? t.title.best(best) : '');
@@ -98,12 +132,13 @@ export class Ui {
 
   private keysTable(layouts: Layouts): void {
     const buttons: Action[] = ['primary', 'secondary', 'ability1', 'ability2', 'reload'];
-    const aim: Record<LayoutId, string> = { pad: t.keys.rightStick, kbm: t.keys.mouse, kb2: t.keys.facing, kb1: keys((['aimUp', 'aimLeft', 'aimDown', 'aimRight'] as const).map((a) => layouts.kb1[a]![0]!)) };
-    const pause: Record<LayoutId, string> = { pad: 'Start', kbm: 'Esc', kb1: 'Esc', kb2: 'Num Enter' };
     const cells = (tag: string, all: string[]) => `<tr>${all.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
-    this.set('keysTable', cells('th', ['', t.keys.move, t.keys.aim, ...buttons.map((a) => t.actions[a]), t.keys.pause]) + LAYOUT_IDS.map((id) => {
-      const l = layouts[id], move = l.up ? keys([l.up, l.left!, l.down!, l.right!].map((k) => k[0]!)) : t.keys.leftStick;
-      return cells('td', [layoutName(id), move, aim[id], ...buttons.map((a) => key(keyLabel(l[a]![0]!))), key(pause[id])]);
+    this.set('keysTable', cells('th', ['', t.keys.move, t.keys.aim, ...buttons.map((a) => t.actions[a]), t.keys.menu]) + LAYOUT_IDS.map((id) => {
+      const l = layouts[id], four = (all: Action[], stick: string) => (l[all[0]!] ? keys(all.map((a) => l[a]![0]!)) : stick);
+      const aim = `${id === 'keyboard' ? `${t.keys.mouse} / ` : ''}${four(['aimUp', 'aimLeft', 'aimDown', 'aimRight'], t.keys.rightStick)}`;
+      // The mouse button and the first key, further ones are in the settings
+      const first = (a: Action) => keys([l[a]!.find(isMouse), l[a]!.find((k) => !isMouse(k))].filter((k) => k !== undefined));
+      return cells('td', [t.devices[id], four(['up', 'left', 'down', 'right'], t.keys.leftStick), aim, ...buttons.map(first), key(menuKey(id))]);
     }).join(''));
   }
 
@@ -116,15 +151,16 @@ export class Ui {
   }
 
   /** summary: the settings as text, for those who cannot change them */
-  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], locals: readonly LocalPlayer[], entries: readonly string[], summary: string): void {
+  lobby(code: string, seats: readonly Seat[], chars: readonly CharacterId[], profiles: readonly Profile[], locals: readonly LocalPlayer[], entries: readonly string[], summary: string): void {
     text($('lobbyCode'), code);
     text($('lobbySettings'), summary);
-    this.set('lobbySeats', seats.slice(0, 4).map((s, i) => {
+    this.slots('lobbySeats', seats.slice(0, 4).map((s, i) => {
       if (s === 'bot') return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${t.hud.bot}</span></div>`;
-      if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint(key('A'))}</span></div>`;
-      const d = locals.find((l) => l.pid === i)?.device;
-      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${t.hud.player(i + 1)}</b><span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${profile(chars[i]!, i, !!d)}${d ? `<small>${d.name}</small>` : ''}</div>`;
-    }).join(''));
+      if (s === 'empty') return `<div class="slot"><b>${t.title.free}</b><span>${t.online.addHint}<br>${this.joinHint(locals.map((l) => l.device))}</span></div>`;
+      const d = locals.find((l) => l.pid === i)?.device, kind = profiles[i]?.device, device = d ? d.name : kind ? t.devices[kind] : '';
+      return `<div class="slot on" style="--c:${PLAYER_CSS[i]}"><b>${d ? t.hud.player(i + 1) : this.name(i)}</b>${d ? this.nameInput(d) : ''}<span>${s === 'here' ? t.online.here : s === 'away' ? t.online.away : t.online.remote}</span>${character(chars[i]!, i, !!d)}${device ? `<small>${device}</small>` : ''}</div>`;
+    }));
+    this.fillNames('lobbySeats', locals.map((l) => l.device));
     this.list('lobbyList', entries);
   }
 
@@ -135,16 +171,16 @@ export class Ui {
     const labels = new Map<number, Labels>(locals.map((l) => [l.pid, l.device.labels]));
     // Own players first. Opponents of the lab have no panel.
     const list = sim.players.filter((p) => !p.gone && !p.team).sort((a, b) => Number(labels.has(b.id)) - Number(labels.has(a.id)) || a.id - b.id);
-    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${bots.has(p.id)}${p.cpu}`)).join(';');
+    const k = list.map((p) => (labels.has(p.id) ? `${p.id}${labels.get(p.id)}${p.weapons.map((w) => w.id + w.tier)}${p.abilities.map((a) => a.id + a.tier)}` : `${p.id}${bots.has(p.id)}${p.cpu}`) + this.name(p.id)).join(';');
     if (k !== this.hudKey) {
       this.hudKey = k;
       $('players').innerHTML = list.map((p) => {
         const l = labels.get(p.id), bar = '<div class="bar"><i></i><span></span></div>';
-        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
-        const cell = (icon: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"><i class="cd"></i><em>${icon}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
-        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${t.hud.short(p.id + 1)}</b>${bar}<u></u></div><div class="cells">${
-          p.weapons.map((w, n) => cell(kindIcon(w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
-          p.abilities.map((a, n) => cell(ABILITIES[a.id].icon, t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
+        if (!l) return `<div class="pl far" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}</div>${bots.has(p.id) || p.cpu ? `<small>${p.cpu ? `${t.hud.bot} · ${t.setup.skills[p.cpu]}` : t.hud.bot}</small>` : ''}</div>`;
+        const cell = (picture: string, name: string, tier: number, lab: string, extra = '') => `<div class="cell"><i class="cd"></i><em>${picture}</em><span>${title(name, tier)}</span>${extra}${key(lab)}</div>`;
+        return `<div class="pl" style="--c:${PLAYER_CSS[p.id]}"><div class="top"><b>${playerName(p.id, true)}</b>${bar}<u></u></div><div class="cells">${
+          p.weapons.map((w, n) => cell(icon('weapon', w.id), t.weapons[w.id].name, w.tier, l[n]!, '<b class="ammo"></b><i class="rl"></i>')).join('')}${
+          p.abilities.map((a, n) => cell(icon('ability', a.id), t.abilities[a.id].name, a.tier, l[n + 2]!, '<b class="left"></b>')).join('')}</div></div>`;
       }).join('');
       this.hudParts = new Map(list.map((p, i) => {
         const r = $('players').children[i] as HTMLElement;
@@ -195,10 +231,24 @@ export class Ui {
 
   // ── Pause and game over ──────────────────────────────────────────
 
-  pause(online: boolean, entries: readonly string[]): void {
-    text($('pauseTitle'), online ? t.menu.menu : t.menu.pause);
-    text($('pauseSub'), online ? t.online.keepsRunning : '');
+  pause(entries: readonly string[]): void {
     this.list('pauseList', entries);
+  }
+
+  /** Below the title of the pause menu, the settings and the keys. owner: whose menu it is, null if that goes without saying. note: HTML */
+  menuHead(owner: number | null, note: string): void {
+    const html = `${owner === null ? '' : `<b style="--c:${PLAYER_CSS[owner]}">${t.menu.whose(this.name(owner))}</b>`}${note ? `<span>${note}</span>` : ''}`;
+    for (const e of document.querySelectorAll<HTMLElement>('.whose')) fill(e, html);
+  }
+
+  /** Above everything else: who has paused the online game, then the countdown for everybody. null: nothing to say */
+  hold(pause: { by: number; countdown: number } | null): void {
+    const e = $('hold');
+    e.hidden = !pause;
+    if (!pause) return;
+    e.classList.toggle('count', pause.countdown > 0);
+    const who = this.name(pause.by);
+    fill(e, pause.countdown ? `<b>${pause.countdown}</b><span>${t.online.goesOn}</span>` : `<h2 style="--c:${PLAYER_CSS[pause.by]}">${t.online.pausedBy(who)}</h2><span>${t.online.hasToContinue(who)}</span>`);
   }
 
   settings(entries: readonly string[], pads: number): void {
@@ -214,6 +264,7 @@ export class Ui {
   controls(id: LayoutId, layouts: Layouts, asking: Action | null, before: string, after: readonly string[]): void {
     const rows = actionsOf(DEFAULTS[id]).map((a) => `<span>${t.actions[a]}</span><span>${a === asking ? `<em>${id === 'pad' ? t.settings.pressPad : t.settings.press}</em>` : keys(layouts[id][a]!)}</span>`);
     this.list('controlsList', [before, ...rows, ...after]);
+    this.set('menuKey', `${t.settings.openMenu}: ${key(menuKey(id))}`);
     if (this.shownRow === this.menuIndex) return;
     this.shownRow = this.menuIndex;
     $('controlsList').children[this.menuIndex]?.scrollIntoView({ block: 'nearest' });
@@ -228,4 +279,5 @@ export class Ui {
   }
 }
 
-export const layoutName = (id: LayoutId): string => (id === 'pad' ? t.keys.controller : t.devices[id]);
+/** Opens the menu and cannot be changed */
+const menuKey = (id: LayoutId): string => (id === 'pad' ? 'Start' : 'Esc');

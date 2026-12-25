@@ -8,7 +8,7 @@ test('supplies: rounds and litres in the player panel, reload by key and by righ
   await fakePads(page);
   await page.goto('/?seed=5');
   await expect(page.locator('body')).toHaveClass(/loaded/);
-  await page.keyboard.press('KeyJ', { delay: 60 });
+  await page.keyboard.press('Space', { delay: 60 });
   await page.evaluate(() => { (window as any).padCount = 1; });
   await press(page, 0, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);

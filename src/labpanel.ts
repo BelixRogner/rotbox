@@ -3,6 +3,8 @@
  * Its buttons never take the keyboard focus, so Space, Enter and the arrow keys stay with the game.
  */
 import { t } from './i18n';
+import { icon } from './icons';
+import { num as decimal, playerName, roman, text } from './markup';
 import type { BotSkill } from './sim/bot';
 import {
   ABILITIES, abilitySlot, BOT_SKILLS, CHARACTERS, fits, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
@@ -15,9 +17,8 @@ import {
 import type { Player, Sim } from './sim/sim';
 import type { LocalPlayer } from './ui';
 
+const num = (v: number, digits = 0) => decimal(v, digits);
 const AMOUNTS = [1, 5, 20, 100];
-const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n] ?? String(n);
-const num = (v: number, digits = 0) => v.toLocaleString(t.locale, { maximumFractionDigits: digits });
 const button = (action: string, label: string, value: string | number = '', slot: number | '' = '') =>
   `<button tabindex="-1" data-a="${action}" data-v="${value}" data-s="${slot}">${label}</button>`;
 
@@ -83,7 +84,7 @@ export class LabPanel {
     if (!locals.some((l) => l.pid === this.pid) && !foes.includes(this.pid)) this.pid = locals[0]?.pid ?? 0;
     // Which weapons are offered depends on the character and on what is in the hands
     const p = sim.players[this.pid]!;
-    const key = `${t.locale} ${locals.map((l) => l.pid)} ${foes} ${this.itemsOpen} ${this.allWeapons} ${p.char} ${p.weapons.map((w) => w.id)}`;
+    const key = `${t.locale} ${locals.map((l) => l.pid + playerName(l.pid, true))} ${foes} ${this.itemsOpen} ${this.allWeapons} ${p.char} ${p.weapons.map((w) => w.id)}`;
     if (key !== this.built) {
       this.built = key;
       this.root.innerHTML = this.html(sim, locals);
@@ -94,7 +95,7 @@ export class LabPanel {
 
   private html(sim: Sim, locals: readonly LocalPlayer[]): string {
     const foes = opponents(sim).map((p, i) => button('player', t.lab.opponent(i + 1), p.id));
-    const players = [...locals.map((l) => button('player', t.hud.short(l.pid + 1), l.pid)), ...foes];
+    const players = [...locals.map((l) => button('player', playerName(l.pid, true), l.pid)), ...foes];
     const tiers = (action: string, max: number, slot: number) =>
       `<div class="tiers">${Array.from({ length: max }, (_, i) => button(action, roman(i + 1), i + 1, slot)).join('')}</div>`;
     const stat = (id: string, label: string) => `<span>${label}</span><b data-n="${id}"></b>`;
@@ -103,7 +104,7 @@ export class LabPanel {
       <small>${t.lab.note}</small>
       ${players.length > 1 ? `<h3>${t.lab.player}</h3><div class="tiers">${players.join('')}</div>` : ''}
       <h3>${t.lab.character}</h3>
-      <div class="grid">${Object.entries(CHARACTERS).map(([id, c]) => button('character', `${c.icon} ${t.characters[id as CharacterId].name}`, id)).join('')}</div>
+      <div class="grid">${(Object.keys(CHARACTERS) as CharacterId[]).map((id) => button('character', `${icon('character', id)} ${t.characters[id].name}`, id)).join('')}</div>
       <h3>${t.lab.opponents}</h3>
       <div class="tiers">${Object.keys(BOT_SKILLS).map((id) => button('skill', t.setup.skills[id as BotSkill], id)).join('')}</div>
       <div class="grid">${foes.length < MAX_OPPONENTS ? button('addOpponent', t.lab.addOpponent) : ''}${foes.length ? button('removeOpponent', t.lab.removeOpponent) : ''}</div>
@@ -116,12 +117,12 @@ export class LabPanel {
       <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('unlimited', t.lab.unlimited)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
       <div class="grid">${button('allWeapons', t.lab.allWeapons)}</div>
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
-        this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', t.weapons[id].name, id, s)).join('')}</div>`).join('')}
+        this.weaponsFor(sim.players[this.pid]!, s as 0 | 1).map((id) => button('weapon', `${icon('weapon', id)} ${t.weapons[id].name}`, id, s)).join('')}</div>`).join('')}
       ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
-        Object.entries(ABILITIES).filter(([id]) => abilitySlot(id as AbilityId) === s).map(([id, a]) => button('ability', `${a.icon} ${t.abilities[id as AbilityId].name}`, id, s)).join('')}</div>`).join('')}
+        (Object.keys(ABILITIES) as AbilityId[]).filter((id) => abilitySlot(id) === s).map((id) => button('ability', `${icon('ability', id)} ${t.abilities[id].name}`, id, s)).join('')}</div>`).join('')}
       <h3>${button('items', `${this.itemsOpen ? '▾' : '▸'} ${t.lab.items}`)}</h3>
-      ${this.itemsOpen ? Object.entries(ITEMS).map(([id, d]) =>
-        `<div class="item"><span>${d.icon} ${t.items[id as ItemId]}</span>${button('less', '−', id)}<b data-item="${id}"></b>${button('more', '+', id)}</div>`).join('') : ''}`;
+      ${this.itemsOpen ? (Object.keys(ITEMS) as ItemId[]).map((id) =>
+        `<div class="item"><span>${icon('item', id)} ${t.items[id]}</span>${button('less', '−', id)}<b data-item="${id}"></b>${button('more', '+', id)}</div>`).join('') : ''}`;
   }
 
   /** What fits into this hand, and what is in it now */
@@ -137,8 +138,8 @@ export class LabPanel {
       score: `${lab.duel[0]} : ${lab.duel[1]}`, foeDamage: num(lab.duelDamage),
       killTime: lab.killTime === null ? '–' : t.lab.seconds(num(lab.killTime, 2)),
     };
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-n]')) set(e, numbers[e.dataset.n!]!);
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-item]')) set(e, String(p.items[e.dataset.item as ItemId] ?? 0));
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-n]')) text(e, numbers[e.dataset.n!]!);
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-item]')) text(e, String(p.items[e.dataset.item as ItemId] ?? 0));
     for (const e of this.root.querySelectorAll<HTMLElement>('button')) {
       const { a, v, s } = e.dataset;
       e.classList.toggle('on', this.actions[a!]?.on?.({ sim, lab, pid: this.pid, p, slot: Number(s) as 0 | 1, id: v!, n: Number(v) }) ?? false);
@@ -154,8 +155,4 @@ export class LabPanel {
     this.updated = -Infinity; // show the change in the next frame
     this.clicked();
   }
-}
-
-function set(e: HTMLElement, s: string): void {
-  if (e.textContent !== s) e.textContent = s;
 }

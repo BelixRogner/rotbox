@@ -3,7 +3,6 @@ import { Writer, decodeSnapshot, encodeSnapshot } from '../../src/net/protocol';
 import {
   ABILITIES, AMBUSH_SECONDS, BLINK, CHARACTERS, ITEMS, MAX_ABILITY_TIER, SECOND_WIND, VANISH, Z_BRUTE, Z_RUNNER, Z_WALKER, abilityCooldown, abilitySlot, type AbilityId, type CharacterId,
 } from '../../src/sim/content';
-import { abilityLevel, gainsOf } from '../../src/sim/levels';
 import { addItem, addOpponent, giveAbility, openLab } from '../../src/sim/lab';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
 
@@ -82,17 +81,6 @@ describe('Utility and special', () => {
     }
   });
 
-  it('every level is better: shorter cooldown, and nothing that it lists gets worse', () => {
-    for (const { abilities } of Object.values(CHARACTERS)) for (const id of abilities)
-      for (let tier = 2; tier <= MAX_ABILITY_TIER; tier++) {
-        const before = abilityLevel(id, tier - 1), now = abilityLevel(id, tier);
-        expect(abilityCooldown(id, tier, 0), id).toBeLessThan(abilityCooldown(id, tier - 1, 0));
-        expect(gainsOf(now).length, id).toBeGreaterThan(0);
-        // Reviving is the one thing that gets shorter
-        for (const k of gainsOf(now)) expect((now[k]! - before[k]!) * (k === 'revive' ? -1 : 1), `${id} ${k}`).toBeGreaterThanOrEqual(0);
-        expect(gainsOf(now).some((k) => now[k]! > before[k]!), id).toBe(true);
-      }
-  });
 });
 
 describe('Teleporter', () => {

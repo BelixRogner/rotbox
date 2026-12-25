@@ -8,7 +8,7 @@ import type { PlayerView, Renderer } from '../renderer';
 /** How a character and everything that came with it looks and sounds. Each has its own file next to this one. */
 export interface Look {
   character?: CharacterArt;
-  /** Grip at x=0, pointing right */
+  /** Grip at x=0, pointing right, at most 86 long and 34 wide */
   weapons?: Partial<Record<WeaponId, (g: Ctx) => void>>;
   /** Further graphics as [width, height, draw], origin in the middle. Found at atlas.extra[name], so the names have to be unique. */
   textures?: Record<string, [number, number, (g: Ctx) => void]>;
@@ -29,12 +29,14 @@ export interface Look {
   shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;
   /** How what a weapon or ability shoots looks in the air, instead of a glowing line */
   bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number, k: number) => void>>;
+  /** A melee strike arrives: the mark it leaves. marks: up to four places it has hit, hits: how many it were in all, x and y: the player */
+  strikes?: Partial<Record<WeaponId, (r: Renderer, p: Player, marks: readonly { x: number; y: number }[], hits: number, x: number, y: number) => void>>;
   /** Every event of the simulation */
   events?: (r: Renderer, sim: Sim, e: GameEvent) => void;
   /** A zombie died, for every living player with this character */
   kill?: (r: Renderer, e: { x: number; y: number }, p: Player) => void;
   /** Like frame, but for every player, for abilities that others may have as well */
   every?: NonNullable<Look['frame']>;
-  /** Every frame after the usual pose, for every player with this character. v.off is a second weapon, hidden unless this shows it. */
+  /** Every frame after the usual pose, for every player with this character. v.off is a second weapon, hidden unless this shows it. The arms follow body and v.hands afterwards. */
   frame?: (r: Renderer, sim: Sim, p: Player, v: PlayerView, x: number, y: number, dt: number) => void;
 }

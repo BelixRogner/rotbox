@@ -1,19 +1,20 @@
 /** The shop between two waves: one column per player at this screen, each with three pages. */
 import { t } from './i18n';
 import type { Labels, MenuInput } from './input';
-import { byId, clock, fill, fullSupply, key, kindIcon, name, num, roman, sign, text } from './markup';
+import { icon } from './icons';
+import { byId, clock, feedText, fill, key, modifiers, name, num, playerName, roman, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
+  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
   type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
 import { helps } from './sim/benefit';
-import { abilityLevel, gainsOf } from './sim/levels';
 import { shieldStrength } from './sim/kits/shield';
-import { explain, gainValue, percent, statValue, statsWith, weaponPower } from './statinfo';
+import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
+import { growing } from './values';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -208,7 +209,7 @@ function column(sim: Sim, p: Player, l: LocalPlayer, v: View): string {
   v.row = Math.min(v.row, v.lines + 1);
   const cur = (r: number) => (r === v.row && !(p.ready && shopping) ? 'cur' : ''), price = sim.rerollPrice(p);
   const lines = shopping ? content : content.map((html, r) => `<div class="line ${cur(r)}" data-row="${r}">${html}</div>`);
-  return `<header><b>${t.hud.player(p.id + 1)}</b><strong>${Math.floor(p.money)} 🪙</strong></header>
+  return `<header><b>${playerName(p.id)}</b><strong>${Math.floor(p.money)} 🪙</strong></header>
     <div class="hp"><i style="transform:scaleX(${p.hp / p.stats.maxHp})"></i><span>${t.shop.health(Math.ceil(p.hp), Math.round(p.stats.maxHp))}</span></div>
     <nav>${PAGES.map((x) => `<button tabindex="-1" data-page="${x}" class="${x === v.page ? 'on' : ''}">${t.shop.pages[x]}</button>`).join('')}${key(device.pageLabel)}</nav>
     <div class="page">${shopping ? loadout(p, device.labels) : ''}${lines.join('')}</div>
@@ -221,9 +222,9 @@ const weaponName = (w: { id: WeaponId; tier: number }) => `${t.weapons[w.id].nam
 const abilityName = (a: { id: AbilityId; tier: number }) => `${t.abilities[a.id].name} ${roman(a.tier)}`;
 
 function loadout(p: Player, l: Labels): string {
-  const cell = (label: string, icon: string, what: string) => `<div>${key(label)}<em>${icon}</em>${what}</div>`;
-  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, kindIcon(w.id), weaponName(w))).join('')}${
-    p.abilities.map((a, i) => cell(l[i + 2]!, ABILITIES[a.id].icon, abilityName(a))).join('')}</div>`;
+  const cell = (label: string, picture: string, what: string) => `<div>${key(label)}<em>${picture}</em>${what}</div>`;
+  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), weaponName(w))).join('')}${
+    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), abilityName(a))).join('')}</div>`;
 }
 
 // ── Offers ─────────────────────────────────────────────────────────
@@ -256,10 +257,9 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
 
 function card(o: Offer, p: Player): Card {
   switch (o.kind) {
-    case 'medkit': return { icon: '⛑️', ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(Math.round(medkitShare(p.char) * 100)) }) };
+    case 'medkit': return { icon: '⛑️', ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
-      icon: ITEMS[o.id].icon, name: t.items[o.id], tag: t.rarity[o.rarity]!,
-      desc: mods(o.id).map(([k, n]) => `<span class="${n < 0 ? 'neg' : 'pos'}">${`${sign(k, n)} ${t.stats[k]}`.trim()}</span>`).join(', '),
+      icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods).join(', '),
     };
     case 'weapon': return weaponCard(o.id, o.rarity, p);
     case 'ability': return abilityCard(o.id, o.rarity, p);
@@ -274,11 +274,11 @@ const upgrade = (own: unknown) => (own ? `<span class="pos">${t.shop.upgrade}</s
 function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const d = weapon(id), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
   const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name;
-  if (d.kind === 'shield') return { icon: kindIcon(id), name, tag, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
-  const damage = `${Math.round(d.damage * weaponTierFactor(tier))}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
-  const ammo = d.feed ? ` · ${FEEDS[d.feed].icon} ${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '';
+  if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
+  const damage = `${num(d.damage * weaponTierFactor(tier), d.damage < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
+  const ammo = d.feed ? ` · ${feedText(d)}` : '';
   return {
-    icon: kindIcon(id), name, tag,
+    icon: icon('weapon', id), name, tag,
     desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
   };
 }
@@ -296,8 +296,8 @@ function shieldText(id: WeaponId, tier: number, stats: Stats): string {
 function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
-    icon: ABILITIES[id].icon, name: abilityName({ id, tier }), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${t.shop.level(roman(tier), roman(MAX_ABILITY_TIER))}</span>`,
+    icon: icon('ability', id), name: abilityName({ id, tier }), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
+    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}: ${v.at(tier)}`)].join(' · ')}</span>`,
   };
 }
 
@@ -330,16 +330,19 @@ function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
     return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
   }
   const now = weaponPower(old.id, old.tier, p.stats).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats).dps;
-  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now);
+  const from = weaponAt(old.id, old.tier).range ?? 0, to = weaponAt(id, nextTier(own, MAX_WEAPON_TIER)).range ?? 0;
+  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now)
+    + (to === from ? '' : changeLine(t.catalogue.values.range, num(from, 0), num(to, 0), to > from));
 }
 
 /** The cooldown and everything else that the next level changes */
 function abilityChange(id: AbilityId, p: Player): string {
-  const tier = p.abilities.find((a) => a.id === id)?.tier ?? 1, better = Math.min(MAX_ABILITY_TIER, tier + 1);
-  const cooldown = (n: number) => t.shop.seconds(num(abilityCooldown(id, n, p.stats.cooldown)));
-  const now = abilityLevel(id, tier, p.char), next = abilityLevel(id, better, p.char);
-  return changeLine(t.shop.cooldownName, cooldown(tier), cooldown(better), true)
-    + gainsOf(next).filter((k) => next[k] !== now[k]).map((k) => changeLine(t.shop.gains[k], gainValue(t, k, now[k]!), gainValue(t, k, next[k]!), true)).join('');
+  const own = p.abilities.find((a) => a.id === id), old = own ?? p.abilities[abilitySlot(id)];
+  const now = abilityCooldown(old.id, old.tier, p.stats.cooldown), next = abilityCooldown(id, nextTier(own, MAX_ABILITY_TIER), p.stats.cooldown);
+  const show = (s: number) => t.shop.seconds(num(s));
+  const cooldown = changeLine(t.shop.cooldownName, `${show(now)}${own ? '' : ` (${t.abilities[old.id].name})`}`, show(next), next <= now);
+  // Two different abilities have little to compare, a better one of the same has
+  return own ? cooldown + growing(id).map((v) => changeLine(v.label, v.at(own.tier), v.at(nextTier(own, MAX_ABILITY_TIER)), true)).join('') : cooldown;
 }
 
 // ── Own stats ──────────────────────────────────────────────────────
@@ -347,14 +350,14 @@ function abilityChange(id: AbilityId, p: Player): string {
 function statLines(sim: Sim, p: Player): string[] {
   const line = (title: string, value: string, why: string, cls = '') => `<div class="top"><b>${title}</b><strong class="${cls}">${value}</strong></div><p>${why}</p>`;
   const { passive } = CHARACTERS[p.char], used = STATS.filter((k) => BASICS.has(k) || p.stats[k] !== 0), rest = STATS.filter((k) => !used.includes(k));
-  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => `<span>${ITEMS[id].icon} ${t.items[id]}${n > 1 ? ` ×${n}` : ''}</span>`);
+  const items = (Object.entries(p.items) as [ItemId, number][]).map(([id, n]) => `<span>${icon('item', id)} ${t.items[id]}${n > 1 ? ` ×${n}` : ''}</span>`);
   const weapons = p.weapons.map((w) => {
-    if (weapon(w.id).kind === 'shield') return line(`${kindIcon(w.id)} ${weaponName(w)}`, '', `${shieldText(w.id, w.tier, p.stats)}.`);
+    if (weapon(w.id).kind === 'shield') return line(`${icon('weapon', w.id)} ${weaponName(w)}`, '', `${shieldText(w.id, w.tier, p.stats)}.`);
     const { hit, pellets, rate, dps } = weaponPower(w.id, w.tier, p.stats);
-    return line(`${kindIcon(w.id)} ${weaponName(w)}`, '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
+    return line(`${icon('weapon', w.id)} ${weaponName(w)}`, '', t.shop.attack(`${num(hit)}${pellets > 1 ? `×${pellets}` : ''}`, num(rate), num(dps, 0)));
   });
   return [
-    line(`${PASSIVES[passive].icon} ${t.passives[passive].name}`, '', t.passives[passive].desc),
+    line(`${icon('passive', passive)} ${t.passives[passive].name}`, '', t.passives[passive].desc),
     ...used.map((k) => line(t.stats[k], statValue(t, k, p.stats[k]), explain(t, k, p, sim.wave), p.stats[k] < 0 ? 'neg' : '')),
     ...weapons,
     ...(items.length ? [`<div class="top"><b>${t.shop.items}</b></div><p class="items">${items.join('')}</p>`] : []),
@@ -369,8 +372,8 @@ const isWeapon = (s: Source): s is WeaponId => Object.hasOwn(WEAPONS, s);
 const isAbility = (s: Source): s is AbilityId => Object.hasOwn(ABILITIES, s);
 
 function sourceName(s: Source): string {
-  if (isWeapon(s)) return `${kindIcon(s)} ${t.weapons[s].name}`;
-  if (isAbility(s)) return `${ABILITIES[s].icon} ${t.abilities[s].name}`;
+  if (isWeapon(s)) return `${icon('weapon', s)} ${t.weapons[s].name}`;
+  if (isAbility(s)) return `${icon('ability', s)} ${t.abilities[s].name}`;
   return `${EXTRA_ICONS[s]} ${t.tally.sources[s]}`;
 }
 

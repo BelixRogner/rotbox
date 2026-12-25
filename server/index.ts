@@ -72,6 +72,7 @@ wss.on('connection', (ws, req) => {
     refilled = now;
     if (--budget < 0) { ws.close(1008, 'too many messages'); return; }
 
+    if (member && member.link !== link) return; // late mail from before a reconnect
     const bytes = data as Buffer;
     if (binary) { if (room && member) room.input(member, bytes); return; }
     let msg: ClientMessage;
@@ -96,7 +97,7 @@ wss.on('connection', (ws, req) => {
         target = rooms.get(normalizeCode(String(msg.code)));
         if (!target) { fail('notFound'); if (++misses > 15) ws.close(); return; } // makes guessing codes pointless
       }
-      const joined = target.join(link, randomBytes(16).toString('hex'), count, msg.chars);
+      const joined = target.join(link, randomBytes(16).toString('hex'), count, msg.chars, msg.profiles);
       if (joined === 'full') { fail('full'); return; }
       room = target;
       member = joined;

@@ -112,6 +112,8 @@ export interface WeaponDef {
   knock: number;
   /** Its weight: speed factor while the weapon is in use, never above 1. The heavier, the slower. */
   move: number;
+  /** How far a shot flies until it is gone, for bows at a full draw. For melee weapons how far a swing reaches. */
+  range?: number;
   /** Speed at which a shot pushes the shooter back from where they aim, see RECOIL */
   recoil?: number;
   // Ranged
@@ -125,7 +127,6 @@ export interface WeaponDef {
   pellets?: number;
   spread?: number;
   speed?: number;
-  life?: number;
   pierce?: number;
   blast?: number;
   /** Bows: seconds of holding the button for a full draw, the shot goes off on release */
@@ -137,15 +138,14 @@ export interface WeaponDef {
   seek?: number;
   /** A hit turns the shot towards another zombie this close, as long as it can pierce */
   ricochet?: number;
-  /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
-  returns?: number;
+  /** At the end of its range it comes back to the thrower and hits everything on the way again */
+  returns?: boolean;
   // Shield
   /** Damage it takes before it breaks for a while, more with every tier. arc is how much of the front it covers. */
   block?: number;
   /** Whoever bites into it gets hurt: damage of the weapon */
   spikes?: boolean;
   // Melee
-  range?: number;
   arc?: number;
   /** Drags zombies towards the attacker instead of knocking them away */
   pull?: number;
@@ -158,17 +158,17 @@ export interface WeaponDef {
   trail?: ZoneKind;
   burst?: ZoneKind;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
-  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock'>>[];
+  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range'>>[];
 }
 
 export const WEAPONS = {
-  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
-  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, recoil: 18, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
-  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, recoil: 300, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
-  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, recoil: 240, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
-  flamer: { cat: 'fire', kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
-  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, recoil: 340, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
-  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, recoil: 40, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
+  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, range: 340, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3, tiers: [{ range: 380 }, { range: 420 }, { range: 460 }] },
+  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, recoil: 18, pellets: 1, spread: 0.13, speed: 880, range: 400, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
+  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, recoil: 300, pellets: 8, spread: 0.3, speed: 820, range: 290, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
+  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, recoil: 240, pellets: 1, spread: 0.01, speed: 1250, range: 1000, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
+  flamer: { cat: 'fire', kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, range: 140, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
+  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, recoil: 340, pellets: 1, spread: 0.03, speed: 560, range: 480, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
+  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, recoil: 40, pellets: 1, spread: 0.15, speed: 980, range: 560, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
 
   bat: { cat: 'heavy', kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 0.65, range: 64, arc: 1.9,
     tiers: [{ cooldown: 0.68, knock: 120 }, { cooldown: 0.56, knock: 240 }, { cooldown: 0.45, knock: 360 }] },
@@ -184,26 +184,26 @@ export const WEAPONS = {
   spiked: { cat: 'shield', kind: 'shield', rarity: 2, price: 58, damage: 16, cooldown: 0.6, knock: 200, move: 0.76, block: 100, arc: 2.2, spikes: true },
   tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 14, cooldown: 0.8, knock: 480, move: 0.56, block: 230, arc: 3.4 },
   // Ninja
-  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230, feed: 'blades', capacity: 8, reload: 0.28 },
-  kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1, feed: 'blades', capacity: 6, reload: 0.4 },
-  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, life: 0.65, pierce: 0, feed: 'blades', capacity: 3, reload: 0.75 },
-  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, life: 1.7, pierce: 99, returns: 0.55 },
+  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, range: 360, pierce: 1, ricochet: 230, feed: 'blades', capacity: 8, reload: 0.28 },
+  kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, range: 420, pierce: 1, feed: 'blades', capacity: 6, reload: 0.4 },
+  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, range: 340, pierce: 0, feed: 'blades', capacity: 3, reload: 0.75 },
+  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, range: 350, pierce: 99, returns: true },
   // Builder
   hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 0.8, range: 62, arc: 1.8 },
   // Necromancer
-  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0, seek: 1.8, feed: 'mana', capacity: 12, reload: 0.2 },
-  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3, seek: 1.4, feed: 'mana', capacity: 8, reload: 0.34 },
-  soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, life: 1.25, pierce: 0, seek: 6, feed: 'mana', capacity: 10, reload: 0.3 },
+  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, range: 380, pierce: 0, seek: 1.8, feed: 'mana', capacity: 12, reload: 0.2 },
+  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, range: 460, pierce: 3, seek: 1.4, feed: 'mana', capacity: 8, reload: 0.34 },
+  soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, range: 500, pierce: 0, seek: 6, feed: 'mana', capacity: 10, reload: 0.3 },
   // Hunter
-  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 60, cooldown: 0.25, draw: 0.65, knock: 170, move: 0.72, pellets: 1, spread: 0.01, speed: 1150, life: 0.75, pierce: 3 },
-  crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
-  tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, life: 0.75, pierce: 2 },
+  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 60, cooldown: 0.25, draw: 0.65, knock: 170, move: 0.72, pellets: 1, spread: 0.01, speed: 1150, range: 760, pierce: 3 },
+  crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, range: 950, pierce: 4 },
+  tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, range: 760, pierce: 2 },
   // Pyromaniac
   torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 0.9, range: 62, arc: 1.7 },
-  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, recoil: 28, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers', feed: 'rounds', capacity: 5, reload: 0.5 },
-  sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, life: 0.38, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
-  molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, life: 0.75, pierce: 0, blast: 68, lob: true, burst: 'oil', feed: 'bottles', capacity: 3, reload: 0.95 },
-  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, recoil: 280, pellets: 1, spread: 0.03, speed: 430, life: 0.8, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
+  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, recoil: 28, pellets: 1, spread: 0.03, speed: 700, range: 420, pierce: 0, blast: 60, burst: 'embers', feed: 'rounds', capacity: 5, reload: 0.5 },
+  sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, range: 115, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
+  molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, range: 330, pierce: 0, blast: 68, lob: true, burst: 'oil', feed: 'bottles', capacity: 3, reload: 0.95 },
+  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, recoil: 280, pellets: 1, spread: 0.03, speed: 430, range: 340, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
   // Vampire
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 0.9, range: 52, arc: 1.7 },
   scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.7, range: 90, arc: 3.6, pull: 330 },
@@ -216,9 +216,17 @@ export function drawnAt(def: WeaponDef, charge: number): WeaponDef {
   if (!def.draw) return def;
   const part = (tap: number, c: number) => tap + (1 - tap) * c;
   return {
-    ...def, damage: def.damage * part(BOW.damage, charge ** 1.5), speed: def.speed! * part(BOW.speed, charge), life: def.life! * part(BOW.life, charge),
+    ...def, damage: def.damage * part(BOW.damage, charge ** 1.5), speed: def.speed! * part(BOW.speed, charge), range: def.range! * part(BOW.speed, charge) * part(BOW.life, charge),
     knock: def.knock * part(BOW.knock, charge), pierce: Math.floor(def.pierce! * charge + 1e-6),
   };
+}
+/** What is left of the speed of a flame after every tick */
+export const FLAME_DRAG = 0.975;
+/** Seconds a shot takes for its range, and altogether. What returns gets enough time for the way back. */
+export const wayOut = (def: WeaponDef) => def.range! / def.speed!;
+export function flight(def: WeaponDef): number {
+  if (def.returns) return wayOut(def) * 3;
+  return def.flame ? Math.log(1 - wayOut(def) * 60 * (1 - FLAME_DRAG)) / Math.log(FLAME_DRAG) / 60 : wayOut(def);
 }
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
 /** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
@@ -727,8 +735,8 @@ export const ZOMBIES: readonly ZombieDef[] = [
 export const waveCount = (w: number, players: number) =>
   Math.round((14 + 6 * w + 1.15 * w * w) * (1 + 0.6 * (players - 1)));
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
-/** Walking backwards is slower, otherwise shooting on the run would be too strong. Sideways stays at full speed. */
-export const BACKWARD_SLOW = 0.3;
+/** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
+export const STRAFE_SLOW = 0.3;
 /** The kick of a gun fades within these seconds. Firing faster makes every kick weaker, so that together they push the same. */
 export const RECOIL = {
   seconds: 0.12,

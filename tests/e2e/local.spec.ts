@@ -21,7 +21,7 @@ const openShop = (page: Page, money: number) => page.evaluate((m) => {
 const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
 
 async function startWithKeyboard(page: Page): Promise<void> {
-  await page.keyboard.press('KeyJ', { delay: 60 });
+  await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('setup');
@@ -99,41 +99,104 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; nobody aims fo
   expect((await state(page)).players[0].face).toBe(0);
 });
 
-test('keyboard and mouse: click a slot, aim with the mouse, attack with its buttons', async ({ page }) => {
-  // Clicking a slot takes over the seat of keyboard 1, because both use the same keys
-  await page.keyboard.press('Space', { delay: 60 });
-  await expect(page.locator('#slots .slot.on')).toContainText('Keyboard WASD');
-  await page.locator('#slots .slot').nth(1).click();
-  await expect(page.locator('#slots .slot.on')).toHaveCount(1);
-  await expect(page.locator('#slots .slot.on')).toContainText('Keyboard + mouse');
-  await mode(page).toBe('title');
-  await shot(page, 'mouse-title');
-  await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('setup');
-  await frames(page);
-  await page.keyboard.press('Enter', { delay: 60 });
-  await mode(page).toBe('game');
-  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.god = true; s.map.solid.fill(0); });
-  await expect(page.locator('#players')).toContainText('Mouse L');
+/** Nothing in the way, nobody dies */
+const clearMap = (page: Page) => page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.god = true; s.map.solid.fill(0); });
+const face = async (page: Page) => { const f = (await state(page)).players[0].face; return { x: Math.cos(f), y: Math.sin(f) }; };
+const labels = (page: Page) => page.locator('#players .cell kbd');
 
-  // Walks to the left and looks to the right
-  const before = (await state(page)).players[0];
-  await page.mouse.move(1900, 540);
-  await page.keyboard.down('KeyA');
-  await expect.poll(async () => (await state(page)).players[0].x).toBeLessThan(before.x - 30);
-  expect(Math.cos((await state(page)).players[0].face)).toBeGreaterThan(0.9);
-  await page.keyboard.up('KeyA');
-  await page.mouse.move(960, 5);
-  await expect.poll(async () => Math.sin((await state(page)).players[0].face)).toBeLessThan(-0.7);
-  expect((await state(page)).bullets).toBe(0);
+test('arrow keys and mouse both aim, the last one used counts and is shown', async ({ page }) => {
+  await startWithKeyboard(page);
+  await clearMap(page);
+  await expect(labels(page).first()).toHaveText('Space');
+  await page.keyboard.down('ArrowUp');
+  await expect.poll(async () => (await face(page)).y).toBeLessThan(-0.9);
+  await shot(page, 'aim-keys');
+  await page.keyboard.up('ArrowUp');
+
+  // The mouse aims and shoots to the left while the keyboard walks to the right
+  await page.mouse.move(100, 540, { steps: 4 });
+  await expect.poll(async () => (await face(page)).x).toBeLessThan(-0.9);
+  await expect(labels(page).first()).toHaveText('Mouse L');
+  await expect(labels(page).nth(1)).toHaveText('Mouse R');
+  const before = await state(page);
+  expect(before.bullets).toBe(0);
+  await page.keyboard.down('KeyD');
   await page.mouse.down();
   await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
-  await shot(page, 'mouse-game');
+  await expect.poll(async () => (await state(page)).players[0].x).toBeGreaterThan(before.players[0].x + 30);
+  expect((await face(page)).x).toBeLessThan(-0.9);
+  await shot(page, 'aim-mouse');
   await page.mouse.up();
-  await page.mouse.click(960, 5, { button: 'right', delay: 60 });
+  await page.keyboard.up('KeyD');
+  // Its aim stays, also without moving it. The keys attack, too, and do not take it away.
+  await page.waitForTimeout(400);
+  expect((await face(page)).x).toBeLessThan(-0.9);
+  await expect.poll(async () => (await state(page)).bullets).toBe(0);
+  await page.keyboard.down('Space');
+  await expect.poll(async () => (await state(page)).bullets).toBeGreaterThan(0);
+  await page.keyboard.up('Space');
+  await expect(labels(page).first()).toHaveText('Mouse L');
+  await page.mouse.click(100, 540, { button: 'right', delay: 60 });
   await expect.poll(async () => (await state(page)).players[0].active).toBe(1);
+
+  await page.keyboard.down('ArrowDown');
+  await expect.poll(async () => (await face(page)).y).toBeGreaterThan(0.9);
+  await expect(labels(page).first()).toHaveText('Space');
+  await page.keyboard.up('ArrowDown');
+  // Letting go gives the aim back to walking, not to the mouse
+  await page.keyboard.down('KeyD');
+  await expect.poll(async () => (await face(page)).x).toBeGreaterThan(0.9);
+  await page.keyboard.up('KeyD');
+  // A click is enough to get it back
+  await page.mouse.down();
+  await expect.poll(async () => (await face(page)).x).toBeLessThan(-0.9);
+  await page.mouse.up();
+  await expect(labels(page).first()).toHaveText('Mouse L');
+});
+
+test('a mouse that lies around or gets a bump does not take over the aim', async ({ page }) => {
+  await page.mouse.move(1700, 540);
+  await startWithKeyboard(page);
+  await clearMap(page);
+  await page.keyboard.press('KeyA', { delay: 100 }); // looks to the other side
+  await expect.poll(async () => (await face(page)).x).toBeLessThan(-0.9);
+  for (const x of [1712, 1700, 1709]) {
+    await page.mouse.move(x, 540);
+    await page.waitForTimeout(300);
+    expect((await face(page)).x).toBeLessThan(-0.9);
+  }
+  await expect(labels(page).first()).toHaveText('Space');
+  await page.mouse.move(1600, 540, { steps: 4 });
+  await expect.poll(async () => (await face(page)).x).toBeGreaterThan(0.9);
+  await expect(labels(page).first()).toHaveText('Mouse L');
+  // The next run starts without it, even when it was started with a click
+  await page.keyboard.press('Escape', { delay: 60 });
+  await page.locator('#pauseList button', { hasText: 'Main menu' }).click();
+  await mode(page).toBe('title');
+  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await frames(page);
+  await expect(labels(page).first()).toHaveText('Space');
+});
+
+test('the keyboard and the mouse are one player, a click on a free slot is the same as Space', async ({ page }) => {
+  const seats = page.locator('#slots .slot.on');
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect(seats).toHaveCount(1);
+  await expect(seats.locator('span').first()).toHaveText('Keyboard');
+  await expect(page.locator('#slots .slot').nth(1)).toHaveText(/^Free\s*A Controller$/); // not offered a second time
+  for (const i of [1, 3]) { await page.locator('#slots .slot').nth(i).click(); await frames(page); }
+  await expect(seats).toHaveCount(1);
+  await mode(page).toBe('title');
   await page.keyboard.press('KeyQ', { delay: 60 });
-  await expect.poll(async () => (await state(page)).players[0].abilityCd[0]).toBeGreaterThan(0);
+  await expect(seats).toHaveCount(0);
+  await page.locator('#slots .slot').nth(1).click();
+  await expect(seats).toHaveCount(1);
+  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  expect((await state(page)).players).toHaveLength(1);
 
   // One click in the shop buys once, whatever row the keys have selected
   await openShop(page, 500);
@@ -142,10 +205,9 @@ test('keyboard and mouse: click a slot, aim with the mouse, attack with its butt
   await page.locator('[data-row="2"]').click();
   await frames(page);
   expect((await state(page)).players[0].money).toBe(480);
-  await shot(page, 'mouse-shop');
 });
 
-test('keyboard and mouse: the menu opens while a controller is missing', async ({ page }) => {
+test('keyboard: the menu opens while a controller is missing', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 1; });
   await press(page, 0, 0);
   await page.locator('#slots .slot').nth(1).click();
@@ -160,6 +222,51 @@ test('keyboard and mouse: the menu opens while a controller is missing', async (
   await page.keyboard.press('Escape', { delay: 60 });
   await frames(page);
   await mode(page).toBe('pause');
+});
+
+test('there is exactly one button to join per device', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  for (const k of ['KeyJ', 'Numpad1', 'Enter']) { await page.keyboard.press(k, { delay: 60 }); await frames(page); }
+  for (const b of [7, 9]) await press(page, 0, b); // RT and Start
+  await page.locator('.lead').click();
+  await frames(page);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(0);
+  await expect(page.locator('#slots .slot').first()).toContainText(/^Free\s*Space Keyboard\s*A Controller$/);
+  await press(page, 0, 0);
+  await page.keyboard.press('Space', { delay: 60 });
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+});
+
+test('names can be typed in the slot, are shown in the game and remembered', async ({ page }) => {
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0);
+  const name = page.locator('#slots .name');
+  await name.click();
+  await expect(page.locator('#slots .slot.on')).toHaveCount(1); // a click into the field is no request to join
+  await page.keyboard.type('Q <b>x');
+  await press(page, 0, 0);
+  await mode(page).toBe('setup');
+  await press(page, 0, 0);
+  await mode(page).toBe('game'); // starting from the controller keeps what was typed
+  await expect(page.locator('#players .top b')).toHaveText('Q <b>x');
+  await openShop(page, 100);
+  await expect(page.locator('#shopCols header b')).toHaveText('Q <b>x');
+  await page.reload();
+  await page.evaluate(() => { (window as any).padCount = 1; });
+  await press(page, 0, 0);
+  await expect(name).toHaveValue('Q <b>x');
+
+  // Somebody else joining does not interrupt typing
+  await name.fill('Ann');
+  await page.evaluate(() => { (window as any).padCount = 2; });
+  await press(page, 1, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await page.keyboard.type('a');
+  await expect(name.first()).toHaveValue('Anna');
+  await page.keyboard.press('Enter');
+  await expect(name.first()).not.toBeFocused();
+  await mode(page).toBe('title');
+  await shot(page, 'names');
 });
 
 test('controller: the right stick aims, RT shoots', async ({ page }) => {
@@ -367,7 +474,7 @@ const reload = async (page: Page) => {
   await page.reload();
   await expect(page.locator('body')).toHaveClass(/loaded/);
 };
-const resume = async (page: Page) => page.locator('#pauseList [data-i="0"]').click();
+const resume = async (page: Page) => page.getByRole('button', { name: 'Resume' }).click();
 
 test('a reload in the middle of a wave continues the run, paused', async ({ page }) => {
   await open(page);

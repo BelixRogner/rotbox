@@ -347,11 +347,11 @@ class SkillBot implements Bot {
     }
     const turn = l.turn * TICK, face = p.face + Math.max(-turn, Math.min(turn, angleDiff(want, p.face)));
     let buttons = press;
-    const reach = def.kind === 'melee' ? def.range! + 20 : def.speed! * def.life! * 0.95;
+    const reach = def.kind === 'melee' ? def.range! + 20 : def.range! * 0.95;
     const lined = Math.abs(angleDiff(want, face)) < (def.kind === 'melee' ? 0.8 : 0.25 + (def.spread ?? 0));
     // With two guns at once both fire, each as far as it reaches
     for (const slot of akimbo(p) ? ([0, 1] as const) : [plan.slot]) {
-      const gun = p.weapons[slot], d = weaponAt(gun.id, gun.tier), far = slot === plan.slot ? reach : d.speed! * d.life! * 0.95;
+      const gun = p.weapons[slot], d = weaponAt(gun.id, gun.tier), far = slot === plan.slot ? reach : d.range! * 0.95;
       const unsafe = d.kind === 'melee' ? blocked(sim, p, face, far, (d.arc ?? 0) / 2) : blocked(sim, p, face, far, d.spread ?? 0)
         || (!!d.blast && !!t && (dist < d.blast || friendNear(sim, p, t.x, t.y, d.blast + 30)));
       // Pulling the trigger would cancel the reload: only worth it when somebody is close
@@ -459,7 +459,7 @@ class SkillBot implements Bot {
   private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
     const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
     const w = p.weapons[slot], def = weapon(w.id);
-    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.speed! * def.life! * 0.7, l.keep + 130);
+    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.range! * 0.7, l.keep + 130);
     // Without a loaded gun, more room
     const keep = l.keep + (def.kind === 'ranged' && unready(p, slot) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
@@ -530,7 +530,7 @@ function power(id: WeaponId, tier: number): number {
   const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
   if (d.kind === 'shield') return d.block!;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
-  return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.speed! * d.life! < 250 ? 0.75 : 1);
+  return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.range! < 250 ? 0.75 : 1);
 }
 
 /** What the items are worth to a good player, who mainly shoots */

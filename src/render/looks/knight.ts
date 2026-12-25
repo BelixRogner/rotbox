@@ -1,13 +1,20 @@
 import { byTier, BASH, SHIELD, ZOMBIES, type WeaponId } from '../../sim/content';
-import { raised, shieldOf } from '../../sim/kits/shield';
+import { bashing, raised, shieldOf } from '../../sim/kits/shield';
+import type { Player } from '../../sim/sim';
 import type { Sound } from '../../audio';
 import { t } from '../../i18n';
-import { circle, rr, shade, type Ctx } from '../draw';
+import { S, circle, rr, shade, type Ctx } from '../draw';
+import { LAYER } from '../figure';
+import { createGuard, stepGuard, type Guard } from '../guard';
 import type { Renderer } from '../renderer';
 import type { Look } from './types';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const STEEL = 0x9fd4ff, GOLD = 0xffd45a;
+
+/** Where the shield of each player is. Only for the display. */
+const guards = new WeakMap<Player, Guard>();
+const guardOf = (p: Player): Guard => guards.get(p) ?? guards.set(p, createGuard()).get(p)!;
 
 /** A shield held up, seen from above: a bent plate across the front. h: half its width */
 function plate(g: Ctx, h: number, thick: number, face: string, rim: string): void {
@@ -48,7 +55,13 @@ function sparks(r: Renderer, x: number, y: number, a: number, n: number, tint: n
 export const knight: Look = {
   character: { build: [17, 18, 0], head: helmet },
   weapons: {
-    sword: (g) => { rr(g, -5, -1.6, 9, 3.2, 1.2, '#5b3a22'); rr(g, 4, -6.5, 3.4, 13, 1, '#d7b04a'); rr(g, 7, -2.6, 36, 5.2, 1.8, '#dbe4ef'); rr(g, 9, -0.6, 30, 1.2, 0.5, '#8d9bb0', '', 0); },
+    // A long straight blade with a groove, it reaches as far as it hits
+    sword: (g) => {
+      rr(g, -6, -1.6, 10, 3.2, 1.2, '#5b3a22'); circle(g, -7, 0, 2.3, '#d7b04a', 0.9); rr(g, 4, -7, 3.4, 14, 1, '#d7b04a');
+      g.beginPath(); g.moveTo(7, -2.9); g.lineTo(56, -2.2); g.lineTo(64, 0); g.lineTo(56, 2.2); g.lineTo(7, 2.9); g.closePath();
+      g.fillStyle = '#dbe4ef'; g.fill(); g.lineWidth = 1.4; g.strokeStyle = 'rgba(8,8,12,.85)'; g.stroke();
+      rr(g, 9, -0.6, 40, 1.2, 0.5, '#8d9bb0', '', 0);
+    },
     buckler: (g) => { plate(g, 10, 6, '#96602f', '#c9d2de'); circle(g, 5, 0, 3.2, '#dfe6f0', 1.2); },
     kite: (g) => { plate(g, 13.5, 7, '#2f5fd0', '#ffd45a'); rr(g, 3.5, -2, 4, 4, 1, '#ffd45a', '', 0); rr(g, 1.5, -7, 3, 14, 1, '#ffd45a', '', 0); },
     spiked: (g) => {
@@ -58,12 +71,30 @@ export const knight: Look = {
     tower: (g) => { plate(g, 14, 8, '#a9b6cb', '#f2f6fc'); rr(g, 4, -10, 3.4, 20, 1, '#c33a35', '', 0); rr(g, 2.5, -1.7, 7, 3.4, 1, '#c33a35', '', 0); },
   },
 
-  frame(r, _sim, p, v, x, y) {
-    // The sword stays on the right, the left arm belongs to the shield
-    if (p.swing <= 0 && p.reload <= 0) { v.weapon.rotation = 0.5; v.weapon.position.set(10, 9); }
+  frame(r, _sim, p, v, x, y, dt) {
     const shield = shieldOf(p);
     if (!shield) return;
-    const g = r.hud, arc = shield.def.arc!, broken = p.guard < 0, up = raised(p);
+    const guard = guardOf(p), broken = p.guard < 0, up = raised(p);
+    stepGuard(guard, shield.id, { raised: up, bashing: bashing(p), broken }, dt);
+    // The left hand belongs to the shield. While that is broken, it goes back to where the weapon has it.
+    v.hands[2] += (guard.hx - v.hands[2]) * guard.held;
+    v.hands[3] += (guard.hy - v.hands[3]) * guard.held;
+    v.body.rotation += guard.twist;
+    v.body.position.x += guard.lean;
+    v.head.position.x += guard.lean * 0.8;
+    // No claws on a hand that holds a shield
+    if (p.weapons[p.active].id === 'claws') { v.extra.visible = false; v.arms[1][2].visible = true; }
+    const arc = shield.def.arc!;
+    if (guard.held > 0) {
+      v.off.texture = r.atlas.weapons[shield.id];
+      v.off.visible = v.head.visible;
+      // On top of everything, so that it is always seen
+      v.off.zIndex = LAYER.shield;
+      v.off.position.set(guard.x, guard.y);
+      v.off.rotation = guard.a;
+      v.off.scale.set(guard.size / S, (guard.size * (1 + (arc - 2) * 0.25 * guard.up)) / S);
+    }
+    const g = r.hud;
     const see = p.vanish > 0 ? 0.25 : 1;
     if (broken) {
       // The pieces of the ring come back one by one until the shield is there again
@@ -74,17 +105,6 @@ export const knight: Look = {
       }
       return;
     }
-    v.off.texture = r.atlas.weapons[shield.id];
-    v.off.visible = true;
-    // Raised across the front, otherwise worn on the arm
-    // On top of the body, so that it is always seen. The atlas has four pixels per unit.
-    if (v.root.children[v.root.children.length - 1] !== v.off) v.root.addChild(v.off);
-    v.off.position.set(up ? 27 : -2, up ? -1 : -18);
-    v.off.rotation = up ? 0 : -Math.PI / 2;
-    const size = v.weapon.scale.x * (up ? 1.25 : 1);
-    v.off.scale.set(size, size * (up ? 1 + (arc - 2) * 0.25 : 1));
-    if (up) { v.weapon.position.y += 3; v.body.rotation = 0.18; }
-
     const share = Math.min(1, p.guard / shield.max), color = share < 0.3 ? 0xff6a40 : STEEL;
     if (!up && share >= 0.999) return;
     // What is left: a bow at the front that gets shorter from both ends
@@ -93,11 +113,24 @@ export const knight: Look = {
     const half = (span * share) / 2, a0 = p.face - half;
     if (share > 0) g.moveTo(x + Math.cos(a0) * radius, y + Math.sin(a0) * radius).arc(x, y, radius, a0, p.face + half).stroke({ width: up ? 4 : 2.5, color, alpha: (up ? 1 : 0.6) * see });
     // Bright while a hit would be blocked perfectly
-    if (p.raise > 0 && p.raise <= SHIELD.perfect) r.glow.put(r.atlas.glow, x + Math.cos(p.face) * 20, y + Math.sin(p.face) * 20, 0, 0.8, 0.8, 0xffffff, 0.8 * see);    if (p.dash > 0 && p.abilities[0].id === 'bash')
+    if (p.raise > 0 && p.raise <= SHIELD.perfect) r.glow.put(r.atlas.glow, x + Math.cos(p.face) * 20, y + Math.sin(p.face) * 20, 0, 0.8, 0.8, 0xffffff, 0.8 * see);
+    if (p.dash > 0 && p.abilities[0].id === 'bash')
       for (const d of [28, 44]) r.glow.put(r.atlas.ring, x + Math.cos(p.face) * d, y + Math.sin(p.face) * d, p.face, 0.3, 0.75, 0xe8f4ff, d < 40 ? 0.8 : 0.4);
   },
 
+  strikes: {
+    // Steel through armour: one heavy cut and a spray of sparks along the way of the blade
+    sword(r, p, marks) {
+      for (const m of marks) {
+        const a = Math.atan2(m.y - p.y, m.x - p.x) - Math.PI / 2;
+        r.emit({ tex: r.atlas.cut, x: m.x, y: m.y, rot: a + rand(-0.12, 0.12), life: 0.14, size: 0.62, grow: 1.6, tint: 0xfff0c8, glow: true });
+        for (let i = 0; i < 5; i++) { const d = a + rand(-0.35, 0.35), v = rand(150, 380); r.emit({ x: m.x, y: m.y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, life: rand(0.1, 0.22), size: rand(0.2, 0.4), tint: GOLD, glow: true, drag: 5 }); }
+      }
+    },
+  },
+
   blocked(r, p, how) {
+    guardOf(p).hit = 0;
     const id = shieldOf(p)?.id as WeaponId | undefined;
     if (how === 0) {
       sparks(r, p.x, p.y, p.face, 7, id === 'spiked' ? 0xff7a5a : 0xffe2a0);

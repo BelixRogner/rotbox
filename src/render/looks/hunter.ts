@@ -2,7 +2,7 @@ import { DOG_STATE, drawnAt, weapon, type WeaponId } from '../../sim/content';
 import type { Player } from '../../sim/sim';
 import type { Unit } from '../../sim/units';
 import type { Sound } from '../../audio';
-import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
+import { GRIP, WEAPON_W, circle, eyes, face, rr, shade, type Ctx } from '../draw';
 import type { PlayerView, Renderer } from '../renderer';
 import type { Look } from './types';
 
@@ -50,21 +50,29 @@ const BOWS: Partial<Record<WeaponId, { span: number; wood: string; fan: number[]
 };
 const bowTextures: NonNullable<Look['textures']> = Object.fromEntries(Object.entries(BOWS).flatMap(([id, b]) =>
   // Same size and grip as the weapons in the atlas, whose textures they replace while drawing
-  PULLS.map(([name, n]) => [`${id}${name}`, [80, 56, (g: Ctx) => { g.translate(-28, 0); bow(g, n, b.span, b.wood, b.fan); }]] as const)));
+  PULLS.map(([name, n]) => [`${id}${name}`, [WEAPON_W, 56, (g: Ctx) => { g.translate(GRIP - WEAPON_W / 2, 0); bow(g, n, b.span, b.wood, b.fan); }]] as const)));
+
+/** Stage of a draw by its name in the atlas */
+const stage = (charge: number) => (charge <= 0 ? 0 : charge >= 1 ? 3 : Math.min(2, Math.floor(charge * 3)));
 
 /** The bowstring comes back, and a line shows where to and how far the arrow goes */
 function drawing(id: WeaponId) {
   return (r: Renderer, p: Player, v: PlayerView, x: number, y: number): void => {
     // Full size whenever it is in the hand, unlike the atlas art. Stage 'rest': nothing on the string.
     const full = p.charge >= 1;
-    v.weapon.texture = r.atlas.extra[`${id}${p.charge <= 0 ? 'rest' : full ? 3 : Math.min(2, Math.floor(p.charge * 3))}`]!;
-    v.weapon.position.set(17, 0);
+    v.weapon.texture = r.atlas.extra[`${id}${p.charge <= 0 ? 'rest' : stage(p.charge)}`]!;
+    v.weapon.position.x += 2;
     v.lastWeapon = '';
+    // The left hand holds the bow, the right one pulls the string or waits next to it
+    const pull = stage(p.charge), { x: wx } = v.weapon.position;
+    v.hands[2] = wx + 13 - pull; v.hands[3] = 0;
+    v.hands[0] = p.charge > 0 ? wx + 2 - pull * 5.6 : wx - 1; v.hands[1] = p.charge > 0 ? 0.5 : 7;
     if (p.charge <= 0) return;
-    // Trembling at full draw
-    if (full) v.weapon.position.y = Math.sin(performance.now() / 18) * 0.7;
+    // The shoulder goes back with the string, trembling at full draw
+    v.body.rotation += 0.18 * p.charge * 3;
+    if (full) v.weapon.position.y += Math.sin(performance.now() / 18) * 0.7;
     if (!r.isOwn(p)) return;
-    const def = drawnAt(weapon(id), p.charge), reach = Math.min(330, def.speed! * def.life! * 0.5);
+    const def = drawnAt(weapon(id), p.charge), reach = Math.min(330, def.range! * 0.5);
     const cx = Math.cos(p.face), cy = Math.sin(p.face), color = full ? 0xffe060 : 0xf4f1e6;
     for (const off of BOWS[id]!.fan.length > 1 ? [-weapon(id).fan!, 0, weapon(id).fan!] : [0]) {
       const ax = Math.cos(p.face + off), ay = Math.sin(p.face + off);

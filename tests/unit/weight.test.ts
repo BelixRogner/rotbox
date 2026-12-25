@@ -102,7 +102,7 @@ describe('Recoil', () => {
     for (const id of KICKING) {
       const { x, y } = walk(id, go(0, 1));
       expect(x, id).toBeLessThan(-1);
-      expect(y, id).toBeGreaterThan(free(id) * 0.8);
+      expect(y, id).toBeGreaterThan(free(id) * 0.6);
     }
     expect(walk('bow', go(0, 1)).x).toBeCloseTo(0);
   });

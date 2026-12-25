@@ -5,9 +5,9 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, BACKWARD_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
-  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
+  AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, WALL, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
   type AbilityId, type CharacterId, type ItemId, type Rarity, type Stats, type WeaponDef, type WeaponId,
 } from './content';
@@ -527,7 +527,8 @@ export class Sim {
     sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
     const usual = sp;
     if (p.using > 0) sp *= handling(p, inp.buttons);
-    sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
+    // The square of the sine up to 90 degrees, all of it beyond: half at 45, next to nothing for small corrections of the aim
+    sp *= 1 - STRAFE_SLOW * (1 - Math.max(0, Math.cos(walk - p.face)) ** 2);
     // A storm is fired standing firm: no walking, and nothing pushes
     if (p.storm > 0) sp = p.kx = p.ky = 0;
     let vx = mx * sp, vy = my * sp;
@@ -690,7 +691,7 @@ export class Sim {
       this.events.push({ t: 'swing', player: p.id, weapon: w.id, hits });
       return;
     }
-    const aim = angle ?? this.assist(p, def.speed! * def.life!);
+    const aim = angle ?? this.assist(p, def.range!);
     // Muzzle: in front of the body, or of the hand that holds the gun
     const to = angle ?? p.face, cx = Math.cos(to), cy = Math.sin(to), mx = p.x - cy * side, my = p.y + cx * side;
     this.countUse(p, source);
@@ -752,7 +753,7 @@ export class Sim {
   volley(p: Player, def: WeaponDef, aim: number, dmg: number, knock: number, x: number, y: number, source: number): void {
     for (let n = 0; n < def.pellets!; n++) {
       const crit = this.rng.next() * 100 < p.stats.crit;
-      this.spawnBullet(x, y, aim + (n - (def.pellets! - 1) / 2) * (def.fan ?? 0) + this.rng.range(-1, 1) * def.spread!, def.speed! * this.rng.range(0.95, 1.05), def.lob ? lobLife(this, p, aim, def) : def.life!, dmg * (crit ? 2 : 1), knock,
+      this.spawnBullet(x, y, aim + (n - (def.pellets! - 1) / 2) * (def.fan ?? 0) + this.rng.range(-1, 1) * def.spread!, def.speed! * this.rng.range(0.95, 1.05), def.lob ? lobLife(this, p, aim, def) : flight(def), dmg * (crit ? 2 : 1), knock,
         def.pierce! + (def.flame || def.blast ? 0 : p.stats.pierce), def.blast ?? 0, p.id, crit, !!def.flame, source);
     }
   }
@@ -1305,7 +1306,7 @@ export class Sim {
       const def = shotDef(this.bsource[i]!);
       const boomerang = !!def?.returns;
       const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : boomerang ? 20 : (def?.girth ?? 5);
-      const back = boomerang && this.bmax[i]! - this.blife[i]! >= def.returns!;
+      const back = boomerang && this.bmax[i]! - this.blife[i]! >= wayOut(def);
       const thrower = this.players[this.bowner[i]!];
       if (back && thrower?.alive) {
         const dx = thrower.x - this.bx[i]!, dy = thrower.y - this.by[i]!, d = Math.hypot(dx, dy);
@@ -1314,7 +1315,7 @@ export class Sim {
         else { this.bvx[i] = (dx / d) * def.speed! * 1.25; this.bvy[i] = (dy / d) * def.speed! * 1.25; }
       }
       let bounced = false;
-      if (flame) { this.bvx[i]! *= 0.975; this.bvy[i]! *= 0.975; }
+      if (flame) { this.bvx[i]! *= FLAME_DRAG; this.bvy[i]! *= FLAME_DRAG; }
       const seek = seekOf(this.bsource[i]!);
       if (seek) this.home(i, seek * TICK);
       const a = Math.atan2(this.bvy[i]!, this.bvx[i]!);
@@ -1323,7 +1324,7 @@ export class Sim {
         // On the way back it gets through everything
         if (this.map.isSolid(x, y) && !(back && thrower?.alive)) {
           // Off a wall on the way out: turn around early
-          if (boomerang && !back) { this.blife[i] = this.bmax[i]! - def.returns!; break; }
+          if (boomerang && !back) { this.blife[i] = this.bmax[i]! - wayOut(def); break; }
           gone = true;
           if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
           if (this.isArrow(i)) this.events.push({ t: 'landed', x: x - Math.cos(a) * 8, y: y - Math.sin(a) * 8, a });
@@ -1333,7 +1334,7 @@ export class Sim {
         const wall = !back && this.map.isBlocked(x, y) ? this.units.find((u) => unit(u.kind).block && reaches(u, x, y, 1)) : undefined;
         if (wall) {
           hurtUnit(this, wall, this.bdmg[i]! * (this.bsource[i] === SOURCE.turret ? 1 : this.wreck(wall, this.bowner[i]!)));
-          if (boomerang) { this.blife[i] = this.bmax[i]! - def.returns!; break; }
+          if (boomerang) { this.blife[i] = this.bmax[i]! - wayOut(def); break; }
           gone = true;
           if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
           if (this.isArrow(i)) this.events.push({ t: 'landed', x: x - Math.cos(a) * 8, y: y - Math.sin(a) * 8, a });

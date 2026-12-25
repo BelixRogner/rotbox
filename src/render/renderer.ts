@@ -1,18 +1,25 @@
 import type { GraphicsSettings } from '../graphics';
 import {
-  Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
+  Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
 import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
+import { shieldOf } from '../sim/kits/shield';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
 import { heldSlot, reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
-import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
+import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, STRIKE_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
 import { FIRE_ZONES, burning, burst } from './fire';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
+import { ARM, WEAPON_ANCHOR } from './draw';
+import { LAYER, elbow, extraAt, extraTexture, gunHands, hasHead, type Extra } from './figure';
 import { BORDER, buildGround, buildProps } from './ground';
+import {
+  PIECES, advance, attack, attackInterval, createMotion, createTrail, gunPose, hands, isMelee, resetMotion, size, trail,
+  type Motion, type Pose, type Trail, type TrailLook,
+} from './melee';
 
 export const PLAYER_COLORS = [0x4aa8ff, 0xff6b57, 0x5fd66b, 0xffc845];
 export const PLAYER_CSS = ['#4aa8ff', '#ff6b57', '#5fd66b', '#ffc845'];
@@ -60,7 +67,32 @@ interface Fx {
 }
 interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
 interface Label { text: BitmapText; life: number }
-export interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; /** Second weapon, only shown by looks/ */ off: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string; note: BitmapText; char: CharacterId; tag: BitmapText | null }
+/** Upper arm, forearm and hand */
+type Arm = [Sprite, Sprite, Sprite];
+export interface PlayerView {
+  root: Container; feet: [Sprite, Sprite]; weapon: Sprite;
+  /** Belongs to the weapon in hand: scabbard, head of a hammer, blade of a scythe, claws of the left hand */
+  extra: Sprite;
+  /** Second gun, shield or cape, only shown by looks/ */
+  off: Sprite;
+  arms: [right: Arm, left: Arm]; body: Sprite; head: Sprite;
+  /** Where the hands are: right x, right y, left x, left y. looks/ may change it, the arms follow. */
+  hands: [number, number, number, number];
+  walk: number; lastWeapon: WeaponId | ''; note: BitmapText; char: CharacterId; tag: BitmapText | null;
+  motion: Motion;
+  /** The weapon is held above the body */
+  over: boolean;
+  /** 1 = head down in a ram */
+  ram: number;
+  trail: Trail; ribbon: Mesh<MeshGeometry>;
+  /** What the running strike has hit, for the effect when the weapon arrives there */
+  hits: number; marks: { x: number; y: number }[];
+}
+/** Colours of the trails, they are added to the picture */
+const TRAIL_TINT: Record<TrailLook, number> = {
+  bat: 0xffe9c8, machete: 0xd2e2f0, smear: 0xc8c4bc, wave: 0xd9b98a, saw: 0xffa648, katana: 0xb4e2ff,
+  sword: 0xfff2d0, hammer: 0xffc890, torch: 0xff8a28, claws: 0xffd0dc, scythe: 0xff5a6e,
+};
 
 export class Renderer {
   atlas!: Atlas;
@@ -84,6 +116,7 @@ export class Renderer {
   glow!: Batch;
   lights!: Batch;
   private readonly players = new Container();
+  private readonly trails = new Container();
   readonly hud = new Graphics();
   private views: PlayerView[] = [];
   private cones: Sprite[] = [];
@@ -91,9 +124,13 @@ export class Renderer {
   private flashes: Light[] = [];
   private labels: Label[] = [];
   shake = 0;
+  /** Where the ground was broken since the last fading */
+  private cracks: { x: number; y: number }[] = [];
+  /** Pose of the gun in hand and place of what belongs to the weapon, only for calculating */
+  private readonly gun: Pose = gunPose();
+  private readonly spare: Extra = { x: 0, y: 0, rot: 0, sx: 1, sy: 1, ax: 0.5 };
   /** Health bars of units that have taken damage, drawn on top of everything */
   private damaged: { x: number; y: number; left: number }[] = [];
-  private slashes: { player: number; t: number; dir: number; range: number; arc: number }[] = [];
   private cam = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1, init: false };
   time = 0;
   /** Where the players were drawn in the last frame */
@@ -143,7 +180,7 @@ export class Renderer {
     this.decalTex = RenderTexture.create({ width: WORLD_W, height: WORLD_H });
     this.ground.position.set(-BORDER);
     this.below.addChild(this.ground, new Sprite(this.decalTex), this.shadows.view, this.props, this.things.view, this.zombies.view, this.players, this.fxBatch.view);
-    this.above.addChild(this.glow.view, this.hud);
+    this.above.addChild(this.trails, this.glow.view, this.hud);
 
     // dynamic: otherwise lightSprite keeps its old size after resize() and the light is out of place
     this.lightTex = RenderTexture.create({ width: 64, height: 64, dynamic: true });
@@ -163,10 +200,11 @@ export class Renderer {
     this.players.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.cones.forEach((c) => c.destroy());
     this.cones = [];
-    this.views.forEach((v) => { v.note.destroy(); v.tag?.destroy(); });
+    // A mesh does not take its geometry with it
+    this.views.forEach((v) => { const g = v.ribbon.geometry; v.ribbon.destroy(); g.destroy(true); v.note.destroy(); v.tag?.destroy(); });
     this.views = [];
     this.labels.forEach((l) => l.text.destroy());
-    this.fx = []; this.flashes = []; this.labels = []; this.slashes = []; this.shake = 0; this.stampCount = 0;
+    this.fx = []; this.flashes = []; this.labels = []; this.cracks = []; this.shake = 0; this.stampCount = 0;
     this.cam.init = false;
   }
 
@@ -180,12 +218,19 @@ export class Renderer {
       const mk = (tex: Texture, ax = 0.5) => { const s = new Sprite(tex); s.anchor.set(ax, 0.5); s.scale.set(K); return s; };
       const root = new Container(), feet: [Sprite, Sprite] = [mk(this.atlas.foot), mk(this.atlas.foot)];
       const art = this.atlas.characters[p.char];
-      const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(art.body), head = mk(art.head);
-      body.tint = p.team ? FOE_BODY : PLAYER_COLORS[p.id]!;
-      const off = mk(this.atlas.weapons.pistol, 12 / 80);
+      const wp = mk(this.atlas.weapons.pistol, WEAPON_ANCHOR), extra = mk(this.atlas.scabbard, WEAPON_ANCHOR), body = mk(art.body), head = mk(art.head);
+      const off = mk(this.atlas.weapons.pistol, WEAPON_ANCHOR);
       off.visible = false;
-      root.addChild(feet[0], feet[1], wp, off, body, head);
+      const arm = (): Arm => [mk(this.atlas.arm, 4 / (ARM + 8)), mk(this.atlas.arm, 4 / (ARM + 8)), mk(this.atlas.hand)];
+      const arms: PlayerView['arms'] = [arm(), arm()];
+      for (const s of [body, ...arms[0].slice(0, 2), ...arms[1].slice(0, 2)]) s.tint = p.team ? FOE_BODY : PLAYER_COLORS[p.id]!;
+      root.addChild(...feet, wp, extra, off, body, head, ...arms[0], ...arms[1]);
+      body.zIndex = LAYER.body; head.zIndex = LAYER.head;
+      for (const [upper] of arms) upper.zIndex = LAYER.arm;
       this.players.addChild(root);
+      const track = createTrail(), ribbon = new Mesh({ geometry: ribbonGeometry(track), texture: this.atlas.trails.bat });
+      ribbon.blendMode = 'add';
+      this.trails.addChild(ribbon);
       // The word above a reloading player, it does not turn with them
       const note = new BitmapText({ text: '', style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
       note.anchor.set(0.5); note.scale.set(15 / 40); note.tint = 0xffd763;
@@ -196,7 +241,12 @@ export class Renderer {
         tag.anchor.set(0.5); tag.scale.set(17 / 40); tag.tint = FOE;
         this.above.addChild(tag);
       }
-      this.views.push({ root, feet, weapon: wp, off, body, head, walk: 0, lastWeapon: '', note, char: p.char, tag });
+      const v: PlayerView = {
+        root, feet, weapon: wp, extra, off, arms, hands: [0, 0, 0, 0], body, head, walk: 0, lastWeapon: '', note, char: p.char, tag,
+        motion: createMotion(), over: false, ram: 0, trail: track, ribbon, hits: 0, marks: [],
+      };
+      this.layers(v);
+      this.views.push(v);
     }
   }
 
@@ -235,7 +285,8 @@ export class Renderer {
 
   handle(events: readonly GameEvent[], sim: Sim): void {
     const A = this.atlas, busy = events.length > 160 ? 0.35 : 1;
-    for (const e of events) {
+    for (let n = 0; n < events.length; n++) {
+      const e = events[n]!;
       for (const look of EVENT_LOOKS) look(this, sim, e);
       switch (e.t) {
         case 'shot': {
@@ -251,9 +302,14 @@ export class Renderer {
           break;
         }
         case 'swing': {
-          const w = weapon(e.weapon);
-          this.slashes.push({ player: e.player, t: 0.15, dir: sim.players[e.player]!.swingDir, range: w.range!, arc: w.arc! });
-          if (e.hits) this.shake = Math.min(9, this.shake + (w.damage > 50 ? 4 : 1.2));
+          const v = this.views[e.player], p = sim.players[e.player]!;
+          if (!v) break;
+          attack(v.motion, e.weapon, attackInterval(p, e.weapon), !!shieldOf(p));
+          v.hits = e.hits;
+          v.marks.length = 0;
+          // The hits of a strike are reported right before it, except for players of others online
+          for (let k = n - 1; k >= 0 && v.marks.length < Math.min(4, e.hits); k--) { const h = events[k]!; if (h.t === 'hit') v.marks.push(h); }
+          if (e.weapon === 'chainsaw' && e.hits) this.sawdust(v, p);
           break;
         }
         case 'hit':
@@ -465,8 +521,112 @@ export class Renderer {
     v.root.rotation = p.face + turn;
     v.root.scale.set(sx, sy);
     v.head.visible = v.weapon.visible = !tucked;
-    v.head.position.x = lean * 8; v.body.position.x = lean * 4;
+    v.ram = lean;
     return air;
+  }
+
+  /** Puts the weapon and what holds it above or below the body. */
+  private layers(v: PlayerView): void {
+    const id = v.motion.weapon, claws = id === 'claws';
+    v.weapon.zIndex = claws ? LAYER.claws : v.over ? LAYER.weaponOver : LAYER.weapon;
+    v.extra.zIndex = claws ? LAYER.claws : id && hasHead(id) && v.over ? LAYER.extraOver : LAYER.extra;
+    for (const [, fore, hand] of v.arms) { fore.zIndex = v.over ? LAYER.foreOver : LAYER.fore; hand.zIndex = v.over ? LAYER.handOver : LAYER.hand; hand.visible = !claws; }
+  }
+
+  /** Brings weapon, body and feet into the pose of the animation and finds the place of the hands. stride: how far the walking feet are apart */
+  private dress(v: PlayerView, id: WeaponId, stride: number): void {
+    const p = v.motion.pose, k = size(p) * K, melee = isMelee(id), e = this.spare;
+    v.weapon.position.set(p.x, p.y);
+    v.weapon.rotation = p.a;
+    v.weapon.scale.set(k * p.len, k);
+    v.body.position.set(p.lean + v.ram * 4, p.side);
+    v.body.rotation = p.twist;
+    v.head.position.set(p.lean * 0.8 + v.ram * 8, p.side * 0.8);
+    v.head.rotation = melee ? p.twist * 0.25 : 0;
+    v.feet[0].position.set(stride - 1 + p.step, -7);
+    v.feet[1].position.set(-stride - 1 - p.step * 0.5, 7);
+    v.over = p.lift > 0.5;
+    this.layers(v);
+    if (id === 'chainsaw') v.weapon.texture = v.motion.push > 0 ? this.atlas.saw[Math.floor(v.motion.clock * 40) % 3]! : this.atlas.weapons.chainsaw;
+    v.extra.visible = v.extra.texture !== Texture.EMPTY && v.head.visible;
+    if (v.extra.visible) {
+      extraAt(id, p, e);
+      v.extra.position.set(e.x, e.y); v.extra.rotation = e.rot; v.extra.scale.set(K * e.sx, K * e.sy); v.extra.anchor.x = e.ax;
+    }
+    if (melee) hands(p, v.hands);
+    else gunHands(p.twist, v.hands);
+  }
+
+  /** The arms go from the shoulders to wherever the hands are by now. */
+  private reach(v: PlayerView): void {
+    const { x, y } = v.body.position, c = Math.cos(v.body.rotation), s = Math.sin(v.body.rotation), sh = this.atlas.characters[v.char].shoulder, h = v.hands;
+    bend(v.arms[0], x - s * sh, y + c * sh, h[0], h[1], 1);
+    bend(v.arms[1], x + s * sh, y - c * sh, h[2], h[3], -1);
+  }
+
+  /** Chips and sparks fly off the running chain. */
+  private sawdust(v: PlayerView, p: Player): void {
+    // Somewhere along the bar, off to the side it is pushed against
+    const q = v.motion.pose, c = Math.cos(p.face), s = Math.sin(p.face), r = rand(24, 50), dx = q.x + Math.cos(q.a) * r, dy = q.y + Math.sin(q.a) * r;
+    const x = p.x + dx * c - dy * s, y = p.y + dx * s + dy * c, away = p.face + q.a + Math.PI / 2;
+    for (let i = 0; i < 3; i++) {
+      const a = away + rand(-0.6, 0.6), f = rand(120, 300);
+      this.emit({ x, y, vx: Math.cos(a) * f, vy: Math.sin(a) * f, life: rand(0.12, 0.25), size: rand(0.2, 0.4), tint: 0xffc060, glow: true });
+    }
+    this.blood(x, y, away, 2, 240, BLOOD);
+    this.shake = Math.min(9, this.shake + 1.2);
+  }
+
+  /** The strike arrives: every weapon leaves its own mark on what it has hit. */
+  private land(v: PlayerView, p: Player, id: WeaponId, x: number, y: number): void {
+    const A = this.atlas, w = weapon(id), at = (d: number, a = 0) => ({ x: x + Math.cos(p.face + a) * d, y: y + Math.sin(p.face + a) * d });
+    if (v.hits) this.shake = Math.min(9, this.shake + (w.damage > 50 ? 4 : 1.2));
+    // Without the exact places, somewhere in front
+    if (v.hits && !v.marks.length) v.marks.push(at(w.range! * 0.8));
+    switch (id) {
+      case 'bat':
+        // A dull blow: a short flash and splinters of light all around
+        for (const m of v.marks) {
+          this.emit({ tex: A.glow, x: m.x, y: m.y, life: 0.07, size: 0.26, tint: 0xfff0c8, glow: true, alpha: 0.7 });
+          for (let i = 0; i < 6; i++) {
+            const a = p.face - 0.5 + (i / 6) * Math.PI * 2 + rand(-0.2, 0.2);
+            this.emit({ tex: A.cut, x: m.x + Math.cos(a) * 15, y: m.y + Math.sin(a) * 15, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, rot: a, life: 0.12, size: 0.24, grow: -0.8, tint: 0xffe7a8, glow: true, drag: 9 });
+          }
+        }
+        break;
+      case 'machete':
+      case 'katana': {
+        // One clean line along the way of the blade, the katana cuts right through
+        const long = id === 'katana';
+        for (const m of v.marks) {
+          const a = Math.atan2(m.y - y, m.x - x) + Math.PI / 2 + rand(-0.15, 0.15);
+          this.emit({ tex: A.cut, x: m.x, y: m.y, rot: a, life: long ? 0.2 : 0.09, size: long ? 0.85 : 0.5, grow: 0.8, tint: long ? 0xc4e8ff : 0xffffff, glow: true, alpha: 0.9 });
+        }
+        break;
+      }
+      case 'sledge': {
+        const m = at(88);
+        // Ground that is broken already stays as it is, otherwise it would end up as a black hole
+        if (!this.cracks.some((c) => Math.hypot(c.x - m.x, c.y - m.y) < 30)) {
+          this.stamp(A.crack, m.x, m.y, rand(0, 6), rand(0.55, 0.7), 0x000000, 0.5);
+          this.cracks.push(m);
+          if (this.cracks.length > 60) this.cracks.shift();
+        }
+        this.light(m.x, m.y, 150, 0xffd9a0, 0.1);
+        for (let i = 0; i < 14; i++) {
+          const a = p.face + rand(-1.35, 1.35), d = rand(60, 95), f = rand(40, 130);
+          this.emit({ tex: A.smoke, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, vx: Math.cos(a) * f, vy: Math.sin(a) * f, vr: rand(-2, 2), life: rand(0.3, 0.6), size: rand(0.25, 0.5), grow: 0.9, tint: 0x9a8c78, alpha: 0.5 });
+        }
+        for (let i = 0; i < 8; i++) {
+          const a = rand(0, 6.28), f = rand(80, 260);
+          this.emit({ x: m.x + Math.cos(a) * 16, y: m.y + Math.sin(a) * 16, vx: Math.cos(a) * f, vy: Math.sin(a) * f, life: rand(0.2, 0.4), size: rand(0.25, 0.55), tint: 0x55504a, drag: 5, stain: Math.random() < 0.3 });
+        }
+        if (v.hits) this.emit({ tex: A.glow, x: m.x, y: m.y, life: 0.08, size: 0.5, tint: 0xffe2b0, glow: true, alpha: 0.6 });
+        else this.shake = Math.min(9, this.shake + 1.2);
+        break;
+      }
+      default: STRIKE_LOOKS[id]?.(this, p, v.marks, v.hits, x, y);
+    }
   }
 
   /** Dust and speed lines behind somebody who rams */
@@ -477,6 +637,7 @@ export class Renderer {
   }
 
   private fadeDecals(): void {
+    this.cracks = [];
     const s = new Sprite(Texture.WHITE);
     s.setSize(WORLD_W, WORLD_H);
     s.blendMode = 'erase';
@@ -549,8 +710,8 @@ export class Renderer {
       this.drawBullet(sim, i, x, y, a);
     }
 
-    this.stepFx(dt);
     this.drawPlayers(sim, pos, dt);
+    this.stepFx(dt); // after the players, whose strikes add some
     this.drawPointers(sim, pos, view);
     this.drawLights(sim, pos, dt);
     for (const b of [this.shadows, this.zombies, this.things, this.fxBatch, this.glow, this.lights]) b.end();
@@ -650,12 +811,13 @@ export class Renderer {
       const v = this.views[i]!, { x, y } = pos[i]!;
       const own = this.isOwn(p), hidden = p.vanish > 0, see = !hidden ? 1 : own ? UNSEEN_OWN : UNSEEN_OTHER;
       v.root.visible = p.alive;
+      v.ribbon.visible = false;
       // Somebody with two guns may be reloading both
       const loading = ([0, 1] as const).filter((n) => reloadOf(p, n) > 0 && !!weapon(p.weapons[n].id).feed);
       v.note.visible = p.alive && loading.length > 0 && (own || !hidden);
       // The reload note takes the place of the name
       if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden;
-      if (!p.alive) return;
+      if (!p.alive) { resetMotion(v.motion); return; }
       if (v.char !== p.char) {
         const art = this.atlas.characters[p.char];
         v.body.texture = art.body; v.head.texture = art.head; v.char = p.char;
@@ -665,28 +827,33 @@ export class Renderer {
       v.root.alpha = see * (p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && p.ram <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1);
       if (p.moving) v.walk += dt * 13;
       const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
-      v.feet[0].position.set(sw - 1, -7); v.feet[1].position.set(-sw - 1, 7);
       const w = p.weapons[p.active], def = WEAPONS[w.id];
-      if (v.lastWeapon !== w.id) { v.weapon.texture = this.atlas.weapons[w.id]; v.lastWeapon = w.id; }
+      if (v.lastWeapon !== w.id) {
+        v.weapon.texture = this.atlas.weapons[w.id];
+        v.extra.texture = extraTexture(this.atlas, w.id) ?? Texture.EMPTY;
+        v.lastWeapon = w.id;
+      }
       // Progress of the current reload step
-      const gun = weapon(w.id), done = p.reload > 0 && gun.feed ? Math.min(1, Math.max(0, 1 - p.reload / gun.reload!)) : 0;
+      const gun = weapon(w.id), done = p.reload > 0 && gun.feed ? Math.min(1, Math.max(0, 1 - p.reload / gun.reload!)) : 0, q = this.gun;
       if (p.reload > 0 && gun.feed) {
         // Lowered and tilted. Single rounds: one short push each. Otherwise down once and up again at the end.
         const single = FEEDS[gun.feed].single, push = single ? Math.sin(done * Math.PI) : 0, deep = single ? 1 : Math.min(1, done * 6, (1 - done) * 6);
-        v.weapon.rotation = 0.5 + 0.7 * deep; v.weapon.position.set(10 - 3 * deep - 4 * push, 6 + 3 * deep); v.body.rotation = 0.22 * deep + 0.12 * push;
-      } else if (def.kind === 'melee') {
-        // Swing from one side to the other, held at an angle when idle
-        const t = p.swing > 0 ? 1 - p.swing / Math.min(0.18, def.cooldown) : 1, ang = p.swingDir * def.arc * (t - 0.5) * 0.9;
-        v.weapon.rotation = ang;
-        v.weapon.position.set(Math.cos(ang) * 14, Math.sin(ang) * 14);
-        v.body.rotation = ang * 0.35;
+        q.a = 0.5 + 0.7 * deep; q.x = 10 - 3 * deep - 4 * push; q.y = 6 + 3 * deep; q.twist = 0.22 * deep + 0.12 * push;
       } else {
-        const kick = p.weaponCd[p.active] > def.cooldown * 0.6 ? 3.5 : 0;
-        v.weapon.rotation = 0; v.weapon.position.set(15 - kick, 0); v.body.rotation = 0;
+        q.a = q.y = q.twist = 0; q.x = p.weaponCd[p.active] > def.cooldown * 0.6 ? 11.5 : 15;
+      }
+      if (advance(v.motion, w.id, dt, q)) this.land(v, p, w.id, x, y);
+      this.dress(v, w.id, sw);
+      if (w.id === 'chainsaw' && Math.random() < dt * (v.motion.push > 0 ? 10 : 2.5)) {
+        const a = p.face + 0.9;
+        this.emit({ tex: this.atlas.smoke, x: x + Math.cos(a) * 18, y: y + Math.sin(a) * 18, vx: Math.cos(a) * 25, vy: Math.sin(a) * 25 - 8, life: rand(0.4, 0.7), size: 0.14, grow: 0.5, drag: 1.5, tint: 0x9aa0aa, alpha: 0.3 });
       }
       v.off.visible = false;
       LOOKS[p.char]?.frame?.(this, sim, p, v, x, y, dt);
       for (const every of EVERY_FRAME) every(this, sim, p, v, x, y, dt);
+      this.reach(v);
+      if (gun.kind === 'melee' && v.weapon.visible && v.root.visible) this.weaponShadow(v, air, see);
+      if (v.root.visible) this.drawTrail(v, p, x, y, see);
       this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air, 0.8 - 0.25 * air, 0xffffff, see);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, (0.35 + 0.15 * Math.sin(this.time * 20)) * see);
       // Red edge while the extra damage of an ambush lasts
@@ -724,13 +891,6 @@ export class Renderer {
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
       g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 * see });
     });
-    this.slashes = this.slashes.filter((s) => {
-      s.t -= dt;
-      if (s.t <= 0) return false;
-      const p = sim.players[s.player]!, q = pos[s.player]!, f = 1 - s.t / 0.15, sc = (s.range + 14) / 50;
-      this.glow.put(this.atlas.slash, q.x, q.y, p.face + s.dir * s.arc * (f - 0.5) * 0.5, sc, sc * s.dir * Math.min(1.25, s.arc / 2), 0xdce8ff, 0.85 * (1 - f));
-      return true;
-    });
     for (const { x, y, left } of this.damaged) g.rect(x - 17, y, 34, 5).fill({ color: 0x000000, alpha: 0.65 }).rect(x - 16, y + 1, 32 * Math.max(0, left), 3).fill(left < 0.35 ? 0xff5a3a : 0x8fe06a);
     this.damaged = [];
     // Boss health above the head
@@ -739,6 +899,28 @@ export class Renderer {
       const x = sim.zx[i]!, y = sim.zy[i]! - 64, f = Math.max(0, sim.zhp[i]! / sim.zmax[i]!);
       g.rect(x - 52, y, 104, 9).fill({ color: 0x000000, alpha: 0.7 }).rect(x - 50, y + 2, 100 * f, 5).fill(0xe03a2a);
     }
+  }
+
+  /** The higher the weapon, the further away its shadow. Guns are held so low that they need none. */
+  private weaponShadow(v: PlayerView, air: number, see: number): void {
+    const p = v.motion.pose, r = v.root.rotation, c = Math.cos(r), s = Math.sin(r), h = 0.5 + 1.6 * p.lift + air;
+    const put = (q: Sprite) =>
+      this.shadows.put(q.texture, v.root.x + q.x * c - q.y * s + 4 * h, v.root.y + q.x * s + q.y * c + 6 * h, r + q.rotation, q.scale.x / K, q.scale.y / K, 0x000000, (0.4 - 0.15 * p.lift) * see, q.anchor.x);
+    put(v.weapon);
+    if (v.extra.visible && v.motion.weapon !== 'katana') put(v.extra);
+  }
+
+  private drawTrail(v: PlayerView, p: Player, x: number, y: number, see: number): void {
+    const r = v.trail, m = v.ribbon;
+    trail(v.motion, r);
+    m.visible = r.alpha > 0.01;
+    if (!m.visible) return;
+    m.texture = this.atlas.trails[r.look];
+    m.tint = TRAIL_TINT[r.look];
+    m.alpha = r.alpha * see;
+    m.position.set(x, y);
+    m.rotation = p.face;
+    m.geometry.getBuffer('aPosition').update();
   }
 
   colorOf(p: Player): number {
@@ -825,6 +1007,22 @@ export class Renderer {
   get effectCount(): number {
     return this.fx.length;
   }
+}
+
+/** Puts an arm between shoulder (x, y) and hand (hx, hy). out: 1 = right, -1 = left */
+function bend([upper, fore, hand]: Arm, x: number, y: number, hx: number, hy: number, out: number): void {
+  const [ex, ey] = elbow(x, y, hx, hy, out);
+  upper.position.set(x, y); upper.rotation = Math.atan2(ey - y, ex - x); upper.scale.x = (K * Math.hypot(ex - x, ey - y)) / ARM;
+  fore.position.set(ex, ey); fore.rotation = Math.atan2(hy - ey, hx - ex); fore.scale.x = (K * Math.hypot(hx - ex, hy - ey)) / ARM;
+  hand.position.set(hx, hy);
+}
+
+/** The points come from the trail, the picture runs from its new end to the old one and from the grip to the tip. */
+function ribbonGeometry(r: Trail): MeshGeometry {
+  const uvs = new Float32Array(r.points.length), indices = new Uint32Array(PIECES * 6);
+  for (let i = 0; i <= PIECES; i++) uvs.set([i / PIECES, 0, i / PIECES, 1], i * 4);
+  for (let i = 0; i < PIECES; i++) indices.set([i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2], i * 6);
+  return new MeshGeometry({ positions: r.points, uvs, indices });
 }
 
 /** More than two pixels per point cost a lot and show little */
