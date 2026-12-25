@@ -114,7 +114,8 @@ export function addOpponent(sim: Sim, skill: BotSkill): Player | null {
 export function removeOpponent(sim: Sim, pid: number): void {
   const p = sim.players[pid];
   if (!p?.team) return;
-  sim.turrets = sim.turrets.filter((t) => t.owner !== pid);
+  sim.units = sim.units.filter((u) => u.owner !== pid);
+  sim.zones = sim.zones.filter((z) => z.owner !== pid);
   sim.removePlayer(pid);
 }
 
@@ -235,7 +236,8 @@ export function resetLab(sim: Sim): void {
   sim.god = false;
   sim.bn = 0;
   sim.grenades = [];
-  sim.turrets = [];
+  sim.units = [];
+  sim.zones = [];
   sim.barrels = [];
   sim.coins = [];
   for (const p of sim.players) if (!p.team) Object.assign(p, sim.newPlayer(p.id, p.x, p.y, p.face, p.char));

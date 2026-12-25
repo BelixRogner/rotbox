@@ -88,7 +88,7 @@ describe('Characters', () => {
     const s = arena('survivor'), p = s.players[0]!;
     addItem(s, 0, 'steak');
     setCharacter(s, 0, 'tank');
-    expect(p).toMatchObject({ char: 'tank', items: { steak: 1 }, weapons: [{ id: 'sledge', tier: 1 }, { id: 'pistol', tier: 1 }] });
+    expect(p).toMatchObject({ char: 'tank', items: { steak: 1 }, weapons: [{ id: 'sledge', tier: 1 }, { id: 'bat', tier: 1 }] });
     expect(p.stats.maxHp).toBe(characterStats('tank').maxHp + 12);
     expect(p.hp).toBe(p.stats.maxHp);
   });

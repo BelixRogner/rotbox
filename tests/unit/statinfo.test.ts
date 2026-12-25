@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
-import { BASE_STATS, ITEMS, WEAPONS, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
+import { BASE_STATS, ITEMS, WEAPONS, weapon, type ItemId, type Stats, type WeaponId } from '../../src/sim/content';
 import { Sim } from '../../src/sim/sim';
 import { explain, statValue, statsWith, weaponPower } from '../../src/statinfo';
 
@@ -54,7 +54,7 @@ describe('Explained stats', () => {
   });
 
   it('the damage of a weapon is the one a zombie takes', () => {
-    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => WEAPONS[id].kind !== 'shield')) {
       const s = new Sim(1, 1), p = s.players[0]!;
       s.map.solid.fill(0);
       s.barrels = [];
@@ -71,7 +71,7 @@ describe('Explained stats', () => {
       for (let i = 0; i < 30 && !first; i++) { s.step([{ mx: 0, my: 0, buttons: 1 }]); first = (s.events.find((e) => e.t === 'hit') as any)?.dmg ?? 0; }
       const { hit } = weaponPower(id, 2, p.stats);
       // Explosions lose strength with the distance
-      if (id === 'launcher') { expect(first).toBeGreaterThan(hit * 0.5); expect(first).toBeLessThanOrEqual(hit); } else expect(first, id).toBeCloseTo(hit, 1);
+      if (weapon(id).blast) { expect(first).toBeGreaterThan(hit * 0.5); expect(first).toBeLessThanOrEqual(hit); } else expect(first, id).toBeCloseTo(hit, 1);
     }
   });
 });

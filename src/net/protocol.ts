@@ -5,6 +5,7 @@
 import type { BotSkill } from '../sim/bot';
 import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
 import { roundTally } from '../sim/tally';
+import { UNIT_KINDS, ZONE_KINDS, type Unit, type Zone } from '../sim/units';
 import { BTN_ALL, type Coin, type GameEvent, type GameSetup, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
@@ -167,7 +168,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -187,6 +188,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'ability': w.u8(e.player); w.u8(ABILITY_IDS.indexOf(e.id)); w.coord(e.x); w.coord(e.y); w.u8(Math.round(e.strength * 255)); break;
     case 'windup': w.coord(e.x); w.coord(e.y); w.u8(e.r); break;
     case 'spawn': w.coord(e.x); w.coord(e.y); w.u8(e.type); break;
+    case 'broken': w.u8(UNIT_KINDS.indexOf(e.kind)); w.coord(e.x); w.coord(e.y); break;
     case 'wave': w.u16(e.n); w.u8(e.boss ? 1 : 0); break;
     case 'cleared': w.u16(e.n); break;
     case 'buy': w.u8(e.player); w.u8(e.ok ? 1 : 0); break;
@@ -210,6 +212,7 @@ function readEvent(r: Reader): GameEvent {
     case 'ability': return { t, player: r.u8(), id: ABILITY_IDS[r.u8()]!, x: r.coord(), y: r.coord(), strength: r.u8() / 255 };
     case 'windup': return { t, x: r.coord(), y: r.coord(), r: r.u8() };
     case 'spawn': return { t, x: r.coord(), y: r.coord(), type: r.u8() };
+    case 'broken': return { t, kind: UNIT_KINDS[r.u8()]!, x: r.coord(), y: r.coord() };
     case 'wave': return { t, n: r.u16(), boss: r.u8() === 1 };
     case 'cleared': return { t, n: r.u16() };
     case 'shop': case 'over': case 'fury': return { t };
@@ -221,7 +224,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'guard', 'form', 'charge', 'souls', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;
@@ -260,7 +263,8 @@ export interface Snapshot {
   boss: Map<number, number>;
   shots: { x: number; y: number; vx: number; vy: number }[];
   barrels: { x: number; y: number }[];
-  turrets: { x: number; y: number; face: number; life: number }[];
+  units: Unit[];
+  zones: Zone[];
   events: GameEvent[];
 }
 
@@ -314,8 +318,10 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   for (const s of shots) { w.coord(s.x); w.coord(s.y); w.f32(s.vx); w.f32(s.vy); }
   w.u8(Math.min(255, sim.barrels.length));
   for (const o of sim.barrels.slice(0, 255)) { w.coord(o.x); w.coord(o.y); }
-  w.u8(Math.min(255, sim.turrets.length));
-  for (const o of sim.turrets.slice(0, 255)) { w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil(o.life * 10)); }
+  w.u8(Math.min(255, sim.units.length));
+  for (const o of sim.units.slice(0, 255)) { w.u8(UNIT_KINDS.indexOf(o.kind)); w.u16(o.id & 0xffff); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil((Math.max(0, o.hp) / o.max) * 255)); w.u8(Math.min(255, Math.ceil(Math.max(0, o.life) * 10))); }
+  w.u8(Math.min(255, sim.zones.length));
+  for (const o of sim.zones.slice(0, 255)) { w.u8(ZONE_KINDS.indexOf(o.kind)); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.coord(o.r); w.u8(Math.min(255, Math.ceil(o.life * 10))); }
 
   const evAt = w.pos;
   let ev = 0;
@@ -351,7 +357,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   const s: Snapshot = {
     frame, ack, phase, wave, remaining, time, shopLeft, players, zn,
     zid: new Uint16Array(zn), zx: new Float32Array(zn), zy: new Float32Array(zn), zrot: new Float32Array(zn), zflags: new Uint8Array(zn), zanim: new Uint8Array(zn),
-    index: new Map(), boss: new Map(), shots: [], barrels: [], turrets: [], events: [],
+    index: new Map(), boss: new Map(), shots: [], barrels: [], units: [], zones: [], events: [],
   };
   for (let i = 0; i < zn; i++) {
     s.index.set((s.zid[i] = r.u16()), i);
@@ -362,7 +368,12 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   for (let n = r.u8(); n > 0; n--) { const id = r.u16(); s.boss.set(id, r.u16() / 65535); }
   for (let n = r.u8(); n > 0; n--) s.shots.push({ x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32() });
   for (let n = r.u8(); n > 0; n--) s.barrels.push({ x: r.coord(), y: r.coord() });
-  for (let n = r.u8(); n > 0; n--) s.turrets.push({ x: r.coord(), y: r.coord(), face: r.angle(), life: r.u8() / 10 });
+  // Health arrives as a share. Whatever only the server needs stays at a neutral value.
+  for (let n = r.u8(); n > 0; n--) {
+    const kind = UNIT_KINDS[r.u8()]!, id = r.u16(), owner = r.u8(), x = r.coord(), y = r.coord();
+    s.units.push({ kind, id, owner, x, y, px: x, py: y, face: r.angle(), hp: r.u8() / 255, max: 1, life: r.u8() / 10, cd: 0, power: 1 });
+  }
+  for (let n = r.u8(); n > 0; n--) s.zones.push({ kind: ZONE_KINDS[r.u8()]!, owner: r.u8(), x: r.coord(), y: r.coord(), r: r.coord(), life: r.u8() / 10, power: 1 });
   for (let n = r.u16(); n > 0; n--) s.events.push(readEvent(r));
   return s;
 }

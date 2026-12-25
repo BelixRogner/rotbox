@@ -92,8 +92,13 @@ export const FEEDS = {
 } as const satisfies Record<string, { single: boolean; icon: string }>;
 export type Feed = keyof typeof FEEDS;
 
+/** What characters may carry depends on this, see `slots` in CHARACTERS */
+export const CATEGORIES = { gun: '🔫', fire: '🔥', bow: '🏹', magic: '🔮', thrown: '✴️', blade: '🗡️', heavy: '🔨', shield: '🛡️' } as const;
+export type Category = keyof typeof CATEGORIES;
 export interface WeaponDef {
-  kind: 'ranged' | 'melee';
+  cat: Category;
+  /** shield: does not attack, holding its button blocks */
+  kind: 'ranged' | 'melee' | 'shield';
   rarity: Rarity;
   price: number;
   damage: number;
@@ -117,6 +122,9 @@ export interface WeaponDef {
   pierce?: number;
   blast?: number;
   flame?: boolean;
+  // Shield
+  /** Damage it takes before it breaks for a while */
+  block?: number;
   // Melee
   range?: number;
   arc?: number;
@@ -125,20 +133,41 @@ export interface WeaponDef {
 }
 
 export const WEAPONS = {
-  pistol: { kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
-  smg: { kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
-  shotgun: { kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
-  rifle: { kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
-  flamer: { kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
-  launcher: { kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
-  minigun: { kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
+  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
+  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
+  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
+  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
+  flamer: { cat: 'fire', kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
+  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
+  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
 
-  bat: { kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 1, range: 64, arc: 1.9,
+  bat: { cat: 'heavy', kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 1, range: 64, arc: 1.9,
     tiers: [{ cooldown: 0.68, knock: 120 }, { cooldown: 0.56, knock: 240 }, { cooldown: 0.45, knock: 360 }] },
-  machete: { kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 1.04, range: 60, arc: 1.6 },
-  sledge: { kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.88, range: 84, arc: 2.7 },
-  chainsaw: { kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.9, range: 66, arc: 1.0 },
-  katana: { kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 1.08, range: 92, arc: 2.5 },
+  machete: { cat: 'blade', kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 1.04, range: 60, arc: 1.6 },
+  sledge: { cat: 'heavy', kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.88, range: 84, arc: 2.7 },
+  chainsaw: { cat: 'heavy', kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.9, range: 66, arc: 1.0 },
+  katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 1.08, range: 92, arc: 2.5 },
+  // Knight
+  sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 1, range: 80, arc: 2.2 },
+  buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 10, cooldown: 0.5, knock: 260, move: 0.8, block: 60 },
+  kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 14, cooldown: 0.6, knock: 320, move: 0.7, block: 110 },
+  tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 22, cooldown: 0.8, knock: 480, move: 0.5, block: 220 },
+  // Ninja
+  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 13, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1 },
+  kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
+  // Builder
+  hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 1, range: 62, arc: 1.8 },
+  // Necromancer
+  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0 },
+  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3 },
+  // Hunter
+  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 34, cooldown: 0.7, knock: 120, move: 0.85, pellets: 1, spread: 0.01, speed: 980, life: 0.8, pierce: 1 },
+  crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
+  // Pyromaniac
+  torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
+  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60 },
+  // Vampire
+  claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
@@ -168,12 +197,25 @@ export const ABILITIES = {
   ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🐏' },
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
   vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 11, icon: '👤' },
+  bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
+  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🧱' },
+  wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
+  leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🦘' },
+  firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4, icon: '☄️' },
+  bats: { kind: 'utility', rarity: 2, price: 50, cooldown: 8, icon: '🦇' },
   grenade: { kind: 'special', rarity: 0, price: 24, cooldown: 7, icon: '💣' },
   knives: { kind: 'special', rarity: 1, price: 34, cooldown: 6, icon: '🔪' },
   shockwave: { kind: 'special', rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
   mine: { kind: 'special', rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
   rage: { kind: 'special', rarity: 2, price: 52, cooldown: 16, icon: '🔥' },
   turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20, icon: '🛠️' },
+  taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12, icon: '📯' },
+  clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12, icon: '👥' },
+  trap: { kind: 'special', rarity: 1, price: 34, cooldown: 8, icon: '🪤' },
+  raise: { kind: 'special', rarity: 2, price: 54, cooldown: 10, icon: '💀' },
+  sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7, icon: '🐕' },
+  inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12, icon: '🌋' },
+  bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10, icon: '🩸' },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -278,15 +320,71 @@ export const ITEMS = {
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
 
+// ── Allies, structures and effects on the ground ─────────────────
+export interface UnitDef {
+  /** At wave 1. Grows with the damage of the zombies, so that a structure lasts equally long in every wave. */
+  hp: number;
+  radius: number;
+  /** Nobody walks through it */
+  solid: boolean;
+  /** Bullets stop there and damage it, those of friends as well */
+  cover: boolean;
+  /** Zombies go for it like for a player */
+  bait: boolean;
+  /** Seconds, 0 = until it is destroyed */
+  life: number;
+  /** How many of them one player can have, a new one replaces the oldest */
+  limit: number;
+  /** For those that fight: walking speed, damage, seconds between attacks and how far they reach */
+  speed?: number;
+  damage?: number;
+  cooldown?: number;
+  range?: number;
+  /** Counts for the statistics as this */
+  source: AbilityId;
+}
+export const UNITS = {
+  turret: { hp: 90, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.28, range: 340, source: 'turret' },
+  wall: { hp: 700, radius: 22, solid: true, cover: true, bait: false, life: 0, limit: 6, source: 'wall' },
+  decoy: { hp: 60, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
+  skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
+} as const satisfies Record<string, UnitDef>;
+export type UnitKind = keyof typeof UNITS;
+export const unit = (kind: UnitKind): UnitDef => UNITS[kind];
+
+export interface ZoneDef {
+  radius: number;
+  life: number;
+  /** Per second to every zombie in it, grows with their health */
+  damage: number;
+  /** Zombies in it walk this much slower, 0..1 */
+  slow: number;
+  source: AbilityId;
+}
+export const ZONES = {
+  fire: { radius: 46, life: 3, damage: 16, slow: 0, source: 'inferno' },
+  spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
+  caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
+} as const satisfies Record<string, ZoneDef>;
+export type ZoneKind = keyof typeof ZONES;
+
 // ── Characters ─────────────────────────────────────────────────────
 /** What a character can do all the time, without a button. The effects are stats, so items can add to them. */
 export const PASSIVES = {
   haggler: { icon: '💰', mods: { greed: 12 } },
   nimble: { icon: '🍃', mods: { dodge: 15 } },
   spikes: { icon: '🌵', mods: { thorns: 100 } },
-  scavenger: { icon: '♻️', mods: { refund: 20 } },
   overcharge: { icon: '🔋', mods: { recharge: 4 } },
   ambusher: { icon: '🗡️', mods: { ambush: 100 } },
+  // Those without mods are played out in src/sim/kits/
+  bulwark: { icon: '🏰', mods: { armor: 2 } },
+  akimbo: { icon: '🤠', mods: { refund: 20 } },
+  mason: { icon: '👷', mods: {} },
+  souls: { icon: '👻', mods: {} },
+  companion: { icon: '🐾', mods: {} },
+  fireproof: { icon: '🧯', mods: {} },
+  thirst: { icon: '🧛', mods: { lifesteal: 3 } },
 } as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
 export type PassiveId = keyof typeof PASSIVES;
 
@@ -297,23 +395,33 @@ export interface CharacterDef {
   stats: Partial<Stats>;
   /** What the primary and secondary button start with */
   weapons: readonly [WeaponId, WeaponId];
+  /** What the shop offers for the primary and for the secondary weapon */
+  slots: readonly [readonly Category[], readonly Category[]];
   /** Utility and special */
   abilities: readonly [AbilityId, AbilityId];
   passive: PassiveId;
 }
 export const CHARACTERS = {
-  survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], abilities: ['dash', 'grenade'], passive: 'haggler' },
-  acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], abilities: ['roll', 'grenade'], passive: 'nimble' },
-  tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'pistol'], abilities: ['ram', 'shockwave'], passive: 'spikes' },
-  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], abilities: ['roll', 'rage'], passive: 'scavenger' },
-  engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], abilities: ['blink', 'turret'], passive: 'overcharge' },
-  ninja: { icon: '🥷', stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'pistol'], abilities: ['vanish', 'knives'], passive: 'ambusher' },
+  survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
+  acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
+  tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
+  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'rage'], passive: 'akimbo' },
+  engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
+  ninja: { icon: '🥷', stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
+  knight: { icon: '🏰', stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
+  builder: { icon: '👷', stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
+  necromancer: { icon: '💀', stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
+  hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
+  pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['flaregun', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
+  vampire: { icon: '🧛', stats: { regen: -0.4, speed: 6 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 export const DEFAULT_CHARACTER: CharacterId = 'survivor';
 /** Anything from outside, a browser or a message, becomes a character */
 export const toCharacter = (v: unknown): CharacterId =>
   (typeof v === 'string' && Object.hasOwn(CHARACTERS, v) ? (v as CharacterId) : DEFAULT_CHARACTER);
+/** The shop only has weapons that fit into one of the two places of the character */
+export const fits = (char: CharacterId, slot: 0 | 1, id: WeaponId): boolean => (CHARACTERS[char].slots[slot] as readonly Category[]).includes(weapon(id).cat);
 export function characterStats(id: CharacterId): Stats {
   const stats = { ...BASE_STATS };
   for (const mods of [CHARACTERS[id].stats, PASSIVES[CHARACTERS[id].passive].mods])

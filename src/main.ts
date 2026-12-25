@@ -22,8 +22,10 @@ declare const __BUILD__: string;
 const query = new URLSearchParams(location.search);
 const stress = Math.min(2500, Number(query.get('stress')) || 0);
 const autoplay = query.has('bot');
+/** ?lab=knight opens the lab with this character right away */
+const tryOut = query.get('lab');
 /** Test runs are experiments on the side: they neither save nor touch the saved run */
-const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k));
+const throwaway = ['stress', 'bot', 'seed'].some((k) => query.has(k)) || !!tryOut;
 /** Milliseconds between two saves of a local run */
 const SAVE_EVERY = 2000;
 /** Computer players buy this many milliseconds after the shop has opened */
@@ -145,9 +147,9 @@ async function boot(): Promise<void> {
     setMode('game');
     saveRun();
   }
-  function startLab(): void {
+  function startLab(characters = choices()): void {
     demo = false;
-    newSim(joined.length, openLab, { characters: choices() });
+    newSim(joined.length, openLab, { characters });
     sound.ui('start');
     setMode('game');
   }
@@ -377,7 +379,7 @@ async function boot(): Promise<void> {
         [t.title.createOnline, () => goOnline(null)],
         [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
-        [t.title.lab, startLab],
+        [t.title.lab, () => startLab()],
         openSettings,
       ];
       case 'setup': return [
@@ -690,6 +692,7 @@ async function boot(): Promise<void> {
 
   // With an invite in the address the player came to join, the saved run waits
   if (throwaway || invited.length === CODE_LENGTH || !restoreRun()) title();
+  if (tryOut) { joined = [inputs.clicked]; startLab([toCharacter(tryOut)]); }
   if (stress || autoplay) { joined = [inputs.devices[0]!]; if (invited) goOnline(invited); else startLocal(); }
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {

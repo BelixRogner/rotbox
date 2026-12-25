@@ -147,7 +147,9 @@ describe('Computer players', () => {
   });
 
   it('vanish in trouble, then neither shoot nor throw, reload and show up again', () => {
-    const s = surrounded('ninja'), p = s.players[0]!, bots = new Bots(4), gun = p.weapons.findIndex((w) => w.id === 'pistol');
+    const s = surrounded('ninja'), p = s.players[0]!, bots = new Bots(4), gun = 1;
+    p.weapons[gun] = { id: 'pistol', tier: 1 };
+    s.fillWeapons(p);
     p.ammo[gun as 0 | 1] = 0;
     untilUtility(s, bots);
     expect(p.vanish).toBeGreaterThan(0);

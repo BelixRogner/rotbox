@@ -69,7 +69,7 @@ npm run test:e2e     # real Chrome with simulated controllers and several online
 npm run build
 ```
 
-Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lag=150` (artificial ping for online games), `?lang=de`.
+Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lab=knight` (the lab with this character right away), `?lag=150` (artificial ping for online games), `?lang=de`.
 
 ## Structure
 

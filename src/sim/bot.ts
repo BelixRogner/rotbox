@@ -2,6 +2,7 @@ import {
   ABILITIES, BLINK, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, abilitySlot, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
+import { helps } from './benefit';
 import { WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, angleDiff, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
@@ -59,7 +60,7 @@ export function botShop(sim: Sim, pid: number): void {
   for (let guard = 0; guard < 40; guard++) {
     if (p.hp < p.stats.maxHp * 0.7 && sim.buy(pid, 0)) continue;
     const i = p.offers.findIndex((o) => {
-      if (o.sold || o.kind === 'medkit' || o.price > p.money) return false;
+      if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
       if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (weapon(w.id).kind === weapon(o.id).kind && weapon(w.id).price < weapon(o.id).price));
       if (o.kind === 'ability') return p.abilities.some((a) => a.id === o.id) || (ABILITIES[o.id].kind === 'special' && ABILITIES[o.id].rarity > ABILITIES[p.abilities[1].id].rarity);
       return true;
@@ -178,6 +179,19 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   mine: (s) => s.crowd >= 3,
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
   turret: (s) => s.around >= 5 || s.boss,
+  bash: escape,
+  wall: escape,
+  wraith: escape,
+  leap: escape,
+  firedash: escape,
+  bats: escape,
+  taunt: (s) => s.around >= 5,
+  clone: (s) => s.crowd >= 3,
+  trap: (s) => s.around >= 4,
+  raise: (s) => s.around >= 3,
+  sic: (s) => !!s.target,
+  inferno: (s) => s.crowd >= 4,
+  bloodnova: (s) => s.crowd >= 3,
 };
 
 /** How crowded a place is: 0 = nobody within reach */
@@ -448,6 +462,7 @@ function towards(p: Point, o: Point, dx: number, dy: number): number {
 /** Rough worth of a weapon: damage per second, with a bonus for hitting several */
 function power(id: WeaponId, tier: number): number {
   const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / d.cooldown;
+  if (d.kind === 'shield') return d.block!;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);
   return dps * (1 + 0.2 * Math.min(4, d.pierce!)) * (d.blast ? 2 : 1) * (d.speed! * d.life! < 250 ? 0.75 : 1);
 }
@@ -487,7 +502,7 @@ const SHOP: Record<BotSkill, (sim: Sim, pid: number, rng: Rng) => void> = {
     const p = sim.players[pid]!;
     if (p.hp < p.stats.maxHp * 0.4) sim.buy(pid, 0);
     for (let n = rng.int(1, 2); n > 0; n--) {
-      const can = p.offers.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.kind !== 'medkit' && o.price <= p.money);
+      const can = p.offers.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && helps(p, o) && o.kind !== 'medkit' && o.price <= p.money);
       if (!can.length) break;
       const { o, i } = rng.pick(can);
       sim.buy(pid, i, slotFor(p, o));
@@ -501,7 +516,7 @@ const SHOP: Record<BotSkill, (sim: Sim, pid: number, rng: Rng) => void> = {
     for (let guard = 0; guard < 30; guard++) {
       let best = -1, value = 0.35;
       p.offers.forEach((o, i) => {
-        const v = o.sold || o.price > p.money ? 0 : worth(p, o) / Math.max(1, o.price);
+        const v = o.sold || !helps(p, o) || o.price > p.money ? 0 : worth(p, o) / Math.max(1, o.price);
         if (v > value) { value = v; best = i; }
       });
       if (best >= 0) { if (sim.buy(pid, best, slotFor(p, p.offers[best]!))) continue; break; }

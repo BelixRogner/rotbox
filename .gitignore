@@ -6,3 +6,4 @@ playwright-report/
 .DS_Store
 dist-bench/
 dist-characters/
+.vite-shot/

@@ -67,7 +67,7 @@ describe('Statistics', () => {
     use('dash', 'knives', BTN_ABILITY2);
     use('ram', 'knives', BTN_ABILITY1);
     use('dash', 'turret', BTN_ABILITY2);
-    s.turrets = [];
+    s.units = [];
     use('dash', 'grenade', BTN_ABILITY2);
     for (const id of ['knives', 'ram', 'turret', 'grenade'] as const) expect(got(id), id).toBeGreaterThan(0);
 

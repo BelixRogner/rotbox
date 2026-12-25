@@ -4,11 +4,12 @@ import type { Labels, MenuInput } from './input';
 import { byId, clock, fill, fullSupply, key, kindIcon, name, num, roman, sign, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, isBossWave, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type ItemId, type Stats, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
+import { helps } from './sim/benefit';
 import { explain, percent, statValue, statsWith, weaponPower } from './statinfo';
 import type { LocalPlayer } from './ui';
 
@@ -183,9 +184,13 @@ function sideways(v: View, p: Player, side: 0 | 1): void {
   if (v.page === 'round' && v.row === SCOPE) v.run = side === 1;
 }
 
+const isNew = (o: Offer, p: Player) => o.kind === 'weapon' && !p.weapons.some((w) => w.id === o.id);
+/** Only a weapon that fits into both places has to be asked about */
 function needsSlot(o: Offer, p: Player): boolean {
-  return o.kind === 'weapon' && !p.weapons.some((w) => w.id === o.id);
+  return o.kind === 'weapon' && isNew(o, p) && fits(p.char, 0, o.id) && fits(p.char, 1, o.id);
 }
+/** Where it goes: the chosen place, or the only one it fits into */
+const target = (o: Offer, p: Player, chosen: 0 | 1): 0 | 1 => (o.kind !== 'weapon' || fits(p.char, chosen, o.id) ? chosen : chosen ? 0 : 1);
 
 // ── A column ───────────────────────────────────────────────────────
 
@@ -225,22 +230,26 @@ interface Card { icon: string; name: string; tag: string; desc: string }
 
 function offer(o: Offer, p: Player, v: View, r: number): string {
   const c = card(o, p), selected = r === v.row && !p.ready;
-  const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
-  return `<div class="${cls}" data-row="${r}"><em>${c.icon}</em><div><b>${c.name}</b><small>${c.tag}</small><p>${c.desc}</p>${needsSlot(o, p) && !o.sold ? slots(p, selected ? v.slot : -1) : ''}</div><strong>${o.sold ? t.shop.sold : `${o.price} 🪙`}</strong></div>`;
+  const useless = !o.sold && !helps(p, o);
+  const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
+  return `<div class="${cls}" data-row="${r}"><em>${c.icon}</em><div><b>${c.name}</b><small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : `${o.price} 🪙`}</strong></div>`;
 }
 
+const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
+
 /** Where a new weapon can go. The lines keep their height whatever is selected, so nothing jumps away from the mouse. */
-function slots(p: Player, chosen: number): string {
+function slots(p: Player, id: WeaponId, chosen: number): string {
   const slot = (w: { id: WeaponId }, i: number) => `<button tabindex="-1" data-slot="${i}" class="${i === chosen ? 'on' : ''}">${i ? '' : '◀ '}${t.shop.replaces(t.weapons[w.id].name)}${i ? ' ▶' : ''}</button>`;
-  return `<div class="places">${p.weapons.map(slot).join('')}</div>`;
+  return `<div class="places">${p.weapons.map((w, i) => (fits(p.char, i as 0 | 1, id) ? slot(w, i) : '')).join('')}</div>`;
 }
 
 /** What the selected offer would change */
 function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string {
   const o = p.offers[v.row];
   if (!o || o.sold || p.ready) return '<div class="change"></div>';
+  if (!helps(p, o)) return `<div class="change"><p>${reason(o)}</p></div>`;
   const enter = device.enterLabel ? ` ${key(device.enterLabel)}` : '';
-  return `<div class="change">${change(sim, o, p, v.slot)}<p>${key(device.menuLabels[0])}${enter} ${t.shop.buy}</p></div>`;
+  return `<div class="change">${change(sim, o, p, target(o, p, v.slot))}<p>${key(device.menuLabels[0])}${enter} ${t.shop.buy}</p></div>`;
 }
 
 function card(o: Offer, p: Player): Card {
@@ -265,7 +274,7 @@ function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const damage = `${Math.round(d.damage * weaponTierFactor(tier))}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
   const ammo = d.feed ? ` · ${FEEDS[d.feed].icon} ${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '';
   return {
-    icon: kindIcon(id), name: own ? weaponName({ id, tier }) : t.weapons[id].name, tag: `${d.kind === 'melee' ? t.shop.melee : t.shop.ranged} · ${t.rarity[rarity]}`,
+    icon: kindIcon(id), name: own ? weaponName({ id, tier }) : t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.rarity[rarity]}`,
     desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / weaponAt(id, tier).cooldown))}${ammo}</span>`,
   };
 }
