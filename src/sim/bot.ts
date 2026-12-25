@@ -1,11 +1,12 @@
 import { byTier, MEDKIT_HEAL, medkitShare,
-  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  BLINK, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, RESCUE, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, reviveSeconds, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
 import { helps } from './benefit';
 import { KITS } from './kits';
-import { crowded, fallen, patient } from './kits/medic';
+import { crowded, patient } from './kits/medic';
 import { WORLD_H, WORLD_W } from './map';
+import { arrival, charge, firstThere, rescuer } from './rescue';
 import { Rng } from './rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
@@ -138,6 +139,17 @@ interface Enemy {
   /** Winding up or charging towards this direction */
   charge: number | null;
   player: boolean;
+  /** Its place in the arrays of the simulation right now, -1 for players */
+  i: number;
+}
+
+/** Bringing back a friend, as the medic or as one of those who cover them */
+interface Rescue {
+  medic: Player;
+  /** The place to keep free */
+  at: Point;
+  /** The medic: walk up to them now, there is room. The others: always false. */
+  go: boolean;
 }
 
 /** What the bot has decided, carried out after its reaction time */
@@ -173,6 +185,8 @@ interface Scene {
   health: number;
   /** The gun cannot shoot right now */
   dry: boolean;
+  /** How careful it is with reviving, see BotLimits */
+  care: number;
 }
 
 /** Drawn as far as it is worth: all the way, with somebody close only a little */
@@ -222,9 +236,15 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // Next to somebody who is down it revives, which only works in peace
   defib: (s) => {
     const o = patient(s.sim, s.p);
-    return o ? !crowded(s.sim, s.p) && !crowded(s.sim, o) : s.crowd >= 3 || (s.danger && s.crowd >= 2);
+    if (o) return !crowded(s.sim, s.p) && !crowded(s.sim, o) && enoughTime(s.sim, s.p, o, s.care);
+    // With a friend on the ground the charge is kept for them, unless it gets serious
+    if (s.care && charge(s.sim, s.p)) return s.crowd >= 3 && s.health < 0.5;
+    return s.crowd >= 3 || (s.danger && s.crowd >= 2);
   },
 };
+
+/** Nobody will get to the two of them for as long as this medic wants to be sure of */
+const enoughTime = (sim: Sim, p: Player, o: Player, care: number) => !care || firstThere(sim, p, o).seconds >= reviveSeconds(p.abilities[1].tier) * care;
 
 /** Abilities whose key also does something while they recharge: when a bot thinks that is worth it */
 const RECAST: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
@@ -378,16 +398,18 @@ class SkillBot implements Bot {
       const x = sim.zx[i]!, y = sim.zy[i]!, d = Math.hypot(x - p.x, y - p.y), type = sim.ztype[i]!, rot = sim.zrot[i]!;
       if (d > 700) continue;
       const sp = sim.zstun[i]! > 0 || sim.lab?.frozen ? 0 : sim.zspd[i]!;
-      seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false });
+      seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false, i });
     }
     for (const o of sim.players) {
       if (!visible(o) || o.team === p.team) continue;
       const vx = (o.x - o.px) / TICK, vy = (o.y - o.py) / TICK;
-      seen.push({ x: o.x, y: o.y, d: Math.hypot(o.x - p.x, o.y - p.y), type: -1, r: 14, vx, vy, charge: null, player: true });
+      seen.push({ x: o.x, y: o.y, d: Math.hypot(o.x - p.x, o.y - p.y), type: -1, r: 14, vx, vy, charge: null, player: true, i: -1 });
     }
     seen.sort((a, b) => a.d - b.d);
     // Opponents of the lab hunt the players and only care about zombies that get close
-    const worth = (e: Enemy) => e.d + (p.team && !e.player && e.d > 140 ? 2000 : 0);
+    const rescue = this.rescue(sim, p, seen);
+    // In a rescue whoever gets there first, but nobody lets themselves be bitten for it
+    const worth = (e: Enemy) => (rescue && !e.player && e.d > 110 ? 110 + arrival(sim, e.i, rescue.medic, rescue.at) * 60 : e.d + (p.team && !e.player && e.d > 140 ? 2000 : 0));
     let target: Enemy | null = null;
     for (const e of seen) {
       if ((target && worth(e) >= worth(target)) || !sim.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
@@ -400,13 +422,13 @@ class SkillBot implements Bot {
     const threats = seen.filter((e) => e.d < 330).slice(0, 40);
     const near = seen[0]?.d ?? 1e9;
     if (p.vanish > 0) return this.hide(sim, p, target, threats, slot, near);
-    let move: Way & { danger: boolean } = this.walk(sim, p, goal, threats, slot);
+    let move: Way & { danger: boolean } = this.walk(sim, p, goal, threats, slot, false, rescue);
     const scene: Scene = {
       sim, p, target, near, danger: move.danger,
       crowd: threats.filter((e) => e.d < 170).length, around: threats.length,
       cluster: target ? seen.filter((e) => Math.hypot(e.x - target.x, e.y - target.y) < 110).length : 0,
       boss: threats.some((e) => e.type === Z_BOSS),
-      health: p.hp / p.stats.maxHp, dry: unready(p, slot),
+      health: p.hp / p.stats.maxHp, dry: unready(p, slot), care: l.care,
     };
     let press = 0;
     p.abilities.forEach((a, i) => {
@@ -421,6 +443,14 @@ class SkillBot implements Bot {
     const reload = akimbo(p) ? near > 400 && ([0, 1] as const).some((n) => this.wantsReload(p, n, near)) : this.wantsReload(p, slot, near);
     if (reload) press |= BTN_RELOAD;
     return { at: sim.time + l.reaction, seen: sim.time, mx: move.x, my: move.y, target: goal, error: this.rng.range(-l.error, l.error), slot, press, hidden: false };
+  }
+
+  /** Whether there is a friend to bring back or a medic to cover. The least skilled just run there. */
+  private rescue(sim: Sim, p: Player, seen: readonly Enemy[]): Rescue | null {
+    const l = this.limits, down = charge(sim, p);
+    if (down) return l.care ? { medic: p, at: down, go: pressure(seen, down.x, down.y) < RESCUE.full } : null;
+    const medic = l.cover ? rescuer(sim, p) : null;
+    return medic && { medic, at: medic, go: false };
   }
 
   /** Invisible: get away and reload. With enough health, walk up to somebody instead and strike with the bonus. */
@@ -456,7 +486,7 @@ class SkillBot implements Bot {
   }
 
   /** Tries out directions and takes the one that looks best in a moment from now. away: more room than usual. */
-  private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
+  private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false, rescue: Rescue | null = null): Way & { danger: boolean } {
     const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
     const w = p.weapons[slot], def = weapon(w.id);
     const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.range! * 0.7, l.keep + 130);
@@ -466,7 +496,10 @@ class SkillBot implements Bot {
     const leader = p.team || p.cpu === null ? null : closest(sim.players.filter((o) => o !== p && o.alive && !o.team && !o.cpu), p, 1e9);
     // A first aid pack for the hurt, and whoever a medic can bring back
     const aid = p.hp < p.stats.maxHp * 0.7 ? closest(sim.zones.filter((z) => z.kind === 'medpack' && sim.players[z.owner]!.team === p.team), p, 400) : null;
-    const down = p.abilities[1].id === 'defib' && p.abilityCd[1] < 3 ? closest(fallen(sim, p), p, 1e9) : null;
+    const down = charge(sim, p), far = down ? Math.hypot(down.x - p.x, down.y - p.y) : 0;
+    // Through a crowd nobody gets to a friend alive: wait outside until it is thinner
+    const stop = rescue?.medic === p && !rescue.go ? RESCUE.wait : REVIVE.reach * 0.6;
+    const post = rescue && rescue.medic !== p ? this.post(sim, rescue) : null;
     let best = -1e9, bx = 0, by = 0, danger = false;
     for (let k = 0; k <= 16; k++) {
       const a = (k / 16) * Math.PI * 2, dx = k < 16 ? Math.cos(a) : 0, dy = k < 16 ? Math.sin(a) : 0;
@@ -494,7 +527,8 @@ class SkillBot implements Bot {
       if (goal) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
       if (coin) score += towards(p, coin, dx, dy) * 0.7;
       if (aid) score += towards(p, aid, dx, dy) * 1.5;
-      if (down && Math.hypot(down.x - p.x, down.y - p.y) > REVIVE.reach * 0.6) score += towards(p, down, dx, dy) * 2.2;
+      if (post && Math.hypot(post.x - p.x, post.y - p.y) > 40) score += towards(p, post, dx, dy) * l.cover;
+      if (down && far > stop) score += towards(p, down, dx, dy) * 2.2;
       if (leader && Math.hypot(leader.x - p.x, leader.y - p.y) > 380) score += towards(p, leader, dx, dy) * 1.2;
       // With nothing to do, drift to the middle
       if (!goal) score += towards(p, { x: WORLD_W / 2, y: WORLD_H / 2 }, dx, dy) * 0.3;
@@ -503,6 +537,14 @@ class SkillBot implements Bot {
     if (l.dodge && threats.some((e) => e.charge !== null && e.d < 200)) danger = true;
     this.heading = { x: bx, y: by };
     return { x: bx, y: by, danger };
+  }
+
+  /** Where to stand to cover a medic: between them and whoever gets there first */
+  private post(sim: Sim, { medic, at }: Rescue): Point | null {
+    const { i } = firstThere(sim, medic, at);
+    if (i < 0) return null;
+    const dx = sim.zx[i]! - at.x, dy = sim.zy[i]! - at.y, d = Math.hypot(dx, dy) || 1, far = Math.min(RESCUE.post, d / 2);
+    return { x: at.x + (dx / d) * far, y: at.y + (dy / d) * far };
   }
 
   shop(sim: Sim): void {

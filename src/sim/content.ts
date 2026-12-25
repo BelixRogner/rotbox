@@ -680,6 +680,14 @@ export const PACK = { throw: 60, self: 0.5, full: 0.95 };
  * health: share the friend comes back with.
  */
 export const REVIVE = { seconds: 5, reach: 46, clear: 85, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
+/**
+ * What computer players think about it. ready: they set out when the defibrillator is back in so many seconds. near: a
+ * medic this close to the fallen is covered by the others. spit, charge: distance from which spitters and brutes are a
+ * threat to it. lured: zombies after somebody else take this much longer. full: zombies around the fallen, near ones
+ * count more, that make a medic wait outside. wait: distance to them meanwhile. post: how far in front of the medic the
+ * others stand.
+ */
+export const RESCUE = { ready: 3, near: 260, spit: 330, charge: 300, lured: 2.5, full: 1.2, wait: 230, post: 130 };
 export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
 export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
 /** The defibrillator with nobody to revive: a shock all around */
@@ -778,12 +786,16 @@ export interface BotLimits {
   clumsy: number;
   /** Chance to use an ability when the moment is right */
   abilities: number;
+  /** Share of the time for reviving that has to be free of zombies before a medic begins. 0 = anything will do. */
+  care: number;
+  /** How much it cares for covering a medic at work, 0 = not at all */
+  cover: number;
 }
 /** Limits of the computer players. They are meant to play like people, so even the best one reacts late. */
 export const BOT_SKILLS = {
-  easy: { think: 0.35, reaction: 0.38, turn: 3.8, error: 0.2, keep: 100, dodge: 0, lead: 0, clumsy: 0.7, abilities: 0.3 },
-  normal: { think: 0.22, reaction: 0.25, turn: 5.5, error: 0.11, keep: 120, dodge: 0.4, lead: 0.5, clumsy: 0.5, abilities: 0.7 },
-  hard: { think: 0.11, reaction: 0.18, turn: 8.5, error: 0.04, keep: 170, dodge: 0.6, lead: 0.9, clumsy: 0, abilities: 1 },
+  easy: { think: 0.35, reaction: 0.38, turn: 3.8, error: 0.2, keep: 100, dodge: 0, lead: 0, clumsy: 0.7, abilities: 0.3, care: 0, cover: 0 },
+  normal: { think: 0.22, reaction: 0.25, turn: 5.5, error: 0.11, keep: 120, dodge: 0.4, lead: 0.5, clumsy: 0.5, abilities: 0.7, care: 0.4, cover: 1 },
+  hard: { think: 0.11, reaction: 0.18, turn: 8.5, error: 0.04, keep: 170, dodge: 0.6, lead: 0.9, clumsy: 0, abilities: 1, care: 0.6, cover: 2 },
 } as const satisfies Record<string, BotLimits>;
 
 /**
