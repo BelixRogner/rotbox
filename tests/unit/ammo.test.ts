@@ -374,6 +374,8 @@ describe('Computer player and lab', () => {
     s.spawnZombie(Z_WALKER, p.x + 80, p.y, 0);
     expect(botInput(s, 0).buttons).toBe(BTN_PRIMARY);
     p.ammo[0] = 0;
+    expect(botInput(s, 0).buttons, 'running away: a swing would only slow down').toBe(0);
+    s.tick = 30; // turns around to them
     expect(botInput(s, 0).buttons).toBe(BTN_SECONDARY);
   });
 

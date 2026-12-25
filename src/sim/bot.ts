@@ -40,15 +40,16 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
     if (empty && p.active !== ranged) return trigger;
     return p.active === ranged && left < size ? press : 0;
   };
-  const fire = akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : trigger;
-  // Nobody around: reload
-  buttons |= near < 480 ? fire : refill();
-  // Single rounds: enemies are coming, let go once so that the next pull fires what is already in
-  const feed = weapon(p.weapons[p.active].id).feed;
-  if (near < 200 && p.reload > 0 && p.ammo[p.active] > 0 && feed && FEEDS[feed].single) buttons &= ~(p.buttons & trigger);
   // Moving direction is shooting direction: alternate between dodging and turning around
   // While the gun is being reloaded, keep walking away instead of turning back towards the enemies
   const flee = (near < 170 && sim.tick % 36 < 22) || (near < 200 && slot === ranged && (empty || p.reload > 0));
+  // Running away with a melee weapon: a swing would hit nobody, only slow down
+  const swing = flee && slot === melee ? 0 : trigger;
+  // Nobody around: reload
+  buttons |= near < 480 ? (akimbo(p) ? BTN_PRIMARY | BTN_SECONDARY : swing) : refill();
+  // Single rounds: enemies are coming, let go once so that the next pull fires what is already in
+  const feed = weapon(p.weapons[p.active].id).feed;
+  if (near < 200 && p.reload > 0 && p.ammo[p.active] > 0 && feed && FEEDS[feed].single) buttons &= ~(p.buttons & trigger);
   const mx = flee || near > 1e8 ? fx : nx, my = flee || near > 1e8 ? fy : ny;
   // A bow shoots on release
   if (drawnEnough(p, slot === 1 ? 1 : 0, near)) buttons &= ~trigger;

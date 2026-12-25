@@ -4,8 +4,8 @@ import type { Labels, MenuInput } from './input';
 import { byId, clock, fill, fullSupply, key, kindIcon, name, num, roman, sign, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
-  type AbilityId, type ItemId, type Stats, type WeaponId,
+  ABILITIES, CHARACTERS, FEEDS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, PASSIVES, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
+  type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
@@ -279,9 +279,13 @@ function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const ammo = d.feed ? ` · ${FEEDS[d.feed].icon} ${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '';
   return {
     icon: kindIcon(id), name, tag,
-    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}</span>`,
+    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
   };
 }
+
+/** What using it does to the own feet: its weight, and the recoil where it is strong */
+const handlingText = (d: WeaponDef) =>
+  `${d.move < 1 ? ` · ${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? ` · ${t.shop.kicks}` : ''}`;
 
 /** A shield is not measured in damage per second but in what it keeps away */
 function shieldText(id: WeaponId, tier: number, stats: Stats): string {

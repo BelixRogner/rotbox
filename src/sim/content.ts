@@ -110,8 +110,10 @@ export interface WeaponDef {
   /** Seconds between two attacks */
   cooldown: number;
   knock: number;
-  /** Speed factor while the weapon is in use */
+  /** Its weight: speed factor while the weapon is in use, never above 1. The heavier, the slower. */
   move: number;
+  /** Speed at which a shot pushes the shooter back from where they aim, see RECOIL */
+  recoil?: number;
   // Ranged
   feed?: Feed;
   /** Shots until it is empty. Reserve ammunition is unlimited. */
@@ -160,22 +162,22 @@ export interface WeaponDef {
 }
 
 export const WEAPONS = {
-  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
-  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
-  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
-  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
+  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
+  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, recoil: 18, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
+  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, recoil: 300, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
+  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, recoil: 240, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
   flamer: { cat: 'fire', kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
-  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
-  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
+  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, recoil: 340, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
+  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, recoil: 40, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
 
-  bat: { cat: 'heavy', kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 1, range: 64, arc: 1.9,
+  bat: { cat: 'heavy', kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 0.65, range: 64, arc: 1.9,
     tiers: [{ cooldown: 0.68, knock: 120 }, { cooldown: 0.56, knock: 240 }, { cooldown: 0.45, knock: 360 }] },
-  machete: { cat: 'blade', kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 1.04, range: 60, arc: 1.6 },
-  sledge: { cat: 'heavy', kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.88, range: 84, arc: 2.7 },
-  chainsaw: { cat: 'heavy', kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.9, range: 66, arc: 1.0 },
-  katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 1.08, range: 92, arc: 2.5 },
+  machete: { cat: 'blade', kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 0.9, range: 60, arc: 1.6 },
+  sledge: { cat: 'heavy', kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.4, range: 84, arc: 2.7 },
+  chainsaw: { cat: 'heavy', kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.6, range: 66, arc: 1.0 },
+  katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 0.85, range: 92, arc: 2.5 },
   // Knight
-  sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 1, range: 80, arc: 2.2 },
+  sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 0.75, range: 80, arc: 2.2 },
   // Shields: damage counts for the bash and for spikes, knock pushes biters back
   buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 6, cooldown: 0.5, knock: 260, move: 0.82, block: 60, arc: 2.0 },
   kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 10, cooldown: 0.6, knock: 320, move: 0.72, block: 115, arc: 2.6 },
@@ -187,7 +189,7 @@ export const WEAPONS = {
   axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, life: 0.65, pierce: 0, feed: 'blades', capacity: 3, reload: 0.75 },
   fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, life: 1.7, pierce: 99, returns: 0.55 },
   // Builder
-  hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 1, range: 62, arc: 1.8 },
+  hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 0.8, range: 62, arc: 1.8 },
   // Necromancer
   wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0, seek: 1.8, feed: 'mana', capacity: 12, reload: 0.2 },
   skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3, seek: 1.4, feed: 'mana', capacity: 8, reload: 0.34 },
@@ -197,14 +199,14 @@ export const WEAPONS = {
   crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
   tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, life: 0.75, pierce: 2 },
   // Pyromaniac
-  torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
-  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers', feed: 'rounds', capacity: 5, reload: 0.5 },
+  torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 0.9, range: 62, arc: 1.7 },
+  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, recoil: 28, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers', feed: 'rounds', capacity: 5, reload: 0.5 },
   sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, life: 0.38, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
   molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, life: 0.75, pierce: 0, blast: 68, lob: true, burst: 'oil', feed: 'bottles', capacity: 3, reload: 0.95 },
-  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, pellets: 1, spread: 0.03, speed: 430, life: 0.8, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
+  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, recoil: 280, pellets: 1, spread: 0.03, speed: 430, life: 0.8, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
   // Vampire
-  claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
-  scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.95, range: 90, arc: 3.6, pull: 330 },
+  claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 0.9, range: 52, arc: 1.7 },
+  scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.7, range: 90, arc: 3.6, pull: 330 },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 /** What is left of a bow's values after a mere tap, a full draw gives all of them */
@@ -312,9 +314,10 @@ export const rollTumble = (tier: number) => byTier(ROLL.tumble, ROLL.tumblePerTi
 
 /**
  * Two guns at once (the gunner): firing both spreads more and slows down more. hand: how far a gun sits beside the
- * middle. roll: share of a full gun that a dive roll loads into each, and what every further tier adds.
+ * middle. recoil: what is left of the stronger kick, two of them do not add up. roll: share of a full gun that a dive
+ * roll loads into each, and what every further tier adds.
  */
-export const AKIMBO = { spread: 1.5, move: 0.92, hand: 9, roll: 0.35, rollPerTier: 0.15 };
+export const AKIMBO = { spread: 1.5, move: 0.92, recoil: 0.6, hand: 9, roll: 0.35, rollPerTier: 0.15 };
 /**
  * Bullet storm: both guns turn all around and need no ammunition, their owner cannot walk. rate: share of the usual
  * time between two shots. turn: radians per second. damage: share of hits that gets through meanwhile.
@@ -685,6 +688,14 @@ export const waveCount = (w: number, players: number) =>
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking backwards is slower, otherwise shooting on the run would be too strong. Sideways stays at full speed. */
 export const BACKWARD_SLOW = 0.3;
+/** The kick of a gun fades within these seconds. Firing faster makes every kick weaker, so that together they push the same. */
+export const RECOIL = {
+  seconds: 0.12,
+  /** A recoil from here on also pushes somebody who stands still */
+  heavy: 35,
+  /** A kick never makes anybody faster than this share of their usual walking speed: running away while firing must not pay */
+  most: 0.85,
+};
 /** Automatic aiming of scripted test players, see AutoAim. It is sluggish on purpose. */
 export const AUTO_AIM = {
   range: 560,

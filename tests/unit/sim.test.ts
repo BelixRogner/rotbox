@@ -79,7 +79,9 @@ describe('Controls and combat', () => {
     const back = walk({ ax: 1, ay: 0 }), ahead = walk({});
     expect(back.face).toBeCloseTo(0);
     expect(back.bullet).toBeGreaterThan(500);
-    expect(back.way / ahead.way).toBeCloseTo(0.7);
+    // A little more than the 0.7 of walking backwards: the recoil helps there and brakes ahead
+    expect(back.way / ahead.way).toBeGreaterThan(0.7);
+    expect(back.way / ahead.way).toBeLessThan(0.8);
   });
 
   it('a dash follows the feet, not the eyes', () => {
