@@ -66,6 +66,6 @@ export async function loadIcons(patience = 4000): Promise<void> {
 
 /** A weapon that stands for its whole category */
 const TYPICAL: Record<Category, WeaponId> = {
-  gun: 'pistol', fire: 'flamer', bow: 'bow', magic: 'wand', thrown: 'shuriken', blade: 'sword', heavy: 'hammer', shield: 'kite',
+  gun: 'pistol', fire: 'flamer', bow: 'bow', magic: 'wand', thrown: 'shuriken', blade: 'sword', heavy: 'hammer', shield: 'kite', tool: 'trap',
 };
 export const categoryIcon = (c: Category): string => icon('weapon', TYPICAL[c]);

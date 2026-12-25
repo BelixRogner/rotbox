@@ -44,13 +44,13 @@ The other mode, chosen on the title screen or by whoever created an online game:
 | Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage for a moment after the utility, blades hit harder from behind |
 | Medic | First Aid Pack: heals the first hurt player who steps on it | Defibrillator: a bolt that jumps from zombie to zombie and stuns them; next to a fallen friend, hold it to revive them in the middle of a wave, even while being bitten. Both recharge separately | Bedside Manner: the medic and friends nearby slowly heal |
 | Knight | Shield Bash: rush forward, safe from the front | Challenge: every zombie around comes for you | Bulwark: plate armor |
-| Builder | Wall: one tough piece at a time, out of a stock that refills | Spike Trap | Mason: structures nearby slowly repair themselves |
+| Builder | Wall Hop: a leap over own walls, building sites and zombies | Wall: one tough piece at a time, out of a stock that refills. Each takes a while to build, and only a finished one protects | Mason: structures nearby slowly repair themselves |
 | Necromancer | Wraith Walk: untouchable ghost, heals the raised | Raise Dead: whatever died nearby a moment ago gets up again and fights along until its health, which runs down by itself, is gone | Souls: deaths nearby give souls, which make the raised stronger |
 | Hunter | Leap: backwards, leaving caltrops | Fetch!: the dog holds down whoever you aim at | Companion: a dog that fights along |
 | Pyromaniac | Fire Dash: leaves a trail of fire | Inferno: a spreading ring of fire | Fireproof: no harm from fire, more damage to burning zombies |
 | Vampire | Bat Form: fly over everything | Blood Nova: costs health, drains everybody close by | Thirst: loses health in a wave, heals by hurting and killing |
 
-Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. Items add passive effects.
+Utility and special belong to the character and cannot be swapped. Both have five levels and start out feeble on purpose: every visit to the shop offers the next level of one of them, and shows what it improves. The Builder also has a fixed tool instead of a secondary weapon: spike traps, which get ready again by themselves and are upgraded in the shop like the abilities. Items add passive effects.
 
 ### Controls
 

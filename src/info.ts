@@ -63,7 +63,9 @@ const abilityInfo: Describe = (at, owner, wanted) => {
 const characterInfo: Describe = (at) => {
   const id = at as CharacterId, c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
-  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all) => all.map((k) => named(categoryIcon(k), t.categories[k])).join(', ')) as [string, string];
+  const [first, second] = (c.slots as readonly (readonly Category[])[]).map((all, n) =>
+    // A tool is the only thing that ever is in its place
+    all.map((k) => (k === 'tool' ? named(icon('weapon', c.weapons[n]!), t.weapons[c.weapons[n]!].name) : named(categoryIcon(k), t.categories[k]))).join(', ')) as [string, string];
   const carries: [string, string][] = first === second ? [[t.catalogue.carries, first]] : [[t.actions.primary, first], [t.actions.secondary, second]];
   return {
     picture: icon('character', id), name: text.name, desc: text.desc, rows: carries,

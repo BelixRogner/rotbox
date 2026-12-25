@@ -253,7 +253,7 @@ const press: Record<string, { by: CharacterId; distance?: number; wait?: number;
   turret: { by: 'engineer', distance: 200, wait: 2, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   clone: { by: 'ninja', wait: 6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   taunt: { by: 'knight', distance: 200, wait: 0.3, check: (_, p, q) => { expect(q.slow).toBeGreaterThan(0.3); expect(p.slow).toBe(0); } },
-  trap: { by: 'builder', distance: 50, wait: 1, check: (_, p, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.slow).toBeGreaterThan(0.2); expect(p.slow).toBe(0); } },
+  hop: { by: 'builder', distance: 60, wait: 0.6, check: (_, p, q, b) => { expect(p.x).toBeGreaterThan(b.x); expect(q.hp).toBe(b.hp); } },
   raise: { by: 'necromancer', distance: 150, wait: 6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   sic: { by: 'hunter', distance: 200, wait: 1.6, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.stun).not.toBe(0); } },
   inferno: { by: 'pyro', distance: 100, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
@@ -279,6 +279,16 @@ describe('Abilities against another player', () => {
       check(s, p, q, before);
       expect(s.players[1]!.alive || q.hp <= 0).toBe(true);
     });
+});
+
+it('A spike trap hurts and slows down an opponent, but not whoever laid it', () => {
+  const [s, p, q] = duel('builder', 'tank', 50);
+  q.stats.armor = q.stats.dodge = q.stats.thorns = 0;
+  steps(s, 2 * TICK);
+  steps(s, 0.03, [{ mx: 0, my: 0, buttons: BTN_SECONDARY }]);
+  const hp = q.hp;
+  steps(s, 1);
+  expect([q.hp < hp, q.slow > 0.2, p.slow]).toEqual([true, true, 0]);
 });
 
 describe('Defibrillator in the arena', () => {

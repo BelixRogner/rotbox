@@ -56,6 +56,7 @@ export function playScene(sim: Sim, pid: number, id: SceneId): void {
 export function weaponScene(id: WeaponId): SceneId {
   const d = weapon(id);
   if (d.kind === 'shield') return 'spitters';
+  if (d.kind === 'tool') return 'crowd';
   if (d.blast || d.flame || d.trail || (d.arc ?? 0) >= 2 || (d.pellets ?? 1) > 2) return 'crowd';
   if ((d.pierce ?? 0) >= 2) return 'targets';
   if (d.damage >= 60) return 'brute';

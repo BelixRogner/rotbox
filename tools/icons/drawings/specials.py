@@ -223,9 +223,9 @@ def clone():
     return k
 
 
-@icon('ability-trap')
+@icon('weapon-trap')
 def trap():
-    k = Icon('ability-trap')
+    k = Icon('weapon-trap')
 
     def spike(x, y, h, w, bloody=False, lean=0):
         with k.at(x, y, lean):

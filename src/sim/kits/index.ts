@@ -14,6 +14,7 @@ import type { Kit } from './types';
 export const KITS: Partial<Record<CharacterId, Kit>> = { knight, ninja, gunner, builder, necromancer, hunter, pyro, vampire, medic };
 export const FORMS: NonNullable<Kit['forms']> = Object.assign({}, ...Object.values(KITS).map((k) => k.forms)) as NonNullable<Kit['forms']>;
 export const KIT_STEPS: NonNullable<Kit['steps']> = Object.assign({}, ...Object.values(KITS).map((k) => k.steps)) as NonNullable<Kit['steps']>;
+export const KIT_TOOLS: NonNullable<Kit['tools']> = Object.assign({}, ...Object.values(KITS).map((k) => k.tools)) as NonNullable<Kit['tools']>;
 /** What abilities do while they last */
 export const KIT_LASTING = Object.values(KITS).flatMap((k) => (k.lasting ? [k.lasting] : []));
 /** Abilities that are not part of sim.ts */

@@ -48,7 +48,7 @@ function characterEntry(id: CharacterId): Entry {
   const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
   // One line per button: what it starts with, and what else fits there
   const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${named(icon('weapon', w), t.weapons[w].name, about('weapon', w))}</dd></div>
-    <div><dt>${t.catalogue.carries}</dt><dd>${(c.slots[n] as readonly Category[]).map((k) => t.categories[k]).join(', ')}</dd></div>`);
+    <div><dt>${t.catalogue.carries}</dt><dd>${weapon(w).kind === 'tool' ? t.catalogue.nothingElse : (c.slots[n] as readonly Category[]).map((k) => t.categories[k]).join(', ')}</dd></div>`);
   const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${named(icon('ability', a), t.abilities[a].name, about('ability', a))}</dd></div>`);
   return entry('character', id, icon('character', id), {
     name: text.name, desc: text.desc,

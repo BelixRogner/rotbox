@@ -311,6 +311,17 @@ def bottles():
     return k
 
 
+@icon('ammo-traps')
+def traps():
+    k = Icon('ammo-traps')
+    for x, h in ((28, 74), (100, 74), (64, 98)):
+        with k.at(x, 92):
+            k.part(f'M-21,6L0,{-h}L21,6Z', 'steel+')
+            k.on(f'M3,{-h - 9}L4,20L60,20L60,{-h}Z', 'steel')
+    k.part(box(4, 90, 120, 28, 8), 'rust', lo=9, hi=5)
+    return k
+
+
 @icon('ammo-mana')
 def mana():
     k = Icon('ammo-mana')

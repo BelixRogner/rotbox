@@ -1,12 +1,14 @@
 /** Weapons and abilities as lists of labelled values. Shop, showcase and catalogue pick from the same lists. */
 import { t } from './i18n';
+import { icon } from './icons';
 import { coins, feedText, num } from './markup';
 import { abilityEffect, meleeRange, shotRange, walkingSpeed, weaponDps, type Effect } from './measure';
 import {
-  BASE_STATS, BURN, MAX_ABILITY_TIER, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, throwDistance, weapon, weaponAt, weaponTierFactor,
-  type AbilityId, type Stats, type WeaponDef, type WeaponId, type ZoneDef,
+  BASE_STATS, BURN, MAX_ABILITY_TIER, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, throwDistance, trapPower, weapon, weaponAt, weaponTierFactor,
+  damageBoost, type AbilityId, type Stats, type WeaponDef, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { shieldStrength } from './sim/kits/shield';
+import { toolWait } from './sim/tools';
 import { percent, weaponPower } from './statinfo';
 
 /** A value for every tier. minor: only for lists with a lot of room */
@@ -36,6 +38,30 @@ function shieldValues(id: WeaponId, d: WeaponDef, stats: Stats): Value[] {
   ]);
 }
 
+/** Damage per second of a spike trap to everybody on it */
+export const trapDamage = (tier: number, stats: Stats): number => ZONES.spikes.damage * trapPower(tier) * damageBoost(stats.damage);
+
+/** What only this tool has. Its supply or its cooldown comes by itself. */
+const TOOL_VALUES: Partial<Record<WeaponId, (stats: Stats) => Value[]>> = {
+  trap: (stats) => {
+    const v = t.catalogue.values, spikes = ZONES.spikes;
+    return [
+      { label: v.dps, at: (n) => num(trapDamage(n, stats), 0) },
+      { label: v.slow, at: () => share(spikes.slow) },
+      { label: v.atOnce, at: () => num(TRAPS), minor: true },
+      { label: v.radius, at: () => num(spikes.radius), minor: true },
+    ];
+  },
+};
+function toolValues(id: WeaponId, d: WeaponDef, stats: Stats): Value[] {
+  const v = t.catalogue.values, wait = (n: number) => seconds(toolWait(id, n, stats.cooldown));
+  return list([
+    ...(TOOL_VALUES[id]?.(stats) ?? []),
+    d.feed && { label: v.hoard, at: () => `${icon('ammo', d.feed!)}&nbsp;${t.feeds[d.feed!].amount(num(d.capacity!))}` },
+    { label: d.feed ? v.another : t.stats.cooldown, at: wait },
+  ]);
+}
+
 /** Measured from the middle of the character */
 export const rangeOf = (id: WeaponId, tier: number) => (weapon(id).kind === 'ranged' ? Math.round(shotRange(id, tier) / 10) * 10 : meleeRange(id));
 
@@ -43,6 +69,7 @@ export const rangeOf = (id: WeaponId, tier: number) => (weapon(id).kind === 'ran
 export function weaponValues(id: WeaponId, stats?: Stats): Value[] {
   const d = weapon(id), v = t.catalogue.values, burn = BURN[id], ground = d.burst && (ZONES[d.burst] as ZoneDef), special = traits(d);
   if (d.kind === 'shield') return shieldValues(id, d, stats ?? BASE_STATS);
+  if (d.kind === 'tool') return toolValues(id, d, stats ?? BASE_STATS);
   const power = (n: number) => weaponPower(id, n, stats ?? BASE_STATS);
   return list([
     { label: t.stats.damage, at: (n) => `${amount(d.damage)(power(n).hit)}${times(power(n).pellets)}` },
@@ -77,6 +104,7 @@ export function abilityValues(id: AbilityId): Value[] {
   return list([
     shown('mends', v.mends, whole),
     shown('stock', v.stock, whole),
+    shown('builds', v.builds, seconds),
     first.damage > 0 && { label: t.stats.damage, at: (n) => `${amount(first.damage)(abilityEffect(id, n).damage)}${times(first.health ? 1 : first.count)}` },
     shown('targets', v.targets, whole),
     shown('weapons', v.weapons, share),

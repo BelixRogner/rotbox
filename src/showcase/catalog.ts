@@ -46,5 +46,5 @@ export const carriers = (id: WeaponId): CharacterId[] => characterIds().filter((
 export function slotFor(char: CharacterId, id: WeaponId): 0 | 1 {
   const [hand] = hands(char, id);
   if (hand) return (hand - 1) as 0 | 1;
-  return WEAPONS[id].kind === 'shield' ? 1 : 0;
+  return ['shield', 'tool'].includes(WEAPONS[id].kind) ? 1 : 0;
 }
