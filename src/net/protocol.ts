@@ -4,6 +4,7 @@
  */
 import type { BotSkill } from '../sim/bot';
 import { ABILITIES, BOT_SKILLS, WEAPONS, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import { roundTally } from '../sim/tally';
 import { BTN_ALL, type Coin, type GameEvent, type GameSetup, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
 /** The server sends a snapshot every n simulation ticks: 60 / 3 = 20 per second */
@@ -35,8 +36,12 @@ export function readSettings(v: unknown): MatchSettings {
 
 export type ErrorCode = 'notFound' | 'full' | 'version' | 'busy' | 'unreachable' | 'lost' | 'closed';
 
+/** Statistics for the shop. They are finished by then, and only the players at the receiving screen get their own. */
+export type Statistics = Pick<Player, 'last' | 'total'>;
+export const statistics = (p: Player): Statistics => ({ last: roundTally(p.last), total: roundTally(p.total) });
+
 /** Player data that changes rarely. Sent as JSON only when it differs from the last version. */
-export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage' | 'cpu'>;
+export type SlowState = Pick<Player, 'char' | 'weapons' | 'abilities' | 'stats' | 'items' | 'offers' | 'rerolls' | 'medkits' | 'ready' | 'kills' | 'damage' | 'cpu'> & Partial<Statistics>;
 export function slowState(p: Player, withScore: boolean): SlowState {
   return {
     char: p.char, weapons: p.weapons, abilities: p.abilities, stats: p.stats, items: p.items, offers: p.offers, rerolls: p.rerolls, medkits: p.medkits, ready: p.ready, cpu: p.cpu,
@@ -162,7 +167,7 @@ export function decodeInput(data: Uint8Array): { seq: number; inputs: PlayerInpu
 const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
@@ -175,7 +180,7 @@ function writeEvent(w: Writer, e: GameEvent): boolean {
     case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
     case 'spit': case 'splash': w.coord(e.x); w.coord(e.y); break;
     case 'hurt': w.u8(e.player); w.u16(Math.min(65535, Math.round(e.dmg))); break;
-    case 'down': case 'dash': w.u8(e.player); break;
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': w.u8(e.player); break;
     case 'reload': case 'insert': case 'reloaded': case 'dry': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); break;
     case 'drop': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.vx); w.f32(e.vy); w.f32(e.value); break;
     case 'coin': w.u32(e.id); w.coord(e.x); w.coord(e.y); w.f32(e.value); break;
@@ -198,7 +203,7 @@ function readEvent(r: Reader): GameEvent {
     case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };
     case 'spit': case 'splash': return { t, x: r.coord(), y: r.coord() };
     case 'hurt': return { t, player: r.u8(), dmg: r.u16() };
-    case 'down': case 'dash': return { t, player: r.u8() };
+    case 'down': case 'dash': case 'dodge': case 'saved': case 'appear': return { t, player: r.u8() };
     case 'reload': case 'insert': case 'reloaded': case 'dry': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]! };
     case 'drop': return { t, id: r.u32(), x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32(), value: r.f32() };
     case 'coin': return { t, id: r.u32(), x: r.coord(), y: r.coord(), value: r.f32() };
@@ -216,7 +221,7 @@ function readEvent(r: Reader): GameEvent {
 // ── Snapshots ──────────────────────────────────────────────────────
 
 const PHASES: readonly Phase[] = ['wave', 'cleared', 'shop', 'over'];
-const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
+const FAST = ['x', 'y', 'kx', 'ky', 'face', 'hp', 'dash', 'dashA', 'roll', 'windup', 'rage', 'ram', 'vanish', 'ambush', 'invuln', 'using', 'swap', 'reload', 'money'] as const;
 
 /** Bits above the buttons of a player in a snapshot */
 const ALIVE = 32, GONE = 64, MOVING = 128;
@@ -270,7 +275,7 @@ export interface SnapshotInfo {
   own: ReadonlySet<number>;
 }
 
-const PREDICTED = new Set(['shot', 'swing', 'dash', 'ability', 'reload', 'insert', 'reloaded', 'dry']);
+const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry']);
 
 export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
   const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;

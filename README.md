@@ -11,27 +11,42 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
 - Moving and aiming are separate: you can walk backwards and keep shooting, but you are slower then. If you do not aim, you face where you walk.
-- Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
-- You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
-- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear: All-Rounder, Acrobat, Bulldozer, Gunner and Tinkerer.
+- You carry two weapons (melee or ranged, any mix), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
+- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- The shop has three pages per player: the offers with what they would change, your own stats explained, and the statistics of the last round and the whole run. Tab turns the pages, on keyboard 2 it is Num +, on a controller Back. Enter buys whatever is selected, left and right choose the slot of a new weapon.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 
-| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Pause |
+### Characters
+
+| Character | Utility | Special | Passive |
+|---|---|---|---|
+| All-Rounder | Dash | Grenade | Haggler: more coins |
+| Acrobat | Dive Roll | Grenade | Nimble: avoids some hits |
+| Bulldozer | Ram: knock over everything in the way | Shockwave | Spikes: whoever bites gets hurt |
+| Gunner | Dive Roll | Adrenaline | Scavenger: kills bring back ammunition |
+| Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
+| Ninja | Vanish: unseen, but cannot attack | Throwing Knives | Ambush: double damage after showing up again |
+
+The shop sells other utilities and specials, and items that add passive effects.
+
+### Controls
+
+| | Move | Aim | Primary weapon | Secondary weapon | Utility | Special | Reload | Pause |
 |---|---|---|---|---|---|---|---|---|
 | Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
-| Keyboard + mouse | WASD | mouse | left button | right button | Q | E | R | Esc |
-| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | R | Esc |
+| Keyboard + mouse | WASD | mouse | left button or Space | right button, left Alt or V | Q | E | R | Esc |
+| Keyboard 1 | WASD | arrow keys | Space | left Alt or V | Q | E | R | Esc |
 | Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num 0 | Num Enter |
 
 Everyone joins on the title screen with their primary weapon button; for keyboard + mouse, click on one of the player slots. It uses the same keys as keyboard 1, so only one of the two can play: joining with the other one takes over the seat. Starting a game with a click and without joining also means keyboard + mouse. In menus the mouse clicks, and Space and V work as on keyboard 1.
 
 Keyboard 1 can also use J, K, L and I. These are the defaults: every key and button can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. There, players can also switch to another device in the middle of a game. In menus the default keys always work. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. The settings have an FPS counter. The interface is available in English and German.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
 
 The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
 
@@ -68,7 +83,9 @@ Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), 
 | `src/i18n/` | Texts. To add a language, copy `en.ts`, translate it and register it in `index.ts`. |
 | `src/input.ts` | Controllers, keyboard and mouse |
 | `src/audio.ts` | Sounds and music, synthesized live |
-| `src/ui.ts` | Lobby, HUD, shop, menus |
+| `src/ui.ts`, `src/shop.ts` | Lobby, HUD, menus, and the shop |
+| `src/statinfo.ts` | Explains stats in concrete numbers, with the formulas of the game |
+| `src/sim/tally.ts` | Statistics per wave and run, written by the simulation and never read by it |
 
 ### How online games work
 

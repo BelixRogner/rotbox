@@ -24,6 +24,8 @@ export interface Atlas {
   turretBase: Texture;
   turretGun: Texture;
   grenade: Texture;
+  knife: Texture;
+  feather: Texture;
   ring: Texture;
   slash: Texture;
   eyes: Texture;
@@ -158,6 +160,14 @@ const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
     for (const y of [-20, 11]) { rr(g, -9, y, 14, 9, 3.5, '#8a96a8'); circle(g, -2, y + 4.5, 1.8, '#dfe6f0', 0.8); }
     circle(g, 0, 0, 10.5, shade(g, 14, '#b9c4d4', '#596375'), 1.7); rr(g, 4, -7, 4.5, 14, 2, '#1c222c', undefined, 1);
   } },
+  // Slim and dark: a sword across the back, a hood with a slit for the eyes and the long ends of a red band
+  ninja: { build: [11, 12, 0], head: (g) => {
+    g.save(); g.rotate(0.75); rr(g, -17, -2, 27, 4, 1.5, '#1b1e28', undefined, 1.1); rr(g, -23, -1.6, 7, 3.2, 1, '#b9c3cf', undefined, 0.9); g.restore();
+    for (const s of [-1, 1]) { g.save(); g.translate(-7, s * 1.5); g.rotate(-s * 0.36); rr(g, -15, -1.6, 15, 3.2, 1.4, '#e0344a', undefined, 0.9); g.restore(); }
+    circle(g, -0.5, 0, 9.6, shade(g, 13, '#3d4560', '#141722'), 1.7);
+    rr(g, 2.6, -6.6, 5.2, 13.2, 2.4, '#eebf98', undefined, 1.1); eyes(g);
+    rr(g, -2.4, -9.2, 3.4, 18.4, 1.6, '#e0344a', undefined, 0.9); circle(g, -7.5, 0, 2.3, '#e0344a', 0.9);
+  } },
   // Cap with a long brim and a belt of cartridges across the back
   gunner: { build: [14, 15, 0], head: (g) => {
     for (let i = 0; i < 6; i++) rr(g, -12 + i * 1.5, -14 + i * 5, 5.5, 3.4, 1, '#e0b04a', undefined, 0.9);
@@ -255,6 +265,16 @@ export function buildAtlas(): Atlas {
     turretBase: add(44, 44, (c) => { for (let i = 0; i < 3; i++) { c.save(); c.rotate(i * 2.094 + 0.5); rr(c, 4, -3, 15, 6, 2, '#4a525e'); c.restore(); } circle(c, 0, 0, 10, '#69737f', 1.8); }),
     turretGun: add(56, 24, (c) => { rr(c, -9, -7, 19, 14, 4, '#d2a53a'); rr(c, 8, -5, 17, 3.4, 1, '#3a414c'); rr(c, 8, 1.6, 17, 3.4, 1, '#3a414c'); }),
     grenade: add(18, 18, (c) => { circle(c, 0, 0, 5.8, shade(c, 7, '#7d9050', '#45522a'), 1.4); rr(c, 2, -2, 6, 4, 1, '#b5bcc6', undefined, 1); }),
+    // Point to the right, spinning around the middle
+    knife: add(24, 10, (c) => {
+      rr(c, -10, -2, 8, 4, 1.2, '#4a2f1d', undefined, 1);
+      c.beginPath(); c.moveTo(-2, -3); c.lineTo(5, -2.6); c.lineTo(11, 0); c.lineTo(5, 2.6); c.lineTo(-2, 3); c.closePath(); c.fillStyle = '#dfe8f5'; c.fill(); c.lineWidth = 1; c.strokeStyle = '#14181d'; c.stroke();
+    }),
+    // White, so that it can be tinted
+    feather: add(22, 12, (c) => {
+      c.beginPath(); c.moveTo(-9, 0); c.quadraticCurveTo(0, -7, 9, -1); c.quadraticCurveTo(1, 5, -9, 0); c.fillStyle = '#fff'; c.fill();
+      c.beginPath(); c.moveTo(-10, 1); c.lineTo(7, -0.8); c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.35)'; c.stroke();
+    }),
     ring: add(128, 128, (c) => { c.lineWidth = 6; c.strokeStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(0, 0, 57, 0, 7); c.stroke(); c.lineWidth = 14; c.strokeStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.arc(0, 0, 51, 0, 7); c.stroke(); }),
     slash: add(110, 110, (c) => {
       for (let i = 0; i < 16; i++) { c.beginPath(); c.arc(0, 0, 50 - i * 1.5, -1 + i * 0.02, 1 - i * 0.02); c.lineWidth = 2; c.strokeStyle = `rgba(255,255,255,${0.55 * (1 - i / 16)})`; c.stroke(); }

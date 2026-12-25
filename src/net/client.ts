@@ -287,13 +287,14 @@ export class NetGame {
       sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - f * span);
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }
+    // A teleport is a jump, however short it was: nobody must be shown sliding there
+    const jumped = new Set(b?.events.flatMap((e) => (e.t === 'ability' && e.id === 'blink' ? [e.player] : [])));
     a.players.forEach((p, i) => {
       if (this.ownSet.has(i) && !p.bot) return;
-      const q = sim.players[i]!, n = b?.players[i];
-      applyFast(q, p);
+      const q = sim.players[i]!, n = b?.players[i];      applyFast(q, p);
       // Keeps the tumble of others smooth between two snapshots
       if (n && n.roll <= p.roll) q.roll = mix(p.roll, n.roll);
-      if (n && n.alive && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
+      if (n && n.alive && !jumped.has(i) && Math.hypot(n.x - p.x, n.y - p.y) < 200) { q.x = mix(p.x, n.x); q.y = mix(p.y, n.y); q.face = p.face + angleDiff(n.face, p.face) * f; }
       q.px = q.x; q.py = q.y; q.ex = 0; q.ey = 0;
     });
     // Acid flies in a straight line, so it can be shown where it will be when our own input reaches the server.
@@ -308,7 +309,7 @@ export class NetGame {
 }
 
 function applyFast(p: Sim['players'][number], f: FastState): void {
-  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.invuln = f.invuln;
+  p.x = f.x; p.y = f.y; p.kx = f.kx; p.ky = f.ky; p.face = f.face; p.hp = f.hp; p.dash = f.dash; p.dashA = f.dashA; p.roll = f.roll; p.windup = f.windup; p.rage = f.rage; p.ram = f.ram; p.vanish = f.vanish; p.ambush = f.ambush; p.invuln = f.invuln;
   p.using = f.using; p.swap = f.swap; p.reload = f.reload; p.money = f.money; p.buttons = f.buttons; p.alive = f.alive; p.gone = f.gone; p.moving = f.moving; p.active = f.active;
   p.ammo = [...f.ammo]; p.weaponCd = [...f.weaponCd]; p.abilityCd = [...f.abilityCd];
 }

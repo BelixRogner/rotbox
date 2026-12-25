@@ -37,13 +37,13 @@ test('change a key in the middle of a game: it works at once, is shown and remem
   const time = (await state(page)).time;
   await settings(page, 'Change keys').click();
   await mode(page).toBe('controls');
-  await row(page, 'Ability 1').click();
-  await expect(row(page, 'Ability 1')).toContainText('press a key');
+  await row(page, 'Utility').click();
+  await expect(row(page, 'Utility')).toContainText('press a key');
   await shot(page, 'controls');
   await tap(page, 'Control'); // not possible, keeps waiting
-  await expect(row(page, 'Ability 1')).toContainText('press a key');
+  await expect(row(page, 'Utility')).toContainText('press a key');
   await tap(page, 'ShiftLeft');
-  await expect(row(page, 'Ability 1')).toContainText('Shift');
+  await expect(row(page, 'Utility')).toContainText('Shift');
   // F is the key for fullscreen, unless somebody plays with it
   await row(page, 'Primary weapon').click();
   await tap(page, 'KeyF');
@@ -66,9 +66,9 @@ test('change a key in the middle of a game: it works at once, is shown and remem
   await mode(page).toBe('pause');
   await page.locator('#pauseList button', { hasText: 'Settings' }).click();
   await settings(page, 'Change keys').click();
-  await expect(row(page, 'Ability 1')).toContainText('Shift');
+  await expect(row(page, 'Utility')).toContainText('Shift');
   await row(page, 'Reset these keys').click();
-  await expect(row(page, 'Ability 1')).toContainText('Q');
+  await expect(row(page, 'Utility')).toContainText('Q');
 });
 
 test('only the keyboard: pick a line with Enter, cancel with Escape, swap two keys', async ({ page }) => {
@@ -151,7 +151,7 @@ test('two players at one keyboard cannot take keys from each other', async ({ pa
   await expect(row(page, 'Reload')).toContainText('R');
   // One press moves the menu by one entry, not once per player
   await tap(page, 'ArrowUp');
-  await expect(page.locator('#controlsList .cur')).toContainText('Ability 2');
+  await expect(page.locator('#controlsList .cur')).toContainText('Special');
 });
 
 test('the settings open from the title screen, too', async ({ page }) => {

@@ -3,7 +3,7 @@
  * Only a Sim opened with openLab() is affected. Everything here changes the simulation from the outside.
  */
 import type { BotSkill } from './bot';
-import { ZOMBIES, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
+import { ZOMBIES, abilitySlot, capacity, characterStats, zombieHpScale, type AbilityId, type CharacterId, type ItemId, type WeaponId } from './content';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { MAX_ZOMBIES, TICK, type Player, type Sim } from './sim';
 
@@ -180,8 +180,8 @@ export function giveWeapon(sim: Sim, pid: number, slot: 0 | 1, id: WeaponId, tie
   if (slot === p.active) p.reload = 0;
 }
 
-export function giveAbility(sim: Sim, pid: number, slot: 0 | 1, id: AbilityId, tier: number): void {
-  const p = sim.players[pid]!;
+export function giveAbility(sim: Sim, pid: number, id: AbilityId, tier: number): void {
+  const p = sim.players[pid]!, slot = abilitySlot(id);
   p.abilities[slot] = { id, tier };
   p.abilityCd[slot] = 0;
 }

@@ -16,21 +16,24 @@ export const ARROWS = { up: 'ArrowUp', left: 'ArrowLeft', down: 'ArrowDown', rig
 
 const WASD: Layout = { up: ['KeyW'], left: ['KeyA'], down: ['KeyS'], right: ['KeyD'] };
 export const DEFAULTS: Layouts = {
-  kbm: { ...WASD, primary: ['MouseLeft', 'Space', 'KeyJ'], secondary: ['MouseRight', 'KeyV', 'KeyK'], ability1: ['KeyQ', 'KeyL'], ability2: ['KeyE', 'KeyI'], reload: ['KeyR'] },
+  kbm: { ...WASD, primary: ['MouseLeft', 'Space', 'KeyJ'], secondary: ['MouseRight', 'AltLeft', 'KeyV', 'KeyK'], ability1: ['KeyQ', 'KeyL'], ability2: ['KeyE', 'KeyI'], reload: ['KeyR'] },
   kb1: {
     ...WASD, aimUp: [ARROWS.up], aimLeft: [ARROWS.left], aimDown: [ARROWS.down], aimRight: [ARROWS.right],
-    primary: ['Space', 'KeyJ'], secondary: ['KeyV', 'KeyK'], ability1: ['KeyQ', 'KeyL'], ability2: ['KeyE', 'KeyI'], reload: ['KeyR'],
+    primary: ['Space', 'KeyJ'], secondary: ['AltLeft', 'KeyV', 'KeyK'], ability1: ['KeyQ', 'KeyL'], ability2: ['KeyE', 'KeyI'], reload: ['KeyR'],
   },
   kb2: { up: [ARROWS.up], left: [ARROWS.left], down: [ARROWS.down], right: [ARROWS.right], primary: ['Numpad1'], secondary: ['Numpad2'], ability1: ['Numpad3'], ability2: ['Numpad5'], reload: ['Numpad0'] },
   // Shoulder buttons double A, X, B and Y, because the right thumb is on the stick while aiming
   pad: { primary: ['A', 'RT'], secondary: ['X', 'LT'], ability1: ['B', 'LB'], ability2: ['Y', 'RB'], reload: ['R3'] },
 };
 
+/** Turns the pages of the shop. Cannot be changed. */
+export const PAGE_KEYS: Record<LayoutId, string> = { kbm: 'Tab', kb1: 'Tab', kb2: 'NumpadAdd', pad: 'Back' };
+
 export const actionsOf = (l: Layout): Action[] => ACTIONS.filter((a) => l[a]);
 const isMouse = (key: string) => (MOUSE_KEYS as readonly string[]).includes(key);
 
-/** Escape and Enter always open and operate the menus. The others belong to the browser or the system. */
-const RESERVED = /^(Escape|Enter|NumpadEnter|F\d+|(Control|Alt|Meta|OS)(Left|Right)|ContextMenu|PrintScreen|Pause|ScrollLock|NumLock)$/;
+/** Escape and Enter always open and operate the menus. The others belong to the browser or the system. Left Alt is fine, see input.ts. */
+const RESERVED = /^(Escape|Enter|NumpadEnter|F\d+|(Control|Meta|OS)(Left|Right)|AltRight|ContextMenu|PrintScreen|Pause|ScrollLock|NumLock)$/;
 
 export function allowed(id: LayoutId, key: string): boolean {
   if (id === 'pad') return (PAD_KEYS as readonly string[]).includes(key);
@@ -55,7 +58,7 @@ export function rebind(layout: Layout, action: Action, key: string): Layout {
  */
 export function menuKeys(id: LayoutId, layout: Layout, action: Action): string[] {
   const usual = DEFAULTS[id];
-  const taken = (k: string) => actionsOf(usual).some((a) => a !== action && a !== 'reload' && usual[a]!.includes(k)) || (id !== 'kb2' && (Object.values(ARROWS) as string[]).includes(k));
+  const taken = (k: string) => k === PAGE_KEYS[id] || actionsOf(usual).some((a) => a !== action && a !== 'reload' && usual[a]!.includes(k)) || (id !== 'kb2' && (Object.values(ARROWS) as string[]).includes(k));
   return [...new Set([...(layout[action] ?? []).filter((k) => !taken(k)), ...(usual[action] ?? [])])].filter((k) => !isMouse(k));
 }
 
@@ -69,6 +72,9 @@ export function readLayouts(saved: string | null): Layouts {
     if (!l || typeof l !== 'object') return DEFAULTS[id];
     const keys = actions.flatMap((a) => (Array.isArray(l[a]) && l[a].length ? (l[a] as unknown[]) : [null]));
     if (!keys.every((k) => typeof k === 'string' && allowed(id, k)) || new Set(keys).size !== keys.length) return DEFAULTS[id];
+    // Saved before left Alt was one of the usual keys
+    const old = DEFAULTS[id].secondary!.filter((k) => k !== 'AltLeft');
+    if (String(l.secondary) === String(old)) l.secondary = DEFAULTS[id].secondary;
     return Object.fromEntries(actions.map((a) => [a, l[a]])) as Layout;
   };
   return { kbm: read('kbm'), kb1: read('kb1'), kb2: read('kb2'), pad: read('pad') };

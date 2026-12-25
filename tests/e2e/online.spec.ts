@@ -81,6 +81,25 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
   await expect.poll(async () => (await state(b)).bots).toEqual([1]);
 });
 
+test('a guest sees the statistics of the last round', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const a = await open(browser);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  const b = await open(browser, `/?bot=1#${(await state(a)).code}`); // plays by itself
+  await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(2);
+  await a.locator('#lobbyList [data-i="0"]').click();
+  await mode(b).toBe('game');
+  // The first wave has to be won for real, nobody can reach into the server
+  await expect.poll(async () => (await state(b)).phase, { timeout: 150_000 }).toBe('shop');
+  await b.locator('[data-page="round"]').click();
+  await expect(b.locator('.line:has(.share)').first()).toContainText('%');
+  const damage = await b.evaluate(() => { const r = (window as any).__ROTBOX__; return Object.values(r.sim.players[r.net.own[0]].last.by).reduce((n: number, x: any) => n + x.damage, 0); });
+  expect(damage).toBeGreaterThan(20);
+  await expect(b.locator('.big b').first()).toHaveText(Math.round(damage).toLocaleString('en-US'));
+  await shot(b, 'online-round');
+});
+
 test('unknown code shows an error and returns to the menu', async ({ browser }) => {
   const p = await open(browser, '/#ZZZZ');
   await p.locator('#titleList [data-i="2"]').click();

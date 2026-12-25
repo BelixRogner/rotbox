@@ -21,16 +21,57 @@ export interface Stats {
   pierce: number;
   /** Above 0: no weapon ever runs empty, nobody has to reload */
   endless: number;
+  // Passive effects. Characters start with one of them, some items bring more.
+  /** Chance to avoid a hit, see DODGE_MAX */
+  dodge: number;
+  /** Whoever bites gets hurt: share of THORNS.damage */
+  thorns: number;
+  /** Extra damage for a moment after the utility */
+  ambush: number;
+  /** Share of the full cooldown of both abilities that every kill takes off */
+  recharge: number;
+  /** Chance that a kill puts some rounds back into the gun in hand */
+  refund: number;
+  /** So many deadly hits per wave are survived */
+  secondWind: number;
 }
 
 export const BASE_STATS: Stats = {
   maxHp: 100, regen: 0, armor: 0, speed: 0, damage: 0, ranged: 0, melee: 0, attackSpeed: 0,
   crit: 5, cooldown: 0, lifesteal: 0, pickup: 0, greed: 0, luck: 0, knock: 0, pierce: 0, endless: 0,
+  dodge: 0, thorns: 0, ambush: 0, recharge: 0, refund: 0, secondWind: 0,
 };
 
 export const STAT_PERCENT = new Set<keyof Stats>([
   'speed', 'damage', 'ranged', 'melee', 'attackSpeed', 'crit', 'cooldown', 'lifesteal', 'pickup', 'greed', 'knock',
+  'dodge', 'thorns', 'ambush', 'recharge', 'refund',
 ]);
+
+/** Nobody dodges more often than this, in percent */
+export const DODGE_MAX = 50;
+/** What 100 % thorns do to every zombie this close to a player who gets hurt. The damage grows with their health. */
+export const THORNS = { damage: 14, radius: 60 };
+/** Seconds of extra damage after the utility. After vanishing they start when the player shows up again. */
+export const AMBUSH_SECONDS = 1.5;
+/** Share of a full gun that a refund puts back, at least one round */
+export const REFUND = 0.1;
+/** What is left after a hit that should have been deadly */
+export const SECOND_WIND = { health: 0.3, invuln: 1.5 };
+
+// What stats do. The simulation and the explanations in the shop share these.
+/** Share of a hit that gets through the armor */
+export const armorFactor = (armor: number) => (armor >= 0 ? 15 / (15 + armor) : 1 - armor / 15);
+export const damageBoost = (percent: number) => Math.max(0.1, 1 + percent / 100);
+export const attackRate = (percent: number) => Math.max(0.2, 1 + percent / 100);
+/** No weapon attacks faster than this, in seconds */
+export const MIN_COOLDOWN = 0.03;
+/** How often each rarity is offered in the shop after a wave */
+export const rarityWeights = (wave: number, luckPercent: number): [number, number, number, number] => {
+  const luck = Math.max(0.2, 1 + luckPercent / 100);
+  return [10, (1.5 + wave * 0.7) * luck, (wave - 1) * 0.42 * luck, Math.max(0, wave - 4) * 0.16 * luck];
+};
+/** Share of the full health a first aid kit restores */
+export const MEDKIT_HEAL = 0.35;
 
 /** Stats that are either there or not, so they are shown without a number */
 export const STAT_FLAG = new Set<keyof Stats>(['endless']);
@@ -112,22 +153,31 @@ export const supplyAmount = (def: WeaponDef, shots: number) => (def.litres ? (sh
 export const MAX_WEAPON_TIER = 4;
 export const weaponTierFactor = (tier: number) => 1 + 0.35 * (tier - 1);
 
+/** Every player has one of each: the utility gets them out of trouble, the special does the damage. */
+export type AbilityKind = 'utility' | 'special';
 export interface AbilityDef {
+  kind: AbilityKind;
   rarity: Rarity;
   price: number;
   cooldown: number;
   icon: string;
 }
 export const ABILITIES = {
-  dash: { rarity: 0, price: 22, cooldown: 2.6, icon: '💨' },
-  roll: { rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
-  grenade: { rarity: 0, price: 24, cooldown: 7, icon: '💣' },
-  shockwave: { rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
-  mine: { rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
-  rage: { rarity: 2, price: 52, cooldown: 16, icon: '🔥' },
-  turret: { rarity: 2, price: 58, cooldown: 20, icon: '🛠️' },
+  dash: { kind: 'utility', rarity: 0, price: 22, cooldown: 2.6, icon: '💨' },
+  roll: { kind: 'utility', rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
+  ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🐏' },
+  blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
+  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 11, icon: '👤' },
+  grenade: { kind: 'special', rarity: 0, price: 24, cooldown: 7, icon: '💣' },
+  knives: { kind: 'special', rarity: 1, price: 34, cooldown: 6, icon: '🔪' },
+  shockwave: { kind: 'special', rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
+  mine: { kind: 'special', rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
+  rage: { kind: 'special', rarity: 2, price: 52, cooldown: 16, icon: '🔥' },
+  turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20, icon: '🛠️' },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
+/** Place of an ability: 0 = utility, 1 = special */
+export const abilitySlot = (id: AbilityId): 0 | 1 => (ABILITIES[id].kind === 'utility' ? 0 : 1);
 export const MAX_ABILITY_TIER = 3;
 export const abilityPower = (tier: number) => 1 + 0.45 * (tier - 1);
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) =>
@@ -152,6 +202,15 @@ export const ROLL = {
   invulnPerTier: 0.04,
 };
 export const rollTumble = (tier: number) => ROLL.tumble + ROLL.tumblePerTier * (tier - 1);
+
+/** A run straight ahead that knocks over everything in the way. Nothing hurts meanwhile. */
+export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock: 520, stun: 0.6, reach: 24 };
+/** A jump to another place, without touching what is in between. It ends earlier rather than inside an obstacle. */
+export const BLINK = { distance: 270, perTier: 45, invuln: 0.25 };
+/** Invisible: zombies lose track of the player, who cannot attack meanwhile. Pressing the key again ends it early. */
+export const VANISH = { seconds: 3, perTier: 0.6, speed: 1.2 };
+/** A fan of throwing knives */
+export const KNIVES = { count: 7, spread: 0.15, damage: 24, speed: 760, life: 0.45, pierce: 1, knock: 60 };
 
 /** The grenade flies further the longer its key is held. A tap drops it close by. */
 export const THROW = {
@@ -209,11 +268,28 @@ export const ITEMS = {
   glass: { icon: '🔮', rarity: 3, price: 78, mods: { damage: 50, maxHp: -30 } },
   exo: { icon: '🦾', rarity: 3, price: 92, mods: { armor: 8, speed: 10, damage: 15 } },
   brain: { icon: '🧠', rarity: 3, price: 86, mods: { cooldown: 60, luck: 20, attackSpeed: 12 } },
+  cactus: { icon: '🌵', rarity: 1, price: 28, mods: { thorns: 60 } },
+  feather: { icon: '🪶', rarity: 1, price: 30, mods: { dodge: 6 } },
+  pouch: { icon: '👝', rarity: 1, price: 30, mods: { refund: 10 } },
+  mask: { icon: '🎭', rarity: 2, price: 48, mods: { ambush: 40 } },
+  battery: { icon: '🔋', rarity: 2, price: 52, mods: { recharge: 2 } },
+  phoenix: { icon: '🐦‍🔥', rarity: 3, price: 120, mods: { secondWind: 1 } },
   supply: { icon: '♾️', rarity: 3, price: 150, mods: { endless: 1 } },
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
 
 // ── Characters ─────────────────────────────────────────────────────
+/** What a character can do all the time, without a button. The effects are stats, so items can add to them. */
+export const PASSIVES = {
+  haggler: { icon: '💰', mods: { greed: 12 } },
+  nimble: { icon: '🍃', mods: { dodge: 15 } },
+  spikes: { icon: '🌵', mods: { thorns: 100 } },
+  scavenger: { icon: '♻️', mods: { refund: 20 } },
+  overcharge: { icon: '🔋', mods: { recharge: 4 } },
+  ambusher: { icon: '🗡️', mods: { ambush: 100 } },
+} as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
+export type PassiveId = keyof typeof PASSIVES;
+
 export interface CharacterDef {
   /** Shown in the menus. The sprite on the field is drawn in render/atlas.ts. */
   icon: string;
@@ -221,14 +297,17 @@ export interface CharacterDef {
   stats: Partial<Stats>;
   /** What the primary and secondary button start with */
   weapons: readonly [WeaponId, WeaponId];
+  /** Utility and special */
   abilities: readonly [AbilityId, AbilityId];
+  passive: PassiveId;
 }
 export const CHARACTERS = {
-  survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], abilities: ['dash', 'grenade'] },
-  acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], abilities: ['roll', 'grenade'] },
-  tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'pistol'], abilities: ['shockwave', 'grenade'] },
-  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], abilities: ['roll', 'grenade'] },
-  engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], abilities: ['turret', 'mine'] },
+  survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], abilities: ['dash', 'grenade'], passive: 'haggler' },
+  acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], abilities: ['roll', 'grenade'], passive: 'nimble' },
+  tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'pistol'], abilities: ['ram', 'shockwave'], passive: 'spikes' },
+  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], abilities: ['roll', 'rage'], passive: 'scavenger' },
+  engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], abilities: ['blink', 'turret'], passive: 'overcharge' },
+  ninja: { icon: '🥷', stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'pistol'], abilities: ['vanish', 'knives'], passive: 'ambusher' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 export const DEFAULT_CHARACTER: CharacterId = 'survivor';
@@ -237,7 +316,8 @@ export const toCharacter = (v: unknown): CharacterId =>
   (typeof v === 'string' && Object.hasOwn(CHARACTERS, v) ? (v as CharacterId) : DEFAULT_CHARACTER);
 export function characterStats(id: CharacterId): Stats {
   const stats = { ...BASE_STATS };
-  for (const [k, v] of Object.entries(CHARACTERS[id].stats) as [keyof Stats, number][]) stats[k] += v;
+  for (const mods of [CHARACTERS[id].stats, PASSIVES[CHARACTERS[id].passive].mods])
+    for (const [k, v] of Object.entries(mods) as [keyof Stats, number][]) stats[k] += v;
   return stats;
 }
 
@@ -269,7 +349,7 @@ export const waveCount = (w: number, players: number) =>
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking backwards is slower, otherwise shooting on the run would be too strong. Sideways stays at full speed. */
 export const BACKWARD_SLOW = 0.3;
-/** Automatic aiming is sluggish on purpose, so that aiming by hand pays off. */
+/** Automatic aiming of scripted test players, see AutoAim. It is sluggish on purpose. */
 export const AUTO_AIM = {
   range: 560,
   /** Seconds until it reacts to a new target */
