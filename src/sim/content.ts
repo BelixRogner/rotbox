@@ -122,6 +122,12 @@ export interface WeaponDef {
   pierce?: number;
   blast?: number;
   flame?: boolean;
+  /** Its bullets turn towards zombies ahead of them, in rad/s */
+  seek?: number;
+  /** A hit turns the shot towards another zombie this close, as long as it can pierce */
+  ricochet?: number;
+  /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
+  returns?: number;
   // Shield
   /** Damage it takes before it breaks for a while */
   block?: number;
@@ -153,13 +159,16 @@ export const WEAPONS = {
   kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 14, cooldown: 0.6, knock: 320, move: 0.7, block: 110 },
   tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 22, cooldown: 0.8, knock: 480, move: 0.5, block: 220 },
   // Ninja
-  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 13, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1 },
+  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230 },
   kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
+  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, life: 0.65, pierce: 0 },
+  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, life: 1.7, pierce: 99, returns: 0.55 },
   // Builder
   hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 1, range: 62, arc: 1.8 },
   // Necromancer
-  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0 },
-  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3 },
+  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0, seek: 1.8 },
+  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3, seek: 1.4 },
+  soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, life: 1.25, pierce: 0, seek: 6 },
   // Hunter
   bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 34, cooldown: 0.7, knock: 120, move: 0.85, pellets: 1, spread: 0.01, speed: 980, life: 0.8, pierce: 1 },
   crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
@@ -196,7 +205,7 @@ export const ABILITIES = {
   roll: { kind: 'utility', rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
   ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🐏' },
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
-  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 11, icon: '👤' },
+  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9, icon: '👤' },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
   wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🧱' },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
@@ -278,6 +287,17 @@ export const throwStrength = (distance: number) => {
   return Math.min(1, Math.max(0, (distance - near) / (throwDistance(1) - near)));
 };
 export const grenadeRadius = (power: number) => 125 + 10 * power;
+/** Whom bullets that seek turn to: this close, and at most this far off their way (rad) */
+export const SEEK = { range: 170, cone: 0.9 };
+/** Passive of the necromancer: a soul for every zombie that dies this close */
+export const SOULS = { max: 6, range: 380 };
+/** A ghost that nothing can hurt and that cannot attack. Skeletons this close get back a share of their health per second. */
+export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25 };
+/** Raise Dead: as many skeletons as souls, at least one per tier. They need a moment to climb out. From tier III a bone colossus comes along. */
+export const RAISE = { rise: 0.7, ring: 62, colossusTier: 3 };
+export const wraithSeconds = (tier: number) => WRAITH.seconds + WRAITH.perTier * (tier - 1);
+/** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
+export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
 
 export interface ItemDef {
   icon: string;
@@ -346,9 +366,12 @@ export interface UnitDef {
 export const UNITS = {
   turret: { hp: 90, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.28, range: 340, source: 'turret' },
   wall: { hp: 700, radius: 22, solid: true, cover: true, bait: false, life: 0, limit: 6, source: 'wall' },
-  decoy: { hp: 60, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  // A shadow clone whose place has already been swapped, which works once
+  double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
   skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
+  colossus: { hp: 220, radius: 20, solid: false, cover: false, bait: true, life: 18, limit: 1, speed: 110, damage: 30, cooldown: 0.9, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
 export type UnitKind = keyof typeof UNITS;
 export const unit = (kind: UnitKind): UnitDef => UNITS[kind];
@@ -368,6 +391,14 @@ export const ZONES = {
   caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
+
+/** Shadow clone: how it bursts at its end, damage and stun grow with the tier. invuln: after swapping places with it */
+export const CLONE = { radius: 130, damage: 45, stun: 1.1, knock: 430, invuln: 0.25 };
+/**
+ * Ninja: blade hits from behind (up to angle off the direction the zombie looks), on a zombie this close to a shadow
+ * clone, or out of vanishing do this many times the damage.
+ */
+export const BACKSTAB = { factor: 2.5, angle: 1.2, busy: 60 };
 
 // ── Characters ─────────────────────────────────────────────────────
 /** What a character can do all the time, without a button. The effects are stats, so items can add to them. */

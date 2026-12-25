@@ -1,4 +1,5 @@
-import type { AbilityId } from '../content';
+import type { AbilityId, UnitKind, WeaponDef } from '../content';
+import type { Unit } from '../units';
 import type { Player, PlayerInput, Sim } from '../sim';
 
 /**
@@ -11,12 +12,25 @@ import type { Player, PlayerInput, Sim } from '../sim';
 export interface Kit {
   /** Runs when the key is pressed and the ability is ready. The cooldown and the event are done by the caller. */
   abilities: Partial<Record<AbilityId, (sim: Sim, p: Player, tier: number, power: number) => void>>;
+  /**
+   * The key of an ability is pressed, ready or not. True if the press did something of its own, then the ability is
+   * not used. Runs as prediction too, and belongs to whoever has the ability.
+   */
+  recasts?: Partial<Record<AbilityId, (sim: Sim, p: Player) => boolean>>;
+  /** A unit of this kind is destroyed or its time is up. Server and local games only, belongs to the kind. */
+  ends?: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>>;
+  /** A swing of the character is about to hit zombie i with this damage. Returns the factor on it. */
+  melee?: (sim: Sim, p: Player, def: WeaponDef, i: number, damage: number) => number;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */
   kill?: (sim: Sim, p: Player, x: number, y: number) => void;
+  /** A zombie died, whoever killed it. Only the server and local games run this. */
+  reap?: (sim: Sim, p: Player, x: number, y: number) => void;
+  /** Like step, but for whoever has the ability, for what goes on after it was used */
+  steps?: Partial<Record<AbilityId, NonNullable<Kit['step']>>>;
   /** Damage about to be taken from this direction. Returns what is left of it, 0 = nothing happened. by: player, -1 = zombie */
   hurt?: (sim: Sim, p: Player, damage: number, fromX: number, fromY: number, by: number) => number;
 }
