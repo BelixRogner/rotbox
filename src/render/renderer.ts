@@ -1,15 +1,19 @@
 import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
-import { WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, weapon } from '../sim/content';
+import { t } from '../i18n';
+import { FEEDS, ROLL, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, weapon, type CharacterId, type WeaponDef } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
-import type { GameEvent, Player, Sim } from '../sim/sim';
+import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
 import { BORDER, buildGround, buildProps } from './ground';
 
 export const PLAYER_COLORS = [0x4aa8ff, 0xff6b57, 0x5fd66b, 0xffc845];
 export const PLAYER_CSS = ['#4aa8ff', '#ff6b57', '#5fd66b', '#ffc845'];
 const K = 1 / S;
+/** Ring and name tag of the opponents in the lab, and their dark clothes */
+const FOE = 0xff2424, FOE_BODY = 0x6a5670;
+const colorOf = (p: Player) => (p.team ? FOE : PLAYER_COLORS[p.id]!);
 const BLOOD = 0x8c1010, ACID = 0x9fe02c;
 
 /** Many similar sprites in one draw call. Refilled completely every frame. */
@@ -46,7 +50,7 @@ interface Fx {
 }
 interface Light { x: number; y: number; r: number; tint: number; life: number; max: number }
 interface Label { text: BitmapText; life: number }
-interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string }
+interface PlayerView { root: Container; feet: [Sprite, Sprite]; weapon: Sprite; body: Sprite; head: Sprite; walk: number; lastWeapon: string; note: BitmapText; char: CharacterId; tag: BitmapText | null }
 
 export class Renderer {
   private atlas!: Atlas;
@@ -133,6 +137,7 @@ export class Renderer {
     this.players.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.cones.forEach((c) => c.destroy());
     this.cones = [];
+    this.views.forEach((v) => { v.note.destroy(); v.tag?.destroy(); });
     this.views = [];
     this.labels.forEach((l) => l.text.destroy());
     this.fx = []; this.flashes = []; this.labels = []; this.slashes = []; this.shake = 0; this.stampCount = 0;
@@ -148,11 +153,22 @@ export class Renderer {
       this.cones.push(cone);
       const mk = (tex: Texture, ax = 0.5) => { const s = new Sprite(tex); s.anchor.set(ax, 0.5); s.scale.set(K); return s; };
       const root = new Container(), feet: [Sprite, Sprite] = [mk(this.atlas.foot), mk(this.atlas.foot)];
-      const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(this.atlas.playerBody), head = mk(this.atlas.playerHead);
-      body.tint = PLAYER_COLORS[p.id]!;
+      const art = this.atlas.characters[p.char];
+      const wp = mk(this.atlas.weapons.pistol, 12 / 80), body = mk(art.body), head = mk(art.head);
+      body.tint = p.team ? FOE_BODY : PLAYER_COLORS[p.id]!;
       root.addChild(feet[0], feet[1], wp, body, head);
       this.players.addChild(root);
-      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '' });
+      // The word above a reloading player, it does not turn with them
+      const note = new BitmapText({ text: '', style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
+      note.anchor.set(0.5); note.scale.set(15 / 40); note.tint = 0xffd763;
+      this.above.addChild(note);
+      let tag: BitmapText | null = null;
+      if (p.team) {
+        tag = new BitmapText({ text: '', style: { fontFamily: 'Arial Black, Arial, sans-serif', fontWeight: '900', fontSize: 40, fill: 0xffffff, stroke: { color: 0x000000, width: 6 } } });
+        tag.anchor.set(0.5); tag.scale.set(17 / 40); tag.tint = FOE;
+        this.above.addChild(tag);
+      }
+      this.views.push({ root, feet, weapon: wp, body, head, walk: 0, lastWeapon: '', note, char: p.char, tag });
     }
   }
 
@@ -272,12 +288,20 @@ export class Renderer {
           break;
         }
         case 'ability':
-          if (e.id === 'shockwave') {
-            this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.35, size: 0.4, grow: 10, tint: 0x7ad0ff, glow: true });
-            this.light(e.x, e.y, 700, 0x6ac0ff, 0.35);
-            this.shake = Math.min(18, this.shake + 9);
+          switch (e.id) {
+            case 'shockwave':
+              this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.35, size: 0.4, grow: 10, tint: 0x7ad0ff, glow: true });
+              this.light(e.x, e.y, 700, 0x6ac0ff, 0.35);
+              this.shake = Math.min(18, this.shake + 9);
+              break;
+            case 'rage':
+              this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.2, grow: 4, tint: 0xff5a2a, glow: true });
+              this.light(e.x, e.y, 420, 0xff5a2a, 0.4);
+              break;
+            case 'roll':
+              for (let i = 0; i < 6; i++) this.dust(e.x, e.y);
+              break;
           }
-          if (e.id === 'rage') { this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.3, size: 0.2, grow: 4, tint: 0xff5a2a, glow: true }); this.light(e.x, e.y, 420, 0xff5a2a, 0.4); }
           break;
         case 'windup': this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.5, size: (e.r / 30) * 1.6, grow: -1.6, tint: 0xff4030, glow: true }); break;
         case 'spawn':
@@ -287,6 +311,35 @@ export class Renderer {
         case 'wave': this.fadeDecals(); break;
       }
     }
+  }
+
+  private dust(x: number, y: number): void {
+    this.emit({ tex: this.atlas.smoke, x: x + rand(-9, 9), y: y + rand(-9, 9), vx: rand(-25, 25), vy: rand(-25, 25), life: rand(0.25, 0.45), size: 0.3, grow: 1.1, alpha: 0.4, tint: 0xa8977c });
+  }
+
+  /**
+   * A dive roll seen from above: stretched into the dive, then turning over, squashed, with head and weapon tucked
+   * in, and finally landing wide and getting up. Returns how high in the air the body is, 0 to 1.
+   */
+  private pose(v: PlayerView, p: Player, x: number, y: number, dt: number): number {
+    let turn = 0, sx = 1, sy = 1, air = 0, tucked = false;
+    if (tumbling(p)) {
+      const tier = p.abilities.find((a) => a.id === 'roll')?.tier ?? 1;
+      const k = Math.min(1, Math.max(0, 1 - (p.roll - ROLL.recovery) / rollTumble(tier))), wave = Math.sin(k * Math.PI * 2);
+      air = Math.sin(k * Math.PI);
+      turn = p.dashA - p.face + k * Math.PI * 2;
+      sx = 1 + 0.4 * wave; sy = 1 - 0.22 * wave;
+      tucked = k > 0.2 && k < 0.8;
+      if (dt > 0) this.dust(x - Math.cos(p.dashA) * 14, y - Math.sin(p.dashA) * 14);
+    } else if (p.roll > 0) {
+      const k = p.roll / ROLL.recovery;
+      sx = 1 - 0.2 * k; sy = 1 + 0.22 * k;
+    }
+    v.root.position.set(x, y - air * 14);
+    v.root.rotation = p.face + turn;
+    v.root.scale.set(sx, sy);
+    v.head.visible = v.weapon.visible = !tucked;
+    return air;
   }
 
   private fadeDecals(): void {
@@ -385,9 +438,9 @@ export class Renderer {
   private camera(sim: Sim, pos: { x: number; y: number }[], dt: number): { l: number; r: number; t: number; b: number } {
     const { width: W, height: H } = this.app.screen;
     // Own players first; once they are all down, watch the others
-    const mine = (p: Player) => !this.focus || this.focus.has(p.id);
-    const anyMine = sim.players.some((p) => p.alive && mine(p)), any = sim.players.some((p) => p.alive);
-    const watched = (p: Player) => (anyMine ? p.alive && mine(p) : any ? p.alive : mine(p));
+    const mine = (p: Player) => !p.team && (!this.focus || this.focus.has(p.id));
+    const anyMine = sim.players.some((p) => p.alive && mine(p)), any = sim.players.some((p) => p.alive && !p.team);
+    const watched = (p: Player) => (anyMine ? p.alive && mine(p) : any ? p.alive && !p.team : mine(p));
     let l = 1e9, r = -1e9, t = 1e9, b = -1e9;
     sim.players.forEach((p, i) => {
       if (!watched(p)) return;
@@ -441,16 +494,28 @@ export class Renderer {
     sim.players.forEach((p, i) => {
       const v = this.views[i]!, { x, y } = pos[i]!;
       v.root.visible = p.alive;
+      v.note.visible = p.alive && p.reload > 0 && !!weapon(p.weapons[p.active].id).feed;
+      // The reload note takes the place of the name
+      if (v.tag) v.tag.visible = p.alive && !v.note.visible;
       if (!p.alive) return;
-      v.root.position.set(x, y);
-      v.root.rotation = p.face;
-      v.root.alpha = p.invuln > 0 && p.dash <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1;
+      if (v.char !== p.char) {
+        const art = this.atlas.characters[p.char];
+        v.body.texture = art.body; v.head.texture = art.head; v.char = p.char;
+      }
+      const air = this.pose(v, p, x, y, dt);
+      v.root.alpha = p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1;
       if (p.moving) v.walk += dt * 13;
       const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
       v.feet[0].position.set(sw - 1, -7); v.feet[1].position.set(-sw - 1, 7);
       const w = p.weapons[p.active], def = WEAPONS[w.id];
       if (v.lastWeapon !== w.id) { v.weapon.texture = this.atlas.weapons[w.id]; v.lastWeapon = w.id; }
-      if (def.kind === 'melee') {
+      // Progress of the current reload step
+      const gun = weapon(w.id), done = p.reload > 0 && gun.feed ? Math.min(1, Math.max(0, 1 - p.reload / gun.reload!)) : 0;
+      if (p.reload > 0 && gun.feed) {
+        // Lowered and tilted. Single rounds: one short push each. Otherwise down once and up again at the end.
+        const single = FEEDS[gun.feed].single, push = single ? Math.sin(done * Math.PI) : 0, deep = single ? 1 : Math.min(1, done * 6, (1 - done) * 6);
+        v.weapon.rotation = 0.5 + 0.7 * deep; v.weapon.position.set(10 - 3 * deep - 4 * push, 6 + 3 * deep); v.body.rotation = 0.22 * deep + 0.12 * push;
+      } else if (def.kind === 'melee') {
         // Swing from one side to the other, held at an angle when idle
         const t = p.swing > 0 ? 1 - p.swing / Math.min(0.18, def.cooldown) : 1, ang = p.swingDir * def.arc * (t - 0.5) * 0.9;
         v.weapon.rotation = ang;
@@ -460,14 +525,28 @@ export class Renderer {
         const kick = p.weaponCd[p.active] > def.cooldown * 0.6 ? 3.5 : 0;
         v.weapon.rotation = 0; v.weapon.position.set(15 - kick, 0); v.body.rotation = 0;
       }
-      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8);
+      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air);
       if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, 0.35 + 0.15 * Math.sin(this.time * 20));
-      if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: PLAYER_COLORS[i]!, glow: true, alpha: 0.5 });
+      if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: colorOf(p), glow: true, alpha: 0.5 });
+
+      if (p.reload > 0 && gun.feed) this.drawReload(v.note, x, y, gun, p.ammo[p.active], done);
 
       // Health ring around the feet
-      const col = PLAYER_COLORS[i]!, hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
+      const col = colorOf(p), hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
       g.circle(x, y, 25).stroke({ width: 3, color: 0x000000, alpha: 0.45 });
       if (hp > 0) g.moveTo(x + Math.cos(a0) * 25, y + Math.sin(a0) * 25).arc(x, y, 25, a0, a0 + Math.PI * 2 * Math.min(0.9999, hp)).stroke({ width: 3, color: hp < 0.3 ? 0xff3020 : col, alpha: 0.95 });
+      if (v.tag) {
+        g.circle(x, y, 31).stroke({ width: 3, color: FOE, alpha: 0.9 });
+        const name = t.lab.opponent(sim.players.filter((o) => o.team && o.id <= p.id).length);
+        if (v.tag.text !== name) v.tag.text = name;
+        v.tag.position.set(x, y - 46);
+      }
+      if (p.windup > 0) {
+        const grenade = p.abilities.find((a) => a.id === 'grenade'), d = throwDistance(windupStrength(p));
+        const tx = x + Math.cos(p.face) * d, ty = y + Math.sin(p.face) * d;
+        g.circle(tx, ty, grenadeRadius(abilityPower(grenade?.tier ?? 1))).fill({ color: col, alpha: 0.08 }).stroke({ width: 2, color: col, alpha: 0.6 });
+        g.circle(tx, ty, 5).fill({ color: col, alpha: 0.9 });
+      }
       // Direction arrow
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
       g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 });
@@ -487,13 +566,25 @@ export class Renderer {
     }
   }
 
+  /** Progress bar and word above the head, for every player on the screen */
+  private drawReload(note: BitmapText, x: number, y: number, gun: WeaponDef, loaded: number, done: number): void {
+    const g = this.hud, word = t.feeds[gun.feed!].reloading;
+    g.rect(x - 27, y - 49, 54, 9).fill({ color: 0x000000, alpha: 0.75 });
+    // Single rounds get one segment each
+    const parts = FEEDS[gun.feed!].single ? gun.capacity! : 1, part = 50 / parts, gap = parts > 1 ? 1.5 : 0;
+    const filled = parts > 1 ? loaded + done : done;
+    for (let k = 0; k < filled; k++) g.rect(x - 25 + k * part, y - 47, (part - gap) * Math.min(1, filled - k), 5).fill(0xffd763);
+    if (note.text !== word) note.text = word;
+    note.position.set(x, y - 61);
+  }
+
   /** Arrows at the edge of the screen point to teammates out of sight. */
   private drawPointers(sim: Sim, pos: { x: number; y: number }[], v: { l: number; r: number; t: number; b: number }): void {
     if (!this.focus) return;
     const m = 34 / this.cam.zoom, bottom = 150 / this.cam.zoom, cx = (v.l + v.r) / 2, cy = (v.t + v.b) / 2;
     sim.players.forEach((p, i) => {
       const q = pos[i]!;
-      if (!p.alive || this.focus!.has(p.id) || (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b)) return;
+      if (!p.alive || p.team || this.focus!.has(p.id) || (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b)) return;
       const x = Math.min(v.r - m, Math.max(v.l + m, q.x)), y = Math.min(v.b - bottom, Math.max(v.t + m, q.y)), a = Math.atan2(q.y - cy, q.x - cx);
       const at = (d: number, o: number) => [x + Math.cos(a + o) * d, y + Math.sin(a + o) * d] as const;
       this.hud.poly([...at(17, 0), ...at(14, 2.4), ...at(5, Math.PI), ...at(14, -2.4)]).fill({ color: PLAYER_COLORS[i]!, alpha: 0.95 }).stroke({ width: 2, color: 0x000000, alpha: 0.6 });

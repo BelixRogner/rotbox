@@ -3,7 +3,8 @@ import { Room, SHOP_SECONDS, type Link, type Member } from '../../server/room';
 import { NetGame, type SocketHandlers } from '../../src/net/client';
 import { Writer, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, normalizeCode, quantizeInput, type ClientMessage } from '../../src/net/protocol';
 import { botInput } from '../../src/sim/bot';
-import { Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+import { weapon } from '../../src/sim/content';
+import { BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -66,7 +67,7 @@ class Client {
         w.at(up, () => {
           if (typeof d !== 'string') { if (this.member) w.room.input(this.member, d); return; }
           const m = JSON.parse(d) as ClientMessage;
-          if (m.t === 'create' || m.t === 'join') { const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players); if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r; }
+          if (m.t === 'create' || m.t === 'join') { const r = w.room.join(link, `token${w.clients.indexOf(this)}`, m.players, m.chars); if (r === 'full') link.send(JSON.stringify({ t: 'error', code: 'full' })); else this.member = r; }
           else if (m.t === 'resume') { this.member = w.room.resume(link, m.token); if (!this.member) link.send(JSON.stringify({ t: 'error', code: 'lost' })); }
           else if (this.member) w.room.message(this.member, m);
         });
@@ -171,6 +172,37 @@ describe('Online game', () => {
     expect(worst).toBeLessThan(3);
   });
 
+  it('supplies and reloading are predicted exactly, whole and round by round', () => {
+    for (const gun of ['pistol', 'shotgun', 'flamer'] as const) {
+      const w = new World(160, 0);
+      let input: PlayerInput = idle;
+      const a = w.client(() => [input]);
+      a.net.create(1); w.run(0.4); a.net.send({ t: 'start' }); w.run(1);
+      const sim = w.room.sim!, server = () => sim.players[0]!, full = weapon(gun).capacity!;
+      sim.god = true;
+      server().weapons[0] = { id: gun, tier: 1 };
+      sim.fillWeapons(server());
+      w.run(0.5);
+      input = { mx: 0, my: 0, buttons: BTN_PRIMARY }; w.run(1);
+      input = idle; w.run(0.5);
+      expect(server().ammo[0], gun).toBeLessThan(full);
+      expect(a.me.ammo, gun).toEqual(server().ammo);
+      input = { mx: 0, my: 0, buttons: BTN_RELOAD }; w.run(0.1);
+      expect(a.me.reload, gun).toBeGreaterThan(0.3); // the server has not even answered yet
+      input = idle; w.run(4);
+      expect([a.me.ammo[0], a.me.reload, server().ammo[0]], gun).toEqual([full, 0, full]);
+      // Empty the weapon, reload by itself and go on firing
+      input = { mx: 0, my: 0, buttons: BTN_PRIMARY }; w.run(9);
+      expect(Math.abs(a.me.ammo[0] - server().ammo[0]), gun).toBeLessThanOrEqual(12); // the client is ahead
+      input = idle; w.run(4);
+      expect([a.me.ammo, a.me.reload], gun).toEqual([server().ammo, server().reload]);
+      // Own actions are heard once, from the prediction, and not again from the server
+      const heard = (t: string) => a.events.filter((e) => e.t === t).length;
+      expect(heard('reload'), gun).toBeGreaterThan(1);
+      expect(heard('reloaded'), gun).toBeLessThanOrEqual(heard('reload'));
+    }
+  });
+
   it('prediction stays close on a bad line', () => {
     const w = new World(120, 60);
     const a = w.client((c) => [{ mx: Math.sin(c.w.ms / 300), my: Math.cos(c.w.ms / 470), buttons: 1 }]);
@@ -257,6 +289,59 @@ describe('Online game', () => {
     const c = w.client(); c.net.join('TEST', 1); w.run(0.3);
     expect(c.net.own).toEqual([1]);
     a.net.leave(); c.net.leave(); w.run(0.2);
+    expect(w.room.dead).toBe(true);
+  });
+
+  it('the creator sets up bots and friendly fire, the server checks them and hands the job on', () => {
+    const w = new World(40), a = w.client(), b = w.client();
+    a.net.create(1); w.run(0.2); b.net.join('TEST', 1); w.run(0.2);
+    expect([a.net.host, b.net.host]).toEqual([true, false]);
+    b.net.send({ t: 'settings', settings: { friendlyFire: true, bots: 3, skill: 'hard' } }); w.run(0.2);
+    expect(a.net.settings).toEqual({ friendlyFire: false, bots: 0, skill: 'normal' });
+    a.net.send({ t: 'settings', settings: { friendlyFire: 'yes', bots: 99, skill: 'toString' } as never }); w.run(0.2);
+    expect(a.net.settings).toEqual({ friendlyFire: false, bots: 0, skill: 'normal' });
+    a.net.send({ t: 'settings', settings: { friendlyFire: true, bots: 3, skill: 'hard' } }); w.run(0.2);
+    expect(b.net.settings).toEqual({ friendlyFire: true, bots: 3, skill: 'hard' });
+    expect(b.net.seats).toEqual(['remote', 'here', 'bot', 'bot']);
+    a.net.leave(); w.run(0.3);
+    expect(b.net.host).toBe(true);
+    expect(b.net.seats).toEqual(['bot', 'here', 'bot', 'bot']);
+    b.net.send({ t: 'start' }); w.run(0.5);
+    const s = w.room.sim!;
+    expect([s.friendlyFire, s.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'hard', 'hard']]);
+    expect([b.net.sim!.friendlyFire, b.net.sim!.players.map((p) => p.cpu)]).toEqual([true, [null, 'hard', 'hard', 'hard']]);
+    b.net.send({ t: 'settings', settings: { friendlyFire: false, bots: 0, skill: 'easy' } }); w.run(0.2);
+    expect(b.net.settings.bots).toBe(3); // not during a run
+  });
+
+  it('bots play by themselves, a person takes a free seat or else a bot, and bots alone keep no room open', () => {
+    const w = new World(40), a = w.client();
+    a.net.create(1); w.run(0.2);
+    a.net.send({ t: 'settings', settings: { friendlyFire: false, bots: 2, skill: 'hard' } });
+    a.net.send({ t: 'start' }); w.run(3);
+    const s = w.room.sim!;
+    s.god = true;
+    expect(s.players.map((p) => p.cpu)).toEqual([null, 'hard', 'hard']);
+    const x = s.players[1]!.x, y = s.players[1]!.y;
+    w.run(2);
+    expect(Math.hypot(s.players[1]!.x - x, s.players[1]!.y - y)).toBeGreaterThan(20);
+    expect(a.net.bots.size).toBe(0); // nobody has to be stood in for
+
+    const b = w.client(); b.net.join('TEST', 1); w.run(0.3);
+    expect(b.net.own).toEqual([3]);
+    s.players[1]!.money = 123;
+    const c = w.client(); c.net.join('TEST', 1); w.run(0.3);
+    expect(c.net.own).toEqual([1]);
+    expect([s.players.length, s.players[1]!.cpu, s.players[1]!.money >= 123]).toEqual([4, null, true]);
+    expect(a.net.seats).toEqual(['here', 'remote', 'bot', 'remote']);
+
+    (s as unknown as { openShop(): void }).openShop();
+    w.run(1);
+    expect(s.players[2]!.ready).toBe(false);
+    w.run(1);
+    expect(s.players.map((p) => p.ready)).toEqual([false, false, true, false]);
+
+    a.net.leave(); b.net.leave(); c.net.leave(); w.run(0.3);
     expect(w.room.dead).toBe(true);
   });
 

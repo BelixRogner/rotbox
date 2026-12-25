@@ -72,9 +72,10 @@ describe('Lab', () => {
         giveAbility(s, 0, 0, id, tier);
         target(s, Z_BRUTE, id === 'grenade' ? 250 : 100);
         run(s, 1, { ...idle, buttons: BTN_ABILITY1 });
+        if (id === 'grenade') run(s, 1); // thrown when the key is released
         expect(p.abilityCd[0], id).toBeGreaterThan(0);
         run(s, 90);
-        if (id === 'dash') expect(p.x).toBeGreaterThan(x + 50);
+        if (id === 'dash' || id === 'roll') expect(p.x).toBeGreaterThan(x + 50);
         else if (id === 'rage') expect(p.rage).toBeGreaterThan(0);
         else if (id === 'mine') expect(s.barrels).toHaveLength(1);
         else expect(s.lab!.damage, id).toBeGreaterThan(0);

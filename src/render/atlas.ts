@@ -1,6 +1,6 @@
 /** Draws all graphics onto one texture at startup. No external files, one draw call per layer. */
 import { Rectangle, Texture } from 'pixi.js';
-import { WEAPONS, ZOMBIES, type WeaponId } from '../sim/content';
+import { CHARACTERS, WEAPONS, ZOMBIES, type CharacterId, type WeaponId } from '../sim/content';
 
 /** Texture pixels per world unit */
 export const S = 2;
@@ -8,8 +8,7 @@ type Ctx = CanvasRenderingContext2D;
 
 export interface Atlas {
   zombies: Texture[][]; // [type][walk phase]
-  playerBody: Texture;
-  playerHead: Texture;
+  characters: Record<CharacterId, { body: Texture; head: Texture }>;
   foot: Texture;
   weapons: Record<WeaponId, Texture>;
   dot: Texture;
@@ -132,6 +131,55 @@ const WEAPON_ART: Record<WeaponId, (g: Ctx) => void> = {
   katana: (g) => { rr(g, -4, -2, 15, 4, 1.5, '#23252e'); rr(g, 10, -4.4, 3, 8.8, 1, '#d8b04a'); g.beginPath(); g.moveTo(13, -1.8); g.quadraticCurveTo(42, -4.5, 66, 2.6); g.quadraticCurveTo(40, 0.4, 13, 2); g.closePath(); g.fillStyle = '#eaf2fb'; g.fill(); g.lineWidth = 1.1; g.strokeStyle = '#273240'; g.stroke(); },
 };
 
+interface CharacterArt {
+  /** Half the shoulder width, depth of the torso and half the height of the pack, 0 for none */
+  build: [half: number, depth: number, pack: number];
+  /** Head gear and clothing on top of the body, not tinted */
+  head: (g: Ctx) => void;
+}
+
+function face(g: Ctx, hair = '#3a2618'): void {
+  rr(g, -8.5, -8.5, 17, 17, 4, shade(g, 13, '#f6cda6', '#c98f63'));
+  g.fillStyle = hair; g.beginPath(); g.roundRect(-7.8, -7.8, 9, 15.6, 3.4); g.fill();
+}
+function eyes(g: Ctx): void {
+  for (const s of [-1, 1]) circle(g, 5.6, s * 3.6, 1.25, '#1b120c');
+}
+
+const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
+  survivor: { build: [14, 15, 8], head: (g) => { face(g); rr(g, -1.5, -8.8, 4, 17.6, 1.5, '#e7e9ee', undefined, 1.1); eyes(g); } },
+  // Slim, with a headband whose ends fly behind
+  acrobat: { build: [11.5, 12, 0], head: (g) => {
+    for (const s of [-1, 1]) { g.save(); g.translate(-6, s * 2); g.rotate(-s * 0.3); rr(g, -13, -1.8, 13, 3.6, 1.6, '#ff4fa0', undefined, 1); g.restore(); }
+    face(g, '#1d1410'); rr(g, -2.5, -9, 5, 18, 2, '#ff4fa0', undefined, 1.1); eyes(g);
+  } },
+  // Broad, with steel shoulder plates and a helmet with a visor
+  tank: { build: [19, 19, 10], head: (g) => {
+    for (const y of [-20, 11]) { rr(g, -9, y, 14, 9, 3.5, '#8a96a8'); circle(g, -2, y + 4.5, 1.8, '#dfe6f0', 0.8); }
+    circle(g, 0, 0, 10.5, shade(g, 14, '#b9c4d4', '#596375'), 1.7); rr(g, 4, -7, 4.5, 14, 2, '#1c222c', undefined, 1);
+  } },
+  // Cap with a long brim and a belt of cartridges across the back
+  gunner: { build: [14, 15, 0], head: (g) => {
+    for (let i = 0; i < 6; i++) rr(g, -12 + i * 1.5, -14 + i * 5, 5.5, 3.4, 1, '#e0b04a', undefined, 0.9);
+    face(g); eyes(g); rr(g, 5, -6.5, 9, 13, 3, '#8f2f2a', undefined, 1.2); circle(g, -0.5, 0, 8.8, shade(g, 11, '#c9483d', '#7c241f'), 1.4);
+  } },
+  // Yellow hard hat and a tool pack with an antenna
+  engineer: { build: [14, 15, 0], head: (g) => {
+    rr(g, -20, -9, 11, 18, 3, '#4f5865'); rr(g, -18, -5.5, 3, 11, 1, '#ff9d3a', '', 0);
+    g.strokeStyle = '#c9d2de'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(-18, -8); g.lineTo(-24, -17); g.stroke(); circle(g, -24, -17, 2, '#ff5a3a', 1);
+    face(g); eyes(g); circle(g, -0.5, 0, 9.6, shade(g, 13, '#ffe36b', '#d99a14'), 1.5); rr(g, -8, -1.6, 15, 3.2, 1.5, '#fff0a8', '', 0);
+  } },
+};
+
+/** Drawn bright, so that it can be tinted in the player's colour. The hands are where the weapons sit. */
+function playerBody(g: Ctx, [half, depth, pack]: CharacterArt['build']): void {
+  for (const s of [-1, 1]) { g.save(); g.translate(1, s * (half - 3)); g.rotate(-s * (half > 12 ? 0.42 : 0.3)); rr(g, -3, -3.4, 18, 6.8, 3.4, '#d9dde4'); g.restore(); }
+  rr(g, 6 - depth, -half, depth, half * 2, 7, shade(g, half + 3, '#ffffff', '#a9b0bd'));
+  if (pack) rr(g, 2.5 - depth, -pack, 7, pack * 2, 3, '#8d95a3');
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(-4, 1 - half, 2, half * 2 - 2);
+  for (const s of [-1, 1]) circle(g, 17, s * 4.2, 3.3, '#e8b48a', 1.3);
+}
+
 function radial(g: Ctx, r: number, stops: [number, string][]): void {
   const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
   for (const [o, c] of stops) gr.addColorStop(o, c);
@@ -181,22 +229,14 @@ export function buildAtlas(): Atlas {
   const weapons = {} as Record<WeaponId, Texture>;
   for (const id of Object.keys(WEAPONS) as WeaponId[]) weapons[id] = add(80, 30, WEAPON_ART[id], 12, 15);
 
+  const characters = {} as Atlas['characters'];
+  for (const id of Object.keys(CHARACTERS) as CharacterId[]) {
+    const art = CHARACTER_ART[id];
+    characters[id] = { body: add(50, 44, (c) => playerBody(c, art.build)), head: add(52, 44, art.head) };
+  }
+
   const atlas: Atlas = {
-    zombies, weapons,
-    // Drawn bright, tinted per player
-    playerBody: add(50, 44, (c) => {
-      for (const s of [-1, 1]) { c.save(); c.translate(1, s * 11); c.rotate(-s * 0.42); rr(c, -3, -3.4, 18, 6.8, 3.4, '#d9dde4'); c.restore(); }
-      rr(c, -9, -14, 15, 28, 7, shade(c, 17, '#ffffff', '#a9b0bd'));
-      rr(c, -12.5, -8, 7, 16, 3, '#8d95a3');
-      c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(-4, -13, 2, 26);
-      for (const s of [-1, 1]) circle(c, 17, s * 4.2, 3.3, '#e8b48a', 1.3);
-    }),
-    playerHead: add(24, 24, (c) => {
-      rr(c, -8.5, -8.5, 17, 17, 4, shade(c, 13, '#f6cda6', '#c98f63'));
-      c.fillStyle = '#3a2618'; c.beginPath(); c.roundRect(-7.8, -7.8, 9, 15.6, 3.4); c.fill();
-      rr(c, -1.5, -8.8, 4, 17.6, 1.5, '#e7e9ee', undefined, 1.1);
-      for (const s of [-1, 1]) circle(c, 5.6, s * 3.6, 1.25, '#1b120c');
-    }),
+    zombies, weapons, characters,
     foot: add(16, 10, (c) => rr(c, -6, -3.4, 12, 6.8, 3, '#2b2f3a')),
     dot: add(12, 12, (c) => circle(c, 0, 0, 4.5, '#fff')),
     glow: add(128, 128, (c) => radial(c, 64, [[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,.62)'], [0.5, 'rgba(255,255,255,.18)'], [1, 'rgba(255,255,255,0)']])),

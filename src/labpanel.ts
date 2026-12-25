@@ -3,12 +3,14 @@
  * Its buttons never take the keyboard focus, so Space, Enter and the arrow keys stay with the game.
  */
 import { t } from './i18n';
+import type { BotSkill } from './sim/bot';
 import {
-  ABILITIES, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
-  type AbilityId, type ItemId, type WeaponId,
+  ABILITIES, BOT_SKILLS, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES,
+  type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from './sim/content';
 import {
-  addItem, clearEnemies, giveAbility, giveWeapon, labDps, refill, removeItem, resetLab, setEndless, setFrozen, setWave, spawnGroup, type Lab,
+  MAX_OPPONENTS, addItem, addOpponent, clearEnemies, giveAbility, giveWeapon, labDps, opponents, refill, removeItem, removeOpponent, resetLab, setCharacter,
+  setEndless, setFrozen, setWave, spawnGroup, type Lab,
 } from './sim/lab';
 import type { Player, Sim } from './sim/sim';
 import type { LocalPlayer } from './ui';
@@ -31,7 +33,12 @@ export class LabPanel {
   /** One entry per kind of button, the key is its data-a */
   private readonly actions: Record<string, Action> = {
     player: { run: (c) => { this.pid = c.n; }, on: (c) => c.n === this.pid },
+    character: { run: (c) => setCharacter(c.sim, c.pid, c.id as CharacterId), on: (c) => c.p.char === c.id },
     amount: { run: (c) => { this.amount = c.n; }, on: (c) => c.n === this.amount },
+    skill: { run: (c) => { this.skill = c.id as BotSkill; }, on: (c) => c.id === this.skill },
+    addOpponent: { run: (c) => { addOpponent(c.sim, this.skill); } },
+    // The selected one, otherwise the newest
+    removeOpponent: { run: (c) => removeOpponent(c.sim, c.p.team ? c.pid : (opponents(c.sim).at(-1)?.id ?? -1)) },
     spawn: { run: (c) => spawnGroup(c.sim, c.pid, c.n, this.amount) },
     wave: { run: (c) => setWave(c.sim, c.sim.wave + c.n) },
     weapon: { run: (c) => giveWeapon(c.sim, c.pid, c.slot, c.id as WeaponId, c.p.weapons[c.slot].tier), on: (c) => c.p.weapons[c.slot].id === c.id },
@@ -44,6 +51,7 @@ export class LabPanel {
     invulnerable: { run: (c) => { c.sim.god = !c.sim.god; }, on: (c) => c.sim.god },
     frozen: { run: (c) => setFrozen(c.sim, !c.lab.frozen), on: (c) => c.lab.frozen },
     endless: { run: (c) => setEndless(c.sim, !c.lab.endless), on: (c) => c.lab.endless },
+    unlimited: { run: (c) => { c.lab.unlimited = !c.lab.unlimited; }, on: (c) => c.lab.unlimited },
     refill: { run: (c) => refill(c.sim, c.pid) },
     clear: { run: (c) => clearEnemies(c.sim) },
     reset: { run: (c) => resetLab(c.sim) },
@@ -51,6 +59,7 @@ export class LabPanel {
   private sim: Sim | null = null;
   private pid = 0;
   private amount = 5;
+  private skill: BotSkill = 'normal';
   private itemsOpen = false;
   /** What the buttons were built for, they are only rebuilt when this changes */
   private built = '';
@@ -67,30 +76,39 @@ export class LabPanel {
     this.sim = sim;
     this.root.hidden = !sim?.lab;
     if (!sim?.lab) return;
-    if (!locals.some((l) => l.pid === this.pid)) this.pid = locals[0]?.pid ?? 0;
-    const key = `${t.locale} ${locals.map((l) => l.pid)} ${this.itemsOpen}`;
+    const foes = opponents(sim).map((p) => p.id);
+    if (!locals.some((l) => l.pid === this.pid) && !foes.includes(this.pid)) this.pid = locals[0]?.pid ?? 0;
+    const key = `${t.locale} ${locals.map((l) => l.pid)} ${foes} ${this.itemsOpen}`;
     if (key !== this.built) {
       this.built = key;
-      this.root.innerHTML = this.html(locals);
+      this.root.innerHTML = this.html(sim, locals);
     } else if (now - this.updated < 100) return;
     this.updated = now;
     this.show(sim, sim.players[this.pid]!);
   }
 
-  private html(locals: readonly LocalPlayer[]): string {
+  private html(sim: Sim, locals: readonly LocalPlayer[]): string {
+    const foes = opponents(sim).map((p, i) => button('player', t.lab.opponent(i + 1), p.id));
+    const players = [...locals.map((l) => button('player', t.hud.short(l.pid + 1), l.pid)), ...foes];
     const tiers = (action: string, max: number, slot: number) =>
       `<div class="tiers">${Array.from({ length: max }, (_, i) => button(action, roman(i + 1), i + 1, slot)).join('')}</div>`;
     const stat = (id: string, label: string) => `<span>${label}</span><b data-n="${id}"></b>`;
     const slots = [0, 1];
     return `<div class="numbers">${stat('dps', t.lab.dps)}${stat('total', t.lab.total)}${stat('kills', t.lab.kills)}${stat('killTime', t.lab.killTime)}${stat('alive', t.lab.alive)}</div>
       <small>${t.lab.note}</small>
-      ${locals.length > 1 ? `<h3>${t.lab.player}</h3><div class="tiers">${locals.map((l) => button('player', t.hud.short(l.pid + 1), l.pid)).join('')}</div>` : ''}
+      ${players.length > 1 ? `<h3>${t.lab.player}</h3><div class="tiers">${players.join('')}</div>` : ''}
+      <h3>${t.lab.character}</h3>
+      <div class="grid">${Object.entries(CHARACTERS).map(([id, c]) => button('character', `${c.icon} ${t.characters[id as CharacterId].name}`, id)).join('')}</div>
+      <h3>${t.lab.opponents}</h3>
+      <div class="tiers">${Object.keys(BOT_SKILLS).map((id) => button('skill', t.setup.skills[id as BotSkill], id)).join('')}</div>
+      <div class="grid">${foes.length < MAX_OPPONENTS ? button('addOpponent', t.lab.addOpponent) : ''}${foes.length ? button('removeOpponent', t.lab.removeOpponent) : ''}</div>
+      <div class="numbers">${stat('score', t.lab.score)}${stat('foeDamage', t.lab.opponentDamage)}</div>
       <h3>${t.lab.enemies}</h3>
       <div class="tiers">${AMOUNTS.map((n) => button('amount', `×${n}`, n)).join('')}</div>
       <div class="grid">${ZOMBIES.map((_, i) => button('spawn', t.enemies[i] ?? `#${i}`, i)).join('')}</div>
       <h3>${t.lab.wave}</h3>
       <div class="tiers">${button('wave', '−5', -5)}${button('wave', '−1', -1)}<b data-n="wave"></b>${button('wave', '+1', 1)}${button('wave', '+5', 5)}</div>
-      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
+      <div class="grid">${button('invulnerable', t.lab.invulnerable)}${button('frozen', t.lab.frozen)}${button('endless', t.lab.endless)}${button('unlimited', t.lab.unlimited)}${button('refill', t.lab.refill)}${button('clear', t.lab.clear)}${button('reset', t.lab.reset)}</div>
       ${slots.map((s) => `<h3>${t.lab.weapon(s + 1)}</h3>${tiers('weaponTier', MAX_WEAPON_TIER, s)}<div class="grid">${
         Object.keys(WEAPONS).map((id) => button('weapon', t.weapons[id as WeaponId].name, id, s)).join('')}</div>`).join('')}
       ${slots.map((s) => `<h3>${t.lab.ability(s + 1)}</h3>${tiers('abilityTier', MAX_ABILITY_TIER, s)}<div class="grid">${
@@ -105,6 +123,7 @@ export class LabPanel {
     const lab = sim.lab!;
     const numbers: Record<string, string> = {
       dps: num(labDps(lab)), total: num(lab.damage), kills: num(lab.kills), alive: num(sim.zn), wave: num(sim.wave),
+      score: `${lab.duel[0]} : ${lab.duel[1]}`, foeDamage: num(lab.duelDamage),
       killTime: lab.killTime === null ? '–' : t.lab.seconds(num(lab.killTime, 2)),
     };
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-n]')) set(e, numbers[e.dataset.n!]!);

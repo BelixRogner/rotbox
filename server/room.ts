@@ -1,9 +1,11 @@
 /** One online session. The server owns the game state, so the run goes on no matter who disconnects. */
-import { botInput, botShop } from '../src/sim/bot';
+import { Bots, botInput, botShop } from '../src/sim/bot';
+import { toCharacter, type CharacterId } from '../src/sim/content';
 import { WORLD_H, WORLD_W } from '../src/sim/map';
-import { Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
+import { BTN_ALL, Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
 import {
-  MAX_PLAYERS, SNAPSHOT_TICKS, Writer, decodeInput, encodeSnapshot, slowState, type ClientMessage, type Seat, type ServerMessage,
+  DEFAULT_SETTINGS, MAX_PLAYERS, SNAPSHOT_TICKS, Writer, decodeInput, encodeSnapshot, readSettings, slowState,
+  type ClientMessage, type MatchSettings, type Seat, type ServerMessage,
 } from '../src/net/protocol';
 
 /** A disconnected player's character is played by a bot for this long, then the slot becomes free. */
@@ -11,6 +13,8 @@ export const GRACE_SECONDS = 90;
 /** An empty session waits this long for somebody to return. */
 export const EMPTY_SECONDS = 180;
 export const SHOP_SECONDS = 60;
+/** Computer players buy this long after the shop has opened */
+const BOT_SHOP_SECONDS = 1.5;
 const HZ = 60;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -45,6 +49,11 @@ export class Room {
   private frame = 0;
   private emptyFor = 0;
   private shopTicks = 0;
+  /** Chosen character by player id */
+  private chars: CharacterId[] = [];
+  private settings: MatchSettings = DEFAULT_SETTINGS;
+  /** Plays the seats that are bots. Not to be confused with botInput, which takes over for people. */
+  private bots = new Bots(0);
 
   constructor(readonly code: string, private readonly makeSeed: () => number) {}
 
@@ -57,12 +66,19 @@ export class Room {
     return new Set(this.members.flatMap((m) => m.own));
   }
 
+  /** Seats without a person, those of bots last */
   private freeSeats(): number[] {
-    const taken = this.taken();
-    return Array.from({ length: MAX_PLAYERS }, (_, i) => i).filter((i) => !taken.has(i));
+    const taken = this.taken(), bot = (i: number) => Number(!!this.sim?.players[i]?.cpu);
+    return Array.from({ length: MAX_PLAYERS }, (_, i) => i).filter((i) => !taken.has(i)).sort((a, b) => bot(a) - bot(b));
   }
 
-  join(link: Link, token: string, count: number): Member | 'full' {
+  /** Who may change the settings: the creator, or whoever is next when they are gone */
+  private get host(): Member | undefined {
+    return this.members.find((m) => m.link);
+  }
+
+  /** chars comes straight from the browser, one per new player */
+  join(link: Link, token: string, count: number, chars?: unknown): Member | 'full' {
     // Whoever comes back with the code gets the characters that bots are looking after at the moment
     const away = this.members.filter((m) => !m.link);
     const vacant = away.reduce((n, m) => n + m.own.length, 0);
@@ -72,15 +88,22 @@ export class Room {
     for (const m of away)
       while (m.own.length && own.length < count) { own.push(m.own.shift()!); returned++; }
     for (const m of away) if (!m.own.length) this.members.splice(this.members.indexOf(m), 1);
-    const fresh = this.freeSeats().slice(0, count - own.length);
+    // Seats just taken back are not in any member yet, so they would still count as free
+    const fresh = this.freeSeats().filter((pid) => !own.includes(pid)).slice(0, count - own.length);
     own.push(...fresh);
+    // Characters taken back from bots stay what they were
+    const wanted: unknown[] = Array.isArray(chars) ? chars : [];
+    fresh.forEach((pid, i) => { this.chars[pid] = toCharacter(wanted[returned + i]); });
     const member: Member = { link, token, own, queue: [], last: [], ack: 0, silent: 0, awayFor: 0, sentSlow: [], events: [] };
     this.members.push(member);
     if (this.sim) {
       // Player ids have to stay contiguous
       for (const pid of [...fresh].sort((a, b) => a - b)) {
         while (this.sim.players.length < pid) this.sim.removePlayer(this.sim.addPlayer(this.sim.players.length).id);
-        this.sim.addPlayer(pid);
+        // A person who takes the place of a bot gets its character
+        const bot = this.sim.players[pid];
+        if (bot?.cpu) Object.assign(bot, { cpu: null, ready: false, buttons: BTN_ALL });
+        else this.sim.addPlayer(pid, this.chars[pid]);
       }
     }
     this.send(member, { t: 'room', code: this.code, token });
@@ -136,12 +159,23 @@ export class Room {
         const free = this.freeSeats();
         if (this.sim || !free.length) return;
         m.own.push(free[0]!);
+        this.chars[free[0]!] = toCharacter(msg.char);
         this.sendSeats();
         break;
       }
       case 'drop':
         if (this.sim || !mine(msg.pid) || m.own.length < 2) return;
         m.own = m.own.filter((p) => p !== msg.pid);
+        this.sendSeats();
+        break;
+      case 'char':
+        if (this.sim || !mine(msg.pid)) return;
+        this.chars[msg.pid] = toCharacter(msg.char);
+          this.sendSeats();
+          break;
+      case 'settings':
+        if (m !== this.host || (this.sim && this.sim.phase !== 'over')) return;
+        this.settings = readSettings(msg.settings);
         this.sendSeats();
         break;
       case 'start':
@@ -166,9 +200,14 @@ export class Room {
   private start(): void {
     // Close gaps so that player ids start at 0 again
     let next = 0;
-    for (const m of this.members) m.own = m.own.map(() => next++);
+    const chars: CharacterId[] = [];
+    for (const m of this.members) m.own = m.own.map((pid) => { chars[next] = toCharacter(this.chars[pid]); return next++; });
+    this.chars = chars;
     this.seed = this.makeSeed();
-    this.sim = new Sim(this.seed, next);
+    const { friendlyFire, bots, skill } = this.settings;
+    this.sim = new Sim(this.seed, Math.min(MAX_PLAYERS, next + bots), { characters: chars, friendlyFire });
+    for (const p of this.sim.players.slice(next)) p.cpu = skill;
+    this.bots = new Bots(this.seed);
     this.shopTicks = 0;
     for (const m of this.members) { m.sentSlow = []; m.queue = []; m.last = []; m.ack = 0; m.events = []; m.silent = 0; }
     this.sendSeats();
@@ -189,7 +228,7 @@ export class Room {
       this.shopTicks = 0;
       const inputs: PlayerInput[] = sim.players.map(() => NEUTRAL);
       for (const m of this.members) this.collect(m, sim, inputs);
-      sim.step(inputs);
+      sim.step(this.bots.drive(sim, inputs));
     } else {
       for (const m of this.members) m.queue = [];
       if (sim.phase === 'shop') this.shop(sim);
@@ -225,6 +264,7 @@ export class Room {
     if (this.shopTicks === 0) for (const m of this.members) m.silent = 0;
     this.shopTicks++;
     for (const m of this.members) if (!m.link && this.shopTicks > HZ * 2) m.own.forEach((pid) => { if (sim.phase === 'shop' && !sim.players[pid]!.ready) botShop(sim, pid); });
+    if (this.shopTicks > BOT_SHOP_SECONDS * HZ) this.bots.shop(sim);
     if (this.shopTicks > SHOP_SECONDS * HZ) for (const p of sim.players) if (sim.phase === 'shop') sim.setReady(p.id, true);
   }
 
@@ -239,18 +279,21 @@ export class Room {
   }
 
   private sendSeats(): void {
-    const count = Math.max(MAX_PLAYERS, this.sim?.players.length ?? 0);
+    const count = Math.max(MAX_PLAYERS, this.sim?.players.length ?? 0), host = this.host;
+    // Before the start: the seats the bots are going to take
+    const bots = this.sim ? this.sim.players.filter((p) => p.cpu && !p.gone).map((p) => p.id) : this.freeSeats().slice(0, this.settings.bots);
     for (const m of this.members) {
-      const seats: Seat[] = Array.from({ length: count }, () => 'empty');
+      const seats: Seat[] = Array.from({ length: count }, (_, i) => (bots.includes(i) ? 'bot' : 'empty'));
       for (const o of this.members) for (const pid of o.own) seats[pid] = o === m ? 'here' : o.link ? 'remote' : 'away';
-      this.send(m, { t: 'seats', seats, own: m.own, running: !!this.sim });
+      const chars = seats.map((_, i) => toCharacter(this.sim?.players[i]?.char ?? this.chars[i]));
+      this.send(m, { t: 'seats', seats, chars, own: m.own, running: !!this.sim, settings: this.settings, host: m === host });
     }
   }
 
   private sendRun(m: Member): void {
     const sim = this.sim!;
     m.sentSlow = [];
-    this.send(m, { t: 'run', seed: this.seed, count: sim.players.length, coins: sim.coins.map(({ id, x, y, value }) => ({ id, x, y, value })) });
+    this.send(m, { t: 'run', seed: this.seed, count: sim.players.length, friendlyFire: sim.friendlyFire, coins: sim.coins.map(({ id, x, y, value }) => ({ id, x, y, value })) });
     this.sendSlow(m, sim);
   }
 

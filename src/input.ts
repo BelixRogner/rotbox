@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, type PlayerInput } from './sim/sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
 /** Labels of the four action buttons: primary weapon, secondary weapon, ability 1, ability 2 */
 export type Labels = readonly [string, string, string, string];
@@ -13,7 +13,8 @@ export interface MenuInput {
   join: boolean;
 }
 
-const START = 16, ENTER = 32, SEAT = 64;
+/** Only for menus, above the buttons of the simulation */
+const START = 32, ENTER = 64, SEAT = 128;
 
 export abstract class Device {
   abstract readonly id: string;
@@ -55,7 +56,7 @@ export abstract class Device {
   consume(): PlayerInput {
     const b = this.latch;
     this.latch = this.buttons;
-    const f: PlayerInput = { mx: this.mx, my: this.my, buttons: b & 15 };
+    const f: PlayerInput = { mx: this.mx, my: this.my, buttons: b & BTN_ALL };
     if (this.ax || this.ay) { f.ax = this.ax; f.ay = this.ay; }
     return f;
   }
@@ -92,7 +93,7 @@ export abstract class Device {
 }
 
 type Keys = readonly string[];
-interface KeyMap { up: string; down: string; left: string; right: string; actions: readonly [Keys, Keys, Keys, Keys]; start: Keys; enter: string }
+interface KeyMap { up: string; down: string; left: string; right: string; actions: readonly [Keys, Keys, Keys, Keys]; reload: Keys; start: Keys; enter: string }
 const held = new Set<string>();
 const tapped = new Set<string>();
 const on = (k: string) => held.has(k) || tapped.has(k);
@@ -122,6 +123,7 @@ class Keyboard extends Device {
     this.readAim(performance.now());
     this.buttons = 0;
     [BTN_PRIMARY, BTN_SECONDARY, BTN_ABILITY1, BTN_ABILITY2].forEach((bit, i) => { if (this.map.actions[i]!.some(on)) this.buttons |= bit; });
+    if (this.map.reload.some(on)) this.buttons |= BTN_RELOAD;
     if (this.map.start.some(on)) this.buttons |= START;
     if (on(this.map.enter)) this.buttons |= START | ENTER;
   }
@@ -200,6 +202,7 @@ export class Pad extends Device {
     if (on(2) || lt) this.buttons |= BTN_SECONDARY;
     if (on(1) || on(4)) this.buttons |= BTN_ABILITY1;
     if (on(3) || on(5)) this.buttons |= BTN_ABILITY2;
+    if (on(std ? 11 : 10)) this.buttons |= BTN_RELOAD; // press the right stick
     if (on(std ? 9 : 7)) this.buttons |= START;
   }
   override rumble(strength: number, ms: number): void {
@@ -208,9 +211,9 @@ export class Pad extends Device {
   }
 }
 
-const KEYS1: KeyMap = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', actions: [['Space', 'KeyJ'], ['KeyV', 'KeyK'], ['KeyQ', 'KeyL'], ['KeyE', 'KeyI']], start: ['Escape'], enter: 'Enter' };
-const KEYS2: KeyMap = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', actions: [['Numpad1'], ['Numpad2'], ['Numpad3'], ['Numpad5']], start: [], enter: 'NumpadEnter' };
-const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.right, ...m.actions.flat(), ...m.start, m.enter]));
+const KEYS1: KeyMap = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', actions: [['Space', 'KeyJ'], ['KeyV', 'KeyK'], ['KeyQ', 'KeyL'], ['KeyE', 'KeyI']], reload: ['KeyR'], start: ['Escape'], enter: 'Enter' };
+const KEYS2: KeyMap = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', actions: [['Numpad1'], ['Numpad2'], ['Numpad3'], ['Numpad5']], reload: ['Numpad0'], start: [], enter: 'NumpadEnter' };
+const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.right, ...m.actions.flat(), ...m.reload, ...m.start, m.enter]));
 
 export class Inputs {
   private readonly kb1 = new Keyboard('kb1', KEYS1, () => [t.keys.space, 'V', 'Q', 'E'], 'Enter');
@@ -240,7 +243,8 @@ export class Inputs {
       track(e);
       const button = e.button === 0 ? MOUSE_LEFT : e.button === 2 ? MOUSE_RIGHT : null, target = e.target;
       if (!button || !(target instanceof Element)) return;
-      if (button === MOUSE_LEFT && target.closest('.slot')) tapped.add(SEAT_CLICK);
+      // The arrows on a slot change the character, they do not ask for a seat
+      if (button === MOUSE_LEFT && target.closest('.slot') && !target.closest('button')) tapped.add(SEAT_CLICK);
       // Clicks on menus and on the panel of the lab are not shots
       if (target.closest('#stage')) { held.add(button); tapped.add(button); }
     });

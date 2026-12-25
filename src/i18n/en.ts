@@ -1,7 +1,23 @@
 /** English texts. This file defines the shape every other language has to follow. */
-import type { AbilityId, ItemId, Stats, WeaponId } from '../sim/content';
+import type { BotSkill } from '../sim/bot';
+import type { AbilityId, CharacterId, Feed, ItemId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
+interface Profile extends Described { plus: string[]; minus: string[] }
+/** reloading: shown while it happens, gauge: what is left, amount: what a full weapon holds */
+interface FeedText { reloading: string; gauge: (left: string, full: string) => string; amount: (full: string) => string }
+
+const gauge = (left: string, full: string) => `${left}/${full}`;
+const feeds: Record<Feed, FeedText> = {
+  magazine: { reloading: 'Reloading', gauge, amount: (n) => `${n} rounds` },
+  shells: { reloading: 'Loading shells', gauge, amount: (n) => `${n} shells` },
+  rounds: { reloading: 'Loading rounds', gauge, amount: (n) => `${n} rounds` },
+  grenades: { reloading: 'Loading grenades', gauge, amount: (n) => `${n} grenades` },
+  tank: { reloading: 'Changing tank', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
+  belt: { reloading: 'New belt', gauge, amount: (n) => `${n}-round belt` },
+};
+
+const skills: Record<BotSkill, string> = { easy: 'easy', normal: 'normal', hard: 'hard' };
 
 const weapons: Record<WeaponId, Described> = {
   pistol: { name: 'Pistol', desc: 'Reliable and precise.' },
@@ -20,30 +36,39 @@ const weapons: Record<WeaponId, Described> = {
 
 const abilities: Record<AbilityId, Described> = {
   dash: { name: 'Dash', desc: 'A lightning-fast leap where you are walking. You are invulnerable meanwhile.' },
-  grenade: { name: 'Grenade', desc: 'Throws a grenade where you are facing.' },
+  roll: { name: 'Dive Roll', desc: 'A long tumble where you are walking. Invulnerable at first, then you need a moment to get up.' },
+  grenade: { name: 'Grenade', desc: 'Tap for a short throw, hold the key to throw further.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel. Shoot it.' },
   rage: { name: 'Adrenaline', desc: 'Move and attack faster for 5 seconds.' },
   turret: { name: 'Turret', desc: 'Sets up a turret for 12 seconds.' },
 };
 
+const characters: Record<CharacterId, Profile> = {
+  survivor: { name: 'All-Rounder', desc: 'A bit of everything.', plus: ['Gun and bat', 'Dash and grenade'], minus: ['No special strength'] },
+  acrobat: { name: 'Acrobat', desc: 'Never stands still.', plus: ['Very fast', 'Dive Roll'], minus: ['Little health', 'Less knockback'] },
+  tank: { name: 'Bulldozer', desc: 'Walks right into the crowd.', plus: ['Lots of health and armor', 'Sledgehammer and Shockwave'], minus: ['Slow', 'Weak with guns'] },
+  gunner: { name: 'Gunner', desc: 'Why get close?', plus: ['Two guns', 'Better at range, Dive Roll'], minus: ['Weak in melee', 'Less health'] },
+  engineer: { name: 'Tinkerer', desc: 'Lets the machines do the work.', plus: ['Turret and Powder Keg', 'Recharges faster'], minus: ['Attacks slower, weak in melee', 'No way to escape'] },
+};
+
 const items: Record<ItemId, string> = {
   steak: 'Old Steak', boots: 'Running Shoes', scope: 'Scope', gloves: 'Boxing Gloves', coffee: 'Cold Coffee', magnet: 'Magnet',
   plate: 'Tin Plate', plaster: 'Box of Plasters', clover: 'Clover', dice: 'Loaded Dice', watch: 'Pocket Watch', leech: 'Leech',
   piggy: 'Piggy Bank', gunpowder: 'Gunpowder', spring: 'Steel Spring', vest: 'Body Armor', apbullets: 'Steel Core', energy: 'Energy Drink',
-  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar',
+  heart: 'Second Heart', berserk: 'Berserker Mask', sniper: 'Sniper Diploma', glass: 'Glass Cannon', exo: 'Exoskeleton', brain: 'Brain in a Jar', supply: 'Endless Supply',
 };
 
 const stats: Record<keyof Stats, string> = {
   maxHp: 'Max health', regen: 'Regeneration', armor: 'Armor', speed: 'Speed', damage: 'Damage', ranged: 'Ranged', melee: 'Melee',
   attackSpeed: 'Attack speed', crit: 'Crit chance', cooldown: 'Cooldown', lifesteal: 'Lifesteal', pickup: 'Pickup radius', greed: 'Loot',
-  luck: 'Luck', knock: 'Knockback', pierce: 'Piercing',
+  luck: 'Luck', knock: 'Knockback', pierce: 'Piercing', endless: 'Never reload',
 };
 
 export const en = {
   locale: 'en-US',
   languageName: 'English',
-  weapons, abilities, items, stats,
+  weapons, abilities, characters, items, stats, feeds,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 
   title: {
@@ -62,8 +87,18 @@ export const en = {
     language: 'Language',
     lab: 'Lab',
   },
+  setup: {
+    title: 'New game',
+    start: 'Start',
+    friendlyFire: 'Friendly fire',
+    bots: 'Bots',
+    skill: 'Bot skill',
+    skills,
+    back: 'Back',
+    summary: (friendlyFire: string, bots: number, skill: string) => `Friendly fire ${friendlyFire} · Bots: ${bots}${bots ? ` (${skill})` : ''}`,
+  },
   keys: {
-    move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', pause: 'Pause',
+    move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', reload: 'Reload', pause: 'Pause',
     controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', rightStick: 'Right stick', arrows: 'Arrow keys', facing: 'Where you walk', space: 'Space',
     keyboardMouse: 'Keyboard + mouse', mouse: 'Mouse', mouseLeft: 'Mouse L', mouseRight: 'Mouse R',
   },
@@ -109,7 +144,7 @@ export const en = {
     down: 'Down, back after the wave',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
-    shopOpens: 'The shop is opening',
+    shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
     player: (n: number) => `Player ${n}`,
     short: (n: number) => `P${n}`,
     bot: 'Bot',
@@ -132,6 +167,8 @@ export const en = {
     upgrade: 'Upgrade.',
     weaponStats: (damage: string, rate: string) => `${damage} damage, ${rate}/s`,
     cooldown: (s: number) => `${s} s cooldown`,
+    reloadTime: (s: string) => `${s} s reload`,
+    perRound: (s: string) => `${s} s each`,
     team: 'Team',
   },
 
@@ -152,6 +189,7 @@ export const en = {
 
   lab: {
     player: 'Player',
+    character: 'Character',
     weapon: (n: number) => `Weapon ${n}`,
     ability: (n: number) => `Ability ${n}`,
     enemies: 'Add enemies',
@@ -160,6 +198,7 @@ export const en = {
     invulnerable: 'Invulnerable',
     frozen: 'Freeze enemies',
     endless: 'Endless respawn',
+    unlimited: 'Unlimited ammunition',
     clear: 'Clear enemies',
     refill: 'Heal and recharge',
     reset: 'Reset all',
@@ -170,6 +209,12 @@ export const en = {
     alive: 'Enemies alive',
     down: 'Down, back in a moment',
     seconds: (s: string) => `${s} s`,
+    opponents: 'Computer opponents',
+    addOpponent: 'Add opponent',
+    removeOpponent: 'Remove opponent',
+    opponent: (n: number) => `CPU ${n}`,
+    score: 'Kills: players : opponents',
+    opponentDamage: 'Damage to opponents',
     note: 'All players together. Overkill does not count.',
   },
 

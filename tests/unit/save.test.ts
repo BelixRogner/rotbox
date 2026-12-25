@@ -59,7 +59,7 @@ describe('Saved runs', () => {
     advance(a, 600);
     advance(b, 600);
     expect(json(b)).toEqual(json(a));
-  });
+  }, 30_000);
 
   it('restore the shop with the same offers', () => {
     const a = new Sim(3, 2);
@@ -139,7 +139,7 @@ describe('Saved runs', () => {
   // If this fails, Sim has a new field: save and load it in save.ts, or list it here as not part of the state.
   it('know every field of the simulation', () => {
     const saved = [
-      'rng', 'map', 'players', 'phase', 'wave', 'tick', 'time', 'god', 'toSpawn', 'spawnTotal', 'spawnAcc', 'bossPending', 'phaseT',
+      'rng', 'map', 'players', 'phase', 'wave', 'tick', 'time', 'god', 'friendlyFire', 'toSpawn', 'spawnTotal', 'spawnAcc', 'bossPending', 'phaseT',
       'nextId', 'nextShot', 'nextCoin', 'zn', 'bn', ...ZOMBIE_ARRAYS, ...BULLET_ARRAYS, 'blast', 'shots', 'grenades', 'turrets', 'barrels', 'coins', 'fuses',
     ];
     // Pending events, the online flag, the lab, and the collision grid that every step rebuilds

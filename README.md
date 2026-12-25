@@ -9,20 +9,23 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 ## How it plays
 
 - Survive waves of zombies. Every fifth wave brings a boss.
+- Running away forever does not work: when a wave takes too long, the zombies become faster than you.
 - Moving and aiming are separate: you can walk backwards and keep shooting, but you are slower then. If you do not aim, you face where you walk.
 - Automatic aiming can be switched on in the menu. It turns sluggishly towards the nearest zombie, aiming by hand is faster.
 - You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
+- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear: All-Rounder, Acrobat, Bulldozer, Gunner and Tinkerer.
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
+- Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
 
-| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Pause |
-|---|---|---|---|---|---|---|---|
-| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | Start |
-| Keyboard + mouse | WASD | mouse | left button | right button | Q | E | Esc |
-| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | Esc |
-| Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num Enter |
+| | Move | Aim | Primary weapon | Secondary weapon | Ability 1 | Ability 2 | Reload | Pause |
+|---|---|---|---|---|---|---|---|---|
+| Controller | left stick | right stick | RT / A | LT / X | LB / B | RB / Y | click right stick | Start |
+| Keyboard + mouse | WASD | mouse | left button | right button | Q | E | R | Esc |
+| Keyboard 1 | WASD | arrow keys | Space | V | Q | E | R | Esc |
+| Keyboard 2 | arrow keys | where you walk | Num 1 | Num 2 | Num 3 | Num 5 | Num 0 | Num Enter |
 
 Everyone joins on the title screen with their primary weapon button; for keyboard + mouse, click on one of the player slots. It uses the same keys as keyboard 1, so only one of the two can play: joining with the other one takes over the seat. Starting a game with a click and without joining also means keyboard + mouse. In menus the mouse clicks, and Space and V work as on keyboard 1.
 

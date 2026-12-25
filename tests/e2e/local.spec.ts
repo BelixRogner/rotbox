@@ -24,6 +24,9 @@ async function startWithKeyboard(page: Page): Promise<void> {
   await page.keyboard.press('KeyJ', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await frames(page);
+  await page.keyboard.press('Enter', { delay: 60 }); // start is highlighted
   await mode(page).toBe('game');
   await frames(page); // the game has to see Enter released before the next key
 }
@@ -55,6 +58,9 @@ test('keyboard: join, start, move, shoot, strike, ability, pause', async ({ page
 test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aiming in the menu', async ({ page }) => {
   await page.keyboard.press('Space', { delay: 60 });
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   const before = (await state(page)).players[0];
@@ -93,6 +99,9 @@ test('keyboard and mouse: click a slot, aim with the mouse, attack with its butt
   await expect(page.locator('#slots .slot.on')).toContainText('Keyboard + mouse');
   await mode(page).toBe('title');
   await shot(page, 'mouse-title');
+  await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await frames(page);
   await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.god = true; s.map.solid.fill(0); });
@@ -133,6 +142,9 @@ test('keyboard and mouse: the menu opens while a controller is missing', async (
   await page.locator('#slots .slot').nth(1).click();
   await expect(page.locator('#slots .slot.on')).toHaveCount(2);
   await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('setup');
+  await frames(page);
+  await page.keyboard.press('Enter', { delay: 60 });
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).padCount = 0; });
   await frames(page);
@@ -146,6 +158,8 @@ test('controller: the right stick aims, RT shoots', async ({ page }) => {
   await press(page, 0, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(1);
   await press(page, 0, 9);
+  await mode(page).toBe('setup');
+  await press(page, 0, 9);
   await mode(page).toBe('game');
   const before = (await state(page)).players[0];
   await page.evaluate(() => { const g = (window as any).pads[0]; g.axes = [-1, 0, 1, 0]; g.buttons[7].pressed = true; });
@@ -158,6 +172,8 @@ test('four controllers play at once and shop separately', async ({ page }) => {
   await page.evaluate(() => { (window as any).padCount = 4; });
   for (let i = 0; i < 4; i++) await press(page, i, 0);
   await expect(page.locator('#slots .slot.on')).toHaveCount(4);
+  await press(page, 0, 9);
+  await mode(page).toBe('setup');
   await press(page, 0, 9);
   await mode(page).toBe('game');
   const a = await state(page);
@@ -182,6 +198,7 @@ test('four controllers play at once and shop separately', async ({ page }) => {
 
 test('shop with the mouse: put a weapon into slot 2 and go on', async ({ page }) => {
   await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await openShop(page, 500);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].offers[2] = { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false }; });
@@ -245,6 +262,7 @@ test('language can be switched and is remembered', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.lead')).toContainText('Laufen');
   await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await expect(page.locator('#wave')).toHaveText('Welle 1');
   await openShop(page, 100);
@@ -378,6 +396,8 @@ test('a controller that is not reported after a reload keeps its seat, the keybo
   await open(page);
   await page.evaluate(() => { (window as any).padCount = 1; });
   await press(page, 0, 0);
+  await press(page, 0, 9);
+  await mode(page).toBe('setup');
   await press(page, 0, 9);
   await mode(page).toBe('game');
   await reload(page); // the fake starts without controllers again
