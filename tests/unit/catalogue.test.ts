@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, reviveHealth, reviveSeconds, stockOf,
+  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, reviveHealth, reviveSeconds, stockOf,
   abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
@@ -155,6 +155,7 @@ describe('Numbers in the descriptions', () => {
       says(p.nimble.desc, PASSIVES.nimble.mods.dodge);
       says(p.overcharge.desc, PASSIVES.overcharge.mods.recharge);
       says(p.ambusher.desc, AMBUSH_SECONDS, BACKSTAB.factor);
+      expect(WRAITH.most).toBe(0.5); // written as a word
       says(p.souls.desc, SOULS.max, SOULS.power * 100);
       says(p.companion.desc, DOG.back);
       says(p.fireproof.desc, Math.round((FIRE.bonus - 1) * 100));

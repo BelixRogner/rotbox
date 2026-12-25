@@ -23,7 +23,7 @@ export const necromancer: Kit = {
       const dead = rising(sim, p), before = raised(sim, p);
       sim.corpses = sim.corpses.filter((c) => !dead.includes(c));
       // No more than the level allows: the oldest crumble
-      for (const u of before.slice(0, Math.max(0, before.length + dead.length - raiseMost(tier)))) u.life = 0;
+      for (const u of before.slice(0, Math.max(0, before.length + dead.length - raiseMost(tier)))) u.hp = 0;
       for (const c of dead) {
         const u = addUnit(sim, p, RISEN[c.type]!, c.x, c.y, strength);
         if (u) { u.life = raiseSeconds(tier); u.state = Math.round(RAISE.rise / TICK); }
@@ -45,7 +45,12 @@ export const necromancer: Kit = {
       // What was left of the protection ends with the form
       if (p.form <= 0) { p.invuln = Math.min(p.invuln, 0.25); return; }
       if (sim.replica) return;
-      for (const u of raised(sim, p)) if (Math.hypot(u.x - p.x, u.y - p.y) <= WRAITH.healRange) u.hp = Math.min(u.max, u.hp + u.max * WRAITH.heal * TICK);
+      for (const u of raised(sim, p)) {
+        if (Math.hypot(u.x - p.x, u.y - p.y) > WRAITH.healRange) continue;
+        const mended = u.mended ?? 0, gain = Math.max(0, Math.min(u.max - u.hp, u.max * WRAITH.heal * TICK, u.max * WRAITH.most - mended));
+        u.hp += gain;
+        u.mended = mended + gain;
+      }
     },
   },
   reap(_sim, p, x, y) {

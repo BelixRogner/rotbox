@@ -390,11 +390,12 @@ export const grenadeRadius = (power: number) => (power < 1 ? 85 + 50 * power : 1
 export const SEEK = { range: 170, cone: 0.9 };
 /** Passive of the necromancer: a soul for every zombie that dies this close. Raise Dead spends them, each makes the raised this much stronger. */
 export const SOULS = { max: 6, range: 380, power: 0.1 };
-/** A ghost that nothing can hurt and that cannot attack. The raised this close get back a share of their health per second. */
-export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25 };
+/** A ghost that nothing can hurt and that cannot attack. The raised this close get back a share of their health per second, but altogether never more than `most` of it: it buys them time, not eternity. */
+export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25, most: 0.5 };
 /**
  * Raise Dead: whatever died a moment ago close by gets up again where it fell, as what it was, see RISEN. By level: how far
- * away and how many seconds ago it may have died, how many can stand at once, and for how many seconds.
+ * away and how many seconds ago it may have died, how many can stand at once, and
+ * for how many seconds full health lasts: it runs down by itself, and every hit makes that quicker.
  */
 export const RAISE = {
   /** Seconds to climb out of the ground */
@@ -483,6 +484,8 @@ export interface UnitDef {
   range?: number;
   /** Shoots what this weapon shoots instead of biting, with its own damage */
   shoots?: WeaponId;
+  /** Its health runs down by itself, see RAISE. When it is gone, so is the unit. Not taken along into the next wave. */
+  drains?: true;
   /** Bursts at its end, and as soon as it gets to an enemy: radius, the damage is the one above */
   bursts?: number;
   /** Counts for the statistics as this */
@@ -498,14 +501,14 @@ export const UNITS = {
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   dog: { hp: 130, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 270, damage: 9, cooldown: 0.55, range: 240, source: 'sic' },
-  // The raised dead. RAISE says how many there are and how long they last
-  risenWalker: { hp: 42, radius: 13, solid: false, cover: false, bait: true, life: 13, limit: 12, speed: 125, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
-  risenRunner: { hp: 28, radius: 12, solid: false, cover: false, bait: true, life: 13, limit: 12, speed: 215, damage: 7, cooldown: 0.35, range: 420, source: 'raise' },
-  risenSpitter: { hp: 30, radius: 13, solid: false, cover: false, bait: true, life: 13, limit: 12, speed: 105, damage: 15, cooldown: 1, range: 420, shoots: 'wand', source: 'raise' },
-  risenBloater: { hp: 55, radius: 18, solid: false, cover: false, bait: true, life: 13, limit: 12, speed: 100, damage: 38, cooldown: 0, range: 420, bursts: 95, source: 'raise' },
-  risenBrute: { hp: 170, radius: 22, solid: false, cover: false, bait: true, life: 13, limit: 12, speed: 80, damage: 42, cooldown: 1.1, range: 420, source: 'raise' },
+  // The raised dead. RAISE says how many there are and how fast their health runs down
+  risenWalker: { hp: 42, radius: 13, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 125, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
+  risenRunner: { hp: 28, radius: 12, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 215, damage: 7, cooldown: 0.35, range: 420, source: 'raise' },
+  risenSpitter: { hp: 30, radius: 13, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 105, damage: 15, cooldown: 1, range: 420, shoots: 'wand', source: 'raise' },
+  risenBloater: { hp: 55, radius: 18, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 100, damage: 38, cooldown: 0, range: 420, bursts: 95, source: 'raise' },
+  risenBrute: { hp: 170, radius: 22, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 12, speed: 80, damage: 42, cooldown: 1.1, range: 420, source: 'raise' },
   // What is left of a boss
-  colossus: { hp: 320, radius: 20, solid: false, cover: false, bait: true, life: 13, limit: 1, speed: 105, damage: 45, cooldown: 0.9, range: 420, source: 'raise' },
+  colossus: { hp: 320, radius: 20, solid: false, cover: false, bait: true, life: 0, drains: true, limit: 1, speed: 105, damage: 45, cooldown: 0.9, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
 export type UnitKind = keyof typeof UNITS;
 /** What a dead zombie comes back as, by its type */

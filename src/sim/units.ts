@@ -15,7 +15,7 @@ export interface Unit {
   id: number; kind: UnitKind; owner: number;
   x: number; y: number; px: number; py: number; face: number;
   hp: number; max: number;
-  /** Seconds left, Infinity is stored as 0 in `life` of UNITS and never counts down */
+  /** Seconds left, Infinity is stored as 0 in `life` of UNITS and never counts down. For those that drain: seconds that full health lasts. */
   life: number;
   /** Seconds until the next attack */
   cd: number;
@@ -23,6 +23,8 @@ export interface Unit {
   /** What it is doing, for those that have more than one thing to do, and whom it is after */
   state?: number;
   aim?: number;
+  /** Health it got back so far, where there is a limit to that */
+  mended?: number;
 }
 export interface Zone { kind: ZoneKind; owner: number; x: number; y: number; r: number; life: number; power: number }
 
@@ -58,7 +60,7 @@ export function hurtUnit(sim: Sim, u: Unit, damage: number): void {
 
 /** At the start of a wave: as strong as the wave asks for, with the same share of health */
 export function refitUnits(sim: Sim): void {
-  sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !sim.players[u.owner]?.gone);
+  sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !unit(u.kind).drains && !sim.players[u.owner]?.gone);
   for (const u of sim.units) { const share = u.hp / u.max; u.max = strength(sim, u); u.hp = u.max * share; }
   sim.zones = sim.zones.filter((z) => (ZONES[z.kind] as ZoneDef).stays && !sim.players[z.owner]?.gone);
 }
@@ -161,6 +163,8 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
 /** state: ticks until it has climbed out of the ground, nothing to do before that */
 function risen(sim: Sim, u: Unit): void {
   if (u.state) { u.state--; return; }
+  u.hp -= (u.max * TICK) / Math.max(TICK, u.life);
+  if (u.hp <= 0) return;
   hunt(sim, u);
   // Beside each other instead of in one heap
   let { x, y } = u;

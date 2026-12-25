@@ -77,7 +77,7 @@ describe('raise dead', () => {
     expect([risen(s)[0]!.x, risen(s)[0]!.y]).toEqual([x, y]);
     run(s, 180);
     expect(s.zhp[i]).toBeLessThan(hp);
-    run(s, Math.ceil(raiseSeconds(3) * 60) - rise - 170);
+    run(s, Math.ceil(raiseSeconds(3) * 60) - 170);
     expect(risen(s)).toEqual([]);
     expect(s.corpses.length).toBe(1); // the zombie it killed: nobody gets up twice
   });
@@ -170,11 +170,13 @@ describe('raise dead', () => {
     const saved = JSON.parse(JSON.stringify(saveSim(s)));
     expect(loadSim(saved)).toMatchObject({ units: s.units, corpses: s.corpses });
     delete saved.corpses;
-    for (const u of saved.units) { u.kind = 'skeleton'; u.life = 15; delete u.state; }
+    for (const u of saved.units) { u.kind = 'skeleton'; u.life = 5; delete u.state; }
     const old = loadSim(saved)!;
     expect([old.units.map((u) => u.kind), old.corpses]).toEqual([['risenWalker', 'risenWalker'], []]);
     old.step([IDLE]);
     expect(old.units).toHaveLength(2);
+    run(old, 60 * 5);
+    expect(old.units).toEqual([]);
   });
   it('clients see the raised, and learn which of the dead they could raise themselves', () => {
     const s = arena(), info = { frame: 1, ack: 0, shopLeft: 0, pause: null, asked: 0, area: { l: 0, r: 9999, t: 0, b: 9999 }, bots: new Set<number>(), events: [] };
@@ -196,6 +198,71 @@ describe('raise dead', () => {
   });
 });
 
+describe('the health of the raised', () => {
+  /** One raised at this level with nobody around, already out of the ground */
+  const one = (tier: number, type = Z_WALKER) => {
+    const s = arena(), p = s.players[0]!;
+    for (const a of p.abilities) a.tier = tier;
+    fell(s, [type]);
+    run(s, 60); // whatever burst has burst
+    s.step([press(BTN_ABILITY2)]);
+    run(s, rise);
+    return { s, p, u: risen(s)[0]! };
+  };
+  /** Seconds until it is gone */
+  const lasts = (s: Sim, each: () => void = () => {}, input: () => PlayerInput = () => IDLE) => {
+    let n = 0;
+    for (; risen(s).length && n < 60 * 120; n++) { each(); s.step([input()]); }
+    return n / 60;
+  };
+  it('stays full while climbing out, then runs down evenly in the time of the level', () => {
+    for (let tier = 1; tier <= MAX_ABILITY_TIER; tier++) {
+      const { s, u } = one(tier);
+      expect(u.hp / u.max).toBeGreaterThan(0.98);
+      run(s, Math.round(raiseSeconds(tier) * 30));
+      expect(u.hp / u.max).toBeCloseTo(0.5, 1);
+      expect(Math.abs(lasts(s) - raiseSeconds(tier) / 2)).toBeLessThan(0.1);
+    }
+  });
+  it('hits come on top', () => {
+    const { s, u } = one(3);
+    u.hp -= u.max / 2;
+    expect(Math.abs(lasts(s) - raiseSeconds(3) / 2)).toBeLessThan(0.1);
+  });
+  it('running down is no hit: no events, nothing in the statistics', () => {
+    const { s, p } = one(3), before = JSON.stringify(p.round.by), taken = p.round.taken;
+    s.events = [];
+    lasts(s);
+    expect(s.events.map((e) => e.t)).toEqual(['broken']);
+    expect([JSON.stringify(p.round.by), p.round.taken]).toEqual([before, taken]);
+  });
+  it('a bloater still bursts at the end', () => {
+    const { s } = one(3, Z_BLOATER);
+    s.events = [];
+    lasts(s);
+    expect(s.events.filter((e) => e.t === 'explosion')).toHaveLength(1);
+  });
+  it('wraith walks buy time, but not for ever, however often they come', () => {
+    for (const tier of [1, MAX_ABILITY_TIER]) for (const ready of [false, true]) {
+      const { s, p, u } = one(tier);
+      let down = false;
+      // ready: without any cooldown. Pressing during the walk would end it.
+      const time = lasts(s, () => { if (ready) p.abilityCd[0] = 0; }, () => (down = !down && p.form <= 0) ? press(BTN_ABILITY1) : IDLE);
+      expect(time, `level ${tier}`).toBeGreaterThan(raiseSeconds(tier) + 0.5);
+      expect(time, `level ${tier}`).toBeLessThan(raiseSeconds(tier) * (1 + WRAITH.most) + 0.1);
+      expect(u.mended).toBeLessThanOrEqual(u.max * WRAITH.most + 1e-6);
+    }
+  });
+  it('online clients get it, and the next wave begins without them', () => {
+    const { s, u } = one(3);
+    run(s, 180);
+    const snap = decodeSnapshot(encodeSnapshot(new Writer(), s, { frame: 1, ack: 0, shopLeft: 0, pause: null, asked: 0, area: { l: 0, r: 9999, t: 0, b: 9999 }, bots: new Set(), events: [], own: new Set() }));
+    expect(snap.units[0]!.hp / snap.units[0]!.max).toBeCloseTo(u.hp / u.max, 1);
+    s.startWave();
+    expect(s.units).toEqual([]);
+  });
+});
+
 describe('wraith walk', () => {
   it('nothing hurts, nothing attacks, and it runs out', () => {
     const s = arena(), p = s.players[0]!;
@@ -212,6 +279,7 @@ describe('wraith walk', () => {
   });
   it('is faster, ends early on a second press and heals the raised nearby', () => {
     const s = arena(), p = s.players[0]!, u = addUnit(s, p, 'risenWalker', p.x, p.y + 30, 1)!;
+    u.life = raiseSeconds(3);
     u.hp = u.max * 0.2;
     s.step([press(BTN_ABILITY1)]);
     const x = p.x;

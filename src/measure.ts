@@ -127,7 +127,7 @@ function tryAbility(id: AbilityId, tier: number): Effect {
   const fighter = first && unit(first.kind);
   const effect: Effect = {
     distance: m.distance, invulnerable: m.invulnerable, speed: m.speed, attackSpeed: m.attackSpeed,
-    seconds: m.lasts || most(lying.map((z) => (z.def.stays ? 0 : z.life))) || (first && fighter?.life && !fighter.becomes ? first.life + TICK : 0),
+    seconds: m.lasts || most(lying.map((z) => (z.def.stays ? 0 : z.life))) || (first && fighter?.drains ? first.life : fighter?.becomes ? 0 : (fighter?.life ?? 0)),
     armor: most(zones.map((z) => z.def.armor ?? 0)), slow: most(zones.map((z) => z.def.slow)),
     damage: h.damage, radius: h.radius || (m.distance || m.thrown ? 0 : h.reach) || most(lying.map((z) => z.r)), range: fighter?.range ?? m.range, stun: h.stun,
     dps: most([...lying.map((z) => z.def.damage * z.power), fighter?.damage ? (fighter.damage * power) / fighter.cooldown! : 0]),

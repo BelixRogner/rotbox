@@ -111,7 +111,7 @@ function raisedUnit(r: Renderer, u: Unit, x: number, y: number): void {
   }
   const walking = u.x !== u.px || u.y !== u.py, rot = u.face + (walking ? Math.sin(r.time * 11 + u.id * 2) * 0.1 : 0);
   // Flickers shortly before it crumbles
-  const alpha = u.life < 1.5 && r.time % 0.25 < 0.1 ? 0.4 : 1, body = bodyOf(r, type, walking ? Math.floor(r.time * 9 + u.id) : 0);
+  const alpha = u.hp / u.max < 0.15 && r.time % 0.25 < 0.1 ? 0.4 : 1, body = bodyOf(r, type, walking ? Math.floor(r.time * 9 + u.id) : 0);
   r.glow.put(A.ring, x, y, 0, 0.32 * size, 0.32 * size, SOUL, 0.28 * alpha);
   r.zombies.put(body, x, y, rot, 1, 1, tint, alpha);
   // The same once more as light: it burns from the inside
