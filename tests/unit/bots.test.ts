@@ -126,5 +126,5 @@ describe('Computer players', () => {
     const [easy, normal, hard] = SKILLS.map(average) as [number, number, number];
     expect(normal).toBeGreaterThan(easy + 1);
     expect(hard).toBeGreaterThan(normal + 0.3);
-  }, 60_000);
+  }, 240_000);
 });

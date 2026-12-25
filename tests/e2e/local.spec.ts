@@ -74,11 +74,12 @@ test('walk backwards: WASD moves, arrows aim, space and V attack; automatic aimi
   await page.keyboard.up('KeyA'); await page.keyboard.up('ArrowRight');
 
   await page.keyboard.press('Escape', { delay: 60 });
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Aiming: manual' }).click();
   await expect(page.getByRole('button', { name: 'Aiming: automatic' })).toBeVisible();
   await shot(page, 'menu');
   // Every quick tap of an arrow key counts in menus
-  const current = () => page.locator('#pauseList .cur').getAttribute('data-i');
+  const current = () => page.locator('#settingsList .cur').getAttribute('data-i');
   const first = Number(await current());
   for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowDown', { delay: 40 }); await frames(page, 3); }
   expect(Number(await current())).toBe(first + 3);
@@ -222,8 +223,11 @@ test('shop with the keyboard: Enter means ready, Esc still opens the menu', asyn
   // In the menu, Enter picks the highlighted entry instead of always resuming
   await page.keyboard.press('KeyS', { delay: 60 });
   await page.keyboard.press('Enter', { delay: 60 });
+  await mode(page).toBe('settings');
   await frames(page);
+  await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('pause');
+  await frames(page);
   await page.keyboard.press('Escape', { delay: 60 });
   await mode(page).toBe('shop');
   await frames(page);
@@ -236,6 +240,7 @@ test('the FPS counter can be switched on in the menu and is remembered', async (
   await startWithKeyboard(page);
   await page.keyboard.press('Escape', { delay: 60 });
   await expect(page.locator('#debug')).toHaveText('');
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'FPS counter: off' }).click();
   await expect(page.locator('#debug')).toHaveText(/^\d+ FPS$/);
   await page.reload();

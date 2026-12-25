@@ -1,3 +1,4 @@
+import { ARROWS, DEFAULTS, actionsOf, allowed, menuKeys, type Action, type Layout, type LayoutId, type Layouts } from './controls';
 import { t } from './i18n';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_ALL, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, type PlayerInput } from './sim/sim';
 
@@ -46,8 +47,8 @@ export abstract class Device {
 
   /** The player aims by hand right now */
   get aiming(): boolean { return this.ax !== 0 || this.ay !== 0; }
-  /** Aim for moving through menus */
-  protected get menuAim(): readonly [number, number] { return [this.ax, this.ay]; }
+  /** Direction in menus. The right stick moves through them, too. */
+  protected get menuMove(): readonly [number, number] { return Math.hypot(this.mx, this.my) < 0.5 ? [this.ax, this.ay] : [this.mx, this.my]; }
   /** Buttons that count in menus */
   protected get menuButtons(): number { return this.buttons; }
   /** The button that asks for a seat */
@@ -67,8 +68,7 @@ export abstract class Device {
     this.menuPrev = this.menuButtons;
     this.latch = this.buttons;
     this.startPrev = !!(this.buttons & START);
-    // Aiming keys and the right stick also move through menus
-    const still = Math.hypot(this.mx, this.my) < 0.5, [x, y] = still ? this.menuAim : [this.mx, this.my];
+    const [x, y] = this.menuMove;
     const dir = Math.hypot(x, y) < 0.5 ? '' : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'r' : 'l') : y > 0 ? 'd' : 'u';
     let fire = '';
     if (dir !== this.dirPrev) { fire = dir; this.dirNext = now + 380; } else if (dir && now >= this.dirNext) { fire = dir; this.dirNext = now + 130; }
@@ -92,15 +92,32 @@ export abstract class Device {
   rumble(_strength: number, _ms: number): void {}
 }
 
-type Keys = readonly string[];
-interface KeyMap { up: string; down: string; left: string; right: string; actions: readonly [Keys, Keys, Keys, Keys]; reload: Keys; start: Keys; enter: string }
 const held = new Set<string>();
 const tapped = new Set<string>();
 const on = (k: string) => held.has(k) || tapped.has(k);
-/** Mouse buttons are kept with the keys under these names */
-const MOUSE_LEFT = 'MouseLeft', MOUSE_RIGHT = 'MouseRight', SEAT_CLICK = 'SeatClick';
+/** Names of the mouse buttons by their number in the browser */
+const MOUSE_BUTTONS = ['MouseLeft', 'MouseMiddle', 'MouseRight'] as const;
+const SEAT_CLICK = 'SeatClick';
 /** Position in the window, null until the mouse has moved for the first time */
 let mouse: { x: number; y: number } | null = null;
+
+/** The four buttons of the simulation that also work in menus, in the order of the labels */
+const BUTTONS = [['primary', BTN_PRIMARY], ['secondary', BTN_SECONDARY], ['ability1', BTN_ABILITY1], ['ability2', BTN_ABILITY2]] as const;
+
+/** What is printed on the keys of this keyboard, e.g. Y for KeyZ on a German one */
+const printed = new Map<string, string>();
+function learn(code: string, key: string): void {
+  const name = key.toUpperCase();
+  if (!code.startsWith('Numpad') && key.trim().length === 1) printed.set(code, name.length === 1 ? name : key);
+}
+const SYMBOLS: Record<string, string> = {
+  ArrowUp: '↑', ArrowLeft: '←', ArrowDown: '↓', ArrowRight: '→', NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadMultiply: 'Num ×', NumpadDivide: 'Num ÷', NumpadDecimal: 'Num ,',
+};
+/** Name of a key, mouse button or controller button */
+export function keyLabel(key: string): string {
+  const named = (t.keyNames as Record<string, string>)[key] ?? SYMBOLS[key] ?? printed.get(key);
+  return named ?? key.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+}
 
 class Keyboard extends Device {
   private diagX = 0;
@@ -108,35 +125,52 @@ class Keyboard extends Device {
   private diagT = 0;
   private aimT = -1e9;
   private aimDiagT = -1e9;
-  /** Aiming keys held right now, without the delay that keeps the aim steady. Otherwise menus would miss quick taps. */
-  private aimKeys: readonly [number, number] = [0, 0];
-  /** Keys for aiming, null = face where you walk */
-  aimMap: KeyMap | null = null;
-  constructor(readonly id: 'kb1' | 'kb2' | 'kbm', private readonly map: KeyMap, private readonly keyNames: () => Labels, override readonly enterLabel: string) { super(); }
-  get labels(): Labels { return this.keyNames(); }
+  private move: readonly [number, number] = [0, 0];
+  private menuBits = 0;
+  /** Keys that move through menus and press buttons there. Worked out again when the layout changes. */
+  private menuMap: { of: Layout; keys: Map<Action, string[]> } | null = null;
+  /** Off while the aiming keys belong to somebody else */
+  aimKeys = true;
+  /** The arrow keys move through menus as long as nobody walks with them */
+  arrows = true;
+  constructor(readonly id: 'kb1' | 'kb2' | 'kbm', private readonly layouts: Layouts, private readonly start: string | null, private readonly enter: string, override readonly enterLabel: string) { super(); }
+  private get layout(): Layout { return this.layouts[this.id]; }
+  get labels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.layout[a]![0]!)) as unknown as Labels; }
+  override get menuLabels(): Labels { return BUTTONS.map(([a]) => keyLabel(this.inMenu(a)[0]!)) as unknown as Labels; }
   get name(): string { return t.devices[this.id]; }
-  protected override get menuAim(): readonly [number, number] { return this.aimKeys; }
-  protected read(): void {
-    this.mx = (held.has(this.map.right) ? 1 : 0) - (held.has(this.map.left) ? 1 : 0);
-    this.my = (held.has(this.map.down) ? 1 : 0) - (held.has(this.map.up) ? 1 : 0);
-    if (this.mx && this.my) { this.diagX = this.mx; this.diagY = this.my; this.diagT = performance.now(); }
-    this.readAim(performance.now());
-    this.buttons = 0;
-    [BTN_PRIMARY, BTN_SECONDARY, BTN_ABILITY1, BTN_ABILITY2].forEach((bit, i) => { if (this.map.actions[i]!.some(on)) this.buttons |= bit; });
-    if (this.map.reload.some(on)) this.buttons |= BTN_RELOAD;
-    if (this.map.start.some(on)) this.buttons |= START;
-    if (on(this.map.enter)) this.buttons |= START | ENTER;
+  protected override get menuMove(): readonly [number, number] { return this.move; }
+  protected override get menuButtons(): number { return this.menuBits; }
+
+  private inMenu(a: Action): string[] {
+    if (this.menuMap?.of !== this.layout) this.menuMap = { of: this.layout, keys: new Map(actionsOf(this.layout).map((x) => [x, menuKeys(this.id, this.layout, x)])) };
+    return this.menuMap.keys.get(a)!;
   }
-  private readAim(now: number): void {
-    const m = this.aimMap;
-    const x = m ? (held.has(m.right) ? 1 : 0) - (held.has(m.left) ? 1 : 0) : 0, y = m ? (held.has(m.down) ? 1 : 0) - (held.has(m.up) ? 1 : 0) : 0;
-    this.aimKeys = [x, y];
+  protected read(): void {
+    const l = this.layout, walks = (a: Action) => (l[a]?.some((k) => held.has(k)) ? 1 : 0);
+    this.mx = walks('right') - walks('left');
+    this.my = walks('down') - walks('up');
+    if (this.mx && this.my) { this.diagX = this.mx; this.diagY = this.my; this.diagT = performance.now(); }
+    this.readAim(performance.now(), this.aimKeys ? walks('aimRight') - walks('aimLeft') : 0, this.aimKeys ? walks('aimDown') - walks('aimUp') : 0);
+
+    const goes = (a: keyof typeof ARROWS) => (this.inMenu(a).some(on) || (this.arrows && on(ARROWS[a])) ? 1 : 0);
+    this.move = [goes('right') - goes('left'), goes('down') - goes('up')];
+    const extra = (this.start && on(this.start) ? START : 0) | (on(this.enter) ? START | ENTER : 0);
+    this.buttons = this.menuBits = extra;
+    for (const [a, bit] of BUTTONS) {
+      if (l[a]!.some(on)) this.buttons |= bit;
+      if (this.inMenu(a).some(on)) this.menuBits |= bit;
+    }
+    if (l.reload!.some(on)) this.buttons |= BTN_RELOAD;
+    if (tapped.has(SEAT_CLICK)) this.menuBits |= SEAT;
+  }
+  /** Without aiming keys the player faces where they walk */
+  private readAim(now: number, x: number, y: number): void {
     if (x || y) {
       this.aimT = now;
       if (x && y) this.aimDiagT = now;
       else if (now - this.aimDiagT < 70) return; // same as for walking: hold the diagonal while letting go
       this.ax = x; this.ay = y;
-    } else if (!m || now - this.aimT > 200) { this.ax = 0; this.ay = 0; } // keep the aim while changing keys
+    } else if (!this.aimKeys || now - this.aimT > 200) { this.ax = 0; this.ay = 0; } // keep the aim while changing keys
   }
   override consume(): PlayerInput {
     const f = super.consume();
@@ -148,22 +182,15 @@ class Keyboard extends Device {
   }
 }
 
-/** Same keys as keyboard 1, but the mouse aims and its buttons attack. In menus the mouse clicks on things instead. */
+/** Walks like keyboard 1, but the mouse aims and its buttons attack. In menus the mouse clicks on things instead. */
 export class KeyboardMouse extends Keyboard {
   /** Where the player stands in the window, the aim goes from there to the mouse */
   origin: { x: number; y: number } | null = null;
-  private keyButtons = 0;
   protected override readonly joinButton = SEAT;
-  constructor() { super('kbm', KEYS1, () => [t.keys.mouseLeft, t.keys.mouseRight, 'Q', 'E'], 'Enter'); }
-  override get menuLabels(): Labels { return [t.keys.space, 'V', 'Q', 'E']; }
-  protected override get menuButtons(): number { return this.keyButtons; }
+  constructor(layouts: Layouts) { super('kbm', layouts, 'Escape', 'Enter', 'Enter'); }
   protected override read(): void {
     const { ax, ay } = this;
     super.read();
-    this.keyButtons = this.buttons | (tapped.has(SEAT_CLICK) ? SEAT : 0);
-    if (on(MOUSE_LEFT)) this.buttons |= BTN_PRIMARY;
-    if (on(MOUSE_RIGHT)) this.buttons |= BTN_SECONDARY;
-    // The arrow keys only move through menus here
     this.ax = ax; this.ay = ay;
     if (!mouse || !this.origin) return;
     const x = mouse.x - this.origin.x, y = mouse.y - this.origin.y, len = Math.hypot(x, y);
@@ -171,20 +198,37 @@ export class KeyboardMouse extends Keyboard {
   }
 }
 
+/** Names of the buttons by their number: the standard mapping, and what Linux reports without it */
+const PAD_ORDER = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3'];
+const PAD_ORDER_RAW = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'Back', 'Start', '', 'L3', 'R3'];
+const PLAYSTATION: Record<string, string> = { A: '✕', X: '□', B: '○', Y: '△', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2' };
+
 export class Pad extends Device {
   readonly id: string;
-  labels: Labels = ['A', 'X', 'B', 'Y'];
+  private symbols: Record<string, string> = {};
+  /** Buttons pressed now and at the time before, by name */
+  private down = new Set<string>();
+  private before = new Set<string>();
   get name(): string { return t.devices.pad(this.index + 1); }
-  constructor(readonly index: number) {
+  get labels(): Labels { return BUTTONS.map(([a]) => this.label(this.layouts.pad[a]![0]!)) as unknown as Labels; }
+  override get menuLabels(): Labels { return BUTTONS.map(([a]) => this.label(DEFAULTS.pad[a]![0]!)) as unknown as Labels; }
+  protected override get menuButtons(): number { return this.menuBits; }
+  private menuBits = 0;
+  private label(key: string): string { return this.symbols[key] ?? key; }
+  /** A button that was not pressed a moment ago */
+  get fresh(): string | null { return [...this.down].find((k) => !this.before.has(k)) ?? null; }
+  constructor(readonly index: number, private readonly layouts: Layouts) {
     super();
     this.id = `pad${index}`;
   }
   protected read(): void {
     const p = navigator.getGamepads?.()[this.index];
     this.connected = !!p?.connected;
-    this.buttons = 0; this.mx = 0; this.my = 0; this.ax = 0; this.ay = 0;
+    this.buttons = this.menuBits = 0; this.mx = 0; this.my = 0; this.ax = 0; this.ay = 0;
+    this.before = this.down;
+    this.down = new Set();
     if (!p) return;
-    if (/054c|playstation|dualshock|dualsense/i.test(p.id)) this.labels = ['✕', '□', '○', '△'];
+    if (/054c|playstation|dualshock|dualsense/i.test(p.id)) this.symbols = PLAYSTATION;
     const x = p.axes[0] ?? 0, y = p.axes[1] ?? 0, len = Math.hypot(x, y), dead = 0.22;
     if (len > dead) { const s = Math.min(1, (len - dead) / (0.92 - dead)) / len; this.mx = x * s; this.my = y * s; }
     // Without the standard mapping, Linux reports the triggers as axes 2 and 5 and the right stick as 3 and 4
@@ -192,18 +236,20 @@ export class Pad extends Device {
     const rx = p.axes[std ? 2 : 3] ?? 0, ry = p.axes[std ? 3 : 4] ?? 0, rl = Math.hypot(rx, ry);
     if ((std || raw) && rl > 0.35) { this.ax = rx / rl; this.ay = ry / rl; }
     const on = (i: number) => !!p.buttons[i]?.pressed;
-    const lt = std ? on(6) : raw && p.axes[2]! > 0.2, rt = std ? on(7) : raw && p.axes[5]! > 0.2;
     let dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
     // Without the standard mapping, e.g. Firefox on Linux reports the d-pad as axes
     if (raw) { dx = Math.round(p.axes[6]!); dy = Math.round(p.axes[7]!); }
     if (dx || dy) { const l = Math.hypot(dx, dy); this.mx = dx / l; this.my = dy / l; }
-    // Shoulder buttons double A, X, B and Y, because the right thumb is on the stick while aiming
-    if (on(0) || rt) this.buttons |= BTN_PRIMARY;
-    if (on(2) || lt) this.buttons |= BTN_SECONDARY;
-    if (on(1) || on(4)) this.buttons |= BTN_ABILITY1;
-    if (on(3) || on(5)) this.buttons |= BTN_ABILITY2;
-    if (on(std ? 11 : 10)) this.buttons |= BTN_RELOAD; // press the right stick
-    if (on(std ? 9 : 7)) this.buttons |= START;
+    (std ? PAD_ORDER : PAD_ORDER_RAW).forEach((k, i) => { if (k && on(i)) this.down.add(k); });
+    if (raw && p.axes[2]! > 0.2) this.down.add('LT');
+    if (raw && p.axes[5]! > 0.2) this.down.add('RT');
+    const start = this.down.has('Start') ? START : 0;
+    this.buttons = this.menuBits = start;
+    for (const [a, bit] of BUTTONS) {
+      if (this.layouts.pad[a]!.some((k) => this.down.has(k))) this.buttons |= bit;
+      if (DEFAULTS.pad[a]!.some((k) => this.down.has(k))) this.menuBits |= bit;
+    }
+    if (this.layouts.pad.reload!.some((k) => this.down.has(k))) this.buttons |= BTN_RELOAD;
   }
   override rumble(strength: number, ms: number): void {
     const p = navigator.getGamepads()[this.index] as (Gamepad & { vibrationActuator?: { playEffect(t: string, o: object): Promise<unknown> } }) | null;
@@ -211,25 +257,51 @@ export class Pad extends Device {
   }
 }
 
-const KEYS1: KeyMap = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', actions: [['Space', 'KeyJ'], ['KeyV', 'KeyK'], ['KeyQ', 'KeyL'], ['KeyE', 'KeyI']], reload: ['KeyR'], start: ['Escape'], enter: 'Enter' };
-const KEYS2: KeyMap = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', actions: [['Numpad1'], ['Numpad2'], ['Numpad3'], ['Numpad5']], reload: ['Numpad0'], start: [], enter: 'NumpadEnter' };
-const USED = new Set([KEYS1, KEYS2].flatMap((m) => [m.up, m.down, m.left, m.right, ...m.actions.flat(), ...m.reload, ...m.start, m.enter]));
+const binds = (l: Layout, key: string) => Object.values(l).some((keys) => keys.includes(key));
+/** Aiming keys give way to a second player anyway */
+const withoutAim = ({ aimUp, aimLeft, aimDown, aimRight, ...rest }: Layout): Layout => rest;
+
+export const layoutOf = (d: Device): LayoutId => (d instanceof Keyboard ? d.id : 'pad');
+
+/** Waits for the next key or button to use it for an action. null: cancelled */
+interface Question { id: LayoutId; answer: (key: string | null) => void; refuse: (key: string) => void }
 
 export class Inputs {
-  private readonly kb1 = new Keyboard('kb1', KEYS1, () => [t.keys.space, 'V', 'Q', 'E'], 'Enter');
-  private readonly kb2 = new Keyboard('kb2', KEYS2, () => ['Num 1', 'Num 2', 'Num 3', 'Num 5'], 'Num Enter');
-  private readonly kbm = new KeyboardMouse();
-  readonly devices: Device[] = [this.kb1, this.kb2, this.kbm];
+  private readonly kb1: Keyboard;
+  private readonly kb2: Keyboard;
+  private readonly kbm: KeyboardMouse;
+  readonly devices: Device[];
   /** What a player gets who starts with a click on the menu */
   get clicked(): Device { return this.kbm; }
   onKey: (code: string) => void = () => {};
   private mouseUsed = false;
+  private question: Question | null = null;
+  /** The press that answered a question does nothing else */
+  private answered = false;
+  private swallowClick = false;
+  private answeredByMouse = -1e9;
 
-  constructor() {
+  /** layouts is read all the time, so changes in there work right away */
+  constructor(private readonly layouts: Layouts) {
+    this.kb1 = new Keyboard('kb1', layouts, 'Escape', 'Enter', 'Enter');
+    this.kb2 = new Keyboard('kb2', layouts, null, 'NumpadEnter', 'Num Enter');
+    this.kbm = new KeyboardMouse(layouts);
+    this.devices = [this.kb1, this.kb2, this.kbm];
+    const board = (navigator as { keyboard?: { getLayoutMap?(): Promise<Iterable<[string, string]>> } }).keyboard;
+    board?.getLayoutMap?.().then((m) => { for (const [code, key] of m) learn(code, key); }).catch(() => {});
+
     addEventListener('keydown', (e) => {
+      if (this.question) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (!e.shiftKey) learn(e.code, e.key);
+        if (e.code === 'Escape') this.reply(null);
+        else if (this.question.id !== 'pad') this.reply(e.code);
+        return;
+      }
       // Typing a game code must not move anybody
       if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
-      if (USED.has(e.code) || e.code === 'F3') e.preventDefault();
+      if (this.inUse(e.code)) e.preventDefault();
       if (e.repeat) return;
       held.add(e.code);
       tapped.add(e.code);
@@ -241,16 +313,70 @@ export class Inputs {
     addEventListener('mousemove', track);
     addEventListener('mousedown', (e) => {
       track(e);
-      const button = e.button === 0 ? MOUSE_LEFT : e.button === 2 ? MOUSE_RIGHT : null, target = e.target;
+      this.swallowClick = false;
+      const button = MOUSE_BUTTONS[e.button], target = e.target;
+      if (this.question?.id === 'kbm') {
+        e.preventDefault();
+        if (!button) return;
+        this.swallowClick = e.button === 0;
+        this.answeredByMouse = performance.now();
+        this.reply(button);
+        return;
+      }
+      this.cancel(); // a click somewhere else means something else
       if (!button || !(target instanceof Element)) return;
       // The arrows on a slot change the character, they do not ask for a seat
-      if (button === MOUSE_LEFT && target.closest('.slot') && !target.closest('button')) tapped.add(SEAT_CLICK);
+      if (button === 'MouseLeft' && target.closest('.slot') && !target.closest('button')) tapped.add(SEAT_CLICK);
       // Clicks on menus and on the panel of the lab are not shots
-      if (target.closest('#stage')) { held.add(button); tapped.add(button); }
+      if (!target.closest('#stage')) return;
+      if (button === 'MouseMiddle') e.preventDefault(); // no scrolling
+      held.add(button);
+      tapped.add(button);
     });
-    addEventListener('mouseup', (e) => held.delete(e.button === 0 ? MOUSE_LEFT : e.button === 2 ? MOUSE_RIGHT : ''));
-    addEventListener('contextmenu', (e) => { if (this.mouseUsed && !(e.target instanceof HTMLInputElement)) e.preventDefault(); });
+    addEventListener('mouseup', (e) => held.delete(MOUSE_BUTTONS[e.button] ?? ''));
+    addEventListener('click', (e) => { if (this.swallowClick) { this.swallowClick = false; e.stopImmediatePropagation(); } }, true);
+    addEventListener('contextmenu', (e) => {
+      const asked = performance.now() - this.answeredByMouse < 1000;
+      if ((this.mouseUsed || asked) && !(e.target instanceof HTMLInputElement)) e.preventDefault();
+    });
   }
+
+  /** The browser must not react to these keys, e.g. by scrolling */
+  private inUse(code: string): boolean {
+    return ['Escape', 'Enter', 'NumpadEnter', 'F3', ...Object.values(ARROWS)].includes(code) || [this.layouts, DEFAULTS].some((all) => Object.values(all).some((l) => binds(l, code)));
+  }
+
+  // ── Changing keys ────────────────────────────────────────────────
+
+  /** Uses the next key or button as the answer. Escape or Start cancels. */
+  ask(question: Question): void {
+    this.cancel();
+    this.question = question;
+  }
+  cancel(): void {
+    if (this.question) this.reply(null);
+  }
+  /** Menus have to wait */
+  get asking(): boolean { return this.question !== null || this.answered; }
+  private reply(key: string | null): void {
+    const q = this.question!;
+    if (key !== null && !allowed(q.id, key)) { q.refuse(key); return; }
+    this.question = null;
+    this.answered = true;
+    q.answer(key);
+  }
+  /** Somebody else at the same keyboard who already uses this key */
+  rival(id: LayoutId, key: string, joined: readonly Device[]): Device | null {
+    if (id === 'pad') return null;
+    const others = id === 'kb2' ? [this.kb1, this.kbm] : [this.kb2];
+    return others.find((d) => joined.includes(d) && binds(withoutAim(this.layouts[d.id]), key)) ?? null;
+  }
+  /** One of these devices does something with the key */
+  binds(joined: readonly Device[], key: string): boolean {
+    return joined.some((d) => binds(this.layouts[layoutOf(d)], key));
+  }
+
+  // ── Devices ──────────────────────────────────────────────────────
 
   /** Keyboard 1 with and without the mouse share their keys, so only one of the two can play. */
   twin(d: Device): Device | null {
@@ -264,18 +390,25 @@ export class Inputs {
   device(id: string): Device | null {
     let found = this.devices.find((d) => d.id === id);
     const pad = /^pad(\d+)$/.exec(id);
-    if (!found && pad) this.devices.push((found = new Pad(Number(pad[1]))));
+    if (!found && pad) this.devices.push((found = new Pad(Number(pad[1]), this.layouts)));
     return found ?? null;
   }
 
-  /** joined: the devices in use. The arrow keys aim for keyboard 1 as long as nobody walks with them. */
+  /** joined: the devices in use. Keyboard 1 aims with its aiming keys as long as nobody walks with them. */
   poll(joined: readonly Device[]): void {
-    this.kb1.aimMap = this.kbm.aimMap = joined.includes(this.kb2) ? null : KEYS2;
+    const second = joined.includes(this.kb2), { aimUp, aimLeft, aimDown, aimRight } = this.layouts.kb1;
+    this.kb1.arrows = this.kbm.arrows = !second;
+    this.kb1.aimKeys = !second || ![aimUp, aimLeft, aimDown, aimRight].some((keys) => keys!.some((k) => binds(this.layouts.kb2, k)));
+    this.answered = false;
     this.mouseUsed = joined.includes(this.kbm);
     document.body.classList.toggle('mouse', this.mouseUsed);
     for (const p of navigator.getGamepads?.() ?? [])
-      if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index));
+      if (p && !this.devices.some((d) => d instanceof Pad && d.index === p.index)) this.devices.push(new Pad(p.index, this.layouts));
     for (const d of this.devices) d.poll();
     tapped.clear();
+    if (!this.question) return;
+    const pressed = this.devices.map((d) => (d instanceof Pad ? d.fresh : null)).find((k) => k !== null);
+    if (pressed === 'Start') this.reply(null);
+    else if (pressed && this.question.id === 'pad') this.reply(pressed);
   }
 }

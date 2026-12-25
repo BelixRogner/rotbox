@@ -1,5 +1,6 @@
 /** English texts. This file defines the shape every other language has to follow. */
 import type { BotSkill } from '../sim/bot';
+import type { Action } from '../controls';
 import type { AbilityId, CharacterId, Feed, ItemId, Stats, WeaponId } from '../sim/content';
 
 interface Described { name: string; desc: string }
@@ -15,6 +16,11 @@ const feeds: Record<Feed, FeedText> = {
   grenades: { reloading: 'Loading grenades', gauge, amount: (n) => `${n} grenades` },
   tank: { reloading: 'Changing tank', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
   belt: { reloading: 'New belt', gauge, amount: (n) => `${n}-round belt` },
+};
+
+const actions: Record<Action, string> = {
+  up: 'Walk up', left: 'Walk left', down: 'Walk down', right: 'Walk right', aimUp: 'Aim up', aimLeft: 'Aim left', aimDown: 'Aim down', aimRight: 'Aim right',
+  primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', reload: 'Reload',
 };
 
 const skills: Record<BotSkill, string> = { easy: 'easy', normal: 'normal', hard: 'hard' };
@@ -69,6 +75,7 @@ export const en = {
   locale: 'en-US',
   languageName: 'English',
   weapons, abilities, characters, items, stats, feeds,
+  actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
 
   title: {
@@ -98,9 +105,12 @@ export const en = {
     summary: (friendlyFire: string, bots: number, skill: string) => `Friendly fire ${friendlyFire} · Bots: ${bots}${bots ? ` (${skill})` : ''}`,
   },
   keys: {
-    move: 'Move', aim: 'Aim', primary: 'Primary weapon', secondary: 'Secondary weapon', ability1: 'Ability 1', ability2: 'Ability 2', reload: 'Reload', pause: 'Pause',
-    controller: 'Controller', keyboard1: 'Keyboard 1', keyboard2: 'Keyboard 2', leftStick: 'Left stick', rightStick: 'Right stick', arrows: 'Arrow keys', facing: 'Where you walk', space: 'Space',
-    keyboardMouse: 'Keyboard + mouse', mouse: 'Mouse', mouseLeft: 'Mouse L', mouseRight: 'Mouse R',
+    move: 'Move', aim: 'Aim', pause: 'Pause', controller: 'Controller', leftStick: 'Left stick', rightStick: 'Right stick', facing: 'Where you walk', mouse: 'Mouse',
+  },
+  /** Keys that carry a word instead of a letter, by their name in the browser */
+  keyNames: {
+    Space: 'Space', MouseLeft: 'Mouse L', MouseMiddle: 'Mouse wheel', MouseRight: 'Mouse R', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', Tab: 'Tab', CapsLock: 'Caps Lock', Backspace: 'Backspace',
+    Insert: 'Ins', Delete: 'Del', Home: 'Home', End: 'End', PageUp: 'Page up', PageDown: 'Page down',
   },
   devices: { kb1: 'Keyboard WASD', kb2: 'Keyboard arrows', kbm: 'Keyboard + mouse', pad: (n: number) => `Controller ${n}` },
 
@@ -170,6 +180,21 @@ export const en = {
     reloadTime: (s: string) => `${s} s reload`,
     perRound: (s: string) => `${s} s each`,
     team: 'Team',
+  },
+
+  settings: {
+    title: 'Settings',
+    plays: (player: string) => `${player} plays with`,
+    keys: 'Change keys',
+    back: 'Back',
+    keysTitle: 'Keys',
+    keysFor: 'Keys for',
+    hint: 'Pick a line, then press the new key or button. Esc or Start cancels. In menus the usual keys keep working.',
+    press: 'press a key …',
+    pressPad: 'press a button …',
+    reset: 'Reset these keys',
+    refused: 'The menus or the browser need this key.',
+    rival: (key: string, device: string) => `${key} already belongs to: ${device}`,
   },
 
   menu: {

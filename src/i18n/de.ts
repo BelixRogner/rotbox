@@ -53,6 +53,10 @@ export const de: Messages = {
     tank: { reloading: 'Tank wechseln', gauge: (left, full) => `${left} / ${full} l`, amount: (n) => `${n} l` },
     belt: { reloading: 'Neuer Gurt', gauge: (left, full) => `${left}/${full}`, amount: (n) => `${n}er-Gurt` },
   },
+  actions: {
+    up: 'Nach oben laufen', left: 'Nach links laufen', down: 'Nach unten laufen', right: 'Nach rechts laufen', aimUp: 'Nach oben zielen', aimLeft: 'Nach links zielen', aimDown: 'Nach unten zielen', aimRight: 'Nach rechts zielen',
+    primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', reload: 'Nachladen',
+  },
   rarity: ['Gewöhnlich', 'Selten', 'Episch', 'Legendär'],
 
   title: {
@@ -82,9 +86,11 @@ export const de: Messages = {
     summary: (friendlyFire, bots, skill) => `Eigenbeschuss ${friendlyFire} · Bots: ${bots}${bots ? ` (${skill})` : ''}`,
   },
   keys: {
-    move: 'Laufen', aim: 'Zielen', primary: 'Primärwaffe', secondary: 'Sekundärwaffe', ability1: 'Fähigkeit 1', ability2: 'Fähigkeit 2', reload: 'Nachladen', pause: 'Pause',
-    controller: 'Controller', keyboard1: 'Tastatur 1', keyboard2: 'Tastatur 2', leftStick: 'Linker Stick', rightStick: 'Rechter Stick', arrows: 'Pfeiltasten', facing: 'Laufrichtung', space: 'Leertaste',
-    keyboardMouse: 'Tastatur + Maus', mouse: 'Maus', mouseLeft: 'Maus L', mouseRight: 'Maus R',
+    move: 'Laufen', aim: 'Zielen', pause: 'Pause', controller: 'Controller', leftStick: 'Linker Stick', rightStick: 'Rechter Stick', facing: 'Laufrichtung', mouse: 'Maus',
+  },
+  keyNames: {
+    Space: 'Leertaste', MouseLeft: 'Maus L', MouseMiddle: 'Mausrad', MouseRight: 'Maus R', ShiftLeft: 'Umschalt', ShiftRight: 'Umschalt rechts', Tab: 'Tab', CapsLock: 'Feststell', Backspace: 'Rücktaste',
+    Insert: 'Einfg', Delete: 'Entf', Home: 'Pos1', End: 'Ende', PageUp: 'Bild auf', PageDown: 'Bild ab',
   },
   devices: { kb1: 'Tastatur WASD', kb2: 'Tastatur Pfeile', kbm: 'Tastatur + Maus', pad: (n) => `Controller ${n}` },
 
@@ -154,6 +160,21 @@ export const de: Messages = {
     reloadTime: (s) => `${s} s Nachladen`,
     perRound: (s) => `je ${s} s`,
     team: 'Team',
+  },
+
+  settings: {
+    title: 'Einstellungen',
+    plays: (player) => `${player} spielt mit`,
+    keys: 'Tasten ändern',
+    back: 'Zurück',
+    keysTitle: 'Tasten',
+    keysFor: 'Tasten für',
+    hint: 'Zeile auswählen, dann die neue Taste drücken. Esc oder Start bricht ab. In Menüs funktionieren die gewohnten Tasten weiter.',
+    press: 'Taste drücken …',
+    pressPad: 'Knopf drücken …',
+    reset: 'Diese Tasten zurücksetzen',
+    refused: 'Diese Taste brauchen die Menüs oder der Browser.',
+    rival: (key, device) => `${key} gehört schon zu: ${device}`,
   },
 
   menu: {
