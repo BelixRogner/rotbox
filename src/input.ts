@@ -22,7 +22,7 @@ export interface MenuInput {
   info: boolean;
   /** Right stick, -1 to 1: moves long contents */
   scroll: number;
-  /** Asks for a seat on the title screen and in the lobby */
+  /** Asks for a seat at the cards of the players, before a game and in the lobby */
   join: boolean;
 }
 

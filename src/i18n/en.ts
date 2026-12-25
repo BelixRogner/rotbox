@@ -522,7 +522,7 @@ export const en = {
   touch: {
     title: 'Touch controls',
     help: 'Aiming help', size: 'Size', opacity: 'Visibility', second: 'Second fire button', mirrored: 'Left-handed', arrange: 'Arrange buttons', back: 'Back',
-    hint: 'Hold the fire button and drag to aim. If you only hold it, the aiming help slowly turns you towards the nearest zombie, never towards other players.',
+    hint: 'Hold the fire button and drag to aim. If you only hold it, you fire where you walk. With the aiming help it slowly turns you towards the nearest zombie instead, never towards other players.',
     arrangeHint: 'Drag any button to where you want it. Tap it to change its size.',
     smaller: 'Smaller', larger: 'Larger', reset: 'Reset', done: 'Done',
     stick: 'Walking stick', secondShort: 'Second fire button',

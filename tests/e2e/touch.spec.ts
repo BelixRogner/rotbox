@@ -169,25 +169,25 @@ test('the builder lays all spike traps and builds a wall when the button is let 
   await page.context().close();
 });
 
-test('the aiming help turns whoever only holds fire, until it is switched off', async ({ browser }) => {
+test('holding fire turns nobody, until the aiming help is switched on', async ({ browser }) => {
   const { page, hand } = await phone(browser);
   await play(page); await enemy(page, -300, 0);
   const face = async () => Math.cos((await me(page)).face), look = () => page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].face = 0; });
   await look();
   await hand.on(1, '#thumbs .fire');
-  await expect.poll(face).toBeLessThan(-0.95);
+  await page.waitForTimeout(900);
+  expect(await face()).toBeCloseTo(1);
   await hand.up(1);
   await hand.on(1, '#thumbs [data-do=menu]'); await hand.up(1);
   await mode(page).toBe('pause');
   await go(page, 'Settings', 'Controls', 'Touch controls');
   await page.locator('#touchList button', { hasText: 'Aiming help' }).tap();
-  await expect(page.locator('#touchList')).toContainText('Aiming help: off');
+  await expect(page.locator('#touchList')).toContainText('Aiming help: on');
   await go(page, 'Back', 'Back', 'Back', 'Resume');
   await mode(page).toBe('game');
   await look();
   await hand.on(1, '#thumbs .fire');
-  await page.waitForTimeout(900);
-  expect(await face()).toBeCloseTo(1);
+  await expect.poll(face).toBeLessThan(-0.95);
   await hand.up(1);
   await page.context().close();
 });

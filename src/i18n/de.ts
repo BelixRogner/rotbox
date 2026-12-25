@@ -472,7 +472,7 @@ export const de: Messages = {
   touch: {
     title: 'Touch-Steuerung',
     help: 'Zielhilfe', size: 'Größe', opacity: 'Sichtbarkeit', second: 'Zweiter Feuerknopf', mirrored: 'Linkshändig', arrange: 'Knöpfe anordnen', back: 'Zurück',
-    hint: 'Halt den Feuerknopf und zieh, um zu zielen. Wenn du ihn nur hältst, dreht dich die Zielhilfe langsam zum nächsten Zombie, nie zu anderen Spielern.',
+    hint: 'Halt den Feuerknopf und zieh, um zu zielen. Wenn du ihn nur hältst, feuerst du dorthin, wohin du läufst. Mit der Zielhilfe drehst du dich stattdessen langsam zum nächsten Zombie, nie zu anderen Spielern.',
     arrangeHint: 'Zieh jeden Knopf dorthin, wo du ihn haben willst. Tipp ihn an, um seine Größe zu ändern.',
     smaller: 'Kleiner', larger: 'Größer', reset: 'Zurücksetzen', done: 'Fertig',
     stick: 'Laufstick', secondShort: 'Zweiter Feuerknopf',
