@@ -12,6 +12,8 @@ export const DPS_SECONDS = 5;
 export const MAX_LAB_WAVE = 30;
 export const MAX_OPPONENTS = 3;
 const REVIVE_SECONDS = 1.5;
+/** With a medic around, long enough for them to get there and do it */
+const MEDIC_SECONDS = 40;
 
 export class Lab {
   /** Enemies stand still and do not attack */
@@ -61,7 +63,8 @@ export function labStep(sim: Sim): void {
   for (const p of sim.players) {
     if (p.alive || p.gone) { lab.down[p.id] = 0; continue; }
     lab.down[p.id] = (lab.down[p.id] ?? 0) + TICK;
-    if (lab.down[p.id]! < REVIVE_SECONDS) continue;
+    const helped = sim.players.some((o) => o.alive && o.team === p.team && o.abilities[1].id === 'defib');
+    if (lab.down[p.id]! < (helped ? MEDIC_SECONDS : REVIVE_SECONDS)) continue;
     p.alive = true;
     p.hp = p.stats.maxHp;
     p.invuln = REVIVE_SECONDS;
@@ -110,6 +113,16 @@ export function addOpponent(sim: Sim, skill: BotSkill): Player | null {
   sim.players[id] = p;
   return p;
 }
+
+/** A computer player on the side of the first player, already down, for trying out a medic */
+export function addPatient(sim: Sim): Player {
+  const id = sim.players.find((p) => p.cpu && !p.team && p.gone)?.id ?? sim.players.length, near = sim.players[0]!;
+  sim.map.collide(near.x + (near.x < WORLD_W / 2 ? 170 : -170), near.y, 14);
+  const p = Object.assign(sim.newPlayer(id, sim.map.ox, sim.map.oy, 0), { cpu: 'normal' as const, alive: false, hp: 0 });
+  sim.players[id] = p;
+  return p;
+}
+export const patients = (sim: Sim): Player[] => sim.players.filter((p) => p.cpu && !p.team && !p.gone);
 
 export function removeOpponent(sim: Sim, pid: number): void {
   const p = sim.players[pid];

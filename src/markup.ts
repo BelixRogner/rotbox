@@ -6,7 +6,7 @@ import { FEEDS, STAT_FLAG, supplyAmount, type Stats, type WeaponDef } from './si
 import type { Player } from './sim/sim';
 
 export const byId = (id: string) => document.getElementById(id)!;
-export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV'][n] ?? String(n);
+export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n] ?? String(n);
 /** Names are typed by other people, they must never become HTML. The name of a key can be a character like <, too. */
 export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const key = (l: string) => `<kbd>${escape(l)}</kbd>`;

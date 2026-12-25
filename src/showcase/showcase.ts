@@ -14,7 +14,7 @@ import { PLAYER_CSS, type Renderer } from '../render/renderer';
 import { createBot, type Bot } from '../sim/bot';
 import { helps } from '../sim/benefit';
 import {
-  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, abilitySlot, weapon, weaponAt, weaponTierFactor,
+  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, RECOIL, WEAPONS, abilitySlot, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type Category, type CharacterId, type ItemId, type WeaponId,
 } from '../sim/content';
 import { addItem, giveAbility, giveWeapon, opponents, removeItem, setCharacter } from '../sim/lab';
@@ -346,11 +346,13 @@ export class Showcase {
         rows.push([show.damage, `${num(power.hit, 0)}${power.pellets > 1 ? ` × ${power.pellets}` : ''}`], [show.rate, num(power.rate)], [show.dps, num(power.dps, 0)]);
       }
       if (def.feed) rows.push([show.ammo, t.feeds[def.feed].amount(supply(def, def.capacity!))], [show.reload, s(num(def.reload!, 2))]);
-      if (def.kind === 'ranged') rows.push([show.range, num(def.speed! * (def.returns ?? def.life!), 0)]);
+      if (def.kind === 'ranged') rows.push([show.range, num(def.range!, 0)]);
       if (def.kind === 'melee') rows.push([show.range, num(def.range!)], [show.arc, `${num((def.arc! * 180) / Math.PI, 0)}°`]);
       if (def.blast) rows.push([show.blast, num(def.blast)]);
       if (def.pierce && def.pierce < 99) rows.push([show.pierce, num(def.pierce)]);
-      rows.push([show.move, percent(t, def.move * 100)], [show.price, `${d.price} 🪙`]);
+      rows.push([show.move, percent(t, def.move * 100)]);
+      if (def.recoil) rows.push([show.recoil, show.recoils[def.recoil >= RECOIL.heavy ? 'heavy' : 'light']]);
+      rows.push([show.price, `${d.price} 🪙`]);
       const who = carriers(id).map((c) => `<span class="${c === p.char ? 'own' : ''}">${icon('character', c)} ${t.characters[c].name} <small>${hands(c, id).join('+')}</small></span>`);
       return `<p>${t.weapons[id].desc}</p><dl>${rows.map(([k, value]) => `<dt>${k}</dt><dd>${value}</dd>`).join('')}</dl>
         <div class="row2">${button('hand', show.hand(1), 0, held === 0)}${button('hand', show.hand(2), 1, held === 1)}</div>

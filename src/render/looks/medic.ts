@@ -1,0 +1,118 @@
+import { DEFIB, REVIVE, byTier, reviveSeconds } from '../../sim/content';
+import { crowded, fallen, patient } from '../../sim/kits/medic';
+import { t } from '../../i18n';
+import { circle, eyes, face, rr, type Ctx } from '../draw';
+import type { Renderer } from '../renderer';
+import type { Look } from './types';
+
+const HEAL = 0x5dff9a, SPARK = 0x9fe4ff, ALARM = 0xff4a3a, RED = '#d8222e';
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+function cross(g: Ctx, x: number, y: number, r: number, fill = RED): void {
+  rr(g, x - r, y - r * 0.36, r * 2, r * 0.72, 0.6, fill, '', 0);
+  rr(g, x - r * 0.36, y - r, r * 0.72, r * 2, 0.6, fill, '', 0);
+}
+/** A helmet with a cross on top, and the satchel that hangs at the back */
+function head(g: Ctx): void {
+  rr(g, -20, -8, 9, 16, 2.5, '#f2f4f7');
+  cross(g, -15.5, 0, 3.4);
+  face(g);
+  eyes(g);
+  circle(g, -1.5, 0, 8.6, '#f4f6f9', 1.5);
+  cross(g, -1.5, 0, 5);
+}
+
+/** Jagged sparks between two places */
+function arc(r: Renderer, x0: number, y0: number, x1: number, y1: number, alpha: number): void {
+  r.hud.moveTo(x0, y0);
+  for (let i = 1; i < 5; i++) r.hud.lineTo(x0 + ((x1 - x0) * i) / 5 + rand(-6, 6), y0 + ((y1 - y0) * i) / 5 + rand(-6, 6));
+  r.hud.lineTo(x1, y1).stroke({ width: 2, color: SPARK, alpha });
+}
+
+export const medic: Look = {
+  character: { build: [13, 14, 0], head },
+  textures: {
+    medicPack: [32, 28, (g) => {
+      rr(g, -4, -11.5, 8, 5, 2, '#5a616d');
+      rr(g, -12, -8, 24, 17, 3.5, '#f4f6f9');
+      cross(g, 0, 0.5, 5.6);
+    }],
+  },
+  abilities: {
+    medpack(r, e) { for (let i = 0; i < 4; i++) r.dust(e.x, e.y); },
+    defib(r, e, p) {
+      const A = r.atlas, radius = byTier(DEFIB.radius, DEFIB.perTier, p?.abilities[1].tier ?? 1);
+      r.shake = Math.min(14, r.shake + 6);
+      r.light(e.x, e.y, 700, SPARK, 0.3);
+      r.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.22, size: 0.2, grow: radius / 12, tint: SPARK, glow: true });
+      for (let i = 0; i < 26; i++) { const a = rand(0, 6.28), v = rand(2, 6) * radius; r.emit({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.12, 0.25), size: rand(0.25, 0.5), tint: SPARK, glow: true, drag: 3 }); }
+    },
+  },
+  sounds: {
+    medpack: (s) => { s.burst(0.09, 0.26, 'lowpass', 900, 200); s.tone('triangle', 520, 700, 0.09, 0.14, 0.04); },
+    defib: (s) => { s.tone('sawtooth', 1500, 60, 0.18, 0.3); s.burst(0.22, 0.4, 'highpass', 5200, 900, 1.2); s.tone('sine', 90, 34, 0.28, 0.55); },
+  },
+  zones: {
+    medpack(r, z) {
+      const A = r.atlas, left = Math.min(1, z.life / 3), beat = 0.5 + 0.5 * Math.sin(r.time * 4);
+      r.shadows.put(A.shadow, z.x + 3, z.y + 5, 0, 0.6);
+      r.things.put(A.extra.medicPack!, z.x, z.y, 0, 1, 1, 0xffffff, z.life > 3 || r.time % 0.3 < 0.2 ? 1 : 0.45);
+      r.glow.put(A.glow, z.x, z.y, 0, 0.6 + 0.1 * beat, undefined, HEAL, 0.25 * left);
+      r.lights.put(A.glow, z.x, z.y, 0, 2.4, 2.4, 0xb8ffd0, 0.6 * left);
+    },
+  },
+  events(r, sim, e) {
+    const A = r.atlas;
+    switch (e.t) {
+      case 'healed': {
+        const p = sim.players[e.player]!;
+        r.label(`+${Math.round(e.hp)}`, p.x, p.y - 12, HEAL, 22);
+        for (let i = 0; i < 8; i++) r.emit({ tex: A.glow, x: p.x + rand(-14, 14), y: p.y + rand(-10, 10), vy: rand(-80, -30), life: rand(0.4, 0.7), size: rand(0.12, 0.25), tint: HEAL, glow: true });
+        return;
+      }
+      case 'interrupted': {
+        const p = sim.players[e.player]!;
+        r.label(t.hud.tooClose, p.x, p.y - 26, ALARM, 19);
+        return;
+      }
+      case 'revived': {
+        const p = sim.players[e.player]!;
+        r.label(t.hud.revived, p.x, p.y - 26, HEAL, 24);
+        r.light(p.x, p.y, 700, HEAL, 0.6);
+        r.emit({ tex: A.ring, x: p.x, y: p.y, life: 0.5, size: 0.3, grow: 4, tint: HEAL, glow: true });
+        for (let i = 0; i < 18; i++) r.emit({ tex: A.glow, x: p.x + rand(-18, 18), y: p.y + rand(-14, 14), vy: rand(-170, -50), life: rand(0.5, 1), size: rand(0.12, 0.3), tint: HEAL, glow: true });
+      }
+    }
+  },
+  frame(r, sim, p, _v, x, y) {
+    const A = r.atlas, down = fallen(sim, p), own = r.isOwn(p), chosen = p.mend > 0 ? patient(sim, p) : null;
+    // One medic is enough to draw those who are down
+    const first = sim.players.find((o) => o.alive && o.char === 'medic' && o.team === p.team) === p;
+    for (const o of down) {
+      if (first) {
+        const { body, head: top } = A.characters[o.char];
+        r.things.put(body, o.x, o.y, o.face, 1, 1, 0x8a8f9a);
+        r.things.put(top, o.x + Math.cos(o.face) * 4, o.y + Math.sin(o.face) * 4, o.face + 0.7, 1, 1, 0x9aa0aa);
+        r.glow.put(A.glow, o.x, o.y, 0, 0.9, 0.9, ALARM, 0.18 + 0.12 * Math.sin(r.time * 4));
+        r.lights.put(A.glow, o.x, o.y, 0, 3, 3, 0xffc0b0, 0.6);
+      }
+      if (!own) continue;
+      const d = Math.hypot(o.x - x, o.y - y), a = Math.atan2(o.y - y, o.x - x);
+      // Nobody may come inside this circle
+      if (d < 260) r.hud.circle(o.x, o.y, REVIVE.clear).stroke({ width: 2, color: crowded(sim, o) ? ALARM : HEAL, alpha: 0.55 });
+      if (d < REVIVE.reach * 1.5) r.hud.circle(x, y, REVIVE.clear).stroke({ width: 2, color: crowded(sim, p) ? ALARM : HEAL, alpha: 0.55 });
+      if (d <= 150) continue;
+      const at = (l: number, off: number) => [x + Math.cos(a) * 44 + Math.cos(a + off) * l, y + Math.sin(a) * 44 + Math.sin(a + off) * l] as const;
+      r.hud.poly([...at(9, 0), ...at(8, 2.4), ...at(8, -2.4)]).fill({ color: ALARM, alpha: 0.9 });
+    }
+    if (!chosen) return;
+    const done = Math.min(0.9999, p.mend / reviveSeconds(p.abilities[1].tier)), from = -Math.PI / 2;
+    r.hud.circle(chosen.x, chosen.y, 26).stroke({ width: 6, color: 0x000000, alpha: 0.5 });
+    r.hud.moveTo(chosen.x, chosen.y - 26).arc(chosen.x, chosen.y, 26, from, from + Math.PI * 2 * done).stroke({ width: 5, color: HEAL, alpha: 0.95 });
+    // A jolt every now and then
+    if (r.time % 0.8 < 0.14) {
+      arc(r, x + Math.cos(p.face) * 14, y + Math.sin(p.face) * 14, chosen.x, chosen.y, 0.95);
+      r.glow.put(A.glow, chosen.x, chosen.y, 0, 0.8, 0.8, SPARK, 0.8);
+    }
+  },
+};

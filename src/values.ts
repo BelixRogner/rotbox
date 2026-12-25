@@ -47,7 +47,7 @@ export function weaponValues(id: WeaponId): Value[] {
     d.draw && { label: v.draw, at: () => seconds(d.draw!) },
     { label: t.stats.knock, at: (n) => num(weaponAt(id, n).knock, 0) },
     d.feed && { label: v.supply, at: () => feedText(d) },
-    { label: v.range, at: () => num(d.kind === 'ranged' ? Math.round(shotRange(id) / 10) * 10 : meleeRange(id), 0) },
+    { label: v.range, at: (n) => num(d.kind === 'ranged' ? Math.round(shotRange(id, n) / 10) * 10 : meleeRange(id), 0) },
     d.spread && { label: v.spread, at: () => `±${degrees(d.spread!)}` },
     d.arc && { label: v.arc, at: () => degrees(d.arc!) },
     d.pierce && { label: t.stats.pierce, at: () => (d.pierce! >= 99 ? t.catalogue.all : num(d.pierce!)) },
@@ -68,6 +68,10 @@ export function abilityValues(id: AbilityId): Value[] {
   const shown = (key: keyof Effect, label: string, format: (x: number) => string): Value | false => first[key] > 0 && { label, at: (n) => format(abilityEffect(id, n)[key]) };
   const whole = (x: number) => num(x, 0), more = (x: number) => change(x);
   return list([
+    shown('revive', v.revive, seconds),
+    shown('revived', v.revived, share),
+    shown('mends', v.mends, whole),
+    shown('stock', v.stock, whole),
     first.damage > 0 && { label: t.stats.damage, at: (n) => `${amount(first.damage)(abilityEffect(id, n).damage)}${times(first.health ? 1 : first.count)}` },
     shown('weapons', v.weapons, share),
     shown('dps', v.dps, whole),

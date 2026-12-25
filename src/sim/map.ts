@@ -174,18 +174,10 @@ export class GameMap {
   }
 }
 
-/**
- * Where a wall goes: a row of tiles across the facing direction, in the first column or row of tiles that the builder
- * does not stand on. Snapped to the map, so that several presses join into lines and closed rooms.
- */
-export function wallSpots(x: number, y: number, face: number, body: number, width: number): { x: number; y: number; dx: number; dy: number }[] {
-  const cx = Math.cos(face), cy = Math.sin(face), upright = Math.abs(cx) >= Math.abs(cy);
-  const dx = upright ? Math.sign(cx) || 1 : 0, dy = upright ? 0 : Math.sign(cy);
-  const ahead = (v: number, d: number) => {
-    if (!d) return Math.floor(v / TILE);
-    return d > 0 ? Math.ceil((v + body) / TILE) : Math.floor((v - body) / TILE) - 1;
-  };
-  const c = ahead(x, dx), r = ahead(y, dy), half = (width - 1) / 2;
-  return Array.from({ length: width }, (_, k) => ({ x: (c + (upright ? 0 : k - half) + 0.5) * TILE, y: (r + (upright ? k - half : 0) + 0.5) * TILE, dx, dy }))
-    .filter((s) => s.x > 0 && s.y > 0 && s.x < COLS * TILE && s.y < ROWS * TILE);
+/** Where a piece of wall goes: the first tile in the facing direction, corners included, that the builder does not stand on */
+export function wallSpot(x: number, y: number, face: number, body: number): { x: number; y: number } {
+  for (let d = TILE / 2; ; d += 2) {
+    const tx = (Math.floor((x + Math.cos(face) * d) / TILE) + 0.5) * TILE, ty = (Math.floor((y + Math.sin(face) * d) / TILE) + 0.5) * TILE;
+    if (Math.hypot(Math.max(0, Math.abs(tx - x) - TILE / 2), Math.max(0, Math.abs(ty - y) - TILE / 2)) >= body) return { x: tx, y: ty };
+  }
 }

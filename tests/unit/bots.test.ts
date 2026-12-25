@@ -115,6 +115,7 @@ describe('Computer players', () => {
   function surrounded(char: CharacterId, count = 10, radius = 70): Sim {
     const s = new Sim(4, 1, { characters: [char] }), p = s.players[0]!;
     p.cpu = 'hard';
+    p.abilities[0].tier = 3;
     s.map.solid.fill(0);
     s.barrels = [];
     s.toSpawn = 0;

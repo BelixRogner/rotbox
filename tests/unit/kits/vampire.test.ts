@@ -11,6 +11,7 @@ const press = (buttons: number, mx = 0) => ({ mx, my: 0, buttons });
 /** A wave in which nothing spawns, with nothing solid anywhere */
 function arena(): Sim {
   const s = new Sim(3, 1, { characters: ['vampire'] }), p = s.players[0]!;
+  for (const a of p.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   s.startWave();
   s.toSpawn = 0;
   s.barrels = [];
@@ -100,7 +101,7 @@ describe('bat form', () => {
     s.step([press(BTN_PRIMARY | BTN_ABILITY2)]);
     s.hurtPlayer(p, 50, p.x + 10, p.y);
     expect([s.zhp[z], p.abilityCd[1], p.hp > p.stats.maxHp - 1]).toEqual([1e6, 0, true]);
-    run(s, Math.ceil(batSeconds(1) / TICK));
+    run(s, Math.ceil(batSeconds(3) / TICK));
     expect(p.form).toBe(0);
   });
   it('ends early when pressed again', () => {

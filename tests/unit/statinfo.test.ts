@@ -6,7 +6,7 @@ import { Sim } from '../../src/sim/sim';
 import { explain, statValue, statsWith, weaponPower } from '../../src/statinfo';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const say = (k: keyof Stats, value: number, wave = 1) => explain(en, k, { stats: { ...BASE_STATS, [k]: value }, abilities: [{ id: 'dash', tier: 1 }, { id: 'grenade', tier: 1 }] }, wave);
+const say = (k: keyof Stats, value: number, wave = 1) => explain(en, k, { stats: { ...BASE_STATS, [k]: value }, abilities: [{ id: 'dash', tier: 3 }, { id: 'grenade', tier: 3 }] }, wave);
 
 describe('Explained stats', () => {
   it('say what they do', () => {

@@ -112,6 +112,9 @@ export class Sound {
         // A thin, quick swish past the ear
         case 'dodge': if (this.gate(`dodge${e.player}`, 90)) this.burst(0.11, 0.24, 'highpass', 1600, 5200, 0.8); break;
         case 'saved': [330, 494, 659, 988].forEach((f, i) => this.tone('triangle', f, f * 1.02, 0.5, 0.24, i * 0.07)); this.burst(0.6, 0.18, 'highpass', 900, 6000); break;
+        case 'healed': this.tone('sine', 620, 640, 0.12, 0.2); this.tone('sine', 930, 940, 0.2, 0.18, 0.08); break;
+        case 'revived': this.tone('sine', 90, 34, 0.25, 0.6); [392, 523, 784].forEach((f, i) => this.tone('triangle', f, f, 0.4, 0.22, 0.12 + i * 0.09)); break;
+        case 'interrupted': if (this.gate(`interrupted${e.player}`, 200)) this.tone('square', 240, 130, 0.22, 0.16); break;
         // The bow creaks tight: a short high tick
         case 'drawn': this.tone('triangle', 1250, 1900, 0.07, 0.16); this.tone('sine', 2500, 2500, 0.09, 0.07, 0.04); break;
         case 'dry': if (this.gate(`dry${e.player}`, 90)) this.tone('square', 1300, 900, 0.025, 0.14); break;
@@ -180,6 +183,22 @@ export class Sound {
     belt: {
       reload: () => { this.click(600, 0.4); this.tone('square', 140, 80, 0.12, 0.14, 0.1); },
       reloaded: () => { for (let i = 0; i < 4; i++) this.click(2000 + i * 200, 0.22, i * 0.05); this.click(700, 0.45, 0.26); },
+    },
+    // Steel slides out of a sheath
+    blades: {
+      reload: () => this.burst(0.09, 0.14, 'highpass', 2600, 5200),
+      insert: () => { this.burst(0.05, 0.12, 'highpass', 4200, 6500); this.click(4600, 0.12); },
+      reloaded: () => { this.burst(0.12, 0.18, 'highpass', 3000, 7500); this.click(5200, 0.2, 0.05); },
+    },
+    bottles: {
+      reload: () => this.click(1500, 0.18),
+      insert: () => { this.tone('sine', 1250, 1100, 0.09, 0.16); this.click(2300, 0.14); },
+      reloaded: () => { this.tone('sine', 1500, 1350, 0.12, 0.18); this.burst(0.2, 0.12, 'highpass', 1800, 3800, 1, 0.06); },
+    },
+    mana: {
+      reload: () => this.tone('sine', 260, 390, 0.16, 0.1),
+      insert: () => this.tone('sine', 520, 780, 0.07, 0.07),
+      reloaded: () => { this.tone('sine', 520, 1040, 0.2, 0.14); this.tone('triangle', 780, 1560, 0.22, 0.07, 0.05); },
     },
   };
 

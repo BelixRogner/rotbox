@@ -97,7 +97,7 @@ const player = (name: string, idea: string, k: Skill, buy: (sim: Sim) => void): 
   create: () => ({
     decide(sim): Decision {
       const p = sim.players[0]!, zs = seen(sim), m = walk(sim, zs, k), def = weapon(p.weapons[0].id);
-      const ax = p.x + m.x * 200 * AHEAD, ay = p.y + m.y * 200 * AHEAD, range = Math.min(def.speed! * def.life! * 0.95, 640);
+      const ax = p.x + m.x * 200 * AHEAD, ay = p.y + m.y * 200 * AHEAD, range = Math.min(def.range! * 0.95, 640);
       // The best shot: close and lined up, otherwise at least something in roughly the right direction
       let aim: number | undefined, score = 1e9;
       for (const z of zs) {

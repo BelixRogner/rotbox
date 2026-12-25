@@ -89,6 +89,11 @@ export const FEEDS = {
   grenades: { single: true, icon: '●' },
   tank: { single: false, icon: '🛢️' },
   belt: { single: false, icon: '⛓️' },
+  // Picked up again one after the other
+  blades: { single: true, icon: '✦' },
+  bottles: { single: true, icon: '🍾' },
+  // Comes back bit by bit
+  mana: { single: true, icon: '✧' },
 } as const satisfies Record<string, { single: boolean; icon: string }>;
 export type Feed = keyof typeof FEEDS;
 
@@ -105,8 +110,12 @@ export interface WeaponDef {
   /** Seconds between two attacks */
   cooldown: number;
   knock: number;
-  /** Speed factor while the weapon is in use */
+  /** Its weight: speed factor while the weapon is in use, never above 1. The heavier, the slower. */
   move: number;
+  /** How far a shot flies until it is gone, for bows at a full draw. For melee weapons how far a swing reaches. */
+  range?: number;
+  /** Speed at which a shot pushes the shooter back from where they aim, see RECOIL */
+  recoil?: number;
   // Ranged
   feed?: Feed;
   /** Shots until it is empty. Reserve ammunition is unlimited. */
@@ -118,7 +127,6 @@ export interface WeaponDef {
   pellets?: number;
   spread?: number;
   speed?: number;
-  life?: number;
   pierce?: number;
   blast?: number;
   /** Bows: seconds of holding the button for a full draw, the shot goes off on release */
@@ -130,15 +138,14 @@ export interface WeaponDef {
   seek?: number;
   /** A hit turns the shot towards another zombie this close, as long as it can pierce */
   ricochet?: number;
-  /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
-  returns?: number;
+  /** At the end of its range it comes back to the thrower and hits everything on the way again */
+  returns?: boolean;
   // Shield
   /** Damage it takes before it breaks for a while, more with every tier. arc is how much of the front it covers. */
   block?: number;
   /** Whoever bites into it gets hurt: damage of the weapon */
   spikes?: boolean;
   // Melee
-  range?: number;
   arc?: number;
   /** Drags zombies towards the attacker instead of knocking them away */
   pull?: number;
@@ -151,55 +158,55 @@ export interface WeaponDef {
   trail?: ZoneKind;
   burst?: ZoneKind;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
-  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock'>>[];
+  tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range'>>[];
 }
 
 export const WEAPONS = {
-  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, pellets: 1, spread: 0.03, speed: 900, life: 0.75, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
-  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, pellets: 1, spread: 0.13, speed: 880, life: 0.6, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
-  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, pellets: 8, spread: 0.3, speed: 820, life: 0.38, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
-  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, pellets: 1, spread: 0.01, speed: 1250, life: 0.85, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
-  flamer: { cat: 'fire', kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, life: 0.45, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
-  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, pellets: 1, spread: 0.03, speed: 560, life: 0.85, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
-  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, pellets: 1, spread: 0.15, speed: 980, life: 0.7, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
+  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, range: 340, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3, tiers: [{ range: 380 }, { range: 420 }, { range: 460 }] },
+  smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, recoil: 18, pellets: 1, spread: 0.13, speed: 880, range: 400, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
+  shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, recoil: 300, pellets: 8, spread: 0.3, speed: 820, range: 290, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
+  rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, recoil: 240, pellets: 1, spread: 0.01, speed: 1250, range: 1000, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
+  flamer: { cat: 'fire', kind: 'ranged', rarity: 2, price: 58, damage: 4.2, cooldown: 0.045, knock: 12, move: 0.75, pellets: 1, spread: 0.24, speed: 430, range: 140, pierce: 99, flame: true, feed: 'tank', capacity: 100, litres: 10, reload: 2.8 },
+  launcher: { cat: 'gun', kind: 'ranged', rarity: 2, price: 64, damage: 46, cooldown: 0.9, knock: 300, move: 0.8, recoil: 340, pellets: 1, spread: 0.03, speed: 560, range: 480, pierce: 0, blast: 92, feed: 'grenades', capacity: 4, reload: 0.75 },
+  minigun: { cat: 'gun', kind: 'ranged', rarity: 3, price: 98, damage: 9, cooldown: 0.045, knock: 45, move: 0.55, recoil: 40, pellets: 1, spread: 0.15, speed: 980, range: 560, pierce: 1, feed: 'belt', capacity: 150, reload: 4.2 },
 
-  bat: { cat: 'heavy', kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 1, range: 64, arc: 1.9,
+  bat: { cat: 'heavy', kind: 'melee', rarity: 0, price: 12, damage: 22, cooldown: 0.8, knock: 0, move: 0.65, range: 64, arc: 1.9,
     tiers: [{ cooldown: 0.68, knock: 120 }, { cooldown: 0.56, knock: 240 }, { cooldown: 0.45, knock: 360 }] },
-  machete: { cat: 'blade', kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 1.04, range: 60, arc: 1.6 },
-  sledge: { cat: 'heavy', kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.88, range: 84, arc: 2.7 },
-  chainsaw: { cat: 'heavy', kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.9, range: 66, arc: 1.0 },
-  katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 1.08, range: 92, arc: 2.5 },
+  machete: { cat: 'blade', kind: 'melee', rarity: 0, price: 22, damage: 19, cooldown: 0.23, knock: 90, move: 0.9, range: 60, arc: 1.6 },
+  sledge: { cat: 'heavy', kind: 'melee', rarity: 1, price: 40, damage: 85, cooldown: 0.9, knock: 620, move: 0.4, range: 84, arc: 2.7 },
+  chainsaw: { cat: 'heavy', kind: 'melee', rarity: 2, price: 60, damage: 9, cooldown: 0.07, knock: 30, move: 0.6, range: 66, arc: 1.0 },
+  katana: { cat: 'blade', kind: 'melee', rarity: 3, price: 92, damage: 62, cooldown: 0.34, knock: 120, move: 0.85, range: 92, arc: 2.5 },
   // Knight
-  sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 1, range: 80, arc: 2.2 },
+  sword: { cat: 'blade', kind: 'melee', rarity: 1, price: 36, damage: 40, cooldown: 0.5, knock: 170, move: 0.75, range: 80, arc: 2.2 },
   // Shields: damage counts for the bash and for spikes, knock pushes biters back
   buckler: { cat: 'shield', kind: 'shield', rarity: 0, price: 18, damage: 6, cooldown: 0.5, knock: 260, move: 0.82, block: 60, arc: 2.0 },
   kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 10, cooldown: 0.6, knock: 320, move: 0.72, block: 115, arc: 2.6 },
   spiked: { cat: 'shield', kind: 'shield', rarity: 2, price: 58, damage: 16, cooldown: 0.6, knock: 200, move: 0.76, block: 100, arc: 2.2, spikes: true },
   tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 14, cooldown: 0.8, knock: 480, move: 0.56, block: 230, arc: 3.4 },
   // Ninja
-  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230 },
-  kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
-  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, life: 0.65, pierce: 0 },
-  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, life: 1.7, pierce: 99, returns: 0.55 },
+  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, range: 360, pierce: 1, ricochet: 230, feed: 'blades', capacity: 8, reload: 0.28 },
+  kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, range: 420, pierce: 1, feed: 'blades', capacity: 6, reload: 0.4 },
+  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, range: 340, pierce: 0, feed: 'blades', capacity: 3, reload: 0.75 },
+  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, range: 350, pierce: 99, returns: true },
   // Builder
-  hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 1, range: 62, arc: 1.8 },
+  hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 0.8, range: 62, arc: 1.8 },
   // Necromancer
-  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0, seek: 1.8 },
-  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3, seek: 1.4 },
-  soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, life: 1.25, pierce: 0, seek: 6 },
+  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, range: 380, pierce: 0, seek: 1.8, feed: 'mana', capacity: 12, reload: 0.2 },
+  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, range: 460, pierce: 3, seek: 1.4, feed: 'mana', capacity: 8, reload: 0.34 },
+  soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, range: 500, pierce: 0, seek: 6, feed: 'mana', capacity: 10, reload: 0.3 },
   // Hunter
-  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 60, cooldown: 0.25, draw: 0.65, knock: 170, move: 0.72, pellets: 1, spread: 0.01, speed: 1150, life: 0.75, pierce: 3 },
-  crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
-  tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, life: 0.75, pierce: 2 },
+  bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 60, cooldown: 0.25, draw: 0.65, knock: 170, move: 0.72, pellets: 1, spread: 0.01, speed: 1150, range: 760, pierce: 3 },
+  crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, range: 950, pierce: 4 },
+  tribow: { cat: 'bow', kind: 'ranged', rarity: 3, price: 96, damage: 50, cooldown: 0.3, draw: 0.8, knock: 140, move: 0.7, pellets: 3, fan: 0.14, spread: 0.01, speed: 1100, range: 760, pierce: 2 },
   // Pyromaniac
-  torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
-  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers' },
-  sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, life: 0.38, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
-  molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, life: 0.75, pierce: 0, blast: 68, lob: true, burst: 'oil' },
-  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, pellets: 1, spread: 0.03, speed: 430, life: 0.8, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
+  torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 0.9, range: 62, arc: 1.7 },
+  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, recoil: 28, pellets: 1, spread: 0.03, speed: 700, range: 420, pierce: 0, blast: 60, burst: 'embers', feed: 'rounds', capacity: 5, reload: 0.5 },
+  sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, range: 115, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
+  molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, range: 330, pierce: 0, blast: 68, lob: true, burst: 'oil', feed: 'bottles', capacity: 3, reload: 0.95 },
+  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, recoil: 280, pellets: 1, spread: 0.03, speed: 430, range: 340, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
   // Vampire
-  claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
-  scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.95, range: 90, arc: 3.6, pull: 330 },
+  claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 0.9, range: 52, arc: 1.7 },
+  scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.7, range: 90, arc: 3.6, pull: 330 },
 } as const satisfies Record<string, WeaponDef>;
 export type WeaponId = keyof typeof WEAPONS;
 /** What is left of a bow's values after a mere tap, a full draw gives all of them */
@@ -209,9 +216,17 @@ export function drawnAt(def: WeaponDef, charge: number): WeaponDef {
   if (!def.draw) return def;
   const part = (tap: number, c: number) => tap + (1 - tap) * c;
   return {
-    ...def, damage: def.damage * part(BOW.damage, charge ** 1.5), speed: def.speed! * part(BOW.speed, charge), life: def.life! * part(BOW.life, charge),
+    ...def, damage: def.damage * part(BOW.damage, charge ** 1.5), speed: def.speed! * part(BOW.speed, charge), range: def.range! * part(BOW.speed, charge) * part(BOW.life, charge),
     knock: def.knock * part(BOW.knock, charge), pierce: Math.floor(def.pierce! * charge + 1e-6),
   };
+}
+/** What is left of the speed of a flame after every tick */
+export const FLAME_DRAG = 0.975;
+/** Seconds a shot takes for its range, and altogether. What returns gets enough time for the way back. */
+export const wayOut = (def: WeaponDef) => def.range! / def.speed!;
+export function flight(def: WeaponDef): number {
+  if (def.returns) return wayOut(def) * 3;
+  return def.flame ? Math.log(1 - wayOut(def) * 60 * (1 - FLAME_DRAG)) / Math.log(FLAME_DRAG) / 60 : wayOut(def);
 }
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
 /** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
@@ -241,7 +256,8 @@ export const ABILITIES = {
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
   vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9, icon: '👤' },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
-  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 7, icon: '🧱' },
+  // cooldown: until one more piece is ready, see stockOf
+  wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 2.5, icon: '🧱' },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
   leap: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🦘' },
   firedash: { kind: 'utility', rarity: 1, price: 36, cooldown: 4, icon: '☄️' },
@@ -260,14 +276,28 @@ export const ABILITIES = {
   sic: { kind: 'special', rarity: 1, price: 36, cooldown: 7, icon: '🐕' },
   inferno: { kind: 'special', rarity: 2, price: 54, cooldown: 12, icon: '🌋' },
   bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10, icon: '🩸' },
+  medpack: { kind: 'utility', rarity: 1, price: 34, cooldown: 10, icon: '🩹' },
+  defib: { kind: 'special', rarity: 2, price: 54, cooldown: 13, icon: '⚡' },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
 export const abilitySlot = (id: AbilityId): 0 | 1 => (ABILITIES[id].kind === 'utility' ? 0 : 1);
-export const MAX_ABILITY_TIER = 3;
-export const abilityPower = (tier: number) => 1 + 0.45 * (tier - 1);
+/** Abilities start out feeble on purpose and get strong over a run. Level III is the measure: the numbers of an ability are those of level III. */
+export const MAX_ABILITY_TIER = 5;
+const POWER = [0.4, 0.7, 1, 1.45, 1.9], WAIT = [1.5, 1.25, 1, 0.85, 0.7], EARLY = [0.55, 0.8];
+const nth = (list: readonly number[], tier: number) => list[Math.min(list.length, Math.max(1, tier)) - 1]!;
+/** Damage and toughness compared with level III */
+export const abilityPower = (tier: number) => nth(POWER, tier);
+/** Times, distances and sizes: at is that of level III, per what every level after it adds. Before that it is only a part of it. */
+export const byTier = (at: number, per: number, tier: number) =>
+  // In hundredths, like times travel to the clients: otherwise their prediction ends on another tick
+  Math.round(100 * (tier < 3 ? at * nth(EARLY, tier) : at + per * (tier - 3))) / 100;
 export const abilityCooldown = (id: AbilityId, tier: number, cdr: number) =>
-  ABILITIES[id].cooldown * (1 - 0.15 * (tier - 1)) * (100 / (100 + Math.max(-50, cdr)));
+  ABILITIES[id].cooldown * nth(WAIT, tier) * (100 / (100 + Math.max(-50, cdr)));
+/** How many uses an ability can save up. Each comes back after one cooldown, one at a time. */
+export const stockOf = (id: AbilityId, tier: number) => (id === 'wall' ? Math.round(byTier(WALL.stock, WALL.stockPerTier, tier)) : 1);
+/** What the next level costs, compared with the price in ABILITIES */
+export const levelPrice = (tier: number) => 0.65 + 0.3 * tier;
 
 /**
  * The dive roll: a tumble in the walking direction, then getting back on the feet. Nobody attacks during either.
@@ -287,13 +317,20 @@ export const ROLL = {
   invuln: 0.24,
   invulnPerTier: 0.04,
 };
-export const rollTumble = (tier: number) => ROLL.tumble + ROLL.tumblePerTier * (tier - 1);
+/** Seconds, and what every further tier adds */
+export const DASH = { seconds: 0.17, perTier: 0.03 };
+export const RAGE = { seconds: 5, perTier: 1.5 };
+/** Leaping back. spread: how much wider the caltrops lie with every further tier */
+export const LEAP = { dash: 0.22, perTier: 0.03, spread: 0.15 };
+export const SHOCKWAVE = { radius: 210, perTier: 20, stun: 0.9 };
+export const rollTumble = (tier: number) => byTier(ROLL.tumble, ROLL.tumblePerTier, tier);
 
 /**
  * Two guns at once (the gunner): firing both spreads more and slows down more. hand: how far a gun sits beside the
- * middle. roll: share of a full gun that a dive roll loads into each, and what every further tier adds.
+ * middle. recoil: what is left of the stronger kick, two of them do not add up. roll: share of a full gun that a dive
+ * roll loads into each, and what every further tier adds.
  */
-export const AKIMBO = { spread: 1.5, move: 0.92, hand: 9, roll: 0.35, rollPerTier: 0.15 };
+export const AKIMBO = { spread: 1.5, move: 0.92, recoil: 0.6, hand: 9, roll: 0.35, rollPerTier: 0.15 };
 /**
  * Bullet storm: both guns turn all around and need no ammunition, their owner cannot walk. rate: share of the usual
  * time between two shots. turn: radians per second. damage: share of hits that gets through meanwhile.
@@ -305,8 +342,18 @@ export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock:
 export const BLINK = { distance: 270, perTier: 45, invuln: 0.25 };
 /** Invisible: zombies lose track of the player, who cannot attack meanwhile. Pressing the key again ends it early. */
 export const VANISH = { seconds: 3, perTier: 0.6, speed: 1.2 };
-/** The wall of the builder: blocks in a row across the facing direction, snapped to the tiles of the map */
-export const WALL = { width: 3 };
+/** Zombies that see nobody. speed: share of their own. seconds until each picks another way. last: how many of them go where somebody was seen last. */
+export const SEARCH = { speed: 0.6, seconds: 1.1, last: 0.4 };
+/** The wall of the builder: one piece per press, snapped to the tiles of the map */
+export const WALL = {
+  /** Pieces that can be saved up, and what every level adds */
+  stock: 5,
+  stockPerTier: 1,
+  /** With friendly fire on, aimed attacks of the own team bring a wall down this much faster */
+  wreck: 4,
+};
+/** Spike traps of one player. Laying one onto another renews that one instead. */
+export const TRAPS = 8;
 /**
  * The mason: structures within this range repair this share of their health per second. A hit with a heavy weapon on an
  * own structure repairs this share per second of the weapon's cooldown.
@@ -338,16 +385,17 @@ export const throwStrength = (distance: number) => {
   const near = throwDistance(0);
   return Math.min(1, Math.max(0, (distance - near) / (throwDistance(1) - near)));
 };
-export const grenadeRadius = (power: number) => 125 + 10 * power;
+export const grenadeRadius = (power: number) => (power < 1 ? 85 + 50 * power : 125 + 10 * power);
 /** Whom bullets that seek turn to: this close, and at most this far off their way (rad) */
 export const SEEK = { range: 170, cone: 0.9 };
 /** Passive of the necromancer: a soul for every zombie that dies this close */
 export const SOULS = { max: 6, range: 380 };
 /** A ghost that nothing can hurt and that cannot attack. Skeletons this close get back a share of their health per second. */
 export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25 };
-/** Raise Dead: as many skeletons as souls, at least one per tier. They need a moment to climb out. From tier III a bone colossus comes along. */
-export const RAISE = { rise: 0.7, ring: 62, colossusTier: 3 };
-export const wraithSeconds = (tier: number) => WRAITH.seconds + WRAITH.perTier * (tier - 1);
+/** Raise Dead: as many skeletons as souls, at least one and at most as many as the level allows. They need a moment to climb out. At the last level a bone colossus comes along. */
+export const RAISE = { rise: 0.7, ring: 62, most: [2, 3, 4, 5, 6], colossusTier: 5 };
+export const raiseMost = (tier: number) => nth(RAISE.most, tier);
+export const wraithSeconds = (tier: number) => byTier(WRAITH.seconds, WRAITH.perTier, tier);
 /** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
 export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
 
@@ -407,7 +455,9 @@ export interface UnitDef {
   bait: boolean;
   /** Seconds, 0 = until it is destroyed */
   life: number;
-  /** How many of them one player can have, a new one replaces the oldest */
+  /** A building site: what stands there when its life is over */
+  becomes?: 'wall';
+  /** How many of them one player can have. A new one replaces the oldest, only walls never go: no more can be built then. */
   limit: number;
   /** For those that fight: walking speed, damage, seconds between attacks and how far they reach */
   speed?: number;
@@ -420,7 +470,9 @@ export interface UnitDef {
 export const UNITS = {
   // Everybody's shots hit it, also those of its owner and of other turrets, and zombies go for it
   turret: { hp: 110, radius: 14, solid: true, cover: true, bait: true, life: 0, limit: 2, damage: 5, cooldown: 0.3, range: 340, source: 'turret' },
-  wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 12, source: 'wall' },
+  wall: { hp: 1500, radius: 25, block: 25, solid: true, cover: true, bait: false, life: 0, limit: 48, source: 'wall' },
+  // Zombies and players still walk through, and only its life tells how far it is. One at a time, see finish
+  site: { hp: 1500, radius: 25, solid: false, cover: false, bait: false, life: 0.9, becomes: 'wall', limit: 48, source: 'wall' },
   decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   // A shadow clone whose place has already been swapped, which works once
   double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
@@ -479,8 +531,12 @@ export interface ZoneDef {
   burns?: boolean;
   /** A ring that runs outwards this fast and hits whatever it passes once */
   grow?: number;
+  /** Health for the first hurt friend who steps on it, which uses it up. Per point of ability power. */
+  heals?: number;
   /** Seconds of its life that every bite takes off: it also wears out by being used. Better upgrades wear less. */
   wear?: number;
+  /** Time does nothing to it, only wear, and it is still there in the next wave */
+  stays?: boolean;
 }
 export const ZONES = {
   fire: { radius: 46, life: 3, damage: 12, slow: 0, source: 'inferno', burns: true },
@@ -492,9 +548,10 @@ export const ZONES = {
   napalm: { radius: 38, life: 2, damage: 18, slow: 0, source: 'dragon', burns: true },
   // The ring of the inferno. damage: once to whatever it passes, per point of ability power
   nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
-  spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, source: 'trap' },
+  spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, stays: true, source: 'trap' },
   caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
   challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
+  medpack: { radius: 26, life: 20, damage: 0, slow: 0, source: 'medpack', heals: 30 },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
 
@@ -519,7 +576,7 @@ export const SHIELD = {
   acidSpeed: 560,
 };
 /** A short rush behind the shield */
-export const BASH = { seconds: 0.18, perTier: 0.025, damage: 16, knock: 640, stun: 0.9, width: 30, arc: 3.4 };
+export const BASH = { seconds: 0.18, perTier: 0.025, damage: 16, knock: 640, stun: 0.9, stunPerTier: 0.18, width: 30, arc: 3.4 };
 /** How much bigger and longer the challenge gets with every tier, the rest is ZONES.challenge */
 export const TAUNT = { radiusPerTier: 40, secondsPerTier: 1 };
 /** Shadow clone: how it bursts at its end, damage and stun grow with the tier. invuln: after swapping places with it */
@@ -577,6 +634,7 @@ export const PASSIVES = {
   companion: { icon: '🐾', mods: {} },
   fireproof: { icon: '🧯', mods: {} },
   thirst: { icon: '🧛', mods: { lifesteal: 2.2 } },
+  bedside: { icon: '💗', mods: { regen: 0.4 } },
 } as const satisfies Record<string, { icon: string; mods: Partial<Stats> }>;
 export type PassiveId = keyof typeof PASSIVES;
 
@@ -608,16 +666,32 @@ export const CHARACTERS = {
   hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { icon: '🧛', stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
+  medic: { icon: '🚑', stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'machete'], slots: [['gun'], ['blade']], abilities: ['medpack', 'defib'], passive: 'bedside' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 /** Share of the maximum health that the first aid kit of the shop restores for this character */
 export const medkitShare = (char: CharacterId): number => MEDKIT_HEAL * ((CHARACTERS[char] as CharacterDef).medkit ?? 1);
 
+/** First aid packs land this far in front. self: share that whoever dropped it gets. full: with more of their health than this, nobody picks one up. */
+export const PACK = { throw: 60, self: 0.5, full: 0.95 };
+/**
+ * Reviving a fallen friend, hard on purpose: the medic stands still within reach until it is done. A zombie closer than
+ * `clear` to either of them, or any hit, breaks it off, then it takes `retry` seconds to begin again, from the start.
+ * health: share the friend comes back with.
+ */
+export const REVIVE = { seconds: 5, reach: 46, clear: 85, health: 0.35, healthPerTier: 0.1, invuln: 1.5, retry: 2 };
+export const reviveSeconds = (tier: number) => REVIVE.seconds * nth(WAIT, tier);
+export const reviveHealth = (tier: number) => byTier(REVIVE.health, REVIVE.healthPerTier, tier);
+/** The defibrillator with nobody to revive: a shock all around */
+export const DEFIB = { radius: 120, perTier: 15, damage: 34, stun: 1, knock: 320 };
+/** Friends this close to the medic get back so much health per second */
+export const BEDSIDE = { range: 150, heal: 1 };
+
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
 export const THIRST = { drain: 1.5, killHeal: 1.7, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };
 /** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
 export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
-export const batSeconds = (tier: number): number => BATS.seconds + BATS.perTier * (tier - 1);
+export const batSeconds = (tier: number): number => byTier(BATS.seconds, BATS.perTier, tier);
 /** How much health is missing: 0 = none, 1 = all of it. The vampire is faster and stronger with it. */
 export const bloodlust = (p: { hp: number; stats: Stats }): number => Math.min(1, Math.max(0, 1 - p.hp / p.stats.maxHp));
 /** Blood nova. cost: share of the current health. heal: share of the maximum health per victim, up to `victims` of them. */
@@ -663,6 +737,14 @@ export const waveCount = (w: number, players: number) =>
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
+/** The kick of a gun fades within these seconds. Firing faster makes every kick weaker, so that together they push the same. */
+export const RECOIL = {
+  seconds: 0.12,
+  /** A recoil from here on also pushes somebody who stands still */
+  heavy: 35,
+  /** A kick never makes anybody faster than this share of their usual walking speed: running away while firing must not pay */
+  most: 0.85,
+};
 /** Automatic aiming of scripted test players, see AutoAim. It is sluggish on purpose. */
 export const AUTO_AIM = {
   range: 560,

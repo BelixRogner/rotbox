@@ -54,7 +54,7 @@ describe('Statistics', () => {
   it('know every source: knives, ram, turret, grenade, thorns and the powder keg', () => {
     const s = arena(), p = s.players[0]!;
     const use = (utility: any, special: any, button: number) => {
-      p.abilities = [{ id: utility, tier: 1 }, { id: special, tier: 1 }];
+      p.abilities = [{ id: utility, tier: 3 }, { id: special, tier: 3 }];
       p.abilityCd = [0, 0];
       s.zn = 0;
       p.face = 0;

@@ -72,7 +72,7 @@ function drawing(id: WeaponId) {
     v.body.rotation += 0.18 * p.charge * 3;
     if (full) v.weapon.position.y += Math.sin(performance.now() / 18) * 0.7;
     if (!r.isOwn(p)) return;
-    const def = drawnAt(weapon(id), p.charge), reach = Math.min(330, def.speed! * def.life! * 0.5);
+    const def = drawnAt(weapon(id), p.charge), reach = Math.min(330, def.range! * 0.5);
     const cx = Math.cos(p.face), cy = Math.sin(p.face), color = full ? 0xffe060 : 0xf4f1e6;
     for (const off of BOWS[id]!.fan.length > 1 ? [-weapon(id).fan!, 0, weapon(id).fan!] : [0]) {
       const ax = Math.cos(p.face + off), ay = Math.sin(p.face + off);

@@ -36,7 +36,7 @@ const ATTACKS: [string, number, (s: Sim) => void][] = [
     [id, 60, (s) => { giveWeapon(s, 0, 0, id, 1); run(s, 30, { ...idle, buttons: BTN_PRIMARY }); run(s, 40); }]),
   ...([['grenade', 250, 70], ['shockwave', 90, 5], ['turret', 160, 90]] as [AbilityId, number, number][]).map(([id, distance, ticks]): [string, number, (s: Sim) => void] =>
     [id, distance, (s) => {
-      giveAbility(s, 0, id, 1);
+      giveAbility(s, 0, id, 3);
       // The turret shoots at zombies, the friend stands in between
       if (id === 'turret') s.spawnZombie(4, s.players[0]!.x + 320, s.players[0]!.y, 0);
       if (id === 'turret') s.zstun[s.zn - 1] = 1e9;
@@ -165,7 +165,7 @@ describe('Opponents in the lab', () => {
     for (const id of ['grenade', 'shockwave', 'turret'] as const) {
       const s = arena(), foe = facing(s);
       if (id === 'grenade') foe.x = s.players[0]!.x + 250;
-      giveAbility(s, 0, id, 1);
+      giveAbility(s, 0, id, 3);
       run(s, id === 'grenade' ? HOLD : 1, { ...idle, buttons: BTN_ABILITY2 });
       run(s, 90);
       expect(s.lab!.duelDamage, id).toBeGreaterThan(0);

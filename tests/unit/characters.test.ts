@@ -25,12 +25,13 @@ function run(s: Sim, ticks: number, input: PlayerInput = idle): void {
 function arena(char: CharacterId): Sim {
   const s = new Sim(1, 1, { characters: [char] });
   openLab(s);
+  for (const a of s.players[0]!.abilities) a.tier = 3; // as strong as its numbers in content.ts say
   run(s, 1);
   return s;
 }
 const roller = () => arena('acrobat');
 /** How far the first ability carries, measured until the player stands again */
-function leap(char: CharacterId, tier = 1): number {
+function leap(char: CharacterId, tier = 3): number {
   const s = arena(char), p = s.players[0]!, x = p.x;
   p.abilities[0].tier = tier;
   run(s, 1, { mx: 1, my: 0, buttons: BTN_ABILITY1 });
@@ -114,17 +115,17 @@ describe('Characters', () => {
 describe('Dive roll', () => {
   it('covers more ground than a dash, takes longer and recharges faster; tiers improve it', () => {
     expect(leap('acrobat')).toBeGreaterThan(leap('survivor') + 30);
-    expect(leap('acrobat', 3)).toBeGreaterThan(leap('acrobat') + 30);
+    expect(leap('acrobat', 5)).toBeGreaterThan(leap('acrobat') + 30);
     expect(ABILITIES.roll.cooldown).toBeLessThan(ABILITIES.dash.cooldown);
     const s = roller(), p = s.players[0]!;
     run(s, 1, { mx: 1, my: 0, buttons: BTN_ABILITY1 });
     let ticks = 1;
     for (; p.roll > 0; ticks++) run(s, 1);
-    expect(ticks * TICK).toBeCloseTo(rollTumble(1) + ROLL.recovery, 1);
+    expect(ticks * TICK).toBeCloseTo(rollTumble(3) + ROLL.recovery, 1);
   });
 
   it('protects only at the start', () => {
-    for (let tier = 1; tier <= 3; tier++) {
+    for (let tier = 1; tier <= 5; tier++) {
       const s = roller(), p = s.players[0]!;
       p.abilities[0].tier = tier;
       run(s, 1, { mx: 1, my: 0, buttons: BTN_ABILITY1 });
@@ -259,8 +260,8 @@ describe('Characters online', () => {
     expect(back.sent.filter((m) => m.t === 'player').map((m) => m.s.char)).toEqual(['tank', 'acrobat', 'engineer']);
   });
 
-  it.each(['acrobat', 'tank', 'engineer', 'ninja'] as const)('predict the utility of the %s exactly, with their own stats', (char) => {
-    for (const tier of [1, 3]) {
+  it.each(['acrobat', 'tank', 'engineer', 'ninja', 'hunter', 'pyro', 'vampire', 'necromancer'] as const)('predict the utility of the %s exactly, with their own stats', (char) => {
+    for (const tier of [1, 2, 3, 5]) {
       let ms = 0, input: PlayerInput = idle, member: Member | null = null, handlers!: SocketHandlers;
       const room = new Room('TEST', () => 4242), queue: { at: number; fn: () => void }[] = [];
       const later = (fn: () => void) => queue.push({ at: ms + 80, fn });

@@ -5,8 +5,8 @@ import { icon } from './icons';
 import { byId, clock, feedText, fill, key, modifiers, name, num, playerName, roman, text } from './markup';
 import { PLAYER_CSS } from './render/renderer';
 import {
-  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
-  type AbilityId, type ItemId, type Stats, type WeaponId,
+  ABILITIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, RECOIL, medkitShare, STAT_FLAG, WEAPONS, abilityCooldown, abilitySlot, fits, isBossWave, weapon, weaponAt, weaponTierFactor, zombieHpScale,
+  type AbilityId, type ItemId, type Stats, type WeaponDef, type WeaponId,
 } from './sim/content';
 import type { Offer, Player, Sim } from './sim/sim';
 import type { Source, SourceTally, Tally } from './sim/tally';
@@ -279,9 +279,13 @@ function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const ammo = d.feed ? ` · ${feedText(d)}` : '';
   return {
     icon: icon('weapon', id), name, tag,
-    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}</span>`,
+    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
   };
 }
+
+/** What using it does to the own feet: its weight, and the recoil where it is strong */
+const handlingText = (d: WeaponDef) =>
+  `${d.move < 1 ? ` · ${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? ` · ${t.shop.kicks}` : ''}`;
 
 /** A shield is not measured in damage per second but in what it keeps away */
 function shieldText(id: WeaponId, tier: number, stats: Stats): string {
@@ -292,7 +296,7 @@ function shieldText(id: WeaponId, tier: number, stats: Stats): string {
 function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
-    icon: icon('ability', id), name: own ? abilityName({ id, tier }) : t.abilities[id].name, tag: `${t.shop.ability} · ${t.rarity[rarity]}`,
+    icon: icon('ability', id), name: abilityName({ id, tier }), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
     desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}: ${v.at(tier)}`)].join(' · ')}</span>`,
   };
 }
@@ -326,9 +330,12 @@ function weaponChange(id: WeaponId, p: Player, slot: 0 | 1): string {
     return changeLine(t.shop.shieldStrength, `${num(before, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(after, 0), after >= before);
   }
   const now = weaponPower(old.id, old.tier, p.stats).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats).dps;
-  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now);
+  const from = weaponAt(old.id, old.tier).range ?? 0, to = weaponAt(id, nextTier(own, MAX_WEAPON_TIER)).range ?? 0;
+  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${t.weapons[old.id].name})`}`, num(next, 0), next >= now)
+    + (to === from ? '' : changeLine(t.catalogue.values.range, num(from, 0), num(to, 0), to > from));
 }
 
+/** The cooldown and everything else that the next level changes */
 function abilityChange(id: AbilityId, p: Player): string {
   const own = p.abilities.find((a) => a.id === id), old = own ?? p.abilities[abilitySlot(id)];
   const now = abilityCooldown(old.id, old.tier, p.stats.cooldown), next = abilityCooldown(id, nextTier(own, MAX_ABILITY_TIER), p.stats.cooldown);
@@ -404,7 +411,7 @@ function facts(s: Tally): string {
     [T.taken, T.takenValue(whole(s.taken), whole(s.hurt))], [T.crits, whole(s.crits)], [T.biggest, whole(s.biggest)], [T.coins, whole(s.coins)],
     [T.alive, T.aliveValue(clock(s.alive), clock(s.time))],
   ];
-  const sometimes: [string, number][] = [[T.dodged, s.dodged], [T.lifesteal, s.lifesteal], [T.regen, s.regen], [T.medkit, s.medkit], [T.downs, s.downs]];
+  const sometimes: [string, number][] = [[T.dodged, s.dodged], [T.lifesteal, s.lifesteal], [T.regen, s.regen], [T.medkit, s.medkit], [T.downs, s.downs], [T.revived, s.revived]];
   const all = [...always, ...sometimes.filter(([, n]) => n >= 0.5).map(([label, n]): [string, string] => [label, whole(n)])];
   return `<dl>${all.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>`;
 }

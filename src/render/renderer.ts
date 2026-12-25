@@ -3,12 +3,12 @@ import {
   Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
-import { AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
+import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { shieldOf } from '../sim/kits/shield';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
-import { reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
+import { heldSlot, reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, STRIKE_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
 import { FIRE_ZONES, burning, burst } from './fire';
@@ -880,10 +880,11 @@ export class Renderer {
         if (v.tag.text !== name) v.tag.text = name;
         v.tag.position.set(x, y - 46);
       }
-      if (p.windup > 0) {
-        const grenade = p.abilities.find((a) => a.id === 'grenade'), d = throwDistance(windupStrength(p));
+      const aimed = p.windup > 0 ? p.abilities[heldSlot(p)] : undefined;
+      if (aimed?.id === 'grenade') {
+        const d = throwDistance(windupStrength(p));
         const tx = x + Math.cos(p.face) * d, ty = y + Math.sin(p.face) * d;
-        g.circle(tx, ty, grenadeRadius(abilityPower(grenade?.tier ?? 1))).fill({ color: col, alpha: 0.08 }).stroke({ width: 2, color: col, alpha: 0.6 });
+        g.circle(tx, ty, grenadeRadius(abilityPower(aimed.tier))).fill({ color: col, alpha: 0.08 }).stroke({ width: 2, color: col, alpha: 0.6 });
         g.circle(tx, ty, 5).fill({ color: col, alpha: 0.9 });
       }
       // Direction arrow
@@ -932,7 +933,7 @@ export class Renderer {
 
   /** A small ring around a vanished player that runs out with the time */
   private drawVanishTime(p: Player, x: number, y: number): void {
-    const tier = p.abilities.find((a) => a.id === 'vanish')?.tier ?? 1, left = Math.min(1, p.vanish / (VANISH.seconds + VANISH.perTier * (tier - 1)));
+    const tier = p.abilities.find((a) => a.id === 'vanish')?.tier ?? 1, left = Math.min(1, p.vanish / byTier(VANISH.seconds, VANISH.perTier, tier));
     const a0 = -Math.PI / 2;
     this.hud.moveTo(x, y - 18).arc(x, y, 18, a0, a0 + Math.PI * 2 * Math.min(0.9999, left)).stroke({ width: 2.5, color: 0xd6c8ff, alpha: 0.9 });
   }

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, RAISE, ROLL, SOULS, STORM, UNITS, WALL, WEAPONS, ZOMBIES,
+  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, RAISE, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, ZOMBIES, ZONES, byTier, raiseMost, reviveHealth, reviveSeconds, stockOf,
   abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
@@ -56,26 +56,28 @@ describe('Catalogue', () => {
 
 describe('Values of the catalogue', () => {
   it('match what the abilities do', () => {
-    for (const tier of [1, 2, 3]) {
+    for (const tier of [1, 3, 5]) {
       const pow = abilityPower(tier);
       expect(at('grenade', tier).radius).toBeCloseTo(grenadeRadius(pow));
-      expect(at('roll', tier).invulnerable).toBeCloseTo(ROLL.invuln + ROLL.invulnPerTier * (tier - 1));
-      expect(at('turret', tier).dps / at('turret', 1).dps).toBeCloseTo(pow);
+      expect(at('roll', tier).invulnerable).toBeCloseTo(byTier(ROLL.invuln, ROLL.invulnPerTier, tier));
+      expect(at('turret', tier).dps / at('turret', 1).dps).toBeCloseTo(pow / abilityPower(1));
       expect(at('turret', tier).health).toBeCloseTo(UNITS.turret.hp * pow);
-      expect(at('grenade', tier).damage / at('grenade', 1).damage).toBeCloseTo(pow);
-      expect(at('wall', tier)).toMatchObject({ count: WALL.width, health: UNITS.wall.hp * pow });
-      expect(at('raise', tier).count).toBe(tier);
+      expect(at('grenade', tier).damage / at('grenade', 1).damage).toBeCloseTo(pow / abilityPower(1));
+      expect(at('wall', tier)).toMatchObject({ count: 1, stock: stockOf('wall', tier), health: UNITS.wall.hp * pow });
+      expect(at('raise', tier).count).toBe(raiseMost(tier));
+      expect(at('defib', tier)).toMatchObject({ revive: reviveSeconds(tier), revived: reviveHealth(tier) });
+      expect(at('medpack', tier).mends).toBeCloseTo(ZONES.medpack.heals * pow);
       expect(at('wraith', tier).seconds).toBeCloseTo(wraithSeconds(tier), 1);
       expect(at('storm', tier).weapons).toBeCloseTo(pow);
-      expect(at('bloodnova', tier).radius).toBeCloseTo(NOVA.radius + NOVA.perTier * (tier - 1), -1);
+      expect(at('bloodnova', tier).radius).toBeCloseTo(byTier(NOVA.radius, NOVA.perTier, tier), -1);
       expect(at('sic', tier).seconds).toBeCloseTo(DOG.hold + DOG.holdPerPower * (pow - 1), 1);
       expect(at('mine', tier)).toEqual(at('mine', 1)); // only recharges faster, as its description says
     }
     for (const id of ['dash', 'roll', 'blink', 'leap', 'firedash'] as const) expect(at(id, 3).distance, id).toBeGreaterThan(at(id, 1).distance);
-    expect([1, 2, 3].map((n) => Math.round(at('rage', n).seconds * 10) / 10)).toEqual([5, 6.5, 8]);
-    expect(at('rage', 1)).toMatchObject({ speed: expect.closeTo(0.3), attackSpeed: expect.closeTo(0.4) });
-    expect(at('bats', 1).seconds).toBeCloseTo(BATS.seconds, 1);
-    expect(at('knives', 1)).toMatchObject({ count: KNIVES.count, damage: KNIVES.damage });
+    expect([1, 2, 3].map((n) => Math.round(at('rage', n).seconds * 10) / 10)).toEqual([2.8, 4, 5]);
+    expect(at('rage', 3)).toMatchObject({ speed: expect.closeTo(0.3), attackSpeed: expect.closeTo(0.4) });
+    expect(at('bats', 3).seconds).toBeCloseTo(BATS.seconds, 1);
+    expect(at('knives', 3)).toMatchObject({ count: KNIVES.count, damage: KNIVES.damage });
     for (const id of ['shockwave', 'ram', 'bash', 'clone'] as const) expect(at(id, 1).stun, id).toBeGreaterThan(0);
   });
 
@@ -84,7 +86,7 @@ describe('Values of the catalogue', () => {
       expect(Object.values(at(id, 1)).some((v) => v > 0), id).toBe(true);
       for (let n = 2; n <= MAX_ABILITY_TIER; n++) {
         expect(abilityCooldown(id, n, 0)).toBeLessThan(abilityCooldown(id, n - 1, 0));
-        for (const [k, v] of Object.entries(at(id, n))) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
+        for (const [k, v] of Object.entries(at(id, n)).filter(([key]) => key !== 'revive')) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
       }
     }
   });
@@ -116,11 +118,13 @@ describe('Values of the catalogue', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const d = weapon(id);
       if (d.kind !== 'ranged' || d.flame) continue;
-      // What comes back only gets as far as it flies out
-      const far = d.speed! * (d.returns ?? d.life!);
+        const far = d.range!;
       expect(Math.abs(shotRange(id) - far), id).toBeLessThan(d.speed! * TICK * 2 + 22);
     }
-    expect(shotRange('flamer')).toBeLessThan(weapon('flamer').speed! * weapon('flamer').life!); // slows down
+    // Flames slow down, and still get as far as they say
+    for (const id of ['flamer', 'sprayer'] as const) expect(Math.abs(shotRange(id) - weapon(id).range!), id).toBeLessThan(26);
+    expect([1, 2, 3, 4].map((n) => weaponAt('pistol', n).range)).toEqual([340, 380, 420, 460]);
+    expect(shotRange('pistol', 4)).toBeGreaterThan(shotRange('pistol') + 100);
   });
 
   it('show what is special about weapons', () => {
@@ -156,7 +160,7 @@ describe('Numbers in the descriptions', () => {
       says(t.shop.medkit.desc, MEDKIT_HEAL * 100);
     }
     // Written as words
-    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, RAISE.colossusTier, UNITS.turret.limit, WALL.width, KNIVES.count]).toEqual([100, 0.5, 3, 2, 3, 7]);
+    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, RAISE.colossusTier, UNITS.turret.limit, TRAPS, KNIVES.count]).toEqual([100, 0.5, MAX_ABILITY_TIER, 2, 8, 7]);
   });
 
   it('do not name a duration that changes with the tier', () => {
