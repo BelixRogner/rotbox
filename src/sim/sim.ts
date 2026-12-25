@@ -567,7 +567,7 @@ export class Sim {
       const dx = nx - b.x, dy = ny - b.y, d = Math.hypot(dx, dy);
       if (d < 28 && d > 0.01 && !airborne) { nx = b.x + (dx / d) * 28; ny = b.y + (dy / d) * 28; }
     }
-    if (!airborne) ({ x: nx, y: ny } = pushOut(this.units, nx, ny, PLAYER_RADIUS));
+    if (!airborne) ({ x: nx, y: ny } = pushOut(this.units, this.map, nx, ny, PLAYER_RADIUS));
     this.map.collide(nx, ny, PLAYER_RADIUS);
     p.x = this.map.ox;
     p.y = this.map.oy;
@@ -790,10 +790,12 @@ export class Sim {
   private startAbility(p: Player, slot: 0 | 1): boolean {
     // A second press that does something of its own, also while it recharges
     if (KIT_RECASTS[p.abilities[slot].id]?.(this, p)) return false;
-    if (!HELD.has(p.abilities[slot].id)) return this.useAbility(p, slot);
+    const { id } = p.abilities[slot];
+    if (!HELD.has(id)) return this.useAbility(p, slot);
     if (abilityWait(p, slot) > 0 || p.roll > 0 || p.ram > 0 || p.vanish > 0 || ghost(p) || p.windup > 0) return false;
     p.windup = TICK;
-    return true;
+    // A wall that is only being shown can still be called off, so a reload goes on until it is built
+    return id !== 'wall';
   }
 
   /**
@@ -806,10 +808,11 @@ export class Sim {
     if (!(buttons & key)) {
       // Nothing can be built here: that costs nothing either
       if (p.abilities[slot]!.id === 'wall' && !plan(this, p).ok) { p.windup = 0; return false; }
-      if (this.useAbility(p, slot as 0 | 1)) p.windup = 0;
+      if (this.useAbility(p, slot as 0 | 1)) p.windup = p.reload = p.reload2 = 0;
       return false;
     }
-    if (p.abilities[slot]!.id === 'wall' && pressed & ~key) { p.windup = 0; return true; }
+    // Buttons that went down together with the key do not call it off
+    if (p.abilities[slot]!.id === 'wall' && pressed & ~key && !(pressed & key)) { p.windup = 0; return true; }
     p.windup = Math.min(THROW.full + TICK, p.windup + TICK);
     return false;
   }
@@ -1219,7 +1222,7 @@ export class Sim {
         }
       const ol = Math.hypot(ox, oy);
       if (ol > 5) { ox *= 5 / ol; oy *= 5 / ol; }
-      const free = pushOut(this.units, x + ox, y + oy, def.radius);
+      const free = pushOut(this.units, map, x + ox, y + oy, def.radius);
       map.collide(free.x, free.y, Math.min(22, def.radius));
       zx[i] = map.ox;
       zy[i] = map.oy;
@@ -1331,10 +1334,10 @@ export class Sim {
           break;
         }
         // Walls that somebody built stop everything, too
-        const wall = !back && this.map.isBlocked(x, y) ? this.units.find((u) => unit(u.kind).block && reaches(u, x, y, 1)) : undefined;
+        const wall = !(back && thrower?.alive) && this.map.isBlocked(x, y) ? this.units.find((u) => unit(u.kind).block && reaches(u, x, y, 1)) : undefined;
         if (wall) {
           hurtUnit(this, wall, this.bdmg[i]! * (this.bsource[i] === SOURCE.turret ? 1 : this.wreck(wall, this.bowner[i]!)));
-          if (boomerang) { this.blife[i] = this.bmax[i]! - wayOut(def); break; }
+          if (boomerang && !back) { this.blife[i] = this.bmax[i]! - wayOut(def); break; }
           gone = true;
           if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
           if (this.isArrow(i)) this.events.push({ t: 'landed', x: x - Math.cos(a) * 8, y: y - Math.sin(a) * 8, a });
@@ -1714,6 +1717,7 @@ export class Sim {
     this.tick++;
     this.time += TICK;
     this.buildHash();
+    this.map.setBlocked(walls(this.units));
     for (const p of this.players) if (!own.has(p.id)) p.swing -= TICK;
     this.stepBullets();
     this.stepGrenades();
@@ -1723,7 +1727,7 @@ export class Sim {
   /** Shows an action the server reported for somebody else's player or a turret. */
   replayEvent(e: GameEvent): void {
     if (e.t === 'shot') {
-      const p = this.players[e.player] ?? this.players[0]!, def = drawnAt(weapon(e.weapon), e.draw ?? 1), lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1;
+      const p = this.players[e.player] ?? this.players[0]!, lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1, def = drawnAt(weaponAt(e.weapon, lvl), e.draw ?? 1);
       this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
     } else if (e.t === 'swing') {
       const p = this.players[e.player]!, def = weapon(e.weapon);
@@ -1762,7 +1766,6 @@ function hitBarrel(b: Barrel, dmg: number, by: number): void {
   if (!b.keg) b.by = by;
 }
 
-/** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 /** Seconds until an ability can be used. abilityCd counts until everything it can save up is back. */
 export function abilityWait(p: Player, slot: 0 | 1): number {
   const { id, tier } = p.abilities[slot];
@@ -1781,6 +1784,7 @@ export function heldSlot(p: Player): number {
   const down = p.abilities.findIndex((a, n) => HELD.has(a.id) && p.buttons & (n ? BTN_ABILITY2 : BTN_ABILITY1));
   return down >= 0 ? down : p.abilities.findIndex((a) => HELD.has(a.id));
 }
+/** Strength of the throw being prepared, 0 for a tap. The first tick is the press itself. */
 export const windupStrength = (p: Player): number => Math.min(1, Math.max(0, p.windup - TICK) / THROW.full);
 
 /** The buttons whose place holds a shield: they raise it instead of attacking */

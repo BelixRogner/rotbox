@@ -67,6 +67,22 @@ describe('building', () => {
       expect(walls(s).length).toBe(1);
     }
   });
+  it('leaves a running reload alone until something is built', () => {
+    const s = arena(), p = s.players[0]!;
+    Object.assign(p, { active: 1, ammo: [0, 3], reload: 1, buttons: 0 });
+    run(s, 5, { ...IDLE, buttons: BTN_ABILITY1 });
+    run(s, 1, { ...IDLE, buttons: BTN_ABILITY1 | BTN_ABILITY2 });
+    expect([p.windup, p.reload > 0.8]).toEqual([0, true]);
+    build(s, 0);
+    expect(walls(s).length).toBe(1);
+  });
+  it('a button that goes down in the same moment does its own thing and does not call it off', () => {
+    const s = arena(), p = s.players[0]!;
+    p.buttons = 0;
+    run(s, 1, { ...IDLE, buttons: BTN_ABILITY1 | BTN_ABILITY2 });
+    run(s, 1);
+    expect([sites(s).length, s.zones.length]).toEqual([1, 1]);
+  });
   it('attacking that began before does not call it off', () => {
     const s = arena();
     s.players[0]!.buttons = 0;
@@ -207,6 +223,33 @@ describe('zombies and walls', () => {
       expect(far, kind).toBeLessThan(965);
     }
   });
+  it('stop a boomerang whose thrower is dead for good', () => {
+    const s = arena(), p = s.players[0]!, wall = addUnit(s, p, 'wall', 1025, 725, 1)!;
+    s.players.push({ ...s.newPlayer(1, 300, 300, 0, 'ninja'), alive: false });
+    p.x = p.px = 400; // too far away to repair it
+    run(s, 1);
+    s.volley(s.players[1]!, { ...weapon('fuma'), spread: 0 }, 0, 10, 0, 940, 725, SOURCE.fuma);
+    let far = 0;
+    for (let t = 0; t < 120; t++) { s.step([IDLE]); far = Math.max(far, ...s.bx.subarray(0, s.bn)); }
+    expect(wall.hp).toBeLessThan(wall.max);
+    expect([s.bn, far < 1025]).toEqual([0, true]);
+  });
+  it('stop bullets on the screen of an online client, too', () => {
+    const s = arena();
+    addUnit(s, s.players[0]!, 'wall', 1025, 725, 1);
+    s.replica = true;
+    s.spawnBullet(940, 725, 0, 900, 1, 40, 0, 3, 0, 0, false, false, 0);
+    for (let t = 0; t < 20; t++) s.stepReplica(new Set([0]));
+    expect(s.bn).toBe(0);
+  });
+  it('let nobody get stuck inside who ended a jump there, next to an obstacle', () => {
+    const s = arena(), p = s.players[0]!;
+    s.map.solid[14 * 48 + 18] = 1; // the tile left of the wall
+    for (const y of [675, 725, 775]) addUnit(s, p, 'wall', 975, y, 1);
+    p.x = p.px = 960;
+    run(s, 2);
+    expect(p.x).toBeGreaterThanOrEqual(1000 + PLAYER_RADIUS);
+  });
   it('come down much faster by the own hand with friendly fire on', () => {
     const lost = (on: boolean) => {
       const s = arena(), p = s.players[0]!;
@@ -320,6 +363,7 @@ it('walls survive a save and the next wave', () => {
   fortify(s);
   const again = loadSim(JSON.parse(JSON.stringify(saveSim(s))))!;
   expect(again.units).toEqual(s.units);
+  expect(again.map.blocked).toEqual(s.map.blocked);
   s.startWave();
   expect(walls(s).length).toBe(4);
 });
