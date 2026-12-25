@@ -660,6 +660,7 @@ export class Renderer {
     const view = this.camera(sim, pos, dt);
 
     this.shadows.begin(); this.zombies.begin(); this.things.begin(); this.fxBatch.begin(); this.glow.begin(); this.lights.begin();
+    this.hud.clear(); // before units and ground effects, whose looks draw on it as well
 
     // Zombies
     for (let i = 0; i < sim.zn; i++) {
@@ -741,8 +742,9 @@ export class Renderer {
       this.glow.put(A.bullet, x, y, a, 0.7, 0.9, 0x8fb8ff, 0.4, 1, 0.9);
       return;
     }
-    const crit = sim.bcrit[i];
-    this.glow.put(A.bullet, x, y, a, crit ? 1.3 : 1, crit ? 1.7 : 1.1, crit ? 0xffe060 : 0xffe9b8, 1, 0.8);
+    // Fades at the end of its range instead of vanishing in mid-air
+    const crit = sim.bcrit[i], fade = Math.min(1, (1 - age) * 5);
+    this.glow.put(A.bullet, x, y, a, crit ? 1.3 : 1, crit ? 1.7 : 1.1, crit ? 0xffe060 : 0xffe9b8, fade, 0.8);
   }
 
   /** Position of a player in the window. Without the screen shake, otherwise aiming with the mouse would shake as well. */
@@ -806,7 +808,6 @@ export class Renderer {
 
   private drawPlayers(sim: Sim, pos: { x: number; y: number }[], dt: number): void {
     const g = this.hud;
-    g.clear();
     sim.players.forEach((p, i) => {
       const v = this.views[i]!, { x, y } = pos[i]!;
       const own = this.isOwn(p), hidden = p.vanish > 0, see = !hidden ? 1 : own ? UNSEEN_OWN : UNSEEN_OTHER;

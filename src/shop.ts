@@ -222,12 +222,16 @@ const weaponName = (w: { id: WeaponId; tier: number }) => `${t.weapons[w.id].nam
 const abilityName = (a: { id: AbilityId; tier: number }) => `${t.abilities[a.id].name} ${roman(a.tier)}`;
 
 function loadout(p: Player, l: Labels): string {
-  const cell = (label: string, picture: string, what: string) => `<div>${key(label)}<em>${picture}</em>${what}</div>`;
-  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), weaponName(w))).join('')}${
-    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), abilityName(a))).join('')}</div>`;
+  // A long name is cut off, its tier never
+  const cell = (label: string, picture: string, what: string, tier: number) => `<div>${key(label)}<em>${picture}</em><span>${what}</span>&nbsp;${roman(tier)}</div>`;
+  return `<div class="load">${p.weapons.map((w, i) => cell(l[i]!, icon('weapon', w.id), t.weapons[w.id].name, w.tier)).join('')}${
+    p.abilities.map((a, i) => cell(l[i + 2]!, icon('ability', a.id), t.abilities[a.id].name, a.tier)).join('')}</div>`;
 }
 
 // ── Offers ─────────────────────────────────────────────────────────
+
+/** Between two values. A line never starts with it. */
+const DOT = '&nbsp;· ';
 
 interface Card { icon: string; name: string; tag: string; desc: string }
 
@@ -235,7 +239,7 @@ function offer(o: Offer, p: Player, v: View, r: number): string {
   const c = card(o, p), selected = r === v.row && !p.ready;
   const useless = !o.sold && !helps(p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
-  return `<div class="${cls}" data-row="${r}"><em>${c.icon}</em><div><b>${c.name}</b><small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : `${o.price} 🪙`}</strong></div>`;
+  return `<div class="${cls}" data-row="${r}"><em>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : `${o.price} 🪙`}</strong><b>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
 }
 
 const reason = (o: Offer) => (o.kind === 'medkit' ? t.shop.fullHealth : t.shop.useless);
@@ -276,7 +280,7 @@ function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const tag = `${t.shop[d.kind]} · ${t.rarity[rarity]}`, name = own ? weaponName({ id, tier }) : t.weapons[id].name;
   if (d.kind === 'shield') return { icon: icon('weapon', id), name, tag, desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${shieldText(id, tier, p.stats)}</span>` };
   const damage = `${num(d.damage * weaponTierFactor(tier), d.damage < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
-  const ammo = d.feed ? ` · ${feedText(d)}` : '';
+  const ammo = d.feed ? `${DOT}${feedText(d)}` : '';
   return {
     icon: icon('weapon', id), name, tag,
     desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}${handlingText(d)}</span>`,
@@ -285,7 +289,7 @@ function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
 
 /** What using it does to the own feet: its weight, and the recoil where it is strong */
 const handlingText = (d: WeaponDef) =>
-  `${d.move < 1 ? ` · ${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? ` · ${t.shop.kicks}` : ''}`;
+  `${d.move < 1 ? `${DOT}${t.shop.slower(percent(t, (1 - d.move) * 100))}` : ''}${(d.recoil ?? 0) >= RECOIL.heavy ? `${DOT}${t.shop.kicks}` : ''}`;
 
 /** A shield is not measured in damage per second but in what it keeps away */
 function shieldText(id: WeaponId, tier: number, stats: Stats): string {
@@ -297,7 +301,7 @@ function abilityCard(id: AbilityId, rarity: number, p: Player): Card {
   const own = p.abilities.find((a) => a.id === id), tier = nextTier(own, MAX_ABILITY_TIER);
   return {
     icon: icon('ability', id), name: abilityName({ id, tier }), tag: `${abilitySlot(id) ? t.actions.ability2 : t.actions.ability1} · ${t.rarity[rarity]}`,
-    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}: ${v.at(tier)}`)].join(' · ')}</span>`,
+    desc: `${upgrade(own)}${t.abilities[id].desc} <span class="dim">${[t.shop.cooldown(num(abilityCooldown(id, tier, p.stats.cooldown))), ...growing(id).map((v) => `${v.label}:&nbsp;${v.at(tier)}`)].join(DOT)}</span>`,
   };
 }
 
