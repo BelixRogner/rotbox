@@ -484,18 +484,21 @@ export class Sim {
     if (this.lab) { labStep(this); return; }
     if (this.arena) { arenaStep(this); return; }
 
-    if (this.phase === 'wave') {
-      this.clock();
-      this.spawnStep();
-      if (this.remaining === 0 && this.fuses.length === 0) {
-        this.phase = 'cleared';
-        this.phaseT = 2.2;
-        this.shots = [];
-        this.events.push({ t: 'cleared', n: this.wave });
-      }
-    } else if (this.phase === 'cleared') {
-      this.phaseT -= TICK;
-      if (this.phaseT <= 0) this.openShop();
+    switch (this.phase) {
+      case 'wave':
+        this.clock();
+        this.spawnStep();
+        if (this.remaining === 0 && this.fuses.length === 0) {
+          this.phase = 'cleared';
+          this.phaseT = 2.2;
+          this.shots = [];
+          this.events.push({ t: 'cleared', n: this.wave });
+        }
+        break;
+      case 'cleared':
+        this.phaseT -= TICK;
+        if (this.phaseT <= 0) this.openShop();
+        break;
     }
     if (!this.players.some((p) => p.alive)) this.finish();
   }
@@ -533,8 +536,7 @@ export class Sim {
     let pressed = inp.buttons & ~p.buttons;
     p.invuln -= TICK; p.using -= TICK; p.swing -= TICK; p.rage -= TICK; p.swap -= TICK;
     p.ambush = Math.max(0, p.ambush - TICK);
-    if (p.vanish > 0 && ((p.vanish -= TICK) <= 0 || pressed & BTN_ABILITY1)) this.appear(p);
-    else if (pressed & BTN_ABILITY1 && this.startAbility(p, 0)) p.reload = p.reload2 = 0;
+    this.stepUtility(p, pressed);
     p.weaponCd[0] -= TICK; p.weaponCd[1] -= TICK;
     p.abilityCd[0] = Math.max(0, p.abilityCd[0] - TICK);
     p.abilityCd[1] = Math.max(0, p.abilityCd[1] - TICK);
@@ -596,7 +598,8 @@ export class Sim {
     if (tumbling(p)) {
       vx = Math.cos(p.dashA) * ROLL.speed;
       vy = Math.sin(p.dashA) * ROLL.speed;
-    } else if (p.roll > 0) {
+    }
+    if (p.roll > 0 && !tumbling(p)) {
       vx *= ROLL.recoverySpeed;
       vy *= ROLL.recoverySpeed;
     }
@@ -615,6 +618,12 @@ export class Sim {
 
     const asked = !!(pressed & BTN_RELOAD);
     for (const slot of both ? ([0, 1] as const) : [p.active]) this.startReload(p, supply(p, slot), asked, slot);
+  }
+
+  /** The utility key uses the ability. While invisible it means showing up again, which also happens when the time is over. */
+  private stepUtility(p: Player, pressed: number): void {
+    if (p.vanish > 0 && ((p.vanish -= TICK) <= 0 || pressed & BTN_ABILITY1)) { this.appear(p); return; }
+    if (pressed & BTN_ABILITY1 && this.startAbility(p, 0)) p.reload = p.reload2 = 0;
   }
 
   /** Only one weapon at a time, the one pressed last wins. */
@@ -1192,8 +1201,9 @@ export class Sim {
       const challenger = lurer(this, x, y);
       if (challenger) { tp = challenger; td = Math.hypot(challenger.x - x, challenger.y - y); }
       let vx = 0, vy = 0;
-      if (zstun[i]! > 0) zstun[i]! -= TICK;
-      else if (tp) {
+      const dazed = zstun[i]! > 0;
+      if (dazed) zstun[i]! -= TICK;
+      if (tp && !dazed) {
         if ((this.tick + i) % 10 === 0) zlos[i] = td < 700 && map.lineOfSight(x, y, tp.x, tp.y) ? 1 : 0;
         let sp = this.zspd[i]!, tx = tp.x, ty = tp.y;
         sp += Math.max(0, FURY.speed - sp) * fury;
@@ -1204,43 +1214,53 @@ export class Sim {
         dx /= d; dy /= d;
         zcd[i]! -= TICK;
 
-        if (type === Z_RUNNER && zlos[i] && td > 70) {
-          // Runners zigzag
-          const w = Math.sin(this.time * 5 + this.zid[i]!) * 0.7, nx = dx - dy * w, ny = dy + dx * w, l = Math.hypot(nx, ny);
-          dx = nx / l; dy = ny / l;
-        } else if (type === Z_SPITTER && zlos[i]) {
-          // The more furious, the closer they come: otherwise the last one could keep away from short weapons forever
-          const shy = 1 - fury;
-          if (td < 210 * shy) { dx = -dx; dy = -dy; sp *= 0.8; } else if (td < 300 * shy) sp = 0;
-          if (zcd[i]! <= 0 && td < 460) {
-            zcd[i] = this.rng.range(2, 3);
-            this.spit(x, y, Math.atan2(tp.y - y, tp.x - x), 255, def.damage * dmgScale);
+        switch (type) {
+          case Z_RUNNER: {
+            if (!zlos[i] || td <= 70) break;
+            // Runners zigzag
+            const w = Math.sin(this.time * 5 + this.zid[i]!) * 0.7, nx = dx - dy * w, ny = dy + dx * w, l = Math.hypot(nx, ny);
+            dx = nx / l; dy = ny / l;
+            break;
           }
-          if (sp === 0) zrot[i] = Math.atan2(tp.y - y, tp.x - x);
-        } else if (type === Z_BRUTE || type === Z_BOSS) {
-          if (zstate[i] === 0 && zlos[i] && zcd[i]! <= 0 && td < 380) {
-            zstate[i] = 1;
-            zt[i] = type === Z_BOSS ? 0.75 : 0.6;
-            zrot[i] = Math.atan2(tp.y - y, tp.x - x);
-            this.events.push({ t: 'windup', x, y, r: def.radius });
+          case Z_SPITTER: {
+            if (!zlos[i]) break;
+            // The more furious, the closer they come: otherwise the last one could keep away from short weapons forever
+            const shy = 1 - fury;
+            const near = td < 210 * shy;
+            if (near) { dx = -dx; dy = -dy; sp *= 0.8; }
+            if (!near && td < 300 * shy) sp = 0;
+            if (zcd[i]! <= 0 && td < 460) {
+              zcd[i] = this.rng.range(2, 3);
+              this.spit(x, y, Math.atan2(tp.y - y, tp.x - x), 255, def.damage * dmgScale);
+            }
+            if (sp === 0) zrot[i] = Math.atan2(tp.y - y, tp.x - x);
+            break;
           }
-          if (zstate[i]! > 0) {
-            zt[i]! -= TICK;
-            dx = Math.cos(zrot[i]!); dy = Math.sin(zrot[i]!);
-            sp = zstate[i] === 1 ? 0 : 470;
-            if (zt[i]! <= 0) {
-              if (zstate[i] === 1) { zstate[i] = 2; zt[i] = type === Z_BOSS ? 0.7 : 0.5; }
-              else {
-                zstate[i] = 0;
-                zcd[i] = this.rng.range(2.5, 4);
-                if (type === Z_BOSS) {
-                  // The boss ends every charge with a ring of acid that leaves gaps
-                  const off = this.rng.next() * 6;
-                  for (let n = 0; n < BOSS_RING.shots; n++) this.spit(x, y, off + (n / BOSS_RING.shots) * Math.PI * 2, BOSS_RING.speed, BOSS_RING.damage * dmgScale);
+          case Z_BRUTE: case Z_BOSS:
+            if (zstate[i] === 0 && zlos[i] && zcd[i]! <= 0 && td < 380) {
+              zstate[i] = 1;
+              zt[i] = type === Z_BOSS ? 0.75 : 0.6;
+              zrot[i] = Math.atan2(tp.y - y, tp.x - x);
+              this.events.push({ t: 'windup', x, y, r: def.radius });
+            }
+            if (zstate[i]! > 0) {
+              zt[i]! -= TICK;
+              dx = Math.cos(zrot[i]!); dy = Math.sin(zrot[i]!);
+              sp = zstate[i] === 1 ? 0 : 470;
+              if (zt[i]! <= 0) {
+                if (zstate[i] === 1) { zstate[i] = 2; zt[i] = type === Z_BOSS ? 0.7 : 0.5; }
+                else {
+                  zstate[i] = 0;
+                  zcd[i] = this.rng.range(2.5, 4);
+                  if (type === Z_BOSS) {
+                    // The boss ends every charge with a ring of acid that leaves gaps
+                    const off = this.rng.next() * 6;
+                    for (let n = 0; n < BOSS_RING.shots; n++) this.spit(x, y, off + (n / BOSS_RING.shots) * Math.PI * 2, BOSS_RING.speed, BOSS_RING.damage * dmgScale);
+                  }
                 }
               }
             }
-          }
+            break;
         }
         vx = dx * sp; vy = dy * sp;
         if (sp > 0 && zstate[i] === 0) zrot[i]! += angleDiff(Math.atan2(vy, vx), zrot[i]!) * 0.16;
@@ -1423,14 +1443,13 @@ export class Sim {
           if (blast) { gone = true; return; }
           if (fresh) this.countBulletHit(i);
           this.hurtZombie(z, this.bdmg[i]!, Math.cos(a) * this.bknock[i]!, Math.sin(a) * this.bknock[i]!, this.bowner[i]!, this.bcrit[i] === 1, flame, this.bsource[i]!);
-          if (--this.bpierce[i]! < 0) gone = true;
-          else if (def?.ricochet) bounced = this.ricochet(i, x, y, def.ricochet);
+          if (--this.bpierce[i]! < 0) { gone = true; return; }
+          if (def?.ricochet) bounced = this.ricochet(i, x, y, def.ricochet);
         });
       }
       if (!gone) { if (def?.trail) shotTrail(this, i, def); continue; }
       if (this.blife[i]! <= 0 && this.isArrow(i)) this.events.push({ t: 'landed', x: this.bx[i]!, y: this.by[i]!, a });
-      if (def?.burst) { if (burstShot(this, i, def)) this.countBulletHit(i); }
-      else if (blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!)) this.countBulletHit(i);
+      if (this.goOff(i, blast, def)) this.countBulletHit(i);
       const l = --this.bn;
       if (l !== i) {
         for (const arr of [this.bx, this.by, this.bpx, this.bpy, this.bvx, this.bvy, this.blife, this.bmax, this.bdmg, this.bknock,
@@ -1438,6 +1457,12 @@ export class Sim {
         this.blast.copyWithin(i * 4, l * 4, l * 4 + 4);
       }
     }
+  }
+
+  /** What bullet i does where its way ends, if it is one that bursts or explodes. True if it hurt a zombie. */
+  private goOff(i: number, blast: number, def: WeaponDef | undefined): boolean {
+    if (def?.burst) return burstShot(this, i, def);
+    return !!blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!);
   }
 
   private isArrow(i: number): boolean {
@@ -1540,8 +1565,8 @@ export class Sim {
       const proof = KITS[p.char]?.fireproof;
       const f = 1 - 0.5 * Math.min(1, d / r);
       if (hurts && this.arena && this.players[credit] && credit !== p.id) this.arena.hits[p.id] = { by: credit, at: this.arena.t };
-      if (hurts) this.hurtPlayer(p, 16 * zombieDamageScale(this.wave) * (proof ?? 1), x, y);
-      else if (proof === undefined) this.strike(p, owner, dmg * f, x, y, { source, knock: 520 * f });
+      if (hurts) { this.hurtPlayer(p, 16 * zombieDamageScale(this.wave) * (proof ?? 1), x, y); continue; }
+      if (proof === undefined) this.strike(p, owner, dmg * f, x, y, { source, knock: 520 * f });
     }
     return hit;
   }
@@ -1702,32 +1727,40 @@ export class Sim {
   buy(pid: number, index: number, slot: 0 | 1 = 0): boolean {
     const p = this.players[pid], o = p?.offers[index];
     const ok = this.phase === 'shop' && !!p && !!o && !p.ready && !o.sold && p.money >= o.price && helps(p, o) && this.apply(p, o, slot);
-    if (ok) p!.money -= o!.price;
-    if (ok && o!.kind === 'medkit') { p!.medkits++; o!.price = this.medkitPrice(p!); }
-    else if (ok) o!.sold = true;
+    if (ok) {
+      p!.money -= o!.price;
+      if (o!.kind === 'medkit') { p!.medkits++; o!.price = this.medkitPrice(p!); }
+      else o!.sold = true;
+    }
     this.events.push({ t: 'buy', player: pid, ok });
     return ok;
   }
 
   private apply(p: Player, o: Offer, slot: 0 | 1): boolean {
-    if (o.kind === 'medkit') {
-      if (p.hp >= p.stats.maxHp) return false;
-      const hp = p.hp;
-      p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char));
-      // The wave is over, but this is where the player looks at its numbers
-      p.last.medkit += p.hp - hp;
-      p.total.medkit += p.hp - hp;
-    } else if (o.kind === 'item') {
-      this.giveItem(p, o.id);
-    } else if (o.kind === 'weapon') {
-      const own = p.weapons.find((w) => w.id === o.id);
-      if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
-      else p.weapons[fits(p.char, slot, o.id) ? slot : slot ? 0 : 1] = { id: o.id, tier: 1 };
-      this.fillWeapons(p);
-    } else {
-      const own = p.abilities.find((a) => a.id === o.id);
-      if (!own) return false;
-      own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
+    switch (o.kind) {
+      case 'medkit': {
+        if (p.hp >= p.stats.maxHp) return false;
+        const hp = p.hp;
+        p.hp = Math.min(p.stats.maxHp, p.hp + p.stats.maxHp * medkitShare(p.char));
+        // The wave is over, but this is where the player looks at its numbers
+        p.last.medkit += p.hp - hp;
+        p.total.medkit += p.hp - hp;
+        break;
+      }
+      case 'item': this.giveItem(p, o.id); break;
+      case 'weapon': {
+        const own = p.weapons.find((w) => w.id === o.id);
+        if (own) own.tier = Math.min(MAX_WEAPON_TIER, own.tier + 1);
+        else p.weapons[fits(p.char, slot, o.id) ? slot : slot ? 0 : 1] = { id: o.id, tier: 1 };
+        this.fillWeapons(p);
+        break;
+      }
+      case 'ability': {
+        const own = p.abilities.find((a) => a.id === o.id);
+        if (!own) return false;
+        own.tier = Math.min(MAX_ABILITY_TIER, own.tier + 1);
+        break;
+      }
     }
     return true;
   }
@@ -1793,22 +1826,31 @@ export class Sim {
 
   /** Shows an action the server reported for somebody else's player or a turret. */
   replayEvent(e: GameEvent): void {
-    if (e.t === 'shot') {
-      const p = this.players[e.player] ?? this.players[0]!, lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1, def = drawnAt(weaponAt(e.weapon, lvl), e.draw ?? 1);
-      this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
-    } else if (e.t === 'swing') {
-      const p = this.players[e.player]!, def = weapon(e.weapon);
-      p.swing = Math.min(0.18, def.cooldown);
-      p.swingDir = -p.swingDir;
-      if (e.hits) this.sweep(p, def, def.damage, def.knock, SOURCE[e.weapon]);
-    } else if (e.t === 'ability') {
-      const p = this.players[e.player]!;
-      if (e.id === 'grenade') this.throwGrenade(p, e.x, e.y, e.strength, 1);
-      if (e.id === 'knives') this.throwKnives(p, e.x, e.y, 1);
-    } else if (e.t === 'drop') this.coins.push({ id: e.id, x: e.x, y: e.y, px: e.x, py: e.y, vx: e.vx, vy: e.vy, value: e.value, age: 0, pull: false });
-    else if (e.t === 'coin') {
-      const i = this.coins.findIndex((c) => c.id === e.id);
-      if (i >= 0) this.coins.splice(i, 1);
+    switch (e.t) {
+      case 'shot': {
+        const p = this.players[e.player] ?? this.players[0]!, lvl = p.weapons.find((w) => w.id === e.weapon)?.tier ?? 1, def = drawnAt(weaponAt(e.weapon, lvl), e.draw ?? 1);
+        this.volley(p, def, e.a, def.damage * weaponTierFactor(lvl), def.knock, e.x, e.y, SOURCE[e.weapon]);
+        break;
+      }
+      case 'swing': {
+        const p = this.players[e.player]!, def = weapon(e.weapon);
+        p.swing = Math.min(0.18, def.cooldown);
+        p.swingDir = -p.swingDir;
+        if (e.hits) this.sweep(p, def, def.damage, def.knock, SOURCE[e.weapon]);
+        break;
+      }
+      case 'ability': {
+        const p = this.players[e.player]!;
+        if (e.id === 'grenade') this.throwGrenade(p, e.x, e.y, e.strength, 1);
+        if (e.id === 'knives') this.throwKnives(p, e.x, e.y, 1);
+        break;
+      }
+      case 'drop': this.coins.push({ id: e.id, x: e.x, y: e.y, px: e.x, py: e.y, vx: e.vx, vy: e.vy, value: e.value, age: 0, pull: false }); break;
+      case 'coin': {
+        const i = this.coins.findIndex((c) => c.id === e.id);
+        if (i >= 0) this.coins.splice(i, 1);
+        break;
+      }
     }
   }
 }
@@ -1909,8 +1951,8 @@ export interface Aim { gun?: { id: WeaponId; tier: number }; angle?: number; sid
 export const tumbling = (p: Player): boolean => p.roll > ROLL.recovery;
 
 export function angleDiff(a: number, b: number): number {
-  let d = (a - b) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  else if (d < -Math.PI) d += Math.PI * 2;
+  const d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) return d - Math.PI * 2;
+  if (d < -Math.PI) return d + Math.PI * 2;
   return d;
 }
