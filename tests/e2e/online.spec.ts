@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state, stick } from './helpers';
+import { createOnline, fakePads, frames, joinOnline, press, shot, state, stick } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -17,15 +17,12 @@ test.afterEach(async ({ browser }) => { expect(errors).toEqual([]); for (const c
 
 test('two players at one screen, one with a code, one with a link', async ({ browser }) => {
   const a = await open(browser, '/', 2);
-  await press(a, 0, 0); await press(a, 1, 0);
-  await expect(a.locator('#slots .slot.on')).toHaveCount(2);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a, 2);
   await expect(a.locator('#lobbyCode')).toHaveText(/^[A-Z]{4}$/);
   const code = (await a.locator('#lobbyCode').textContent())!;
 
   const b = await open(browser);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b);
   await b.keyboard.type(code.toLowerCase());
   await expect(b.locator('#codeBoxes')).toHaveText(code);
   await b.keyboard.press('Enter');
@@ -67,8 +64,8 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
 
   // A fourth player joins the running game through the link
   const c = await open(browser, `/#${code}`);
-  await expect(c.locator('#titleList [data-i="2"]')).toContainText(code);
-  await c.locator('#titleList [data-i="2"]').click();
+  await expect(c.locator('#onlineList [data-i="1"]')).toContainText(code);
+  await joinOnline(c);
   await mode(c).toBe('game');
   expect((await state(c)).own).toEqual([3]);
   await expect(a.locator('#players .pl')).toHaveCount(4);
@@ -84,7 +81,7 @@ test('two players at one screen, one with a code, one with a link', async ({ bro
 
   // Somebody returns with the same code and gets one of these characters back
   const d = await open(browser, `/#${code}`);
-  await d.locator('#titleList [data-i="2"]').click();
+  await joinOnline(d);
   await mode(d).toBe('game');
   expect((await state(d)).own).toEqual([0]);
   await expect.poll(async () => (await state(b)).bots).toEqual([1]);
@@ -97,12 +94,11 @@ test('a menu pauses the game for everybody, that player continues it, after a co
   const stands = async (page: Page) => { await frames(page, 15); const t = await time(page); await page.waitForTimeout(500); expect(await time(page)).toBe(t); };
 
   const a = await open(browser);
-  await a.locator('#slots .slot').first().click();
-  await a.locator('#slots .name').fill('<i>Ann</i>');
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a);
+  await a.locator('#lobbySeats .name').fill('<i>Ann</i>');
+  await a.keyboard.press('Enter');
   const b = await open(browser, `/#${(await state(a)).code}`);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b);
   await mode(b).toBe('lobby');
   await a.locator('#lobbyList [data-i="0"]').click();
   for (const p of [a, b]) { await mode(p).toBe('game'); await runs(p); }
@@ -163,16 +159,14 @@ test('a forgotten pause can be ended by anybody else, with a key, a controller o
   const hold = (page: Page) => page.locator('#hold'), go = (page: Page) => hold(page).locator('button');
   const waits = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.net.pause?.wait ?? -1);
   const a = await open(browser, '/', 1);
-  await a.locator('#slots .slot').first().click();
+  await createOnline(a);
   await press(a, 0, 0);
-  await expect(a.locator('#slots .slot.on')).toHaveCount(2);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(2);
   const b = await open(browser, `/?lang=de#${(await state(a)).code}`);
-  await b.locator('#slots .slot').first().click();
-  await b.locator('#slots .name').fill('Anna');
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b);
   await mode(b).toBe('lobby');
+  await b.locator('#lobbySeats .name').fill('Anna');
+  await b.keyboard.press('Enter');
   await a.locator('#lobbyList [data-i="0"]').click();
   for (const p of [a, b]) await mode(p).toBe('game');
 
@@ -221,8 +215,7 @@ test('a forgotten pause can be ended by anybody else, with a key, a controller o
 test('a guest sees the statistics of the last round', async ({ browser }) => {
   test.setTimeout(180_000);
   const a = await open(browser);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a);
   const b = await open(browser, `/?bot=1#${(await state(a)).code}`); // plays by itself
   await expect(a.locator('#lobbySeats .slot.on')).toHaveCount(2);
   await a.locator('#lobbyList [data-i="0"]').click();
@@ -239,20 +232,17 @@ test('a guest sees the statistics of the last round', async ({ browser }) => {
 
 test('unknown code shows an error and returns to the menu', async ({ browser }) => {
   const p = await open(browser, '/#ZZZZ');
-  await p.locator('#titleList [data-i="2"]').click();
+  await joinOnline(p);
   await expect(p.locator('#toasts')).toContainText('no game with this code');
-  await mode(p).toBe('title');
+  await mode(p).toBe('online');
 });
 
 test('the code can be entered with a controller, the lobby takes more local players', async ({ browser }) => {
   const a = await open(browser);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a);
   const code = (await state(a)).code, letters = 'ABCDEFGHJKLMNPRSTUVWXYZ';
   const b = await open(browser, '/', 2);
-  await press(b, 0, 0);
-  await expect(b.locator('#slots .slot.on')).toHaveCount(1);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b, 0);
   // Three rows of eight letters, one below the other: the first one is selected
   const push = async (button: number, n: number) => { for (let k = 0; k < n; k++) await press(b, 0, button); };
   // At the edges it goes on at the other side
@@ -286,8 +276,7 @@ test('playing over a slow line keeps the own player steady', async ({ browser })
   await mode(a).toBe('game');
   await a.goto('/?lag=150');
   await expect(a.locator('body')).toHaveClass(/loaded/);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a);
   await a.locator('#lobbyList [data-i="0"]').click();
   await mode(a).toBe('game');
   await a.waitForTimeout(800);

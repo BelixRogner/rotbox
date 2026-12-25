@@ -14,7 +14,7 @@ export const TABLE = [
   [/^tests\/e2e\/affected\.mjs$/, []],
   [/^tests\/e2e\/tour\.ts$/, ['controller']],
 
-  [/^src\/i18n\//, [...LAYOUT, 'shop', 'info', 'controller', 'touch', 'local', 'settings', 'arena', 'bots', 'pads', 'catalogue', 'soundlab', 'lab', 'back', 'online', 'pause']],
+  [/^src\/i18n\//, [...LAYOUT, 'shop', 'info', 'controller', 'touch', 'local', 'settings', 'arena', 'bots', 'pads', 'catalogue', 'soundlab', 'lab', 'back', 'online', 'pause', 'menus']],
   [/^src\/icons(\.ts|\/)/, ['icons', 'viewport', 'phone']],
 
   [/^src\/render\//, ['draws', 'lab', 'characters', 'levels']],
@@ -28,11 +28,12 @@ export const TABLE = [
   [/^src\/shop\.ts$/, ['shop', 'ammo', 'info', 'controller', 'phone', 'viewport', 'icons', 'touch', 'local']],
   [/^src\/(info|infobox|statinfo|values|measure|words)\.ts$/, ['info', 'shop', 'catalogue', 'lab', 'controller', 'phone', 'viewport', 'icons', 'characters']],
 
+  [/^src\/card\.ts$/, ['characters', 'controller', 'info', 'bots', 'phone', 'viewport', 'icons']],
   [/^src\/pad(art|teach|test)\.|^src\/pads\.ts$/, ['pads', 'controller', 'phone', 'viewport', 'icons']],
-  [/^src\/(padmenu|focus|osk)\.ts$/, ['controller', 'pads', 'bots', 'shop', 'lab', 'soundlab', 'catalogue', 'info', 'local', 'online', 'viewport']],
-  [/^src\/controls\.ts$/, ['settings', 'local', 'controller', 'info', 'lab', 'bots', 'pads', 'touch']],
-  [/^src\/touch|^src\/phone\.(ts|css)$/, ['touch', 'phone', 'viewport', 'back', 'soundlab', 'icons', 'controller']],
-  [/^src\/(back|fullscreen)\.ts$/, ['back', 'phone', 'touch', 'settings', 'viewport']],
+  [/^src\/(padmenu|focus|osk)\.ts$/, ['controller', 'pads', 'bots', 'shop', 'lab', 'soundlab', 'catalogue', 'info', 'local', 'online', 'viewport', 'characters', 'menus']],
+  [/^src\/controls\.ts$/, ['settings', 'local', 'controller', 'info', 'lab', 'bots', 'pads', 'touch', 'characters', 'menus']],
+  [/^src\/touch|^src\/phone\.(ts|css)$/, ['touch', 'phone', 'viewport', 'back', 'soundlab', 'icons', 'controller', 'characters', 'menus']],
+  [/^src\/(back|fullscreen)\.ts$/, ['back', 'phone', 'touch', 'settings', 'viewport', 'menus']],
 
   [/^src\/net\/|^server\//, [...ONLINE, 'levels', 'bots', 'back', 'touch', 'controller']],
   [/^src\/sim\/lab\.ts$|^src\/sim\/scenes\.ts$/, ['lab', 'controller', 'soundlab', 'draws']],

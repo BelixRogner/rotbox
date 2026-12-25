@@ -2,11 +2,12 @@
  * The one place that knows what things look like in the interface. Every picture is an SVG of our own in src/icons,
  * drawn after docs/icon-style.md. Emojis and symbol characters are not used anywhere, a test looks for them.
  */
+import type { Lang } from './i18n';
 import type { AbilityId, Category, CharacterId, EnemyId, Feed, ItemId, PassiveId, WeaponId } from './sim/content';
 
 /** Signs have one colour, that of the text around them */
 export const SIGNS = [
-  'check', 'closed', 'controller', 'copy', 'cross', 'crown', 'dead', 'demo', 'down', 'erase', 'heart', 'keyboard', 'left', 'mouse', 'online', 'open', 'pause', 'play',
+  'check', 'closed', 'controller', 'copy', 'cross', 'crown', 'dead', 'demo', 'down', 'erase', 'flask', 'heart', 'keyboard', 'left', 'mouse', 'open', 'pause', 'play',
   'ps-circle', 'ps-cross', 'ps-square', 'ps-triangle', 'reset', 'right', 'shield', 'shift', 'space', 'sparkle', 'swords', 'thumb-down', 'thumb-up', 'touch', 'up',
 ] as const;
 export type SignId = (typeof SIGNS)[number];
@@ -15,7 +16,7 @@ export const THINGS = ['barrel', 'coin', 'medkit'] as const;
 /** What each kind of picture is identified by. The file is called <kind>-<id>.svg. */
 interface Ids {
   character: CharacterId; weapon: WeaponId; ability: AbilityId; passive: PassiveId; item: ItemId; enemy: EnemyId; ammo: Feed;
-  thing: (typeof THINGS)[number]; ui: SignId;
+  thing: (typeof THINGS)[number]; flag: Lang; ui: SignId;
 }
 export type IconKind = keyof Ids;
 

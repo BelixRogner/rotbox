@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state, unplug } from './helpers';
+import { fakePads, frames, press, seats, shot, startLocal, state, unplug } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
-const A = 0, B = 1, START = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
+const A = 0, B = 1, START = 9, DOWN = 13, LEFT = 14, RIGHT = 15;
 const mode = (page: Page) => expect.poll(async () => (await state(page)).mode);
 const tap = async (page: Page, key: string) => { await page.keyboard.press(key, { delay: 60 }); await frames(page); };
 const pads = (page: Page, n: number) => page.evaluate((k) => { (window as any).padCount = k; }, n);
@@ -22,8 +22,7 @@ const owner = (page: Page) => page.locator('#pause .whose');
 const reload = async (page: Page) => { await page.reload(); await expect(page.locator('body')).toHaveClass(/loaded/); };
 /** From the title screen into a game, with the entry at the top each time */
 async function start(page: Page): Promise<void> {
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.god = true; });
   await frames(page);
 }
@@ -49,12 +48,12 @@ test('the menu belongs to whoever opened it', async ({ page }) => {
   await mode(page).toBe('pause');
   await expect(cursor(page)).toHaveText('Resume');
 
-  await press(page, 1, DOWN); await press(page, 1, A);
+  await press(page, 1, DOWN); await press(page, 1, DOWN); await press(page, 1, A);
   await mode(page).toBe('settings');
   await expect(page.locator('#settings .whose')).toHaveText('Menu of Player 2');
   for (const b of [B, START]) await press(page, 0, b);
   await mode(page).toBe('settings');
-  await press(page, 1, DOWN); await press(page, 1, A);
+  await press(page, 1, DOWN); await press(page, 1, DOWN); await press(page, 1, A);
   await mode(page).toBe('graphics');
   await expect(page.locator('#graphics .whose')).toHaveText('Menu of Player 2');
   for (const b of [RIGHT, B, START]) await press(page, 0, b);
@@ -78,9 +77,9 @@ test('the menu belongs to whoever opened it', async ({ page }) => {
   await mode(page).toBe('shop');
 });
 
-test('switch the device at the top of the menu and back, the name goes along', async ({ page }) => {
+test('switch the device in the menu and back, the name goes along', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('rotbox.name.pad0', 'Guest'));
-  await page.locator('#slots .slot').first().click();
+  await seats(page);
   await page.locator('#slots .name').fill('Max');
   await start(page);
   await pads(page, 2);
@@ -89,7 +88,7 @@ test('switch the device at the top of the menu and back, the name goes along', a
   await tap(page, 'Escape');
   await expect(cursor(page)).toHaveText('Resume');
   await expect(owner(page)).toHaveText(''); // plays alone
-  await tap(page, 'ArrowUp');
+  await tap(page, 'ArrowDown');
   await expect(cursor(page)).toHaveText('Play with: Keyboard');
   await shot(page, 'pause-switch');
   await tap(page, 'ArrowRight');
@@ -118,7 +117,7 @@ test('switch the device at the top of the menu and back, the name goes along', a
 
   await press(page, 0, START);
   await expect(cursor(page)).toHaveText('Resume');
-  await press(page, 0, UP); await press(page, 0, LEFT);
+  await press(page, 0, DOWN); await press(page, 0, LEFT);
   await expect(cursor(page)).toContainText('Keyboard');
   await press(page, 0, START);
   await mode(page).toBe('game');
@@ -139,11 +138,9 @@ test('the controller of the owner is unplugged: the menu is free, the keyboard t
 
   await tap(page, 'ArrowDown'); // takes the menu, and counts already
   await expect(owner(page)).toHaveText('Menu of Player 1');
-  await expect(cursor(page)).toHaveText('Settings');
+  await expect(cursor(page)).toHaveText('Play with: Controller 1');
   await press(page, 1, START);
   await mode(page).toBe('pause');
-  await tap(page, 'ArrowUp'); await tap(page, 'ArrowUp');
-  await expect(cursor(page)).toContainText('Controller 1');
   await tap(page, 'ArrowRight');
   await expect(cursor(page)).toContainText('Keyboard');
   await tap(page, 'Escape');
@@ -151,14 +148,15 @@ test('the controller of the owner is unplugged: the menu is free, the keyboard t
   await expect(page.locator('#players .cell kbd').first()).toHaveText('Space');
 
   // A question for a new button goes with its owner, the next press is not the answer
-  await press(page, 1, START); await press(page, 1, DOWN); await press(page, 1, A); await press(page, 1, A);
+  await press(page, 1, START); await press(page, 1, DOWN); await press(page, 1, DOWN);
+  for (let i = 0; i < 3; i++) await press(page, 1, A);
   await mode(page).toBe('controls');
   await press(page, 1, DOWN); await press(page, 1, A);
   const primary = page.locator('#controlsList button', { hasText: 'Primary weapon' });
   await expect(primary).toContainText('press a button');
   await unplug(page, 1);
   await expect(primary).not.toContainText('press a button');
-  await tap(page, 'Escape'); await tap(page, 'Escape'); await tap(page, 'Escape');
+  for (let i = 0; i < 4; i++) await tap(page, 'Escape');
   await mode(page).toBe('game');
   await page.evaluate(() => { (window as any).pads[1].connected = true; });
   await frames(page);
@@ -180,8 +178,7 @@ test('a restored run belongs to the first one who presses something', async ({ p
   await pads(page, 2);
   await press(page, 1, DOWN);
   await expect(owner(page)).toHaveText('Menu of Player 2');
-  await expect(entry(page, 'Play with')).toContainText('Controller 2');
-  await expect(cursor(page)).toHaveText('Settings');
+  await expect(cursor(page)).toHaveText('Play with: Controller 2');
   await press(page, 0, START);
   await mode(page).toBe('pause');
   await press(page, 1, START);
@@ -197,11 +194,12 @@ test('only the clicks of the owner count, also while a new button is asked for',
 
   await press(page, 0, START);
   await expect(owner(page)).toHaveText('Menu of Player 1');
-  for (const text of ['Play with', 'Resume', 'Settings', 'Main menu']) await entry(page, text).click();
+  for (const text of ['Resume', 'Play with', 'Settings', 'Main menu']) await entry(page, text).click();
   await tap(page, 'Escape');
   await mode(page).toBe('pause');
   await expect(cursor(page)).toHaveText('Resume');
-  await press(page, 0, DOWN); await press(page, 0, A); await press(page, 0, A);
+  await press(page, 0, DOWN); await press(page, 0, DOWN);
+  for (let i = 0; i < 3; i++) await press(page, 0, A);
   await mode(page).toBe('controls');
   await press(page, 0, DOWN); await press(page, 0, A);
   const primary = page.locator('#controlsList button', { hasText: 'Primary weapon' });
@@ -211,7 +209,7 @@ test('only the clicks of the owner count, also while a new button is asked for',
   await expect(primary).toContainText('press a button');
   await press(page, 0, 5);
   await expect(primary).toContainText('RB');
-  await press(page, 0, B); await press(page, 0, B); await press(page, 0, START);
+  for (const b of [B, B, B, START]) await press(page, 0, b);
   await mode(page).toBe('game');
 
   await tap(page, 'Escape');

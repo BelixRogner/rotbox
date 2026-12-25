@@ -62,7 +62,7 @@ export function step(from: Stop, stops: readonly Stop[], dir: Direction, wrap = 
 }
 
 /** Everything that scrolls inside of a menu, see style.css */
-export const SCROLLERS = '.list, .slots, .page, .entries, .cards, #lab, #overText';
+export const SCROLLERS = '.list, .slots, .page, .entries, .cards, .exact, #lab, #overText';
 export const isShown = (e: Element) => e.checkVisibility({ visibilityProperty: true });
 /** Something is longer than the room it has */
 export const canScroll = (e: Element) => e.scrollHeight > e.clientHeight + 1;

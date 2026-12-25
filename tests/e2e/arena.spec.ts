@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fakePads, fight, frames, press, shot, state } from './helpers';
+import { createOnline, fakePads, fight, frames, joinOnline, press, shot, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -27,15 +27,15 @@ test('a whole match on one screen against a bot, with a reload in between and a 
   test.setTimeout(240_000);
   const page = await open(browser);
   await press(page, 0, 0);
-  await shortMatch(page, 'titleList');
+  await shortMatch(page, 'setupList');
   // Alone there is nobody to fight
-  await page.locator('#titleList [data-i="0"]').click();
-  await expect(page.locator('#titleNote')).toContainText('at least two');
-  expect((await state(page)).mode).toBe('title');
+  await page.locator('#setupList [data-i="0"]').click();
+  await expect(page.locator('#setupNote')).toContainText('at least two');
+  expect((await state(page)).mode).toBe('setup');
   await press(page, 0, 0); // the cursor is on a card to add a bot
   await expect(page.locator('#slots .slot.bot')).toHaveCount(1);
   await page.locator('#slots .slot.bot').getByRole('button', { name: 'easy' }).click();
-  await page.locator('#titleList [data-i="0"]').click();
+  await page.locator('#setupList [data-i="0"]').click();
   await mode(page).toBe('game');
   await expect(page.locator('#hold')).toContainText('Round 1 of 3');
   await expect(page.locator('#score span')).toHaveCount(2);
@@ -73,15 +73,13 @@ test('a whole match on one screen against a bot, with a reload in between and a 
 test('a match online between two people: the host chooses, both see the same, and leaving gives it away', async ({ browser }) => {
   test.setTimeout(300_000);
   const a = await open(browser), b = await open(browser);
-  await press(a, 0, 0); await press(b, 0, 0);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a, 1);
   await shortMatch(a, 'lobbyList');
   await a.locator('#lobbyList [data-i="0"]').click(); // alone it does not start
   await a.waitForTimeout(300);
   expect((await state(a)).mode).toBe('lobby');
   await b.evaluate((code) => { location.hash = code; }, (await state(a)).code);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b, 0);
   await mode(b).toBe('lobby');
   await expect(b.locator('#lobbySettings')).toContainText('Arena');
   await expect(b.locator('#lobbySettings')).toContainText('3 rounds');
@@ -109,12 +107,10 @@ test('a match online between two people: the host chooses, both see the same, an
 test('a menu holds the countdown of an online round and later the clock of the ring', async ({ browser }) => {
   test.setTimeout(120_000);
   const a = await open(browser), b = await open(browser), clock = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.sim.arena.t as number);
-  await press(a, 0, 0); await press(b, 0, 0);
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await createOnline(a, 1);
   await option(a, 'lobbyList', 'Arena').click();
   await b.evaluate((code) => { location.hash = code; }, (await state(a)).code);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b, 0);
   await mode(b).toBe('lobby');
   await a.locator('#lobbyList [data-i="0"]').click();
   for (const p of [a, b]) await expect(p.locator('#hold')).toContainText('Round 1 of');
@@ -152,10 +148,11 @@ test('four cards, the entries of the arena and the button hints fit, in both lan
     const hidden = (cards: string, list: string) => page.evaluate((ids) => ids.map((id) => { const e = document.getElementById(id)!; return e.scrollHeight - e.clientHeight; }), [cards, list]);
     await expect(page.locator('#slots .slot.on')).toHaveCount(4);
     await expect(page.locator('.guide')).toBeVisible();
-    expect(await hidden('slots', 'titleList'), `title ${locale} ${height}`).toEqual([0, 0]);
+    expect(await hidden('slots', 'setupList'), `setup ${locale} ${height}`).toEqual([0, 0]);
     await shot(page, `arena-overview-${locale}-${height}`);
-    await press(page, 0, 13); await press(page, 0, 0);
-    await mode(page).toBe('lobby');
+    await press(page, 0, 1);
+    await mode(page).toBe('title');
+    await createOnline(page, 1);
     await expect(page.locator('#lobbySeats .slot.on')).toHaveCount(4);
     await frames(page);
     expect(await hidden('lobbySeats', 'lobbyList'), `lobby ${locale} ${height}`).toEqual([0, 0]);

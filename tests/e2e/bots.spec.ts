@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { createOnline, fakePads, frames, joinOnline, press, seats, shot, startLocal, state } from './helpers';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let errors: string[] = [];
@@ -26,8 +26,9 @@ const LEFT = 14, RIGHT = 15, UP = 12, DOWN = 13;
 
 test('mouse: add bots, choose characters and skills, remove one, play, restart and reload with the same ones', async ({ page }) => {
   await open(page);
+  await seats(page);
   await cards(page).nth(1).locator('.add').click();
-  await expect(cards(page).first()).toContainText('Free'); // adding a bot is no request to join
+  await expect(page.locator('#slots .slot.on:not(.bot)')).toHaveCount(1); // whoever came with the mouse, and nobody else
   await shown(page).toEqual(['Acrobat normal']);
   await bots(page).first().locator('[data-step="-1"]').click();
   await bots(page).first().getByRole('button', { name: 'hard' }).click();
@@ -41,11 +42,10 @@ test('mouse: add bots, choose characters and skills, remove one, play, restart a
   await bots(page).nth(1).getByRole('button', { name: 'easy' }).click();
   for (let i = 0; i < 20 && (await bots(page).nth(1).locator('strong').textContent()) !== 'Ninja'; i++) { await bots(page).nth(1).locator('[data-step="1"]').click(); await frames(page); }
   await shown(page).toEqual(['All-Rounder hard', 'Ninja easy']);
-  await page.locator('#titleList button', { hasText: 'Friendly fire' }).click();
+  await page.locator('#setupList button', { hasText: 'Friendly fire' }).click();
   await shot(page, 'bots-mouse');
 
-  await page.locator('#titleList [data-i="0"]').click();
-  await mode(page).toBe('game');
+  await startLocal(page);
   const wanted = ['survivor', 'survivor hard', 'ninja easy'];
   expect(await team(page)).toEqual(wanted);
   expect(await page.evaluate(() => (window as any).__ROTBOX__.sim.friendlyFire)).toBe(true);
@@ -62,6 +62,7 @@ test('mouse: add bots, choose characters and skills, remove one, play, restart a
 
   await page.reload();
   await expect(page.locator('body')).toHaveClass(/loaded/);
+  await seats(page);
   await shown(page).toEqual(['All-Rounder hard', 'Ninja easy']);
 });
 
@@ -81,14 +82,14 @@ test('only the keyboard: up to the bots, change one, back to the own card, remov
   await tap(page, 'ArrowDown', 'Enter', 'Enter'); // another one, one step up in skill
   await shown(page).toEqual(['Bulldozer hard', 'Acrobat easy']);
   await tap(page, 'ArrowDown', 'ArrowDown'); // past the button into the menu
-  await expect(page.locator('#titleList .cur')).toHaveText('Play on this screen');
+  await expect(page.locator('#setupList .cur')).toHaveText('Go');
   await expect(page.locator('#slots .cur')).toHaveCount(0);
   await tap(page, 'KeyD');
   await expect(cards(page).first().locator('strong')).toHaveText('Acrobat');
   await shown(page).toEqual(['Bulldozer hard', 'Acrobat easy']);
 
   await tap(page, 'ArrowUp', 'KeyQ', 'KeyQ'); // back to the own card, also when pressed twice
-  await expect(page.locator('#titleList .cur')).toHaveText('Play on this screen');
+  await expect(page.locator('#setupList .cur')).toHaveText('Go');
   await expect(cards(page).first()).toHaveClass(/on/);
   await tap(page, 'ArrowUp', 'ArrowUp', 'KeyE');
   await shown(page).toEqual(['Bulldozer hard']);
@@ -128,7 +129,7 @@ test('only controllers: change a bot while the other one changes their own chara
   await press(page, 0, 3);
   await expect(bots(page)).toHaveCount(1);
 
-  for (let i = 0; i < 10 && !(await page.locator('#titleList [data-i="0"].cur').count()); i++) await press(page, 0, DOWN);
+  for (let i = 0; i < 10 && !(await page.locator('#setupList [data-i="0"].cur').count()); i++) await press(page, 0, DOWN);
   await press(page, 0, 9);
   await mode(page).toBe('game');
   expect(await team(page)).toEqual(['survivor', 'tank hard']);
@@ -137,22 +138,24 @@ test('only controllers: change a bot while the other one changes their own chara
 test('settings of older versions keep their bots', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('rotbox.setup', JSON.stringify({ friendlyFire: true, bots: 2, skill: 'hard' })));
   await open(page);
+  await seats(page);
   await shown(page).toEqual(['All-Rounder hard', 'All-Rounder hard']);
-  await expect(page.locator('#titleList [data-i="4"]')).toHaveText('Friendly fire: on');
+  await expect(page.locator('#setupList [data-i="2"]')).toHaveText('Friendly fire: on');
 });
 
 test('online: the host sets up the bots, guests see them and take their seats', async ({ browser }) => {
   const a = await visitor(browser);
   await tap(a, 'Space');
   for (let i = 0; i < 3; i++) await a.locator('#slots .add').first().click();
-  await a.locator('#titleList [data-i="1"]').click();
-  await mode(a).toBe('lobby');
+  await a.locator('#close').click();
+  await mode(a).toBe('title');
+  await createOnline(a);
   await shown(a).toEqual(['Acrobat normal', 'Bulldozer normal', 'Gunner normal']);
   await tap(a, 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'Enter'); // the first of them
   await shown(a).toEqual(['Bulldozer hard', 'Bulldozer normal', 'Gunner normal']);
 
   const b = await visitor(browser, `/#${(await state(a)).code}`);
-  await b.locator('#titleList [data-i="2"]').click();
+  await joinOnline(b);
   await mode(b).toBe('lobby');
   for (const p of [a, b]) await shown(p).toEqual(['Bulldozer hard', 'Bulldozer normal']);
   await expect(b.locator('#lobbySeats :is(.add, .remove, .bot [data-step])')).toHaveCount(0);

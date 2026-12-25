@@ -26,6 +26,9 @@ export const DEFAULTS: Layouts = {
 /** Turns the pages of the shop. Cannot be changed. */
 export const PAGE_KEYS: Record<LayoutId, string> = { keyboard: 'Tab', pad: 'Back' };
 
+/** Move long texts in menus, as the right stick does. Cannot be changed. */
+export const SCROLL_KEYS = { up: 'PageUp', down: 'PageDown' } as const;
+
 export const actionsOf = (l: Layout): Action[] => ACTIONS.filter((a) => l[a]);
 export const isMouse = (key: string) => (MOUSE_KEYS as readonly string[]).includes(key);
 
@@ -60,7 +63,7 @@ export function rebind(layout: Layout, action: Action, key: string): Layout {
  */
 export function menuKeys(id: LayoutId, layout: Layout, action: Action): string[] {
   const usual = DEFAULTS[id];
-  const taken = (k: string) => k === PAGE_KEYS[id] || actionsOf(usual).some((a) => a !== action && a !== 'reload' && usual[a]!.includes(k));
+  const taken = (k: string) => k === PAGE_KEYS[id] || (id === 'keyboard' && (Object.values(SCROLL_KEYS) as string[]).includes(k)) || actionsOf(usual).some((a) => a !== action && a !== 'reload' && usual[a]!.includes(k));
   return [...new Set([...(layout[action] ?? []).filter((k) => !taken(k)), ...(usual[action] ?? [])])].filter((k) => !isMouse(k));
 }
 

@@ -22,9 +22,11 @@ describe('The browser never shows a scrollbar', () => {
     expect(bad).toEqual([]);
     expect(read('index.html')).not.toMatch(/style="[^"]*overflow/);
   });
-  it('the page is fixed to the window, scrollbars look the same everywhere', () => {
+  it('the page is fixed to the window, scrollbars look the same everywhere, only the cards of the players have none', () => {
     const css = read('src/style.css'), of = (selector: string) => rules(css).filter((r) => r.selectors.includes(selector)).map((r) => r.body).join(';');
     for (const s of ['html', 'body', '.screen']) expect(of(s), s).toMatch(/overflow: clip/);
-    for (const file of sheets) expect(read(file).match(/scrollbar-(width|color)/g)?.length ?? 0, file).toBe(file === 'src/style.css' ? 2 : 0);
+    const hides = rules(css).filter((r) => r.body.includes('scrollbar-width: none'));
+    expect(hides.map((r) => r.selectors)).toEqual([['.slot .exact']]);
+    for (const file of sheets) expect(read(file).replace('scrollbar-width: none', '').match(/scrollbar-(width|color)/g)?.length ?? 0, file).toBe(file === 'src/style.css' ? 2 : 0);
   });
 });

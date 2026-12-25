@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const state = (page: Page) => page.evaluate(() => {
@@ -78,6 +78,53 @@ export const fight = (page: Page, pads: number) => page.evaluate((n) => {
   }, 30);
 }, pads);
 export const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+
+// ── The way through the menus ─────────────────────────────────────
+
+const inMode = (page: Page, ...modes: string[]) => expect.poll(async () => modes.includes((await state(page)).mode)).toBe(true);
+/** With a finger where there are only fingers, a click would make it a computer */
+async function hit(page: Page, selector: string): Promise<void> {
+  const e = page.locator(selector);
+  if (await page.evaluate(() => document.body.classList.contains('touch'))) await e.tap(); else await e.click();
+}
+/** Picks entries by what is written on them, one menu after the other. The corners of the title screen count as well. */
+export async function go(page: Page, ...entries: (string | RegExp)[]): Promise<void> {
+  for (const hasText of entries) {
+    const e = page.locator(':is(.list, #titleCorners) button:visible', { hasText }).first();
+    if (await page.evaluate(() => document.body.classList.contains('touch'))) await e.tap(); else await e.click();
+    await frames(page, 2);
+  }
+}
+/** From the title screen to the cards of the players. Whoever clicks or taps has a seat then. */
+export async function seats(page: Page): Promise<void> {
+  if ((await state(page)).mode === 'setup') return;
+  await hit(page, '#titleList [data-i="0"]');
+  await inMode(page, 'setup');
+}
+/** Into a local game, with everybody who has a seat already */
+export async function startLocal(page: Page): Promise<void> {
+  await seats(page);
+  await hit(page, '#setupList [data-i="0"]');
+  await inMode(page, 'game');
+}
+/** From the title screen into a new lobby: with the mouse, or with so many controllers */
+export async function createOnline(page: Page, pads = 0): Promise<void> {
+  await hit(page, '#titleList [data-i="1"]');
+  await inMode(page, 'online');
+  await frames(page);
+  if (pads) await press(page, 0, 0); else await hit(page, '#onlineList [data-i="0"]');
+  await inMode(page, 'lobby');
+  for (let i = 1; i < pads; i++) { await press(page, i, 0); await expect.poll(async () => (await state(page)).own.length).toBe(i + 1); }
+}
+/** The second entry of the online menu: with an invitation into that game, otherwise to the code. An invitation opens the menu by itself. */
+export async function joinOnline(page: Page, pad = -1): Promise<void> {
+  if ((await state(page)).mode === 'title') await hit(page, '#titleList [data-i="1"]');
+  await inMode(page, 'online');
+  await frames(page);
+  if (pad < 0) { await hit(page, '#onlineList [data-i="1"]'); return; }
+  while (!(await page.locator('#onlineList [data-i="1"].cur').count())) await press(page, pad, 13);
+  await press(page, pad, 0);
+}
 /**
  * The build of the tests does not draw the field, that is most of the work. Whatever looks at the picture calls this
  * before it opens the page. Everything else of the game is the same: simulation, menus, input, effects and sounds.
