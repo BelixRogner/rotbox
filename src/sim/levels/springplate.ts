@@ -20,7 +20,7 @@ const BURST = { r: 115, most: 12, out: 190, seconds: 0.45, damage: 9, invuln: 0.
 const FAR = [220, 260, 300, 320, 330], MOST_AT_ONCE = 3, EVERY = 0.75;
 /** Seconds in the air by level: up to III over the others, then high enough for the turret, then into the sky */
 const AIR = [0.55, 0.55, 0.55, 0.9, 1.15];
-/** So many it throws before it is worn out. A brute counts as two. */
+/** So many it throws before it is worn out, at level III like everything that goes through byTier: 8, 12, 15, 17, 19. A brute counts as two. */
 const USES = { at: 15, perTier: 2 };
 /** Whoever comes down hits those below, and is hurt as well */
 const FALL = { r: 34, damage: 10, air: 0.35, most: 4 };

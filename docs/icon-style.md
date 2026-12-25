@@ -1,11 +1,12 @@
 # Icon style
 
 Every picture in the interface is an SVG drawn for this game. No emojis, no icon fonts, no pictures from elsewhere, no generated bitmaps.
-There are two families:
+There are three families:
 
 | Family | For | File | How it is made |
 |---|---|---|---|
 | Things | characters, weapons, abilities, items, passives, enemies, coins, ammunition | `src/icons/<kind>-<id>.svg`, a level with a form of its own `src/icons/<kind>-<id>-<level>.svg` | drawn in code with the kit in `tools/icons` |
+| Flags | the languages of the interface, in the outline of the things | `src/icons/flag-<language>.svg` | drawn with the same kit |
 | Signs | arrows, check marks, play, copy and other marks on buttons and in lines of text | `src/icons/ui-<id>.svg` | written by hand |
 
 The id is the one from `src/sim/content.ts`. A test fails when something in there has no icon.

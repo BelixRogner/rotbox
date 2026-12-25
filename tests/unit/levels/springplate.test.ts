@@ -46,6 +46,7 @@ describe('The spring plate', () => {
       expect(plateRange(n)).toBeGreaterThan(plateRange(n - 1));
       expect(plateUses(n)).toBeGreaterThan(plateUses(n - 1));
     }
+    expect([1, 2, 3, 4, 5].map(plateUses)).toEqual([8, 12, 15, 17, 19]);
     for (const tier of [1, 2, 3, 4, 5]) {
       const { forms, dummy, run } = plate(tier);
       expect(forms(PLATE.burst)[0]).toMatchObject({ of: 'springplate', tier });

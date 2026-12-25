@@ -6,6 +6,7 @@ export const de: Messages = {
   levels,
   locale: 'de-DE',
   languageName: 'Deutsch',
+  languageShort: 'DE',
   weapons: {
     pistol: { name: 'Pistole', desc: 'Zuverlässig und präzise.' },
     smg: { name: 'Maschinenpistole', desc: 'Schnell, aber streut.' },
@@ -57,7 +58,7 @@ export const de: Messages = {
     mine: { name: 'Sprengfass', desc: 'Stellt ein Fass ab, das explodiert, wenn du darauf schießt. Es verletzt auch dich und deine Freunde! Höhere Stufen laden nur schneller auf, und Gegenstände machen es nicht stärker.' },
     rage: { name: 'Raserei', desc: 'Ein paar Sekunden schneller laufen und angreifen.' },
     storm: { name: 'Kugelhagel', desc: 'Du stehst fest und schießt ein paar Sekunden rundum, ohne Munition zu verbrauchen. Solange nimmst du nur halben Schaden, und danach sind beide Waffen voll.' },
-    turret: { name: 'Geschütz', desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Zombies greifen es an, und auch eigene Schüsse treffen es. Du kannst zwei haben.' },
+    turret: { name: 'Geschütz', desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Zombies greifen es an, und auch eigene Schüsse treffen es. Du kannst beliebig viele haben.' },
     springplate: { name: 'Sprungplatte', desc: 'Schleudert alle in der Nähe von dir weg und bleibt liegen. Zombies, die drauftreten, fliegen dorthin, wohin du gezielt hast, du und deine Freunde in Laufrichtung. Jeder Zombie nutzt sie ab. Du kannst zwei haben.' },
     bash: { name: 'Schildstoß', desc: 'Stürmt dorthin, wohin du zielst, und betäubt, wer im Weg steht. Von vorn kann dich dabei nichts verletzen.' },
     hop: { name: 'Mauersprung', desc: 'Ein Satz in Laufrichtung, über eigene Mauern und Baustellen und über Zombies. Ein Mauerstück schaffst du immer. In der Luft kann dich nichts verletzen, aber Lastwagen und fremde Mauern sind zu hoch.' },
@@ -235,23 +236,22 @@ export const de: Messages = {
   categories: { gun: 'Schusswaffen', fire: 'Feuer', bow: 'Bögen', magic: 'Magie', thrown: 'Wurfwaffen', blade: 'Klingen', heavy: 'Schweres', shield: 'Schilde', tool: 'Werkzeug' },
 
   title: {
-    lead: 'Laufen. Zielen. Aufräumen. Einkaufen. Und dann kommen noch mehr.',
+    play: 'Spielen',
+    best: (wave) => `Bestleistung: Welle ${wave}`,
+    language: 'Sprache',
+  },
+  setup: {
+    different: 'Anders als normal',
+    title: 'Wer spielt mit?',
+    go: 'Los geht’s',
     free: 'Frei',
     name: 'Dein Name',
     leave: 'verlassen',
     pads: (n) => `${n} Controller erkannt`,
     noPads: 'Controller? Einmal eine Taste drücken, dann erkennt ihn der Browser.',
-    joinFirst: 'Erst treten alle an diesem Bildschirm bei, dann wählt ihr einen Modus.',
     tap: 'Tippen zum Mitspielen',
-    tapFirst: 'Tippe auf einen freien Platz, dann wähl einen Modus. Halte den Finger auf ein Bild, um mehr darüber zu lesen.',
-    best: (wave) => `Bestleistung: Welle ${wave}`,
-    playLocal: 'An diesem Bildschirm spielen',
-    createOnline: 'Online-Spiel erstellen',
-    joinOnline: 'Online-Spiel beitreten',
-    language: 'Sprache',
-    lab: 'Labor',
-  },
-  setup: {
+    othersJoin: 'Wer noch an diesem Bildschirm mitspielt, kann jetzt einsteigen.',
+    hold: 'Halte den Finger auf ein Bild, um mehr darüber zu lesen.',
     friendlyFire: 'Eigenbeschuss',
     skills: { easy: 'leicht', normal: 'normal', hard: 'schwer' },
     addBot: 'Bot dazuholen',
@@ -274,6 +274,10 @@ export const de: Messages = {
   devices: { pad: 'Controller', keyboard: 'Tastatur', touch: 'Touch', padNumber: (n) => `Controller ${n}` },
 
   online: {
+    title: 'Online',
+    create: 'Spiel erstellen',
+    joinByCode: 'Mit Code beitreten',
+    joinInvited: (code) => `Spiel ${code} beitreten`,
     enterCode: 'Spielcode eingeben',
     codeHint: 'Tippen oder die Buchstaben mit dem Controller auswählen.',
     join: 'Beitreten',
@@ -369,7 +373,7 @@ export const de: Messages = {
         blink: { desc: 'Springt in Laufrichtung an einen anderen Ort, mitten durch Gegner und Wände.' },
         vanish: { desc: 'Gegner sehen dich nicht und du läufst schneller, kannst aber nicht angreifen. Nochmal drücken: früher auftauchen.' },
         mine: { desc: 'Stellt ein Fass ab, das explodiert, wenn du darauf schießt. Es verletzt auch dich! Höhere Stufen laden nur schneller auf, und Gegenstände machen es nicht stärker.' },
-        turret: { desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Gegner können es abschießen, und auch eigene Schüsse treffen es. Du kannst zwei haben.' },
+        turret: { desc: 'Stellt ein Geschütz auf, das bleibt, bis es zerstört wird. Gegner können es abschießen, und auch eigene Schüsse treffen es. Du kannst beliebig viele haben.' },
         springplate: { desc: 'Schleudert alle in der Nähe von dir weg und bleibt liegen. Gegner, die drauftreten, fliegen dorthin, wohin du gezielt hast, du in Laufrichtung, und die Flammen an dir gehen aus. Jeder Gegner nutzt sie ab. Du kannst zwei haben.' },
         bash: { desc: 'Stürmt dorthin, wohin du zielst, und betäubt, wer im Weg steht. Von vorn kann dich dabei nichts verletzen, und die Flammen an dir gehen aus.' },
         wall: { desc: 'Halten zielt, Loslassen baut, jede andere Taste bricht ab. Ein unfertiges Stück schützt vor nichts: Gegner schlagen es ein, Schüsse fliegen darüber. Durch eine fertige Mauer schießt und schlägt niemand. Sie bleibt, bis jemand sie einreißt, auch du selbst.' },
@@ -497,6 +501,11 @@ export const de: Messages = {
     alive: 'Am Leben', aliveValue: (alive, all) => `${alive} von ${all}`,
     downs: 'Gefallen', revived: 'Freunde zurückgeholt',
   },
+
+  /** What everybody plays with, below the settings */
+  steering: { title: 'Steuerung' },
+  /** For trying things out */
+  dev: { title: 'Dev', lab: 'Labor' },
 
   settings: {
     title: 'Einstellungen',

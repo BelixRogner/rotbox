@@ -391,10 +391,10 @@ Tapping slams it down where the tinkerer stands: everybody within 115 flies away
 
 | Level | Name | Rules | Sees | Hears |
 |---|---|---|---|---|
-| I | Spring Plate | throws 220 far, 15 times; two more with every level | a sheet of metal with yellow angles, a coil that jumps out | a slam and a loose spring |
+| I | Spring Plate | throws 220 far; 8, 12, 15, 17 and 19 times from level to level | a sheet of metal with yellow angles, a coil that jumps out | a slam and a loose spring |
 | II | Domino Plate | 260 far; whoever comes down hits up to 4 below, who fall as well | an orange bumper, a ring where they land | pieces falling one after the other |
 | III | Quake Plate | 300 far; a friend who lands makes the ground quake, 105 around, 0.6 s of stun | blue rubber, a crater and a wide ring | a deep rumble with stones |
-| IV | Clay Pigeons | they stay up for 0.9 s, the own turrets aim at them first and do double damage | a target in red and white | the arm of a throwing machine and a whirr |
+| IV | Clay Pigeons | they stay up for 0.9 s, the own turrets aim at them first and do double damage. There is no limit to how many join in: all of them shoot at the same one, so with 10 turrets it is less than a fifth more | a target in red and white | the arm of a throwing machine and a whirr |
 | V | **Launch Pad** | they fly to where most of the others stand within 430 and burst there, 85 around | a white and pink pad with running lights, a trail of sparks, fireworks | a rocket going up, a bang that crackles |
 
 Arena: the slam pushes and stuns through `daze()`. Opponents who walk onto it fly 130 where the tinkerer was aiming, then no plate throws them for 2 s; from II on the landing hurts, from IV on it stuns for a moment.

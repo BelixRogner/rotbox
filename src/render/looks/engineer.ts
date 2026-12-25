@@ -1,4 +1,3 @@
-import { unit } from '../../sim/content';
 import { PLATE } from '../../synth';
 import { effect } from '../../voices';
 import { circle, rr } from '../draw';
@@ -49,15 +48,5 @@ export const engineer: Look = {
       if (dying && Math.random() < 0.25) r.emit({ tex: A.smoke, x: x + rnd(-5, 5), y: y + rnd(-5, 5), vx: rnd(-8, 16), vy: rnd(-48, -24), life: rnd(0.7, 1.3), size: rnd(0.35, 0.55), grow: 1.1, tint: 0x4a4a50, alpha: 0.75, drag: 0.5 });
       if (hurt && Math.random() < (dying ? 0.09 : 0.025)) for (let i = 0; i < 4; i++) r.emit({ x, y, vx: rnd(-160, 160), vy: rnd(-160, 160), life: rnd(0.1, 0.22), size: 0.3, tint: 0xffd060, glow: true });
     },
-  },
-  // How many of the two turrets are out: a small lamp for each behind the back
-  frame(r, sim, p, _v, x, y) {
-    if (!r.isOwn(p) || !p.abilities.some((a) => a.id === 'turret')) return;
-    const limit = unit('turret').limit, out = sim.units.filter((u) => u.owner === p.id && u.kind === 'turret').length;
-    for (let i = 0; i < limit; i++) {
-      const at = x + (i - (limit - 1) / 2) * 9;
-      r.fxBatch.put(r.atlas.dot, at, y + 27, 0, 1.3, 1.3, 0x101216, 0.85);
-      r.fxBatch.put(r.atlas.dot, at, y + 27, 0, 0.8, 0.8, i < out ? 0xffc23a : 0x4a505a, 1);
-    }
   },
 };

@@ -422,8 +422,8 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   for (const s of shots) { w.coord(s.x); w.coord(s.y); w.f32(s.vx); w.f32(s.vy); }
   w.u8(Math.min(255, sim.barrels.length));
   for (const o of sim.barrels.slice(0, 255)) { w.coord(o.x); w.coord(o.y); }
-  w.u8(Math.min(255, sim.units.length));
-  for (const o of sim.units.slice(0, 255)) { w.u8(UNIT_KINDS.indexOf(o.kind)); w.u16(o.id & 0xffff); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil((Math.max(0, o.hp) / o.max) * 255)); w.u8(Math.min(255, Math.ceil(Math.max(0, o.life) * 10))); w.u8(o.state ?? 0); }
+  w.u16(sim.units.length);
+  for (const o of sim.units) { w.u8(UNIT_KINDS.indexOf(o.kind)); w.u16(o.id & 0xffff); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.angle(o.face); w.u8(Math.ceil((Math.max(0, o.hp) / o.max) * 255)); w.u8(Math.min(255, Math.ceil(Math.max(0, o.life) * 10))); w.u8(o.state ?? 0); }
   w.u8(Math.min(255, sim.zones.length));
   for (const o of sim.zones.slice(0, 255)) { w.u8(ZONE_KINDS.indexOf(o.kind)); w.u8(o.owner); w.coord(o.x); w.coord(o.y); w.coord(o.r); w.u8(Math.min(255, Math.ceil(o.life * 10))); }
 
@@ -483,7 +483,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   for (let n = r.u8(); n > 0; n--) s.shots.push({ x: r.coord(), y: r.coord(), vx: r.f32(), vy: r.f32() });
   for (let n = r.u8(); n > 0; n--) s.barrels.push({ x: r.coord(), y: r.coord() });
   // Health arrives as a share. Whatever only the server needs stays at a neutral value.
-  for (let n = r.u8(); n > 0; n--) {
+  for (let n = r.u16(); n > 0; n--) {
     const kind = UNIT_KINDS[r.u8()]!, id = r.u16(), owner = r.u8(), x = r.coord(), y = r.coord();
     s.units.push({ kind, id, owner, x, y, px: x, py: y, face: r.angle(), hp: r.u8() / 255, max: 1, life: r.u8() / 10, cd: 0, power: 1, state: r.u8() });
   }

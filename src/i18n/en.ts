@@ -84,7 +84,7 @@ const abilities: Record<AbilityId, Described> = {
   mine: { name: 'Powder Keg', desc: 'Drops a barrel that explodes when you shoot it. It hurts you and your friends, too! Higher tiers only recharge faster, and items do not make it stronger.' },
   rage: { name: 'Rage', desc: 'Move and attack faster for a few seconds.' },
   storm: { name: 'Bullet Storm', desc: 'Stand still and fire all around for a few seconds, without using ammunition. You only take half the damage meanwhile, and both weapons come out full.' },
-  turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
+  turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have as many as you like.' },
   springplate: { name: 'Spring Plate', desc: 'Throws everybody close by away from you and stays there. Zombies that step on it fly where you were aiming, you and your friends where you are walking. It wears out with every zombie. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush to where you are aiming and stun whoever is in the way. Nothing can hurt you from the front meanwhile.' },
   hop: { name: 'Wall Hop', desc: 'A leap where you are walking, over your own walls and building sites and over zombies. One piece of wall is always possible. Nothing can hurt you in the air, but trucks and the walls of others are too high.' },
@@ -293,7 +293,7 @@ const arenaWords: ArenaWords = {
     blink: { desc: 'Jump to another place in the direction you are walking, right through opponents and walls.' },
     vanish: { desc: 'Opponents cannot see you and you walk faster, but you cannot attack. Press again to show up earlier.' },
     mine: { desc: 'Drops a barrel that explodes when you shoot it. It hurts you, too! Higher tiers only recharge faster, and items do not make it stronger.' },
-    turret: { desc: 'Sets up a turret that stays until it is destroyed. Opponents can shoot it, and your own shots hit it, too. You can have two.' },
+    turret: { desc: 'Sets up a turret that stays until it is destroyed. Opponents can shoot it, and your own shots hit it, too. You can have as many as you like.' },
     springplate: { desc: 'Throws everybody close by away from you and stays there. Opponents who step on it fly where you were aiming, you where you are walking, and it puts out the flames on you. It wears out with every opponent. You can have two.' },
     bash: { desc: 'Rush to where you are aiming and stun whoever is in the way. Nothing can hurt you from the front meanwhile, and it puts out the flames on you.' },
     wall: { desc: 'Hold to aim, let go to build, any other button calls it off. An unfinished piece protects from nothing: opponents can knock it down and shots fly over it. Nobody shoots or hits through a finished wall. It stays until somebody tears it down, you included.' },
@@ -355,29 +355,29 @@ export const en = {
   levels,
   locale: 'en-US',
   languageName: 'English',
+  languageShort: 'EN',
   weapons, abilities, characters, passives, items, itemDescs, stats, statsShort, effects, omens, feeds,
   actions,
   rarity: ['Common', 'Rare', 'Epic', 'Legendary'],
   categories: { gun: 'Guns', fire: 'Fire', bow: 'Bows', magic: 'Magic', thrown: 'Thrown', blade: 'Blades', heavy: 'Heavy', shield: 'Shields', tool: 'Tools' },
 
   title: {
-    lead: 'Move. Aim. Clean up. Go shopping. And then there are more of them.',
+    play: 'Play',
+    best: (wave: number) => `Personal best: wave ${wave}`,
+    language: 'Language',
+  },
+  setup: {
+    different: 'Different from normal',
+    title: 'Who is playing?',
+    go: 'Go',
     free: 'Free',
     name: 'Your name',
     leave: 'leave',
     pads: (n: number) => (n === 1 ? '1 controller detected' : `${n} controllers detected`),
     noPads: 'Controller? Press any button once so the browser can see it.',
-    joinFirst: 'Everyone at this screen joins first, then pick a mode.',
     tap: 'Tap here to join',
-    tapFirst: 'Tap a free seat to join, then pick a mode. Hold your finger on a picture to read about it.',
-    best: (wave: number) => `Personal best: wave ${wave}`,
-    playLocal: 'Play on this screen',
-    createOnline: 'Create online game',
-    joinOnline: 'Join online game',
-    language: 'Language',
-    lab: 'Lab',
-  },
-  setup: {
+    othersJoin: 'Anybody else at this screen can join now.',
+    hold: 'Hold your finger on a picture to read about it.',
     friendlyFire: 'Friendly fire',
     skills,
     addBot: 'Add a bot',
@@ -402,6 +402,10 @@ export const en = {
   devices: { pad: 'Controller', keyboard: 'Keyboard', touch: 'Touch', padNumber: (n: number) => `Controller ${n}` },
 
   online: {
+    title: 'Online',
+    create: 'Create a game',
+    joinByCode: 'Join with a code',
+    joinInvited: (code: string) => `Join game ${code}`,
     enterCode: 'Enter the game code',
     codeHint: 'Type it, or pick the letters with a controller.',
     join: 'Join',
@@ -555,6 +559,11 @@ export const en = {
     alive: 'Time alive', aliveValue: (alive: string, all: string) => `${alive} of ${all}`,
     downs: 'Times down', revived: 'Friends revived',
   },
+
+  /** What everybody plays with, below the settings */
+  steering: { title: 'Controls' },
+  /** For trying things out */
+  dev: { title: 'Dev', lab: 'Lab' },
 
   settings: {
     title: 'Settings',

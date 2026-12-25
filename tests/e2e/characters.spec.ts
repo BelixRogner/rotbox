@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
-import { fakePads, frames, press, shot, state } from './helpers';
+import { createOnline, fakePads, frames, joinOnline, press, seats, shot, state } from './helpers';
 
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -99,6 +99,7 @@ test('choose a character with keys and mouse, play it, and find it again after a
   // The run comes back paused, with the same character
   expect((await state(page)).players[0]).toMatchObject({ char: 'acrobat' });
   await page.getByRole('button', { name: 'Main menu' }).click();
+  await seats(page);
   await expect(name).toHaveText('Acrobat');
   // Also without a saved run
   await page.reload();
@@ -116,22 +117,32 @@ const everyCharacter = (page: Page) => page.evaluate(async () => {
   const card = () => document.querySelector<HTMLElement>('#slots .slot.on')!, find = (what: string) => card().querySelector<HTMLElement>(what)!;
   const rect = (e: Element) => e.getBoundingClientRect(), wait = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); };
   const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
-  for (const shows of ['.portrait', '.things']) {
+  for (const shows of ['.intro', '.exact']) {
     if (!find(shows)) { find('.turn').click(); await wait(); }
     for (let i = 0; i < 13; i++) {
       const who = `${find('strong').textContent} ${shows}`, body = find('.body'), room = rect(body);
       names.add(who);
-      if (![...card().querySelectorAll('.face, .portrait, .things')].some((e) => e.checkVisibility())) wrong.push(`${who}: nothing to see`);
+      if (![...card().querySelectorAll('.face, .portrait, .exact')].some((e) => e.checkVisibility())) wrong.push(`${who}: nothing to see`);
+      // The details scroll: the edge says so, and their end can be reached. Another character starts at the top.
+      const text = card().querySelector<HTMLElement>('.exact');
+      if (text) {
+        if (text.scrollTop) wrong.push(`${who}: does not start at the top`);
+        if (!text.classList.contains('more') || text.offsetWidth !== text.clientWidth) wrong.push(`${who}: no soft edge, or a scrollbar`);
+        text.scrollTop = 1e5;
+        await wait();
+        const end = rect(find('.exact section:last-child'));
+        if (find('.exact').classList.contains('more') || end.bottom > room.bottom + 1) wrong.push(`${who}: the end cannot be reached`);
+      }
       if (!find(shows)) wrong.push(`${who}: the page has changed`);
-      places.add(JSON.stringify([card(), find('[data-step="-1"]'), find('[data-step="1"]'), find('.turn'), document.querySelector('#titleList')!, document.querySelector('#title h1')!].map((e) => { const r = rect(e); return [r.x, r.y, r.width, r.height]; })));
+      places.add(JSON.stringify([card(), find('[data-step="-1"]'), find('[data-step="1"]'), find('.turn'), document.querySelector('#setupList')!, document.querySelector('#setup h2')!].map((e) => { const r = rect(e); return [r.x, r.y, r.width, r.height]; })));
       if (body.scrollHeight > body.clientHeight || body.scrollWidth > body.clientWidth) wrong.push(`${who}: ${body.scrollWidth} x ${body.scrollHeight} in ${body.clientWidth} x ${body.clientHeight}`);
       // On a phone lying on its side the portrait stands outside of the page
-      const rows = [...body.children].filter((e) => e.checkVisibility()).map(rect), parts = [...body.querySelectorAll('.tiles em, .things > div > span, .passive > *')].map(rect);
+      const rows = [...body.children].filter((e) => e.checkVisibility()).map(rect), parts = [...body.querySelectorAll('.intro > *, .things > div > span, .passive > *, .compared > span')].filter((e) => e.checkVisibility()).map(rect);
       for (const all of [rows, parts]) all.forEach((r, n) => {
         if (!r.width || r.left < room.left - 0.5 || r.right > room.right + 0.5 || r.top < room.top - 0.5 || r.bottom > room.bottom + 0.5) wrong.push(`${who}: part ${n} is cut off`);
         if (all.slice(n + 1).some((o) => overlap(r, o))) wrong.push(`${who}: part ${n} lies on another one`);
       });
-      for (const e of card().querySelectorAll<HTMLElement>('header, strong, .turn, .things span')) if (e.scrollWidth > e.clientWidth + 1) wrong.push(`${who}: "${e.textContent}" is too long`);
+      for (const e of card().querySelectorAll<HTMLElement>('header, .exact header b, strong, .turn, .hints, .things span, .compared, .exact')) if (e.scrollWidth > e.clientWidth + 1) wrong.push(`${who}: "${e.textContent}" is too long`);
       find('[data-step="1"]').click();
       await wait();
     }
@@ -139,9 +150,10 @@ const everyCharacter = (page: Page) => page.evaluate(async () => {
   return { places: [...places], wrong, seen: names.size };
 });
 /** The arena has texts of its own */
-async function inArena(page: Page, at: string): Promise<void> {
-  await page.locator('#titleList .modes').getByText('Arena').click();
-  await expect(page.locator('#titleList .modes .on')).toHaveText('Arena');
+async function inArena(page: Page, at: string, finger = false): Promise<void> {
+  const arena = page.locator('#setupList .modes').getByText('Arena');
+  await (finger ? arena.tap() : arena.click());
+  await expect(page.locator('#setupList .modes .on')).toHaveText('Arena');
   await frames(page);
   const { places, wrong } = await everyCharacter(page);
   expect.soft(wrong, `${at}, arena`).toEqual([]);
@@ -161,19 +173,20 @@ test('nothing moves and everything fits, for every character on both pages', asy
   test.setTimeout(120_000);
   for (const locale of ['en-US', 'de-DE']) for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720]] as const) {
     const at = `${locale} ${width} x ${height}`, page = await visit(browser, { locale, viewport: { width, height } });
-    const menu = () => page.locator('#titleList').boundingBox(), cards = () => page.locator('#slots .slot').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
-    const before = [await menu(), await cards()];
+    const menu = () => page.locator('#setupList').boundingBox(), cards = () => page.locator('#slots .slot').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
     await page.keyboard.press('Space', { delay: 60 });
     await expect(page.locator('#slots .slot.on')).toHaveCount(1);
+    await frames(page);
+    const before = [await menu(), await cards()];
     await page.locator('#slots .add').first().click();
     await expect(page.locator('#slots .slot.bot')).toHaveCount(1);
     await frames(page);
-    expect([await menu(), await cards()], `${at}: joining and a bot`).toEqual(before);
+    expect([await menu(), await cards()], `${at}: with a bot`).toEqual(before);
     const { places, wrong, seen } = await everyCharacter(page);
     expect.soft(wrong, at).toEqual([]);
     expect.soft(places, at).toHaveLength(1);
     expect(seen).toBe(26);
-    expect.soft(await page.evaluate(() => ['slots', 'titleList'].map((id) => { const e = document.getElementById(id)!; return e.scrollHeight - e.clientHeight; })), `${at}: nothing to scroll`).toEqual([0, 0]);
+    expect.soft(await page.evaluate(() => ['slots', 'setupList'].map((id) => { const e = document.getElementById(id)!; return e.scrollHeight - e.clientHeight; })), `${at}: nothing to scroll`).toEqual([0, 0]);
     if (height === 720) await inArena(page, at);
     await page.context().close();
   }
@@ -182,7 +195,7 @@ test('nothing moves and everything fits, for every character on both pages', asy
 test('nothing moves and everything fits on a phone, lying and upright', async ({ browser }) => {
   for (const [locale, width, height] of [['de-DE', 844, 390], ['en-US', 390, 844]] as const) {
     const page = await visit(browser, { locale, viewport: { width, height }, hasTouch: true, isMobile: true });
-    await page.locator('#slots .slot').first().tap();
+    await seats(page);
     await expect(page.locator('#slots .slot.on')).toHaveCount(1);
     await frames(page);
     const { places, wrong, seen } = await everyCharacter(page);
@@ -191,14 +204,14 @@ test('nothing moves and everything fits on a phone, lying and upright', async ({
     expect(seen).toBe(26);
     // A finger turns the page, from its button at the end of the card, and the card stays where it is
     const turn = page.locator('#slots .turn');
-    const things = page.locator('#slots .things'), open = await things.count();
+    const exact = page.locator('#slots .exact'), open = await exact.count();
     await turn.tap();
-    await expect(things).toHaveCount(1 - open);
+    await expect(exact).toHaveCount(1 - open);
     const at = await turn.boundingBox();
     await turn.tap();
-    await expect(things).toHaveCount(open);
+    await expect(exact).toHaveCount(open);
     expect(await turn.boundingBox()).toEqual(at);
-    await inArena(page, `${width}`);
+    await inArena(page, `${width}`, true);
     await page.context().close();
   }
 });
@@ -206,7 +219,7 @@ test('nothing moves and everything fits on a phone, lying and upright', async ({
 test('the page of a card is turned by mouse, keyboard and controller, and stays open for other characters', async ({ browser }) => {
   const page = await visit(browser, { locale: 'en-US' }, 1), LB = 4, RB = 5, BACK = 8, UP = 12, RIGHT = 15;
   const own = page.locator('#slots .slot').nth(0), pad = page.locator('#slots .slot').nth(1), bot = page.locator('#slots .slot.bot');
-  const details = async (...all: boolean[]) => { for (const [i, open] of all.entries()) await expect(page.locator('#slots .slot').nth(i).locator('.things'), `card ${i}`).toHaveCount(open ? 1 : 0); };
+  const details = async (...all: boolean[]) => { for (const [i, open] of all.entries()) await expect(page.locator('#slots .slot').nth(i).locator('.exact'), `card ${i}`).toHaveCount(open ? 1 : 0); };
   const tab = async () => { await page.keyboard.press('Tab', { delay: 60 }); await frames(page); };
   await page.keyboard.press('Space', { delay: 60 });
   await press(page, 0, 0);
@@ -218,7 +231,7 @@ test('the page of a card is turned by mouse, keyboard and controller, and stays 
   // Mouse: each card on its own
   await own.locator('.turn').click();
   await details(true, false, false);
-  await expect(own.locator('.turn')).toHaveText('Overview Tab');
+  await expect(own.locator('.turn')).toHaveText('TabOverview');
   await bot.locator('.turn').click();
   await details(true, false, true);
   await own.locator('[data-step="1"]').click();
@@ -279,11 +292,58 @@ test('the page of a card is turned by mouse, keyboard and controller, and stays 
   await page.context().close();
 });
 
+test('the details scroll with keyboard, wheel and controller, each on its own card, and the keys are named', async ({ browser }) => {
+  const page = await visit(browser, { locale: 'en-US' }, 1), card = (i: number) => page.locator('#slots .slot').nth(i);
+  const top = (i: number) => card(i).locator('.exact').evaluate((e) => Math.round(e.scrollTop));
+  const tilt = (y: number) => page.evaluate((v) => { (window as unknown as { pads: { axes: number[] }[] }).pads[0]!.axes[3] = v; }, y);
+  await page.keyboard.press('Space', { delay: 60 });
+  await press(page, 0, 0);
+  await expect(page.locator('#slots .slot.on')).toHaveCount(2);
+  await expect(page.locator('#slots .scrolls')).toHaveCount(0);
+  await page.keyboard.press('Tab', { delay: 60 });
+  await press(page, 0, 5);
+  await expect(card(0).locator('.scrolls')).toHaveText('Page up Page down Scroll');
+  await expect(card(1).locator('.scrolls')).toHaveText('Right stick Scroll');
+  await expect(card(1).locator('.scrolls')).toBeVisible();
+
+  const entry = await page.locator('#setupList .cur').textContent();
+  await page.keyboard.press('PageDown', { delay: 100 });
+  await expect.poll(() => top(0)).toBeGreaterThan(20);
+  expect(await top(1)).toBe(0);
+  await tilt(1);
+  await expect.poll(() => top(1)).toBeGreaterThan(60);
+  await tilt(0);
+  await expect(page.locator('#setupList .cur')).toHaveText(entry!);
+  // Something else on the card changes: whoever reads goes on reading
+  const read = await top(0);
+  await page.locator('#slots .add').first().click();
+  // First to the button for another bot, then to the bot
+  for (const at of ['.add', '.bot']) {
+    await page.keyboard.press('ArrowUp', { delay: 60 });
+    await frames(page); // two presses in one frame are one
+    await expect(page.locator(`#slots ${at}.cur`)).toHaveCount(1);
+  }
+  expect(await top(0)).toBe(read);
+  for (let i = 0; i < 2; i++) { await page.keyboard.press('ArrowDown', { delay: 60 }); await frames(page); }
+  await expect(page.locator('#slots .cur')).toHaveCount(0);
+  await page.keyboard.press('PageUp', { delay: 400 });
+  await expect.poll(() => top(0)).toBe(0);
+  await card(0).locator('.exact').hover();
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => top(0)).toBeGreaterThan(60);
+  // Another character starts at the top
+  await page.keyboard.press('ArrowRight', { delay: 60 });
+  await expect(card(0).locator('strong')).toHaveText('Acrobat');
+  expect(await top(0)).toBe(0);
+  await page.context().close();
+});
+
 test('lobby: others show their overview without a button, as high as the own card, and nothing moves when they come', async ({ browser }) => {
   const [host, guest] = await Promise.all([visit(browser, { locale: 'en-US' }), visit(browser, { locale: 'en-US' })]);
   await host.keyboard.press('Space', { delay: 60 });
   await host.locator('#slots .add').first().click();
-  await host.locator('#titleList [data-i="1"]').click();
+  await host.locator('#close').click();
+  await createOnline(host);
   await expect.poll(async () => (await state(host)).mode).toBe('lobby');
   await expect(host.locator('#lobbySeats .bot')).toHaveCount(1);
   const layout = (page: Page) => page.evaluate(() => [...document.querySelectorAll('#lobbySeats .slot, #lobbyList')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
@@ -291,17 +351,17 @@ test('lobby: others show their overview without a button, as high as the own car
   await guest.goto(`/#${(await state(host)).code}`);
   await guest.reload();
   await expect(guest.locator('body')).toHaveClass(/loaded/);
-  await guest.locator('#titleList [data-i="2"]').click();
+  await joinOnline(guest);
   await expect.poll(async () => (await state(guest)).mode).toBe('lobby');
   await expect(host.locator('#lobbySeats .slot.on:not(.bot)')).toHaveCount(2);
   await host.locator('#lobbySeats .bot .turn').click();
   await host.locator('#lobbySeats .slot').first().locator('.turn').click();
-  await expect(host.locator('#lobbySeats .things')).toHaveCount(2);
+  await expect(host.locator('#lobbySeats .exact')).toHaveCount(2);
   expect(await layout(host)).toEqual(before);
   // Only the own card has a button there, neither that of the host nor the bot
   await expect(guest.locator('#lobbySeats .bot')).toHaveCount(1);
   await expect(guest.locator('#lobbySeats .turn')).toHaveCount(1);
-  await expect(guest.locator('#lobbySeats .things')).toHaveCount(0);
+  await expect(guest.locator('#lobbySeats .exact')).toHaveCount(0);
   expect(new Set((await layout(guest)).slice(0, 4).map((r) => r[3])).size).toBe(1);
   await host.context().close(); await guest.context().close();
 });
