@@ -27,9 +27,10 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 | All-Rounder | Dash | Grenade | Haggler: more coins |
 | Acrobat | Dive Roll | Grenade | Nimble: avoids some hits |
 | Bulldozer | Ram: knock over everything in the way | Shockwave | Spikes: whoever bites gets hurt |
-| Gunner | Dive Roll | Adrenaline | Scavenger: kills bring back ammunition |
+| Gunner | Dive Roll, which also loads both guns | Bullet Storm: fire all around without using ammunition | Akimbo: fires both guns at once, one button each, and kills bring back ammunition |
 | Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
-| Ninja | Vanish: unseen, but cannot attack | Throwing Knives | Ambush: double damage after showing up again |
+| Ninja | Vanish: unseen, but cannot attack | Shadow Clone: a decoy that bursts, press again to swap places | Ambush: double damage after showing up again, blades hit harder from behind |
+| Necromancer | Wraith Walk: untouchable ghost, heals skeletons | Raise Dead: one skeleton per soul | Souls: deaths nearby give souls |
 
 The shop sells other utilities and specials, and items that add passive effects.
 

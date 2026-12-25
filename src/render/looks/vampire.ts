@@ -100,16 +100,17 @@ function drop(g: Ctx): void {
   circle(g, 3, -1, 1, '#ffb0b8');
 }
 
-interface Drop { pid: number; x: number; y: number; vx: number; vy: number; age: number }
-const flows = new WeakMap<Sim, Drop[]>();
+interface Drop { x: number; y: number; vx: number; vy: number; age: number }
+/** By who is drinking */
+const flows = new WeakMap<Player, Drop[]>();
 const MAX_DROPS = 40;
 
-function bleed(sim: Sim, pid: number, x: number, y: number, n: number): void {
-  let list = flows.get(sim);
-  if (!list) flows.set(sim, (list = []));
+function bleed(p: Player, x: number, y: number, n: number): void {
+  let list = flows.get(p);
+  if (!list) flows.set(p, (list = []));
   for (let k = 0; k < n && list.length < MAX_DROPS; k++) {
     const a = rand(0, 6.28), v = rand(60, 200);
-    list.push({ pid, x: x + rand(-5, 5), y: y + rand(-5, 5), vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: rand(-0.05, 0) });
+    list.push({ x: x + rand(-5, 5), y: y + rand(-5, 5), vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: rand(-0.05, 0) });
   }
 }
 
@@ -119,24 +120,23 @@ function sip(sim: Sim, p: Player, reach: number, arc: number): void {
   for (let i = 0; i < sim.zn && left > 0; i++) {
     const dx = sim.zx[i]! - p.x, dy = sim.zy[i]! - p.y, d = Math.hypot(dx, dy);
     if (d > reach + ZOMBIES[sim.ztype[i]!]!.radius + 14 || Math.cos(Math.atan2(dy, dx) - p.face) < Math.cos(Math.min(Math.PI, arc / 2 + 0.3))) continue;
-    bleed(sim, p.id, sim.zx[i]!, sim.zy[i]!, 1);
+    bleed(p, sim.zx[i]!, sim.zy[i]!, 1);
     left--;
   }
 }
 
 /** Where the drops are now. They burst out first and are then drawn to whoever drinks them. */
-function flow(r: Renderer, sim: Sim, pos: readonly { x: number; y: number }[], dt: number): void {
-  const list = flows.get(sim);
+function flow(r: Renderer, p: Player, x: number, y: number, dt: number): void {
+  const list = flows.get(p);
   if (!list) return;
   const tex = r.atlas.extra.vampireDrop!;
   let n = 0;
   for (const d of list) {
     d.age += dt;
-    const to = pos[d.pid];
-    if (!to || !sim.players[d.pid]?.alive || d.age > 1.4) continue;
-    const dx = to.x - d.x, dy = to.y - d.y, far = Math.hypot(dx, dy) || 1;
+    if (d.age > 1.4) continue;
+    const dx = x - d.x, dy = y - d.y, far = Math.hypot(dx, dy) || 1;
     if (far < 14) {
-      r.glow.put(r.atlas.glow, to.x, to.y, 0, 0.45, 0.45, RED, 0.6);
+      r.glow.put(r.atlas.glow, x, y, 0, 0.45, 0.45, RED, 0.6);
       continue;
     }
     const turn = 1 - Math.exp(-(3 + d.age * 22) * dt), speed = 220 + d.age * 900;
@@ -153,7 +153,7 @@ function flow(r: Renderer, sim: Sim, pos: readonly { x: number; y: number }[], d
 }
 
 /** Seven bats around the place the player is at, spreading out from it in the first moments */
-function swarm(r: Renderer, _sim: Sim, p: Player, x: number, y: number): void {
+function swarm(r: Renderer, p: Player, x: number, y: number): void {
   const since = Math.max(0, batSeconds(p.abilities[0].tier) - p.form), spread = Math.min(1, 0.25 + since * 5);
   const heading = p.moving ? p.dashA : p.face, t = r.time;
   for (let i = 0; i < 6; i++) {
@@ -186,12 +186,6 @@ export const vampire: Look = {
     vampireBatUp: [30, 40, (g) => bat(g, true)],
     vampireDrop: [16, 10, drop],
   },
-  forms: {
-    bats(r, sim, p, v, x, y) {
-      v.root.visible = false;
-      swarm(r, sim, p, x, y);
-    },
-  },
   abilities: {
     bats(r, e) {
       burstOfBats(r, e.x, e.y);
@@ -211,22 +205,24 @@ export const vampire: Look = {
     },
   },
   events(_r, sim, e) {
-    if (e.t === 'leech') return bleed(sim, e.player, e.x, e.y, 2);
+    if (e.t === 'leech') return bleed(sim.players[e.player]!, e.x, e.y, 2);
     if (e.t !== 'swing' || !e.hits) return;
     const p = sim.players[e.player];
     if (p?.char !== 'vampire' || p.hp >= p.stats.maxHp) return;
     const w = weapon(e.weapon);
     sip(sim, p, w.range!, w.arc!);
   },
-  draw(r, sim, pos, dt) {
-    flow(r, sim, pos, dt);
-    for (const p of sim.players) {
-      const now = p.alive && p.form > 0 && p.abilities[0].id === 'bats';
-      if (now) flying.add(p);
-      if (now || !flying.has(p)) continue;
-      flying.delete(p);
-      if (p.alive) burstOfBats(r, pos[p.id]!.x, pos[p.id]!.y);
+  // Also for those who only bought bat form or the nova
+  every(r, _sim, p, v, x, y, dt) {
+    flow(r, p, x, y, dt);
+    if (p.form > 0 && p.abilities[0].id === 'bats') {
+      flying.add(p);
+      v.root.visible = false;
+      swarm(r, p, x, y);
+      return;
     }
+    if (!flying.delete(p)) return;
+    burstOfBats(r, x, y);
   },
   frame(r, _sim, p, v, x, y) {
     if (p.form > 0) return;

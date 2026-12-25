@@ -122,6 +122,12 @@ export interface WeaponDef {
   pierce?: number;
   blast?: number;
   flame?: boolean;
+  /** Its bullets turn towards zombies ahead of them, in rad/s */
+  seek?: number;
+  /** A hit turns the shot towards another zombie this close, as long as it can pierce */
+  ricochet?: number;
+  /** Seconds of flying out. Then it comes back to the thrower and hits everything on the way again. */
+  returns?: number;
   // Shield
   /** Damage it takes before it breaks for a while */
   block?: number;
@@ -130,6 +136,14 @@ export interface WeaponDef {
   arc?: number;
   /** Drags zombies towards the attacker instead of knocking them away */
   pull?: number;
+  // Fire weapons, see sim/burn.ts
+  /** Thrown in an arc: flies over everything and comes down at the target */
+  lob?: boolean;
+  /** How wide the projectile is, when that is more than a bullet */
+  girth?: number;
+  /** Fire it leaves on the ground along the way, and where it ends. With `burst` it sets everything around on fire there instead of exploding. */
+  trail?: ZoneKind;
+  burst?: ZoneKind;
   /** Different values from tier II on. Without this only the damage grows with the tier. */
   tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock'>>[];
 }
@@ -155,19 +169,25 @@ export const WEAPONS = {
   kite: { cat: 'shield', kind: 'shield', rarity: 1, price: 38, damage: 14, cooldown: 0.6, knock: 320, move: 0.7, block: 110 },
   tower: { cat: 'shield', kind: 'shield', rarity: 3, price: 90, damage: 22, cooldown: 0.8, knock: 480, move: 0.5, block: 220 },
   // Ninja
-  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 13, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1 },
+  shuriken: { cat: 'thrown', kind: 'ranged', rarity: 0, price: 18, damage: 11, cooldown: 0.28, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 760, life: 0.6, pierce: 1, ricochet: 230 },
   kunai: { cat: 'thrown', kind: 'ranged', rarity: 2, price: 56, damage: 16, cooldown: 0.42, knock: 60, move: 1, pellets: 3, spread: 0.16, speed: 820, life: 0.6, pierce: 1 },
+  axe: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 62, cooldown: 0.85, knock: 430, move: 0.95, pellets: 1, spread: 0.02, speed: 640, life: 0.65, pierce: 0 },
+  fuma: { cat: 'thrown', kind: 'ranged', rarity: 3, price: 94, damage: 36, cooldown: 1.25, knock: 70, move: 0.95, pellets: 1, spread: 0.01, speed: 640, life: 1.7, pierce: 99, returns: 0.55 },
   // Builder
   hammer: { cat: 'heavy', kind: 'melee', rarity: 0, price: 18, damage: 28, cooldown: 0.5, knock: 160, move: 1, range: 62, arc: 1.8 },
   // Necromancer
-  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0 },
-  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3 },
+  wand: { cat: 'magic', kind: 'ranged', rarity: 0, price: 16, damage: 14, cooldown: 0.38, knock: 40, move: 0.95, pellets: 1, spread: 0.03, speed: 520, life: 0.95, pierce: 0, seek: 1.8 },
+  skullstaff: { cat: 'magic', kind: 'ranged', rarity: 2, price: 60, damage: 34, cooldown: 0.65, knock: 80, move: 0.9, pellets: 1, spread: 0.02, speed: 480, life: 1.1, pierce: 3, seek: 1.4 },
+  soulstorm: { cat: 'magic', kind: 'ranged', rarity: 3, price: 96, damage: 16, cooldown: 0.42, knock: 30, move: 0.92, pellets: 4, spread: 0.5, speed: 430, life: 1.25, pierce: 0, seek: 6 },
   // Hunter
   bow: { cat: 'bow', kind: 'ranged', rarity: 0, price: 18, damage: 34, cooldown: 0.7, knock: 120, move: 0.85, pellets: 1, spread: 0.01, speed: 980, life: 0.8, pierce: 1 },
   crossbow: { cat: 'bow', kind: 'ranged', rarity: 2, price: 58, damage: 90, cooldown: 1.15, knock: 260, move: 0.8, pellets: 1, spread: 0.01, speed: 1200, life: 0.85, pierce: 4 },
   // Pyromaniac
   torch: { cat: 'fire', kind: 'melee', rarity: 0, price: 16, damage: 16, cooldown: 0.36, knock: 60, move: 1, range: 62, arc: 1.7 },
-  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60 },
+  flaregun: { cat: 'fire', kind: 'ranged', rarity: 1, price: 34, damage: 26, cooldown: 0.6, knock: 60, move: 0.95, pellets: 1, spread: 0.03, speed: 700, life: 0.7, pierce: 0, blast: 60, burst: 'embers' },
+  sprayer: { cat: 'fire', kind: 'ranged', rarity: 0, price: 18, damage: 2.6, cooldown: 0.06, knock: 8, move: 0.88, pellets: 1, spread: 0.24, speed: 390, life: 0.38, pierce: 99, flame: true, feed: 'tank', capacity: 70, litres: 5, reload: 2 },
+  molotov: { cat: 'thrown', kind: 'ranged', rarity: 1, price: 36, damage: 30, cooldown: 1.1, knock: 40, move: 1, pellets: 1, spread: 0.04, speed: 440, life: 0.75, pierce: 0, blast: 68, lob: true, burst: 'oil' },
+  dragon: { cat: 'fire', kind: 'ranged', rarity: 3, price: 105, damage: 46, cooldown: 0.75, knock: 90, move: 0.75, pellets: 1, spread: 0.03, speed: 430, life: 0.8, pierce: 99, girth: 11, trail: 'napalm', burst: 'napalm', feed: 'tank', capacity: 12, litres: 12, reload: 2.8 },
   // Vampire
   claws: { cat: 'blade', kind: 'melee', rarity: 0, price: 18, damage: 12, cooldown: 0.17, knock: 30, move: 1.06, range: 52, arc: 1.7 },
   scythe: { cat: 'blade', kind: 'melee', rarity: 2, price: 58, damage: 34, cooldown: 0.6, knock: 0, move: 0.95, range: 90, arc: 3.6, pull: 330 },
@@ -199,7 +219,7 @@ export const ABILITIES = {
   roll: { kind: 'utility', rarity: 0, price: 22, cooldown: 2, icon: '🤸' },
   ram: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🐏' },
   blink: { kind: 'utility', rarity: 2, price: 48, cooldown: 6, icon: '✨' },
-  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 11, icon: '👤' },
+  vanish: { kind: 'utility', rarity: 2, price: 50, cooldown: 9, icon: '👤' },
   bash: { kind: 'utility', rarity: 1, price: 34, cooldown: 4, icon: '🛡️' },
   wall: { kind: 'utility', rarity: 1, price: 34, cooldown: 5, icon: '🧱' },
   wraith: { kind: 'utility', rarity: 2, price: 48, cooldown: 9, icon: '👻' },
@@ -211,6 +231,7 @@ export const ABILITIES = {
   shockwave: { kind: 'special', rarity: 1, price: 36, cooldown: 9, icon: '🌀' },
   mine: { kind: 'special', rarity: 1, price: 32, cooldown: 8, icon: '🛢️' },
   rage: { kind: 'special', rarity: 2, price: 52, cooldown: 16, icon: '🔥' },
+  storm: { kind: 'special', rarity: 2, price: 52, cooldown: 18, icon: '🌪️' },
   turret: { kind: 'special', rarity: 2, price: 58, cooldown: 20, icon: '🛠️' },
   taunt: { kind: 'special', rarity: 1, price: 36, cooldown: 12, icon: '📯' },
   clone: { kind: 'special', rarity: 2, price: 50, cooldown: 12, icon: '👥' },
@@ -248,6 +269,16 @@ export const ROLL = {
 };
 export const rollTumble = (tier: number) => ROLL.tumble + ROLL.tumblePerTier * (tier - 1);
 
+/**
+ * Two guns at once (the gunner): firing both spreads more and slows down more. hand: how far a gun sits beside the
+ * middle. roll: share of a full gun that a dive roll loads into each, and what every further tier adds.
+ */
+export const AKIMBO = { spread: 1.5, move: 0.92, hand: 9, roll: 0.35, rollPerTier: 0.15 };
+/**
+ * Bullet storm: both guns turn all around and need no ammunition, their owner cannot walk. rate: share of the usual
+ * time between two shots. turn: radians per second. damage: share of hits that gets through meanwhile.
+ */
+export const STORM = { seconds: 3.5, perTier: 0.75, rate: 0.6, turn: 13, damage: 0.5 };
 /** A run straight ahead that knocks over everything in the way. Nothing hurts meanwhile. */
 export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock: 520, stun: 0.6, reach: 24 };
 /** A jump to another place, without touching what is in between. It ends earlier rather than inside an obstacle. */
@@ -281,6 +312,17 @@ export const throwStrength = (distance: number) => {
   return Math.min(1, Math.max(0, (distance - near) / (throwDistance(1) - near)));
 };
 export const grenadeRadius = (power: number) => 125 + 10 * power;
+/** Whom bullets that seek turn to: this close, and at most this far off their way (rad) */
+export const SEEK = { range: 170, cone: 0.9 };
+/** Passive of the necromancer: a soul for every zombie that dies this close */
+export const SOULS = { max: 6, range: 380 };
+/** A ghost that nothing can hurt and that cannot attack. Skeletons this close get back a share of their health per second. */
+export const WRAITH = { seconds: 2.2, perTier: 0.5, speed: 1.35, healRange: 170, heal: 0.25 };
+/** Raise Dead: as many skeletons as souls, at least one per tier. They need a moment to climb out. From tier III a bone colossus comes along. */
+export const RAISE = { rise: 0.7, ring: 62, colossusTier: 3 };
+export const wraithSeconds = (tier: number) => WRAITH.seconds + WRAITH.perTier * (tier - 1);
+/** Walking as a wraith. Player.form is also the timer of other forms, so the utility tells them apart. */
+export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'wraith';
 
 export interface ItemDef {
   icon: string;
@@ -349,9 +391,12 @@ export interface UnitDef {
 export const UNITS = {
   turret: { hp: 90, radius: 14, solid: true, cover: false, bait: false, life: 0, limit: 2, damage: 5, cooldown: 0.28, range: 340, source: 'turret' },
   wall: { hp: 700, radius: 22, solid: true, cover: true, bait: false, life: 0, limit: 6, source: 'wall' },
-  decoy: { hp: 60, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  decoy: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
+  // A shadow clone whose place has already been swapped, which works once
+  double: { hp: 90, radius: 14, solid: false, cover: false, bait: true, life: 5, limit: 1, source: 'clone' },
   dog: { hp: 120, radius: 11, solid: false, cover: false, bait: false, life: 0, limit: 1, speed: 250, damage: 12, cooldown: 0.5, range: 420, source: 'sic' },
   skeleton: { hp: 45, radius: 12, solid: false, cover: false, bait: true, life: 18, limit: 6, speed: 130, damage: 10, cooldown: 0.6, range: 420, source: 'raise' },
+  colossus: { hp: 220, radius: 20, solid: false, cover: false, bait: true, life: 18, limit: 1, speed: 110, damage: 30, cooldown: 0.9, range: 420, source: 'raise' },
 } as const satisfies Record<string, UnitDef>;
 export type UnitKind = keyof typeof UNITS;
 export const unit = (kind: UnitKind): UnitDef => UNITS[kind];
@@ -363,14 +408,65 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
-  source: AbilityId;
+  source: AbilityId | 'flaregun' | 'molotov' | 'dragon';
+  /** Fire: instead of biting it sets alight, so that overlapping patches do not add up. damage is then what the burning does. */
+  burns?: boolean;
+  /** A ring that runs outwards this fast and hits whatever it passes once */
+  grow?: number;
 }
 export const ZONES = {
-  fire: { radius: 46, life: 3, damage: 16, slow: 0, source: 'inferno' },
+  fire: { radius: 46, life: 3, damage: 12, slow: 0, source: 'inferno', burns: true },
+  // Left behind by the fire dash
+  trail: { radius: 30, life: 2.6, damage: 14, slow: 0, source: 'firedash', burns: true },
+  // Where a flare, a bottle or a ball of the dragon cannon came down
+  embers: { radius: 46, life: 2.4, damage: 9, slow: 0, source: 'flaregun', burns: true },
+  oil: { radius: 68, life: 4, damage: 13, slow: 0.25, source: 'molotov', burns: true },
+  napalm: { radius: 38, life: 2, damage: 18, slow: 0, source: 'dragon', burns: true },
+  // The ring of the inferno. damage: once to whatever it passes, per point of ability power
+  nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
   spikes: { radius: 52, life: 20, damage: 12, slow: 0.5, source: 'trap' },
   caltrops: { radius: 48, life: 5, damage: 6, slow: 0.6, source: 'leap' },
 } as const satisfies Record<string, ZoneDef>;
 export type ZoneKind = keyof typeof ZONES;
+
+/** Shadow clone: how it bursts at its end, damage and stun grow with the tier. invuln: after swapping places with it */
+export const CLONE = { radius: 130, damage: 45, stun: 1.1, knock: 430, invuln: 0.25 };
+/**
+ * Ninja: blade hits from behind (up to angle off the direction the zombie looks), on a zombie this close to a shadow
+ * clone, or out of vanishing do this many times the damage.
+ */
+export const BACKSTAB = { factor: 2.5, angle: 1.2, busy: 60 };
+/**
+ * Zombies hit by these keep burning. seconds, and damage per second at wave 1 (grows with their health).
+ * Whoever touches a burning one catches fire as well, but only `spread` times down the line, so it does not run away.
+ */
+export const BURN: Partial<Record<WeaponId | AbilityId, { seconds: number; dps: number }>> = {
+  sprayer: { seconds: 2, dps: 5 },
+  flamer: { seconds: 2.5, dps: 9 },
+  torch: { seconds: 3, dps: 7 },
+  flaregun: { seconds: 3.5, dps: 9 },
+  molotov: { seconds: 3, dps: 9 },
+  dragon: { seconds: 3.5, dps: 14 },
+  inferno: { seconds: 3, dps: 12 },
+  firedash: { seconds: 2.5, dps: 10 },
+};
+export const FIRE = {
+  spread: 2,
+  /** Gap between two bodies that is still close enough to catch fire, and seconds between two tries */
+  reach: 5,
+  every: 0.4,
+  /** How much of the fire is left in whoever caught it from somebody else */
+  passed: 0.75,
+  /** The fire dash, and what every further tier adds to it and to the life of its trail */
+  dash: 0.21,
+  dashPerTier: 0.035,
+  trailPerTier: 0.6,
+  /** What every further tier adds to the reach of the inferno, in seconds of running */
+  novaPerTier: 0.09,
+  /** The fireproof do this much more damage to burning zombies, and take this share of a barrel or bloater */
+  bonus: 1.3,
+  proof: 0.3,
+};
 
 // ── Characters ─────────────────────────────────────────────────────
 /** What a character can do all the time, without a button. The effects are stats, so items can add to them. */
@@ -410,14 +506,14 @@ export const CHARACTERS = {
   survivor: { icon: '🧍', stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
   acrobat: { icon: '🎪', stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
   tank: { icon: '🐂', stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
-  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'rage'], passive: 'akimbo' },
+  gunner: { icon: '🔫', stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
   engineer: { icon: '🔧', stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
   ninja: { icon: '🥷', stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
   knight: { icon: '🏰', stats: { maxHp: 20, speed: -10 }, weapons: ['sword', 'buckler'], slots: [['blade'], ['shield']], abilities: ['bash', 'taunt'], passive: 'bulwark' },
   builder: { icon: '👷', stats: { maxHp: 10, ranged: -15 }, weapons: ['hammer', 'pistol'], slots: [['heavy'], ['gun']], abilities: ['wall', 'trap'], passive: 'mason' },
   necromancer: { icon: '💀', stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
   hunter: { icon: '🏹', stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
-  pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['flaregun', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
+  pyro: { icon: '🔥', stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { icon: '🧛', stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;

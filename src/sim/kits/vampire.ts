@@ -4,7 +4,7 @@
  */
 import { BATS, NOVA, THIRST, batSeconds, bloodlust } from '../content';
 import { WORLD_H, WORLD_W } from '../map';
-import { BTN_ABILITY1, PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
+import { PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { pushOut } from '../units';
 import type { Kit } from './types';
@@ -40,9 +40,7 @@ function landing(sim: Sim, p: Player): { x: number; y: number } {
 }
 
 /** Over everything: no obstacle counts until the time is up. Over something solid the bats fly on to the closest free place. */
-function fly(sim: Sim, p: Player, mx: number, my: number, pressed: number): void {
-  const full = batSeconds(p.abilities[0].tier);
-  if (pressed & BTN_ABILITY1 && p.form <= full - BATS.minimum) p.form = TICK;
+function fly(sim: Sim, p: Player, mx: number, my: number): void {
   p.form -= TICK;
   p.invuln = Math.max(p.invuln, TICK * 4);
   p.kx = p.ky = 0;
@@ -89,6 +87,14 @@ export const vampire: Kit = {
       p.invuln = Math.max(p.invuln, TICK * 4);
     },
     bloodnova: nova,
+  },
+  // Pressing the key again lands
+  recasts: {
+    bats(_sim, p) {
+      if (p.form <= 0 || p.abilities[0].id !== 'bats') return false;
+      if (p.form <= batSeconds(p.abilities[0].tier) - BATS.minimum) p.form = TICK;
+      return true;
+    },
   },
   forms: { bats: fly },
   // The thirst never takes the last point of health

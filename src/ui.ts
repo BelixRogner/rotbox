@@ -6,11 +6,11 @@ import { CODE_LENGTH, type Seat } from './net/protocol';
 import { PLAYER_CSS } from './render/renderer';
 import { Shop } from './shop';
 import { ABILITIES, CHARACTERS, FEEDS, LOW_AMMO, PASSIVES, abilityCooldown, weapon, type AbilityId, type CharacterId } from './sim/content';
-import type { Player, Sim } from './sim/sim';
+import { akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
 /** Abilities that last a while, with the seconds that are left of them */
-const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage };
+const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm };
 const timeLeft = (s: number) => (s > 0 ? t.hud.seconds(s.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '');
 
 /** Who sits there, what they start with and what they are good and bad at. Own seats get arrows to change it. */
@@ -162,15 +162,15 @@ export class Ui {
         h.cds[n + 2]!.style.transform = `scaleY(${Math.min(1, p.abilityCd[n]! / abilityCooldown(a.id, a.tier, p.stats.cooldown))})`;
         text(h.cells[n + 2]!.querySelector<HTMLElement>('.left')!, timeLeft(LASTING[a.id]?.(p) ?? 0));
       });
-      h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active));
+      h.cells.forEach((c, n) => c.classList.toggle('act', n === p.active || (n < 2 && akimbo(p))));
       p.weapons.forEach((w, n) => {
         const d = weapon(w.id), endless = p.stats.endless > 0, left = p.ammo[n]!;
-        const busy = !!d.feed && n === p.active && p.reload > 0;
+        const reload = reloadOf(p, n as 0 | 1), busy = !!d.feed && reload > 0;
         text(h.ammo[n]!, !d.feed ? '' : `${FEEDS[d.feed].icon} ${endless ? '∞' : t.feeds[d.feed].gauge(supply(d, left), fullSupply(d))}`);
         text(h.names[n]!, busy ? t.feeds[d.feed!].reloading : title(t.weapons[w.id].name, w.tier));
         h.cells[n]!.classList.toggle('scarce', !!d.feed && !endless && left <= d.capacity! * LOW_AMMO);
         // Single rounds fill the bar in steps, everything else in one long go
-        const done = !busy ? 0 : FEEDS[d.feed!].single ? left / d.capacity! : 1 - p.reload / d.reload!;
+        const done = !busy ? 0 : FEEDS[d.feed!].single ? left / d.capacity! : 1 - reload / d.reload!;
         h.reloads[n]!.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
       });
     }
