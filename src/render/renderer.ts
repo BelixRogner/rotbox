@@ -3,7 +3,7 @@ import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
-import { FEEDS, ROLL, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, weapon, type CharacterId, type WeaponDef } from '../sim/content';
+import { AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, weapon, type CharacterId, type WeaponDef } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
@@ -16,6 +16,10 @@ const K = 1 / S;
 const FOE = 0xff2424, FOE_BODY = 0x6a5670;
 const colorOf = (p: Player) => (p.team ? FOE : PLAYER_COLORS[p.id]!);
 const BLOOD = 0x8c1010, ACID = 0x9fe02c;
+/** How much of a vanished player is still drawn: a silhouette to steer by at this screen, next to nothing for everybody else */
+const UNSEEN_OWN = 0.3, UNSEEN_OTHER = 0.08;
+/** Thrown knives are ordinary bullets to the simulation. Only they fly exactly like this: weapons scatter their speed. */
+const isKnife = (sim: Sim, i: number) => sim.bmax[i] === Math.fround(KNIVES.life) && Math.abs(Math.hypot(sim.bvx[i]!, sim.bvy[i]!) - KNIVES.speed) < 1;
 
 /** Many similar sprites in one draw call. Refilled completely every frame. */
 class Batch {
@@ -302,8 +306,34 @@ export class Renderer {
           for (let i = 0; i < 8; i++) this.emit({ tex: A.smoke, x: p.x + rand(-8, 8), y: p.y + rand(-8, 8), life: 0.45, size: 0.5, grow: 1, alpha: 0.45, tint: 0xd8dde6 });
           break;
         }
+        case 'appear': {
+          const p = sim.players[e.player]!;
+          this.puff(p.x, p.y);
+          break;
+        }
+        case 'dodge': {
+          const p = sim.players[e.player]!, a = rand(0, 6.28);
+          this.emit({ tex: A.slash, x: p.x, y: p.y, rot: a, vr: 16, life: 0.3, size: 0.72, tint: 0xbfe8ff, glow: true, drag: 0 });
+          this.label(t.hud.dodged, p.x, p.y - 14, 0xbfe8ff, 17);
+          break;
+        }
+        case 'saved': {
+          const p = sim.players[e.player]!;
+          this.shake = Math.min(18, this.shake + 9);
+          this.light(p.x, p.y, 700, 0xffc845, 0.7);
+          this.emit({ tex: A.glow, x: p.x, y: p.y, life: 0.45, size: 2.4, tint: 0xffd45a, glow: true });
+          this.emit({ tex: A.ring, x: p.x, y: p.y, life: 0.5, size: 0.3, grow: 4, tint: 0xffd45a, glow: true });
+          for (let i = 0; i < 16; i++) this.emit({ tex: A.feather, x: p.x + rand(-26, 26), y: p.y + rand(-18, 14), vx: rand(-70, 70), vy: rand(-190, -60), rot: rand(-2.4, -0.7), vr: rand(-2.5, 2.5), life: rand(0.8, 1.4), size: rand(0.8, 1.3), drag: 1.8, tint: 0xffd45a, glow: true });
+          break;
+        }
         case 'ability':
           switch (e.id) {
+            case 'vanish': this.puff(e.x, e.y); break;
+            case 'blink': this.jump(e, sim.players[e.player]!); break;
+            case 'ram':
+              this.shake = Math.min(18, this.shake + 5);
+              for (let i = 0; i < 10; i++) this.dust(e.x, e.y);
+              break;
             case 'shockwave':
               this.emit({ tex: A.ring, x: e.x, y: e.y, life: 0.35, size: 0.4, grow: 10, tint: 0x7ad0ff, glow: true });
               this.light(e.x, e.y, 700, 0x6ac0ff, 0.35);
@@ -328,6 +358,28 @@ export class Renderer {
     }
   }
 
+  /** The cloud somebody disappears into or steps out of */
+  private puff(x: number, y: number): void {
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, v = rand(40, 150);
+      this.emit({ tex: this.atlas.smoke, x: x + rand(-8, 8), y: y + rand(-8, 8), vx: Math.cos(a) * v, vy: Math.sin(a) * v, vr: rand(-2, 2), life: rand(0.45, 0.85), size: rand(0.6, 1), grow: 0.9, alpha: 0.75, tint: i % 3 ? 0x8d87a8 : 0xd5d0e8 });
+    }
+  }
+
+  /** A teleport: flashes at both ends, with a short trail leaving the one and arriving at the other */
+  private jump(from: { x: number; y: number }, to: { x: number; y: number }): void {
+    const A = this.atlas, a = Math.atan2(to.y - from.y, to.x - from.x), cx = Math.cos(a), cy = Math.sin(a);
+    for (const [end, dir] of [[from, 1], [to, -1]] as const) {
+      this.light(end.x, end.y, 420, 0x8ab8ff, 0.3);
+      this.emit({ tex: A.glow, x: end.x, y: end.y, life: 0.22, size: 1.3, tint: 0xcfe0ff, glow: true });
+      this.emit({ tex: A.ring, x: end.x, y: end.y, life: 0.3, size: dir > 0 ? 0.75 : 0.15, grow: dir > 0 ? -2 : 2.2, tint: 0x9a8cff, glow: true });
+      for (let i = 0; i < 9; i++) {
+        const d = dir * rand(10, 90), side = rand(-16, 16);
+        this.emit({ tex: A.bullet, x: end.x + cx * d - cy * side, y: end.y + cy * d + cx * side, vx: cx * 160, vy: cy * 160, rot: a, life: rand(0.18, 0.38), size: rand(0.9, 1.5), tint: 0xaab4ff, glow: true });
+      }
+    }
+  }
+
   private dust(x: number, y: number): void {
     this.emit({ tex: this.atlas.smoke, x: x + rand(-9, 9), y: y + rand(-9, 9), vx: rand(-25, 25), vy: rand(-25, 25), life: rand(0.25, 0.45), size: 0.3, grow: 1.1, alpha: 0.4, tint: 0xa8977c });
   }
@@ -337,8 +389,12 @@ export class Renderer {
    * in, and finally landing wide and getting up. Returns how high in the air the body is, 0 to 1.
    */
   private pose(v: PlayerView, p: Player, x: number, y: number, dt: number): number {
-    let turn = 0, sx = 1, sy = 1, air = 0, tucked = false;
-    if (tumbling(p)) {
+    let turn = 0, sx = 1, sy = 1, air = 0, tucked = false, lean = 0;
+    if (p.ram > 0) {
+      // Head down and shoulder first, into the direction of the run
+      turn = p.dashA - p.face; sx = 1.15; sy = 0.95; lean = 1;
+      if (dt > 0) this.charge(x, y, p.dashA);
+    } else if (tumbling(p)) {
       const tier = p.abilities.find((a) => a.id === 'roll')?.tier ?? 1;
       const k = Math.min(1, Math.max(0, 1 - (p.roll - ROLL.recovery) / rollTumble(tier))), wave = Math.sin(k * Math.PI * 2);
       air = Math.sin(k * Math.PI);
@@ -354,7 +410,15 @@ export class Renderer {
     v.root.rotation = p.face + turn;
     v.root.scale.set(sx, sy);
     v.head.visible = v.weapon.visible = !tucked;
+    v.head.position.x = lean * 8; v.body.position.x = lean * 4;
     return air;
+  }
+
+  /** Dust and speed lines behind somebody who rams */
+  private charge(x: number, y: number, a: number): void {
+    const cx = Math.cos(a), cy = Math.sin(a), side = rand(-24, 24), back = rand(20, 46);
+    this.dust(x - cx * 18, y - cy * 18);
+    this.emit({ tex: this.atlas.bullet, x: x - cx * back - cy * side, y: y - cy * back + cx * side, rot: a, life: 0.18, size: rand(1, 1.7), alpha: 0.7, tint: 0xe8eefc, glow: true });
   }
 
   private fadeDecals(): void {
@@ -431,6 +495,11 @@ export class Renderer {
       } else if (sim.bblast[i]) {
         this.fxBatch.put(A.grenade, x, y, this.time * 20, 1.1);
         this.glow.put(A.bullet, x, y, a, 1, 1.6, 0xffa040, 0.8, 1);
+      } else if (isKnife(sim, i)) {
+        const spin = this.time * 28 + i * 2.1;
+        this.fxBatch.put(A.knife, x, y, spin, 1.2);
+        this.glow.put(A.knife, x, y, spin, 1.2, 1.2, 0xc8dcff, 0.55);
+        this.glow.put(A.bullet, x, y, a, 0.7, 0.9, 0x8fb8ff, 0.4, 1, 0.9);
       } else this.glow.put(A.bullet, x, y, a, sim.bcrit[i] ? 1.3 : 1, sim.bcrit[i] ? 1.7 : 1.1, sim.bcrit[i] ? 0xffe060 : 0xffe9b8, 1, 0.8);
     }
 
@@ -508,17 +577,18 @@ export class Renderer {
     g.clear();
     sim.players.forEach((p, i) => {
       const v = this.views[i]!, { x, y } = pos[i]!;
+      const own = this.isOwn(p), hidden = p.vanish > 0, see = !hidden ? 1 : own ? UNSEEN_OWN : UNSEEN_OTHER;
       v.root.visible = p.alive;
-      v.note.visible = p.alive && p.reload > 0 && !!weapon(p.weapons[p.active].id).feed;
+      v.note.visible = p.alive && p.reload > 0 && !!weapon(p.weapons[p.active].id).feed && (own || !hidden);
       // The reload note takes the place of the name
-      if (v.tag) v.tag.visible = p.alive && !v.note.visible;
+      if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden;
       if (!p.alive) return;
       if (v.char !== p.char) {
         const art = this.atlas.characters[p.char];
         v.body.texture = art.body; v.head.texture = art.head; v.char = p.char;
       }
       const air = this.pose(v, p, x, y, dt);
-      v.root.alpha = p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1;
+      v.root.alpha = see * (p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && p.ram <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1);
       if (p.moving) v.walk += dt * 13;
       const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
       v.feet[0].position.set(sw - 1, -7); v.feet[1].position.set(-sw - 1, 7);
@@ -540,18 +610,25 @@ export class Renderer {
         const kick = p.weaponCd[p.active] > def.cooldown * 0.6 ? 3.5 : 0;
         v.weapon.rotation = 0; v.weapon.position.set(15 - kick, 0); v.body.rotation = 0;
       }
-      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air);
-      if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, 0.35 + 0.15 * Math.sin(this.time * 20));
+      this.shadows.put(this.atlas.shadow, x + 5, y + 7, 0, 0.8 - 0.25 * air, 0.8 - 0.25 * air, 0xffffff, see);
+      if (p.rage > 0) this.glow.put(this.atlas.glow, x, y, 0, 0.8, 0.8, 0xff4a1a, (0.35 + 0.15 * Math.sin(this.time * 20)) * see);
+      // Red edge while the extra damage of an ambush lasts
+      if (p.ambush > 0) {
+        const fade = Math.min(1, (p.ambush / AMBUSH_SECONDS) * 2.5);
+        this.glow.put(this.atlas.ring, x, y, 0, 0.56, 0.56, 0xff2030, (0.7 + 0.2 * Math.sin(this.time * 14)) * fade);
+        this.glow.put(this.atlas.glow, x, y, 0, 0.95, 0.95, 0xff1028, 0.3 * fade);
+      }
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: colorOf(p), glow: true, alpha: 0.5 });
 
       if (p.reload > 0 && gun.feed) this.drawReload(v.note, x, y, gun, p.ammo[p.active], done);
 
       // Health ring around the feet
       const col = colorOf(p), hp = Math.max(0, p.hp / p.stats.maxHp), a0 = -Math.PI / 2;
-      g.circle(x, y, 25).stroke({ width: 3, color: 0x000000, alpha: 0.45 });
-      if (hp > 0) g.moveTo(x + Math.cos(a0) * 25, y + Math.sin(a0) * 25).arc(x, y, 25, a0, a0 + Math.PI * 2 * Math.min(0.9999, hp)).stroke({ width: 3, color: hp < 0.3 ? 0xff3020 : col, alpha: 0.95 });
+      g.circle(x, y, 25).stroke({ width: 3, color: 0x000000, alpha: 0.45 * see });
+      if (hp > 0) g.moveTo(x + Math.cos(a0) * 25, y + Math.sin(a0) * 25).arc(x, y, 25, a0, a0 + Math.PI * 2 * Math.min(0.9999, hp)).stroke({ width: 3, color: hp < 0.3 ? 0xff3020 : col, alpha: 0.95 * see });
+      if (hidden && own) this.drawVanishTime(p, x, y);
       if (v.tag) {
-        g.circle(x, y, 31).stroke({ width: 3, color: FOE, alpha: 0.9 });
+        g.circle(x, y, 31).stroke({ width: 3, color: FOE, alpha: 0.9 * see });
         const name = t.lab.opponent(sim.players.filter((o) => o.team && o.id <= p.id).length);
         if (v.tag.text !== name) v.tag.text = name;
         v.tag.position.set(x, y - 46);
@@ -564,7 +641,7 @@ export class Renderer {
       }
       // Direction arrow
       const fx = Math.cos(p.face), fy = Math.sin(p.face);
-      g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 });
+      g.poly([x + fx * 37, y + fy * 37, x + fx * 30 - fy * 5, y + fy * 30 + fx * 5, x + fx * 30 + fy * 5, y + fy * 30 - fx * 5]).fill({ color: col, alpha: 0.9 * see });
     });
     this.slashes = this.slashes.filter((s) => {
       s.t -= dt;
@@ -579,6 +656,17 @@ export class Renderer {
       const x = sim.zx[i]!, y = sim.zy[i]! - 64, f = Math.max(0, sim.zhp[i]! / sim.zmax[i]!);
       g.rect(x - 52, y, 104, 9).fill({ color: 0x000000, alpha: 0.7 }).rect(x - 50, y + 2, 100 * f, 5).fill(0xe03a2a);
     }
+  }
+
+  private isOwn(p: Player): boolean {
+    return !p.team && (!this.focus || this.focus.has(p.id));
+  }
+
+  /** A small ring around a vanished player that runs out with the time */
+  private drawVanishTime(p: Player, x: number, y: number): void {
+    const tier = p.abilities.find((a) => a.id === 'vanish')?.tier ?? 1, left = Math.min(1, p.vanish / (VANISH.seconds + VANISH.perTier * (tier - 1)));
+    const a0 = -Math.PI / 2;
+    this.hud.moveTo(x, y - 18).arc(x, y, 18, a0, a0 + Math.PI * 2 * Math.min(0.9999, left)).stroke({ width: 2.5, color: 0xd6c8ff, alpha: 0.9 });
   }
 
   /** Progress bar and word above the head, for every player on the screen */
@@ -599,7 +687,7 @@ export class Renderer {
     const m = 34 / this.cam.zoom, bottom = 150 / this.cam.zoom, cx = (v.l + v.r) / 2, cy = (v.t + v.b) / 2;
     sim.players.forEach((p, i) => {
       const q = pos[i]!;
-      if (!p.alive || p.team || this.focus!.has(p.id) || (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b)) return;
+      if (!p.alive || p.team || this.focus!.has(p.id) || p.vanish > 0 || (q.x > v.l && q.x < v.r && q.y > v.t && q.y < v.b)) return;
       const x = Math.min(v.r - m, Math.max(v.l + m, q.x)), y = Math.min(v.b - bottom, Math.max(v.t + m, q.y)), a = Math.atan2(q.y - cy, q.x - cx);
       const at = (d: number, o: number) => [x + Math.cos(a + o) * d, y + Math.sin(a + o) * d] as const;
       this.hud.poly([...at(17, 0), ...at(14, 2.4), ...at(5, Math.PI), ...at(14, -2.4)]).fill({ color: PLAYER_COLORS[i]!, alpha: 0.95 }).stroke({ width: 2, color: 0x000000, alpha: 0.6 });
@@ -614,11 +702,12 @@ export class Renderer {
       this.glow.put(A.glow, l.x, l.y, 0, 0.5, 0.5, 0xffc880, 0.5 * f);
     });
     sim.players.forEach((p, i) => {
-      const c = this.cones[i]!;
-      c.visible = p.alive;
-      if (!p.alive) return;
+      const c = this.cones[i]!, hidden = p.vanish > 0;
+      // A vanished player carries no light that would give them away. At their own screen a little remains.
+      c.visible = p.alive && (!hidden || this.isOwn(p));
+      if (!c.visible) return;
       const q = pos[i]!;
-      c.position.set(q.x, q.y); c.rotation = p.face; c.scale.set(680 / 512); c.alpha = 0.95;
+      c.position.set(q.x, q.y); c.rotation = p.face; c.scale.set(680 / 512); c.alpha = hidden ? 0.4 : 0.95;
       L.put(A.glow, q.x, q.y, 0, 6, 6, 0xffeccc, 0.55);
     });
     this.flashes = this.flashes.filter((f) => {

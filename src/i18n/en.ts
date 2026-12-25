@@ -163,6 +163,8 @@ export const en = {
   },
 
   hud: {
+    dodged: 'Dodged!',
+    seconds: (v: string) => `${v} s`,
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
@@ -239,7 +241,7 @@ export const en = {
     player: 'Player',
     character: 'Character',
     weapon: (n: number) => `Weapon ${n}`,
-    ability: (n: number) => `Ability ${n}`,
+    ability: (n: number): string => (n === 1 ? 'Utility' : 'Special'),
     enemies: 'Add enemies',
     wave: 'Wave strength',
     items: 'Items',

@@ -32,6 +32,10 @@ h1 span { color: var(--red); }
 .slot p { font-size: 12px; line-height: 1.35; color: var(--dim); text-align: center; }
 .slot .gear { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; font-size: 11.5px; line-height: 1.6; }
 .slot .gear span { white-space: nowrap; }
+.slot .kit { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; line-height: 1.35; text-align: center; }
+.slot .kit i { display: block; font-style: normal; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.slot .passive { font-size: 11.5px; line-height: 1.35; text-align: center; color: var(--dim); }
+.slot .passive b { font-size: inherit; color: var(--ink); }
 .slot ul { list-style: none; padding: 0; font-size: 12px; line-height: 1.4; }
 .note { color: var(--dim); font-size: 14px; max-width: 640px; text-align: center; }
 .note:empty, #best:empty { display: none; }
@@ -67,6 +71,7 @@ h1 span { color: var(--red); }
 .cell kbd { margin-top: auto; }
 .cell .ammo:empty::before { content: '\00a0'; }
 .cell.scarce .ammo { color: #ff6d5c; animation: blink .4s infinite alternate; }
+.cell .left { position: absolute; top: 2px; right: 4px; font-size: 11px; color: #ffd763; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
 .cell .rl { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #ffd763; transform: scaleX(0); transform-origin: left; }
 @keyframes blink { to { opacity: .45; } }
 
@@ -161,15 +166,23 @@ h1 span { color: var(--red); }
 #fail { position: fixed; inset: 0; padding: 12vh 10vw; background: #111318; z-index: 9; }
 #fail[hidden] { display: none; }
 @media (max-width: 900px) { .slots { grid-template-columns: repeat(2, minmax(140px, 1fr)); } .keys { display: none; } .cell span { display: none; } }
-/* The character profiles make the title screen tall */
-@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } }
+/* The character profiles make the title screen and the lobby tall */
+@media (max-height: 1190px) { #title h1 { font-size: 96px; } #title .keys { display: none; } #lobby .slot ul { display: none; } }
 @media (max-height: 860px) {
   #title { gap: 8px; padding: 8px; }
   #title h1 { font-size: 60px; }
   #lobby { gap: 8px; padding: 8px; }
-  #lobbyCode { font-size: 56px; }
+  #lobbyCode { font-size: 40px; }
   #title .lead, .slot p { display: none; }
+  #title h1 { font-size: 46px; }
+  /* No room for pros and cons: utility, special and passive say what the character is about */
+  .slot ul { display: none; }
   .slot { gap: 2px; padding: 8px 12px; line-height: 1.5; }
+  .slot .who em { font-size: 28px; }
+  .slot .kit { flex-wrap: nowrap; gap: 4px; }
+  .slot .kit span { flex: 1 1 auto; white-space: nowrap; }
+  #lobby h2 { font-size: 26px; }
+  .slot .passive { line-height: 1.25; }
   #title .list, #lobby .list { gap: 5px; }
   #title .list button, #lobby .list button { padding: 6px; font-size: 15px; }
 }

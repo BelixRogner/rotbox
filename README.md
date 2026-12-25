@@ -11,13 +11,28 @@ A top-down zombie roguelike for 1 to 4 players, on one screen, online or both at
 - Survive waves of zombies. Every fifth wave brings a boss.
 - Running away forever does not work: when a wave takes too long, the zombies become faster than you.
 - Moving and aiming are separate: you can walk backwards and keep shooting, but you are slower then. If you do not aim, you face where you walk.
-- You carry two weapons (melee or ranged, any mix) and two abilities with a cooldown.
-- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear: All-Rounder, Acrobat, Bulldozer, Gunner and Tinkerer.
+- You carry two weapons (melee or ranged, any mix), a utility that gets you out of trouble and a special that does the damage, both with a cooldown. Each character also has a passive that works all the time.
+- Pick a character on the title screen or in the online lobby with left and right. Each has its own strengths, weaknesses and start gear, see [Characters](#characters).
 - Between waves you go shopping: health, items, weapons and abilities. The offers are random every time.
 - Guns run empty, reserve ammunition never does: magazines, single shells, rounds or grenades, a fuel tank, an ammunition belt. An empty gun is reloaded by itself, the reload button does it at any time. Attacking, switching the weapon or using an ability cancels a reload, walking and aiming do not. A magazine, tank or belt then starts over; single rounds that are already in stay, and a new pull of the trigger fires them. The rare and expensive endless supply ends reloading for good.
 - Health does not come back by itself. Buying a weapon or ability you already own upgrades it.
 - In co-op every coin counts for everyone. The fallen return after the wave with half their health.
 - Melee swats acid balls away, red barrels explode.
+
+### Characters
+
+| Character | Utility | Special | Passive |
+|---|---|---|---|
+| All-Rounder | Dash | Grenade | Haggler: more coins |
+| Acrobat | Dive Roll | Grenade | Nimble: avoids some hits |
+| Bulldozer | Ram: knock over everything in the way | Shockwave | Spikes: whoever bites gets hurt |
+| Gunner | Dive Roll | Adrenaline | Scavenger: kills bring back ammunition |
+| Tinkerer | Teleporter: a jump through crowds and walls | Turret | Overcharge: kills recharge the abilities |
+| Ninja | Vanish: unseen, but cannot attack | Throwing Knives | Ambush: double damage after showing up again |
+
+The shop sells other utilities and specials, and items that add passive effects.
+
+### Controls
 
 | | Move | Aim | Primary weapon | Secondary weapon | Utility | Special | Reload | Pause |
 |---|---|---|---|---|---|---|---|---|
