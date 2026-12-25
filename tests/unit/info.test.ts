@@ -37,9 +37,10 @@ describe('Info box', () => {
     setLang('en');
     const gear = info.starter('builder');
     gear.stats.ranged = 100;
-    gear.abilities[0].tier = 3;
+    gear.weapons[1] = { id: 'pistol', tier: 1 };
+    gear.abilities[1].tier = 3;
     const say = (...a: Parameters<typeof info.about>) => info.describe(ref(...a), () => ({ gear, labels: ['K1', 'K2', 'K3', 'K4'], wave: 1 }));
-    expect(say('ability', 'wall', 0)).toMatch(/Level 3 of 5.*<kbd>K3<.*Pieces saved up<\/dt><dd>5</s);
+    expect(say('ability', 'wall', 0)).toMatch(/Level 3 of 5.*<kbd>K4<.*Pieces saved up<\/dt><dd>5</s);
     expect(say('weapon', 'pistol', 0)).toMatch(/Level 1 of 4.*<kbd>K2<.*Range<\/dt><dd>\d/s);
     expect(say('weapon', 'pistol', 0)).toContain(`<dd>${WEAPONS.pistol.damage * 2}</dd>`);
     expect(say('weapon', 'pistol', 0, 2)).toContain('Level 2 of 4');

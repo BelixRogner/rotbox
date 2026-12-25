@@ -38,7 +38,7 @@ describe('Catalogue', () => {
         expect(row).not.toMatch(/undefined|NaN|Infinity|null/);
       };
       for (const id of Object.keys(CHARACTERS) as CharacterId[]) check(html('character', id), icon('character', id), t.characters[id].name, t.characters[id].desc, ...t.characters[id].plus, ...t.characters[id].minus,
-        icon('passive', CHARACTERS[id].passive), t.passives[CHARACTERS[id].passive].desc, ...CHARACTERS[id].slots.flat().map((c) => t.categories[c]), ...CHARACTERS[id].abilities.map((a) => t.abilities[a].name));
+        icon('passive', CHARACTERS[id].passive), t.passives[CHARACTERS[id].passive].desc, ...CHARACTERS[id].slots.flat().map((c) => (c === 'tool' ? t.catalogue.nothingElse : t.categories[c])), ...CHARACTERS[id].abilities.map((a) => t.abilities[a].name));
       for (const id of Object.keys(WEAPONS) as WeaponId[]) check(html('weapon', id), icon('weapon', id), t.weapons[id].name, t.weapons[id].desc, t.rarity[WEAPONS[id].rarity], coins(WEAPONS[id].price));
       for (const id of Object.keys(ABILITIES) as AbilityId[]) check(html('ability', id), icon('ability', id), t.abilities[id].name, t.abilities[id].desc, t.rarity[ABILITIES[id].rarity], coins(ABILITIES[id].price));
       for (const id of Object.keys(ITEMS) as ItemId[]) check(html('item', id), icon('item', id), t.items[id], t.itemDescs[id], t.rarity[ITEMS[id].rarity], coins(ITEMS[id].price));
@@ -91,13 +91,13 @@ describe('Values of the catalogue', () => {
       expect(Object.values(at(id, 1)).some((v) => v > 0), id).toBe(true);
       for (let n = 2; n <= MAX_ABILITY_TIER; n++) {
         expect(abilityCooldown(id, n, 0)).toBeLessThan(abilityCooldown(id, n - 1, 0));
-        for (const [k, v] of Object.entries(at(id, n)).filter(([key]) => key !== 'revive' && key !== 'again')) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
+        for (const [k, v] of Object.entries(at(id, n)).filter(([key]) => !['revive', 'again', 'builds'].includes(key))) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
       }
     }
   });
 
   it('match the damage per second of real shooting, with and without reloading', () => {
-    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).kind !== 'shield')) for (const tier of [1, MAX_WEAPON_TIER]) {
+    for (const id of (Object.keys(WEAPONS) as WeaponId[]).filter((id) => ['melee', 'ranged'].includes(weapon(id).kind))) for (const tier of [1, MAX_WEAPON_TIER]) {
       const d = weapon(id), s = new Sim(1, 1), p = s.players[0]!;
       openLab(s);
       Object.assign(p, { weapons: [{ id, tier }, { id: 'machete', tier: 1 }] });

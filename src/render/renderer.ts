@@ -3,11 +3,12 @@ import {
   Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
-import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
+import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, hopping, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { shieldOf } from '../sim/kits/shield';
 import { SOURCES } from '../sim/tally';
 import type { Zone } from '../sim/units';
+import { isTool } from '../sim/tools';
 import { heldSlot, reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, STRIKE_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
@@ -98,6 +99,8 @@ export interface PlayerView {
   over: boolean;
   /** 1 = head down in a ram */
   ram: number;
+  /** Seconds a hop had left at its start, 0 = on the ground */
+  hop: number;
   trail: Trail; ribbon: Mesh<MeshGeometry>;
   /** What the running strike has hit, for the effect when the weapon arrives there */
   hits: number; marks: { x: number; y: number }[];
@@ -256,7 +259,7 @@ export class Renderer {
       }
       const v: PlayerView = {
         root, feet, weapon: wp, extra, off, arms, hands: [0, 0, 0, 0], body, head, walk: 0, lastWeapon: '', note, char: p.char, tag,
-        motion: createMotion(), over: false, ram: 0, trail: track, ribbon, hits: 0, marks: [],
+        motion: createMotion(), over: false, ram: 0, hop: 0, trail: track, ribbon, hits: 0, marks: [],
       };
       this.layers(v);
       this.views.push(v);
@@ -553,7 +556,14 @@ export class Renderer {
         break;
       }
     }
-    v.root.position.set(x, y - air * 14);
+    // How long a hop takes is only known by looking at how it began
+    v.hop = hopping(p) ? Math.max(v.hop, p.form) : 0;
+    if (v.hop) {
+      air = Math.sin(Math.min(1, Math.max(0, 1 - p.form / v.hop)) * Math.PI);
+      sx = sy = 1 + 0.42 * air;
+    }
+    // A hop goes up steeply: over a wall, not through it
+    v.root.position.set(x, y - air * (v.hop ? 34 : 14));
     v.root.rotation = p.face + turn;
     v.root.scale.set(sx, sy);
     v.head.visible = v.weapon.visible = !tucked;
@@ -726,10 +736,10 @@ export class Renderer {
     for (const z of sim.zones) (ZONE_LOOKS[z.kind] ?? ((_, zone) => this.drawZone(zone)))(this, z, sim);
     for (const u of sim.units) {
       const x = lerp(u.px, u.x), y = lerp(u.py, u.y), d = unit(u.kind), left = u.hp / u.max;
-      // Walls fill their tile, bring their own shadow and show their damage themselves
-      if (!d.block) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
+      // Walls and their building sites fill their tile, bring their own shadow and show their damage themselves
+      if (!d.block && !d.becomes) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
       UNIT_LOOKS[u.kind]?.(this, u, x, y, sim);
-      if ((left < 0.995 && !d.block) || d.drains) this.damaged.push({ x, y: y - d.radius - 12, left, soul: !!d.drains });
+      if ((left < 0.995 && !d.block && !d.becomes) || d.drains) this.damaged.push({ x, y: y - d.radius - 12, left, soul: !!d.drains });
     }
     for (const g of sim.grenades) {
       const x = lerp(g.px, g.x), y = lerp(g.py, g.y), hgt = Math.sin(Math.min(1, g.t / 0.75) * Math.PI) * 26;
@@ -854,7 +864,7 @@ export class Renderer {
       v.root.visible = p.alive;
       v.ribbon.visible = false;
       // Somebody with two guns may be reloading both
-      const loading = ([0, 1] as const).filter((n) => reloadOf(p, n) > 0 && !!weapon(p.weapons[n].id).feed);
+      const loading = ([0, 1] as const).filter((n) => reloadOf(p, n) > 0 && !!weapon(p.weapons[n].id).feed && !isTool(p, n));
       v.note.visible = p.alive && loading.length > 0 && (own || !hidden);
       // The reload note takes the place of the name
       if (v.tag) v.tag.visible = p.alive && !v.note.visible && !hidden && !(sim.arena && own && this.focus?.size === 1);
@@ -865,7 +875,7 @@ export class Renderer {
         v.off.scale.set(K);
       }
       const air = this.pose(v, p, x, y, dt);
-      v.root.alpha = see * (p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && p.ram <= 0 && this.time % 0.12 < 0.06 ? 0.45 : 1);
+      v.root.alpha = see * (p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && p.ram <= 0 && !hopping(p) && this.time % 0.12 < 0.06 ? 0.45 : 1);
       if (p.moving) v.walk += dt * 13;
       const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
       const w = p.weapons[p.active], def = WEAPONS[w.id];
