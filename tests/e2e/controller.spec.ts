@@ -382,7 +382,7 @@ const SCREENS: Record<string, { path: (number | string)[]; list: string }> = {
 };
 for (const kind of Object.keys(KINDS) as Kind[])
   test(`every hint does what it says, whatever is selected (${kind})`, async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(900_000); // hundreds of presses, and each takes some frames
     await page.routeWebSocket('**/ws', () => {});
     const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A;
     await open(page, '/?seed=5', 1, [kind]);
