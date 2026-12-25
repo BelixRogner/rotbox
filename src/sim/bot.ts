@@ -1,4 +1,4 @@
-import { ARENA, byTier, MEDKIT_HEAL, medkitShare, raiseMost,
+import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rushRadius,
   BLINK, DEFIB, DOG, BOT_SKILLS, FEEDS, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
   type AbilityId, type BotLimits, type ItemId, type WeaponId,
 } from './content';
@@ -198,6 +198,19 @@ function revives({ sim, p }: Scene): boolean {
   const o = p.mendCd <= 0 ? patient(sim, p) : null;
   return !!o && dares(sim, p, o);
 }
+/** Enough going on for adrenaline: around the medic, or around a friend it would reach */
+function heated({ sim, p, crowd, around, boss, near, danger, health }: Scene): boolean {
+  if (around >= 7 || crowd >= 4 || (boss && near < 400) || (danger && crowd >= 3)) return true;
+  // From level IV on it is a second life for whoever is about to need one
+  const { tier } = p.abilities[1], life = lifelineHealth(tier) > 0;
+  if (life && health < 0.35 && crowd >= 1) return true;
+  return mates(sim, p).some((o) => {
+    if (Math.hypot(o.x - p.x, o.y - p.y) > rushRadius(tier) || o.rush !== 0) return false;
+    let n = 0;
+    sim.forNear(o.x, o.y, 170, () => { n++; });
+    return n >= 4 || (life && n >= 1 && o.hp < o.stats.maxHp * 0.35);
+  });
+}
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
@@ -239,6 +252,7 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   // It costs health: worth it with a crowd, earlier when the health is missing
   bloodnova: (s) => s.crowd >= 4 || (s.crowd >= 3 && s.health < 0.65),
   medpack: (s) => s.health < 0.55 || mates(s.sim, s.p).some((o) => o.hp < o.stats.maxHp * 0.6 && Math.hypot(o.x - s.p.x, o.y - s.p.y) < 160),
+  adrenaline: heated,
   // Next to somebody who is down it revives. Otherwise against a group in front or all around.
   defib: (s) => revives(s) || s.crowd >= 3 || (s.danger && s.crowd >= 2) || (!!s.target && s.target.d < 180 && (s.cluster >= 4 || s.target.type === Z_BOSS || s.target.player)),
 };
@@ -268,6 +282,8 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   raise: (s) => s.target!.d < 380 && rising(s.sim, s.p).length > 0,
   inferno: facing(190),
   bloodnova: (s) => s.target!.d < 150 && s.health < 0.9,
+  // As soon as the shooting begins
+  adrenaline: facing(330),
   // The bolt never misses, and a stun is wasted on somebody who has just had one
   defib: (s) => { const o = s.sim.players.find((q) => q.x === s.target!.x && q.y === s.target!.y); return s.target!.d < byTier(DEFIB.reach, DEFIB.reachPerTier, s.p.abilities[1].tier) && (!o || (o.invuln <= 0 && o.stun >= 0)); },
 };

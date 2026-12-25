@@ -76,7 +76,7 @@ const abilities: Record<AbilityId, Described> = {
   grenade: { name: 'Grenade', desc: 'Tap for a short throw, hold the key to throw further.' },
   shockwave: { name: 'Shockwave', desc: 'Knocks everything around you back and stuns it briefly.' },
   mine: { name: 'Powder Keg', desc: 'Drops a barrel that explodes when you shoot it. It hurts you and your friends, too! Higher tiers only recharge faster, and items do not make it stronger.' },
-  rage: { name: 'Adrenaline', desc: 'Move and attack faster for a few seconds.' },
+  rage: { name: 'Rage', desc: 'Move and attack faster for a few seconds.' },
   storm: { name: 'Bullet Storm', desc: 'Stand still and fire all around for a few seconds, without using ammunition. You only take half the damage meanwhile, and both weapons come out full.' },
   turret: { name: 'Turret', desc: 'Sets up a turret that stays until it is destroyed. Zombies attack it, and your own shots hit it, too. You can have two.' },
   bash: { name: 'Shield Bash', desc: 'Rush to where you are aiming and stun whoever is in the way. Nothing can hurt you from the front meanwhile.' },
@@ -94,6 +94,7 @@ const abilities: Record<AbilityId, Described> = {
   bloodnova: { name: 'Blood Nova', desc: 'Costs 15% of the health you have left. Then it hurts everybody close by, pulls them closer and heals you for each.' },
   medpack: { name: 'First Aid Pack', desc: 'Drops a pack that heals the first hurt player who steps on it. Yourself only half as much.' },
   defib: { name: 'Defibrillator', desc: 'A bolt that hits whoever is in front of you, jumps on from zombie to zombie and stuns them all. Next to a fallen friend: hold to bring them back, even while you are bitten. Both recharge separately.' },
+  adrenaline: { name: 'Adrenaline', desc: 'You and all friends close by move, attack and reload faster for a few seconds. From level IV on it also blocks one killing blow for each of you. Several medics do not add up.' },
 };
 
 const characters: Record<CharacterId, Profile> = {
@@ -108,7 +109,7 @@ const characters: Record<CharacterId, Profile> = {
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Raises the fallen to fight along', 'Deaths nearby give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
   pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
-  medic: { name: 'Medic', desc: 'Nobody gets left behind.', plus: ['Revives friends during a wave', 'First aid for everybody'], minus: ['Less damage', 'Better with friends than alone'] },
+  medic: { name: 'Medic', desc: 'Nobody gets left behind.', plus: ['Speeds up itself and its friends', 'First aid for everybody'], minus: ['Less damage', 'Better with friends than alone'] },
   vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting and killing', 'The less health, the stronger'], minus: ['Loses health during a wave', 'First aid kits hardly work'] },
 };
 
@@ -302,7 +303,7 @@ export const en = {
     wave: (n: number) => `Wave ${n}`,
     left: (n: number) => `${n} left`,
     cleared: 'Cleared!',
-    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', revived: 'Back on their feet!',
+    down: 'Down, back after the wave', downMedic: 'Down, a medic can help', revived: 'Back on their feet!', spared: 'Still standing!',
     zombies: (n: number) => `${n} zombies`,
     boss: 'The Box is coming!',
     shopOpens: 'The shop is opening', fury: 'They have had enough', furyHint: 'Zombies are getting faster',
@@ -329,7 +330,7 @@ export const en = {
     out: 'is out',
     next: (n: number, of: number) => `Up next: round ${n} of ${of}`, nextExtra: 'It is a tie. Up next: one more round for everybody.',
     champion: (who: string) => `${who} wins`, after: (rounds: number, time: string) => `after ${rounds} rounds and ${time} minutes of fighting`,
-    abilities: { defib: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.' } as Partial<Record<AbilityId, string>>,
+    abilities: { defib: 'A bolt that hits whoever is in front of you, jumps on from one opponent to the next and stuns them. Walls stop it.', adrenaline: 'You move, attack and reload faster for a few seconds. From level IV on it also blocks one killing blow, but then you have hardly any health left.' } as Partial<Record<AbilityId, string>>,
     won: 'Rounds', rematch: 'Rematch',
     dropped: (who: string) => `${who} lost connection and is out for now`,
   },
@@ -501,10 +502,11 @@ export const en = {
     tier: 'Tier',
     plain: 'All values normal',
     all: 'everything',
+    never: 'none',
     ofYours: (share: string) => `${share} of yours`,
     values: {
       dps: 'Damage/s', dpsReloading: 'with reloading', rate: 'Attacks/s', supply: 'Ammunition', range: 'Range', spread: 'Spread', arc: 'Swing angle', blast: 'Blast radius', move: 'Speed while attacking',
-      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', again: 'Next revival after', targets: 'Hits at most', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most',
+      duration: 'Lasts', radius: 'Radius', stun: 'Stuns for', distance: 'Distance', invulnerable: 'Invulnerable', throwing: 'Throwing distance', revive: 'Reviving takes', revived: 'Health after reviving', again: 'Next revival after', targets: 'Hits at most', mends: 'Heals', stock: 'Pieces saved up', window: 'Dead for at most', reload: 'Reload speed', lifeline: 'Health after a killing blow',
       health: 'Health', coins: 'Coins', knocked: 'Pushed back', from: 'From wave', waves: 'Waves',
       slow: 'Slows by', count: 'Number', weapons: 'Damage of your weapons', heal: 'Heals up to', draw: 'Time to draw', block: 'Blocks', guard: 'Covers', raised: 'Speed while raised', biters: 'Damage to biters',
       burning: 'Burning/s', burns: 'Burns for', ground: 'Burning ground/s', groundTime: 'Ground burns for', special: 'Special',
@@ -546,7 +548,7 @@ export const en = {
       open: 'Showcase',
       close: 'Close',
       tabs: { character: 'Characters', weapon: 'Weapons', ability: 'Abilities', item: 'Items' },
-      scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', rescue: 'Rescue', graveyard: 'Graveyard', duel: 'Opponent' },
+      scenes: { crowd: 'Crowd', spitters: 'Spitters', brute: 'Brute', mixed: 'Mix', targets: 'Dummies', rescue: 'Rescue', graveyard: 'Graveyard', together: 'With a friend', duel: 'Opponent' },
       tryIt: (scene: string) => `Try it: ${scene}`,
       demo: 'Demo',
       demoHint: 'The computer is playing. Press any key to take over.',
@@ -584,6 +586,7 @@ export const en = {
     plain: 'Your items are only counted in the waiting time.',
     scene: 'Clears the arena, heals you and brings these enemies. Killed ones come back.',
     patient: 'A friend lies there and needs a medic.',
+    friend: 'A friend fights at your side.',
     notes: {
       skill: 'How well the next opponent you add plays: how fast it reacts and how precisely it aims.',
       amount: 'How many enemies a click on one of the names below brings.',

@@ -258,16 +258,20 @@ const press: Record<string, { by: CharacterId; distance?: number; wait?: number;
   sic: { by: 'hunter', distance: 200, wait: 1.6, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.stun).not.toBe(0); } },
   inferno: { by: 'pyro', distance: 100, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
   bloodnova: { by: 'vampire', distance: 90, wait: 0.2, check: (_, __, q, b) => { expect(q.hp).toBeLessThan(b.hp); expect(q.x).toBeLessThan(b.x); } },
+  adrenaline: { by: 'medic', check: (s, p, q) => { expect(p.rush).toBeGreaterThan(0); expect(q.rush).toBe(0); expect(s.events.some((e) => e.t === 'surge')).toBe(false); } },
+  // Waits for its new place
   defib: { by: 'medic', distance: 70, wait: 0.6, check: (_, __, q, b) => expect(q.hp).toBeLessThan(b.hp) },
 };
 describe('Abilities against another player', () => {
   it('are all covered', () => {
     const own = Object.values(CHARACTERS).flatMap((c) => [...c.abilities]) as AbilityId[];
-    expect(Object.keys(press).sort()).toEqual([...new Set(own)].sort());
+    expect(Object.keys(press).sort()).toEqual([...new Set([...own, 'defib'])].sort());
   });
   for (const [id, { by, distance = 60, wait = 0.05, check }] of Object.entries(press))
     it(`${id} of the ${by}`, () => {
-      const [s, p, q] = duel(by, 'tank', distance), slot = p.abilities.findIndex((a) => a.id === id), button = slot ? BTN_ABILITY2 : BTN_ABILITY1;
+      const [s, p, q] = duel(by, 'tank', distance);
+      if (id === 'defib') p.abilities[1] = { id, tier: 1 };
+      const slot = p.abilities.findIndex((a) => a.id === id), button = slot ? BTN_ABILITY2 : BTN_ABILITY1;
       q.stats.armor = q.stats.dodge = q.stats.thorns = 0;
       steps(s, 2 * TICK);
       if (id === 'medpack') p.hp = p.stats.maxHp * 0.5;
@@ -288,6 +292,7 @@ describe('Defibrillator in the arena', () => {
     steps(s, 0.1);
     s.map.solid.fill(0);
     s.barrels = []; s.units = [];
+    p.abilities[1] = { id: 'defib', tier: 1 };
     [p, q, o].forEach((e, i) => Object.assign(e, { x: WORLD_W / 2 + [0, 80, 170][i]!, y: WORLD_H / 2, face: 0, invuln: 0 }));
     for (const e of s.players) { e.px = e.x; e.py = e.y; e.stats.dodge = e.stats.thorns = 0; }
     return [s, p, q, o];

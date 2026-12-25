@@ -277,6 +277,7 @@ export const ABILITIES = {
   bloodnova: { kind: 'special', rarity: 2, price: 52, cooldown: 10 },
   medpack: { kind: 'utility', rarity: 1, price: 34, cooldown: 10 },
   defib: { kind: 'special', rarity: 2, price: 54, cooldown: 13 },
+  adrenaline: { kind: 'special', rarity: 2, price: 54, cooldown: 22 },
 } as const satisfies Record<string, AbilityDef>;
 export type AbilityId = keyof typeof ABILITIES;
 /** Place of an ability: 0 = utility, 1 = special */
@@ -691,7 +692,7 @@ export const CHARACTERS = {
   hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
   pyro: { stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
-  medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'machete'], slots: [['gun'], ['blade']], abilities: ['medpack', 'defib'], passive: 'bedside' },
+  medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'machete'], slots: [['gun'], ['blade']], abilities: ['medpack', 'adrenaline'], passive: 'bedside' },
 } as const satisfies Record<string, CharacterDef>;
 export type CharacterId = keyof typeof CHARACTERS;
 /** Share of the maximum health that the first aid kit of the shop restores for this character */
@@ -714,6 +715,24 @@ export const reviveCooldown = (tier: number, cdr: number) => recharge(REVIVE.coo
  */
 export const DEFIB = { reach: 200, reachPerTier: 20, angle: 0.7, jump: 110, targets: 10, targetsPerTier: 1, damage: 64, stun: 1, stunPerTier: 0.25, knock: 90 };
 export const boltTargets = (tier: number) => Math.round(byTier(DEFIB.targets, DEFIB.targetsPerTier, tier));
+/** Has what it takes to bring back the fallen */
+export const rescuer = (p: { abilities: readonly { id: AbilityId }[] }): boolean => p.abilities.some((a) => a.id === 'defib');
+/**
+ * Adrenaline for the medic and every friend within radius: they walk (speed), attack and reload (attack) faster by these shares.
+ * rest: seconds after it has worn off during which nobody can get it again, whoever has it to give. So it is never always on
+ * and several medics do not add up. lifeline: by level, the health somebody goes on with after a killing blow, 0: it is deadly.
+ */
+export const ADRENALINE = {
+  seconds: 6, perTier: 0.5, radius: 200, radiusPerTier: 40, speed: 0.3, speedPerTier: 0.025, attack: 0.5, attackPerTier: 0.05,
+  rest: 8, lifeline: [0, 0, 0, 0.15, 0.25], invuln: 1,
+};
+export const rushSeconds = (tier: number) => byTier(ADRENALINE.seconds, ADRENALINE.perTier, tier);
+export const rushRadius = (tier: number) => byTier(ADRENALINE.radius, ADRENALINE.radiusPerTier, tier);
+export const lifelineHealth = (tier: number) => nth(ADRENALINE.lifeline, tier);
+/** Part of the prediction: how many times as fast somebody walks, and attacks and reloads, with adrenaline in their blood */
+interface Rushed { rush: number; rushTier: number }
+export const rushPace = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALINE.speed, ADRENALINE.speedPerTier, p.rushTier) : 1);
+export const rushRate = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALINE.attack, ADRENALINE.attackPerTier, p.rushTier) : 1);
 /** Friends this close to the medic get back so much health per second */
 export const BEDSIDE = { range: 150, heal: 1 };
 
@@ -896,6 +915,8 @@ export const ARENA = {
   goldGrowth: 0.2,
   /** Whoever falls to the ring or a barrel counts for the player who hit them last, if that was no longer ago */
   credit: 5,
+  /** What is left after a killing blow that adrenaline has blocked, and the seconds without damage then: another moment, not another fight */
+  lifeline: { health: 0.08, invuln: 0.35 },
   /** A player counts like so many zombies for what a kill gives: recharging, refilling, healing */
   prey: 8,
   /** Share of the thirst of a vampire, who has nobody to bite most of the time */

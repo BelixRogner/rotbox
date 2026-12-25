@@ -117,7 +117,7 @@ function player(v: unknown, fresh: Player): Player {
     weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats: stats(characterStats(char)), items, offers: list(offer),
-    team: int(0, MAX_SIDES),
+    team: int(0, MAX_SIDES), rushTier: int(0, MAX_ABILITY_TIER), lifeline: int(0, 1),
     cpu: (c) => (c === null ? null : id(BOT_SKILLS)(c)),
   };
   const p = Object.fromEntries(Object.entries(fresh).map(([k, value]) => {
@@ -129,6 +129,12 @@ function player(v: unknown, fresh: Player): Player {
     const best = (slot: 0 | 1) => p.abilities.filter((a) => abilitySlot(a.id) === slot).sort((a, b) => b.tier - a.tier)[0];
     p.abilities = [best(0) ?? { id: CHARACTERS[char].abilities[0], tier: 1 }, best(1) ?? { id: CHARACTERS[char].abilities[1], tier: 1 }];
     p.abilityCd = [0, 0];
+  }
+  // Saves from before the medic had adrenaline have the defibrillator in its place: what was spent on it is not lost
+  if (o.rush === undefined && char === 'medic' && p.abilities[1].id === 'defib') {
+    p.abilities[1] = { id: 'adrenaline', tier: p.abilities[1].tier };
+    p.offers = p.offers.map((a) => (a.kind === 'ability' && a.id === 'defib' ? { ...a, id: 'adrenaline' } : a));
+    p.mend = p.mendCd = 0;
   }
   // Saves from before weapons could run empty: full ones for the weapons that were saved
   if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];

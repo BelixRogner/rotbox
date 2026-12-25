@@ -144,6 +144,11 @@ h1 span { color: var(--red); }
 .cell .mend i { font-style: normal; }
 .cell .mend.ready { background: #1f8f4c; }
 .cell .mend.ready .icon { opacity: 1; filter: none; }
+.pl { position: relative; }
+.pl .rush { --icon: 20px; position: absolute; right: 8px; top: -17px; display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 10px; font-size: 13px; font-weight: 800; color: #ffd3e2; background: #7c1f47; border: 1px solid #ff6fa5; font-variant-numeric: tabular-nums; }
+.pl .rush[hidden], .pl .rush:not(.safe) .sign { display: none; }
+.pl .rush .sign { --icon: 13px; color: #ff8fb8; }
+.pl .rush i { font-style: normal; }
 .cell .rl { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #ffd763; transform: scaleX(0); transform-origin: left; }
 @keyframes blink { to { opacity: .45; } }
 

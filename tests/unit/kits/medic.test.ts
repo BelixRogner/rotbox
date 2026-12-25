@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ABILITIES, PACK, Z_WALKER, ZONES, abilityPower, boltTargets, reviveCooldown, reviveHealth, reviveSeconds } from '../../../src/sim/content';
 import { Bots } from '../../../src/sim/bot';
-import { openLab } from '../../../src/sim/lab';
+import { giveAbility, openLab } from '../../../src/sim/lab';
 import { playScene } from '../../../src/sim/scenes';
 import { loadSim, saveSim } from '../../../src/sim/save';
 import { Writer, decodeSnapshot, encodeSnapshot } from '../../../src/net/protocol';
@@ -16,7 +16,7 @@ function arena(tier = 3): Sim {
   s.toSpawn = 0;
   s.barrels = [];
   s.map.solid.fill(0);
-  p.abilities[0].tier = p.abilities[1].tier = tier;
+  p.abilities = [{ id: 'medpack', tier }, { id: 'defib', tier }];
   p.x = p.px = 900; p.y = p.py = 700; p.face = 0;
   o.x = o.px = 930; o.y = o.py = 700; o.alive = false; o.hp = 0;
   s.spawnZombie(0, 1e5, 1e5, 0); // keeps the wave going
@@ -271,6 +271,7 @@ describe('computer players', () => {
   it('the rescue scene of the lab has somebody to revive', () => {
     const s = new Sim(1, 1, { characters: ['medic'] });
     openLab(s);
+    giveAbility(s, 0, 'defib', 1);
     playScene(s, 0, 'rescue');
     const o = s.players.find((q) => q.cpu)!;
     expect([o.alive, o.team]).toEqual([false, 0]);

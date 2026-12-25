@@ -84,6 +84,7 @@ describe('Lab', () => {
           case 'dash': case 'roll': case 'blink': expect(p.x, id).toBeGreaterThan(x + 50); break;
           case 'vanish': expect(p.vanish).toBeGreaterThan(0); break;
           case 'rage': expect(p.rage).toBeGreaterThan(0); break;
+          case 'adrenaline': expect(p.rush).toBeGreaterThan(0); break;
           case 'mine': expect(s.barrels).toHaveLength(1); break;
           default: expect(s.lab!.damage, id).toBeGreaterThan(0);
         }

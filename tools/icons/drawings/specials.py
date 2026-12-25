@@ -1,7 +1,7 @@
 """Abilities: specials"""
 import math
 
-from kit import Icon, blob, box, ell, polar, poly, star, tube, icon
+from kit import HEART, Icon, blob, box, ell, polar, poly, star, tube, icon
 
 
 @icon('ability-turret')
@@ -362,6 +362,24 @@ def bloodnova():
     # Drops on their way
     for a, r in ((-64, 68), (54, 70), (174, 68)):
         k.part(ell(*polar(r, a), 6.5), 'red', lo=3, line=3)
+    return k
+
+
+@icon('ability-adrenaline')
+def adrenaline():
+    k = Icon('ability-adrenaline')
+    # Speed streaks behind it
+    for y, x, w in ((34, 4, 34), (56, -4, 32), (78, 6, 30)):
+        k.limb(f'M{x},{y}L{x + w},{y}', 7, 'gold')
+    # A heart that cannot sit still any more: it runs, in boots
+    k.limb('M62,88L50,104L34,102', 11, 'pink', lo=3)
+    k.part(poly([(38, 92, 4), (38, 114, 4), (20, 112, 5), (24, 92, 5)]), 'gun+', lo=4)
+    k.limb('M80,88L94,98L92,112', 11, 'pink', lo=3)
+    k.part(poly([(84, 106, 4), (100, 106, 4), (116, 116, 5), (112, 124, 4), (84, 124, 4)]), 'gun+', lo=4)
+    with k.at(74, 52, 12):
+        k.part(HEART, 'pink', lo=10, hi=6)
+        # Its own heartbeat
+        k.line('M-40,-4L-18,-4L-8,-24L6,18L16,-4L40,-4', 'bone+', 8, clip=True)
     return k
 
 

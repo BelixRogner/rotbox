@@ -1,6 +1,6 @@
 /** Medic: see CHARACTERS in content.ts */
 import {
-  BEDSIDE, DEFIB, MEDKIT_HEAL, PACK, REVIVE, ZOMBIES, ZONES, boltTargets, byTier, medkitShare, reviveCooldown, reviveHealth, reviveSeconds,
+  ADRENALINE, ARENA, BEDSIDE, DEFIB, MEDKIT_HEAL, PACK, REVIVE, ZOMBIES, ZONES, boltTargets, byTier, lifelineHealth, medkitShare, reviveCooldown, reviveHealth, reviveSeconds, rushRadius, rushSeconds,
 } from '../content';
 import { BTN_ABILITY2, BTN_ALL, PLAYER_RADIUS, TICK, angleDiff, visible, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
@@ -73,8 +73,31 @@ function lightning(sim: Sim, p: Player, tier: number): [Conductor, Conductor][] 
   return jumps;
 }
 
+/** False for whoever has it already, or had it a moment ago: otherwise two medics could take turns forever */
+function rush(o: Player, tier: number): boolean {
+  if (o.rush !== 0) return false;
+  Object.assign(o, { rush: rushSeconds(tier), rushTier: tier, lifeline: lifelineHealth(tier) > 0 ? 1 : 0 });
+  return true;
+}
+/** Adrenaline blocks a killing blow. False if there is none, or if it has done so already. */
+export function spare(sim: Sim, p: Player): boolean {
+  if (p.rush <= 0 || p.lifeline <= 0) return false;
+  const { health, invuln } = sim.arena ? ARENA.lifeline : { health: lifelineHealth(p.rushTier), invuln: ADRENALINE.invuln };
+  p.lifeline = 0;
+  p.hp = p.stats.maxHp * health;
+  p.invuln = Math.max(p.invuln, invuln);
+  sim.events.push({ t: 'spared', player: p.id });
+  return true;
+}
+
 export const medic: Kit = {
   abilities: {
+    adrenaline(sim, p, tier) {
+      rush(p, tier);
+      if (sim.replica) return;
+      for (const o of sim.players)
+        if (o !== p && o.alive && o.team === p.team && Math.hypot(o.x - p.x, o.y - p.y) <= rushRadius(tier) && rush(o, tier)) sim.events.push({ t: 'surge', player: o.id, by: p.id });
+    },
     medpack(sim, p, _tier, power) {
       if (sim.replica) return;
       sim.map.collide(p.x + Math.cos(p.face) * PACK.throw, p.y + Math.sin(p.face) * PACK.throw, PLAYER_RADIUS);
@@ -107,6 +130,15 @@ export const medic: Kit = {
       if (sim.replica) return;
       if (p.mend >= full - TICK / 2) revive(sim, p, o);
     },
+  },
+  // Half a tick of slack, so that the rounded numbers of a snapshot end in the same tick
+  lasting(_sim, p) {
+    if (p.rush === 0) return;
+    if (p.rush < 0) { p.rush = p.rush > -TICK * 1.5 ? 0 : p.rush + TICK; return; }
+    p.rush -= TICK;
+    if (p.rush > TICK / 2) return;
+    p.rush = -ADRENALINE.rest;
+    p.lifeline = 0;
   },
   step(sim, p) {
     if (sim.replica) return;

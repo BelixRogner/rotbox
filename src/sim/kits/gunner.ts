@@ -1,5 +1,5 @@
 /** Gunner: two guns at once (see akimbo in sim.ts), a dive roll that loads them and the bullet storm */
-import { byTier, AKIMBO, MIN_COOLDOWN, STORM, abilityPower, attackRate, capacity, weapon, weaponAt } from '../content';
+import { byTier, AKIMBO, MIN_COOLDOWN, STORM, abilityPower, attackRate, capacity, rushRate, weapon, weaponAt } from '../content';
 import { SOURCE } from '../tally';
 import { TICK, type Player, type Sim } from '../sim';
 import type { Kit } from './types';
@@ -20,7 +20,7 @@ function storm(sim: Sim, p: Player): void {
   const guns = ranged.length ? ranged.map((s) => ({ slot: s, gun: p.weapons[s] })) : [{ slot: 0 as const, gun: SIDEARM }];
   guns.forEach(({ slot, gun }, n) => {
     if (p.weaponCd[slot] > 0) return;
-    const cd = Math.max(MIN_COOLDOWN, (weaponAt(gun.id, gun.tier).cooldown * STORM.rate) / attackRate(p.stats.attackSpeed));
+    const cd = Math.max(MIN_COOLDOWN, (weaponAt(gun.id, gun.tier).cooldown * STORM.rate) / (attackRate(p.stats.attackSpeed) * rushRate(p)));
     p.weaponCd[slot] = Math.max(p.weaponCd[slot], -TICK) + cd;
     const ways = guns.length > 1 ? [n * Math.PI] : [0, Math.PI];
     for (const turned of ways) sim.attack(p, slot, { gun, angle: a + turned, boost: power, source: SOURCE.storm });

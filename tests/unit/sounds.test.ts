@@ -89,7 +89,7 @@ const EVERY: GameEvent[] = [
   ]),
   { t: 'spit', x: 0, y: 0 }, { t: 'splash', x: 0, y: 0 }, { t: 'chip', x: 0, y: 0 }, { t: 'hurt', player: 0, dmg: 5 }, { t: 'coin', id: 1, x: 0, y: 0, value: 1 }, { t: 'leech', player: 0, x: 0, y: 0 },
   { t: 'stab', ...at, dmg: 9 }, { t: 'healed', player: 0, hp: 9 }, { t: 'windup', x: 0, y: 0, r: 20 }, { t: 'fury' }, { t: 'cleared', n: 1 }, { t: 'over' },
-  ...(['down', 'dash', 'dodge', 'saved', 'appear', 'revived', 'drawn'] as const).map((t): GameEvent => ({ t, player: 0 })),
+  ...(['down', 'dash', 'dodge', 'saved', 'appear', 'revived', 'spared', 'drawn'] as const).map((t): GameEvent => ({ t, player: 0 })),
 ];
 
 describe('Everything that happens has a sound', () => {
@@ -99,7 +99,7 @@ describe('Everything that happens has a sound', () => {
 
   it('only what is heard elsewhere or not at all is silent', () => {
     const silent = Object.entries(sounds.EVENT_SOUNDS).filter(([, s]) => !s).map(([t]) => t).sort();
-    expect(silent).toEqual(['bolt', 'buy', 'drop', 'frag', 'landed', 'shop', 'spark', 'spawn']);
+    expect(silent).toEqual(['bolt', 'buy', 'drop', 'frag', 'landed', 'shop', 'spark', 'spawn', 'surge']);
     const tried = new Set<string>(EVERY.map((e) => e.t));
     expect(Object.keys(sounds.EVENT_SOUNDS).filter((t) => !silent.includes(t) && !tried.has(t)), 'This test does not try them').toEqual([]);
     expect(sounds.ABILITY_SOUNDS.dash).toBeNull();

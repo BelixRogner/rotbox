@@ -10,7 +10,7 @@ import { shieldStrength } from './sim/kits/shield';
 import { percent, weaponPower } from './statinfo';
 
 /** A value for every tier. minor: only for lists with a lot of room */
-/** team: means nothing without friends, so the arena leaves it out */
+/** team: means nothing without friends, or is different in the arena, so it is left out there */
 export interface Value { label: string; at: (tier: number) => string; minor?: true; team?: true }
 
 export const seconds = (v: number) => t.shop.seconds(num(v, v < 1 ? 2 : 1));
@@ -86,14 +86,17 @@ export function abilityValues(id: AbilityId): Value[] {
     shown('seconds', v.duration, seconds),
     shown('window', v.window, seconds),
     shown('heal', v.heal, share),
+    // The upper levels of adrenaline
+    abilityEffect(id, MAX_ABILITY_TIER).lifeline > 0 && { label: v.lifeline, at: (n) => { const left = abilityEffect(id, n).lifeline; return left ? share(left) : t.catalogue.never; }, team: true },
     shown('stun', v.stun, seconds),
     ...[shown('revive', v.revive, seconds), shown('revived', v.revived, share), shown('again', v.again, seconds)].map((x): Value | false => x && { ...x, team: true }),
-    shown('radius', v.radius, whole),
+    ...[shown('radius', v.radius, whole)].map((x): Value | false => x && (id === 'adrenaline' ? { ...x, team: true } : x)),
     shown('distance', v.distance, whole),
     shown('range', v.range, whole),
     shown('slow', v.slow, share),
     shown('speed', t.stats.speed, more),
     shown('attackSpeed', t.stats.attackSpeed, more),
+    shown('reload', v.reload, more),
     shown('armor', t.stats.armor, (x) => `+${whole(x)}`),
     shown('invulnerable', v.invulnerable, seconds),
     id === 'grenade' && { label: v.throwing, at: () => `${whole(throwDistance(0))}–${whole(throwDistance(1))}` },
@@ -103,8 +106,10 @@ export function abilityValues(id: AbilityId): Value[] {
 /** What an ability does. The arena has its own words where it is different. */
 export const abilityText = (id: AbilityId, arena = false): string => (arena && t.arena.abilities[id]) || t.abilities[id].desc;
 
-/** What a better tier improves besides the cooldown, just the most important. Of the defibrillator both of its uses. */
-export const growing = (id: AbilityId, most = id === 'defib' ? 5 : 2): Value[] => abilityValues(id).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);
+/** How many values say the most important: of the defibrillator both of its uses */
+const MOST: Partial<Record<AbilityId, number>> = { defib: 5, adrenaline: 5 };
+/** What a better tier improves besides the cooldown */
+export const growing = (id: AbilityId, most = MOST[id] ?? 2): Value[] => abilityValues(id).filter((v) => v.at(1) !== v.at(MAX_ABILITY_TIER)).slice(0, most);
 
 /** Of an enemy in the first wave, by its place in ZOMBIES */
 export function enemyValues(i: number): Value[] {

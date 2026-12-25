@@ -83,7 +83,7 @@ function sources(k: keyof Stats, { char, items }: Gear): [string, string][] {
 }
 
 function sceneInfo(id: SceneId): Parts {
-  const scene: Scene = SCENES[id], extra = [scene.frozen && t.info.notes.frozen, scene.patient && t.info.patient].filter(Boolean).join(' ');
+  const scene: Scene = SCENES[id], extra = [scene.frozen && t.info.notes.frozen, scene.patient && t.info.patient, scene.friend && t.info.friend].filter(Boolean).join(' ');
   return {
     name: t.lab.show.scenes[id], desc: `${t.info.scene} ${extra}`,
     rows: [...scene.spawn.map(([type, n]): [string, string] => [named(icon('enemy', ENEMIES[type]!), t.enemies[type]!), `× ${n}`]), ...(scene.opponent ? [[t.lab.opponents, '× 1'] as [string, string]] : [])],

@@ -1,10 +1,11 @@
 import { effect } from '../../voices';
-import { DEFIB, REVIVE, reviveSeconds } from '../../sim/content';
+import { DEFIB, REVIVE, rescuer, reviveSeconds, rushRadius, rushSeconds } from '../../sim/content';
 import { fallen, patient } from '../../sim/kits/medic';
 import { t } from '../../i18n';
 import { ARM, circle, eyes, face, rr, type Ctx } from '../draw';
 import type { Renderer } from '../renderer';
 import { addBolt, charge } from '../shock';
+import { beat, drawPulses, pulse, worn } from '../rush';
 import type { Look } from './types';
 
 const HEAL = 0x5dff9a, SPARK = 0x9fe4ff, ALARM = 0xff4a3a, RED = '#d8222e', LIMP = 0x8a8f9a;
@@ -44,6 +45,11 @@ function arc(r: Renderer, x0: number, y0: number, x1: number, y1: number, alpha:
 export const medic: Look = {
   character: { build: [13, 14, 0], head },
   textures: {
+    rushHeart: [18, 18, (g) => {
+      g.beginPath(); g.moveTo(0, 7); g.bezierCurveTo(-13, -2, -5, -11, 0, -4); g.bezierCurveTo(5, -11, 13, -2, 0, 7); g.closePath();
+      g.fillStyle = '#ff5f96'; g.fill(); g.lineWidth = 1.6; g.strokeStyle = 'rgba(8,8,12,.85)'; g.stroke();
+      circle(g, -2.8, -3, 1.5, '#ffd6e4');
+    }],
     medicPack: [32, 28, (g) => {
       rr(g, -4, -11.5, 8, 5, 2, '#5a616d');
       rr(g, -12, -8, 24, 17, 3.5, '#f4f6f9');
@@ -52,6 +58,7 @@ export const medic: Look = {
   },
   abilities: {
     medpack(r, e) { for (let i = 0; i < 4; i++) r.dust(e.x, e.y); },
+    adrenaline(r, _e, p) { pulse(r, { by: p.id, radius: rushRadius(p.abilities[1].tier) }); },
     defib(r, e, p) {
       // The pads are slammed together: a flash in front and sparks where the bolt goes
       const A = r.atlas, x = e.x + Math.cos(p.face) * 20, y = e.y + Math.sin(p.face) * 20;
@@ -68,6 +75,12 @@ export const medic: Look = {
       s.burst(0.1, 0.6, 'lowpass', 900, 220, 0.8); s.thump(160, 90, 0.09, 0.5); s.click(2100, 0.25, 0.07);
       for (const [i, f] of [523, 698].entries()) s.tone('sine', f, f, 0.24, 0.22, 0.08 + i * 0.07, { attack: 0.005, fm: [3.93, 0.25] });
     }, { trim: -4 }),
+    // The heart kicks in: three beats, each quicker and harder, and a breath that rises over them
+    adrenaline: effect('special', 0.95, (s) => {
+      for (const [i, at] of [0, 0.26, 0.45].entries()) { s.thump(125 + i * 12, 58, 0.2, 0.75 + i * 0.15, at, 0.06); s.thump(105 + i * 12, 55, 0.15, 0.5 + i * 0.1, at + 0.1, 0.05); }
+      s.burst(0.7, 0.32, 'bandpass', 420, 2600, 1.1, 0.05, 0.5);
+      for (const [i, f] of [294, 440, 587].entries()) s.tone('triangle', f, f * 1.01, 0.36, 0.16, 0.42 + i * 0.05, { attack: 0.02, fm: [2, 0.7] });
+    }, { room: 'near' }),
     // The charge whines up for a moment, then all of it at once, and the crackle of the bolt running on
     defib: effect('special', 0.75, (s) => {
       s.tone('sine', 900, 2300, 0.09, 0.12, 0, { attack: 0.05 });
@@ -87,6 +100,14 @@ export const medic: Look = {
   events(r, sim, e) {
     const A = r.atlas;
     switch (e.t) {
+      case 'surge': pulse(r, { by: e.by, to: e.player }); return;
+      case 'spared': {
+        const p = sim.players[e.player]!;
+        beat(r, p.x, p.y);
+        r.shake = Math.min(18, r.shake + (r.isOwn(p) ? 9 : 4));
+        r.label(t.hud.spared, p.x, p.y - 58, 0xffb3d0, 26);
+        return;
+      }
       case 'bolt': addBolt(r, e); charge(sim, e, r.time); return;
       case 'healed': {
         const p = sim.players[e.player]!;
@@ -103,10 +124,15 @@ export const medic: Look = {
       }
     }
   },
+  every(r, sim, p, _v, x, y, dt) {
+    drawPulses(r, sim, p, x, y, dt);
+    if (p.rush > 0 && (p.vanish <= 0 || r.isOwn(p))) worn(r, p, x, y, Math.min(1, p.rush / rushSeconds(p.rushTier)), dt);
+  },
   frame(r, sim, p, _v, x, y) {
+    if (!rescuer(p)) return;
     const A = r.atlas, down = fallen(sim, p), own = r.isOwn(p), chosen = p.mend > 0 ? patient(sim, p) : null;
     // One medic is enough to draw those who are down
-    const first = sim.players.find((o) => o.alive && o.char === 'medic' && o.team === p.team) === p;
+    const first = sim.players.find((o) => o.alive && o.char === 'medic' && rescuer(o) && o.team === p.team) === p;
     for (const o of down) {
       if (first) {
         const { body, head: top, shoulder } = A.characters[o.char];
