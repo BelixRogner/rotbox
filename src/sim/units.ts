@@ -9,6 +9,7 @@ import { TICK, visible, type Player, type Sim } from './sim';
 import { actDog } from './kits/hunter';
 import { pickUp } from './kits/medic';
 import { finish } from './kits/builder';
+import { renew, rulesOf, unitLevel } from './levels';
 
 /** A wave that takes too long: furious zombies tear structures down this much faster, so nobody waits it out behind walls */
 const FURY_BITE = 25;
@@ -54,6 +55,7 @@ function removeUnit(sim: Sim, u: Unit): void {
   sim.units = sim.units.filter((o) => o !== u);
   sim.events.push({ t: 'broken', kind: u.kind, x: u.x, y: u.y });
   KIT_ENDS[u.kind]?.(sim, u);
+  if (u.kind === 'turret') rulesOf('turret', unitLevel(sim, u, 'turret')).falls?.(sim, u);
 }
 
 export function hurtUnit(sim: Sim, u: Unit, damage: number): void {
@@ -63,7 +65,7 @@ export function hurtUnit(sim: Sim, u: Unit, damage: number): void {
 /** At the start of a wave: as strong as the wave asks for, with the same share of health */
 export function refitUnits(sim: Sim): void {
   sim.units = sim.units.filter((u) => (!unit(u.kind).life || unit(u.kind).becomes) && !unit(u.kind).drains && !sim.players[u.owner]?.gone);
-  for (const u of sim.units) { const share = u.hp / u.max; u.max = strength(sim, u); u.hp = u.max * share; }
+  for (const u of sim.units) { const share = u.hp / u.max; renew(sim, u); u.max = strength(sim, u); u.hp = u.max * share; }
   sim.zones = sim.zones.filter((z) => (ZONES[z.kind] as ZoneDef).stays && !sim.players[z.owner]?.gone);
 }
 
@@ -143,16 +145,7 @@ export function stepUnits(sim: Sim): void {
 
 /** What the kinds do on their own. Walls and decoys just stand there. */
 const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
-  turret(sim, u) {
-    const d = unit(u.kind), at = nearest(sim, u, u.x, u.y, d.range!);
-    if (!at) return;
-    u.face = Math.atan2(at.y - u.y, at.x - u.x);
-    if (u.cd > 0) return;
-    u.cd = d.cooldown!;
-    const x = u.x + Math.cos(u.face) * 20, y = u.y + Math.sin(u.face) * 20, p = sim.players[u.owner]!;
-    sim.spawnBullet(x, y, u.face + sim.rng.range(-0.05, 0.05), 900, 0.5, sim.damageOf(p, d.damage! * u.power, 'ranged'), 50, 0, 0, u.owner, false, false, SOURCE[d.source]);
-    sim.events.push({ t: 'shot', x, y, a: u.face, weapon: 'smg', player: -1 });
-  },
+  turret: (sim, u) => rulesOf('turret', unitLevel(sim, u, 'turret')).act?.(sim, u),
   site: (sim, u) => finish(sim, u),
   dog: (sim, u) => actDog(sim, u),
   risenWalker: risen,
@@ -206,7 +199,7 @@ function hunt(sim: Sim, u: Unit): void {
 }
 
 /** Closest zombie or enemy that this unit can see. i: zombie, or -(player + 1) */
-function nearest(sim: Sim, u: Unit, x: number, y: number, range: number): { x: number; y: number; r: number; i: number } | null {
+export function nearest(sim: Sim, u: Unit, x: number, y: number, range: number): { x: number; y: number; r: number; i: number } | null {
   let best = 1e9, found: { x: number; y: number; r: number; i: number } | null = null;
   const consider = (tx: number, ty: number, r: number, i: number) => {
     const d = Math.hypot(tx - u.x, ty - u.y);

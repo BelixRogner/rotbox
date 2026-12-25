@@ -9,6 +9,8 @@ import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
 import { openLab } from '../../src/sim/lab';
 import { shieldStrength } from '../../src/sim/kits/shield';
 import { BTN_PRIMARY, Sim, TICK } from '../../src/sim/sim';
+import { rulesOf } from '../../src/sim/levels';
+import { towerDps, towerRange } from '../../src/sim/levels/turret';
 
 // The catalogue is part of the interface. Nothing of the browser is needed to build its rows, only to load the modules.
 vi.mock('../../src/render/renderer', () => ({ PLAYER_CSS: [] }));
@@ -60,7 +62,7 @@ describe('Values of the catalogue', () => {
       const pow = abilityPower(tier);
       expect(at('grenade', tier).radius).toBeCloseTo(grenadeRadius(pow));
       expect(at('roll', tier).invulnerable).toBeCloseTo(byTier(ROLL.invuln, ROLL.invulnPerTier, tier));
-      expect(at('turret', tier).dps / at('turret', 1).dps).toBeCloseTo(pow / abilityPower(1));
+      expect(at('turret', tier)).toMatchObject({ dps: towerDps(tier, pow), range: towerRange(tier) });
       expect(at('turret', tier).health).toBeCloseTo(UNITS.turret.hp * pow);
       expect(at('grenade', tier).damage / at('grenade', 1).damage).toBeCloseTo(pow / abilityPower(1));
       expect(at('wall', tier)).toMatchObject({ count: 1, stock: stockOf('wall', tier), health: UNITS.wall.hp * pow });
@@ -88,7 +90,8 @@ describe('Values of the catalogue', () => {
       expect(Object.values(at(id, 1)).some((v) => v > 0), id).toBe(true);
       for (let n = 2; n <= MAX_ABILITY_TIER; n++) {
         expect(abilityCooldown(id, n, 0)).toBeLessThan(abilityCooldown(id, n - 1, 0));
-        for (const [k, v] of Object.entries(at(id, n)).filter(([key]) => !['revive', 'again', 'builds'].includes(key))) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
+        // A level that is a machine of its own may reach less far
+        for (const [k, v] of Object.entries(at(id, n)).filter(([key]) => !['revive', 'again', 'builds'].includes(key) && !(key === 'range' && rulesOf(id, n).act))) expect(v, `${id} ${k} ${n}`).toBeGreaterThanOrEqual(at(id, n - 1)[k as keyof ReturnType<typeof at>] - 0.02);
       }
     }
   });

@@ -4,6 +4,7 @@ import type { Player } from '../../sim/sim';
 import { PLATE } from '../../synth';
 import { effect, type Effect } from '../../voices';
 import { t } from '../../i18n';
+import { weaponPicture } from '../levels';
 import { S, circle, rr, shade, type Ctx } from '../draw';
 import { LAYER } from '../figure';
 import { createGuard, stepGuard, type Guard } from '../guard';
@@ -87,7 +88,7 @@ export const knight: Look = {
     if (p.weapons[p.active].id === 'claws') { v.extra.visible = false; v.arms[1][2].visible = true; }
     const arc = shield.def.arc!;
     if (guard.held > 0) {
-      v.off.texture = r.atlas.weapons[shield.id];
+      v.off.texture = weaponPicture(r.atlas, shield.id, shield.tier);
       v.off.visible = v.head.visible;
       // On top of everything, so that it is always seen
       v.off.zIndex = LAYER.shield;

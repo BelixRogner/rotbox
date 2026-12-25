@@ -1,7 +1,9 @@
 /** German texts. */
+import { levels } from './levels/de';
 import type { Messages } from './en';
 
 export const de: Messages = {
+  levels,
   locale: 'de-DE',
   languageName: 'Deutsch',
   weapons: {
@@ -529,7 +531,7 @@ export const de: Messages = {
     intensity: 'Intensität', muffled: 'Gedämpft wie in der Pause', menuSame: 'Die Intensität verändert die Musik im Menü nicht.',
     fights: { wave: 'Eine Welle', boss: 'Eine Welle mit dem Kasten' },
     fightHint: (seconds) => `Der Computer spielt einen echten Kampf mit drei Spielern, immer wieder dieselben ${seconds} Sekunden. Die Musik folgt ihm, bis du die Intensität änderst.`,
-    heads: { blasts: 'Explosionen und Feuer', broken: 'Repariert und zerstört' },
+    heads: { levels: 'Höhere Stufen', blasts: 'Explosionen und Feuer', broken: 'Repariert und zerstört' },
     parts: { shot: 'Schuss', used: 'Benutzt', swing: 'Schwung', strike: 'Schwung und Treffer', reload: 'Beginn', insert: 'Ein Stück', reloaded: 'Fertig', again: 'Nochmal gedrückt', broken: 'Zerstört', unfinished: 'Beim Bauen zerstört', kill: 'Stirbt' },
     effects: {
       hit: 'Treffer', crit: 'Kritischer Treffer', stab: 'Stich in den Rücken', spit: 'Spuckt', splash: 'Säure landet', windup: 'Holt zum Ansturm aus', acid: 'Platzer platzt',
@@ -539,7 +541,7 @@ export const de: Messages = {
       wave: 'Eine Welle beginnt', bossWave: 'Der Kasten kommt', fury: 'Zombies werden schneller', cleared: 'Welle geschafft', over: 'Überrannt',
     },
     ui: {
-      move: 'Auswahl bewegt sich', ok: 'Bestätigt', no: 'Abgelehnt', buy: 'Gekauft', start: 'Spiel beginnt', count: 'Countdown', fight: 'Runde beginnt', ring: 'Der Ring schließt sich', frag: 'Gegner besiegt',
+      move: 'Auswahl bewegt sich', ok: 'Bestätigt', no: 'Abgelehnt', buy: 'Gekauft', level: 'Stufe steigt', lastLevel: 'Letzte Stufe', start: 'Spiel beginnt', count: 'Countdown', fight: 'Runde beginnt', ring: 'Der Ring schließt sich', frag: 'Gegner besiegt',
       won: 'Runde gewonnen', lost: 'Runde verloren', champion: 'Match gewonnen', beaten: 'Match verloren',
     },
     nothing: 'Spiel etwas ab, dann kannst du es hier beurteilen.',

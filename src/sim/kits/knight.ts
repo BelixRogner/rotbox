@@ -1,5 +1,5 @@
 /** Knight: see CHARACTERS in content.ts */
-import { byTier, BASH, SHIELD, TAUNT, ZOMBIES, ZONES, Z_BOSS, Z_BRUTE, weaponTierFactor, zombieHpScale } from '../content';
+import { byTier, BASH, SHIELD, TAUNT, ZOMBIES, ZONES, Z_BOSS, Z_BRUTE, levelPower, zombieHpScale } from '../content';
 import { BTN_PRIMARY, BTN_SECONDARY, PLAYER_RADIUS, TICK, angleDiff, type Player, type Sim } from '../sim';
 import { SOURCE, from } from '../tally';
 import { addZone } from '../units';
@@ -123,7 +123,7 @@ function block(sim: Sim, p: Player, shield: Shield, how: 0 | 1 | 2, absorbed: nu
 /** Costs nothing: acid flies back where it came from, a biter is stunned */
 function perfect(sim: Sim, p: Player, shield: Shield, a: number, biter: number, acid: boolean): void {
   block(sim, p, shield, 1, 0);
-  if (acid) sim.spawnBullet(p.x + Math.cos(a) * 22, p.y + Math.sin(a) * 22, a, SHIELD.acidSpeed, 1, sim.damageOf(p, SHIELD.acid * weaponTierFactor(shield.tier) * zombieHpScale(sim.wave), 'melee'), 80, 1, 0, p.id, false, false, SOURCE[shield.id]);
+  if (acid) sim.spawnBullet(p.x + Math.cos(a) * 22, p.y + Math.sin(a) * 22, a, SHIELD.acidSpeed, 1, sim.damageOf(p, SHIELD.acid * levelPower(shield.id, shield.tier) * zombieHpScale(sim.wave), 'melee'), 80, 1, 0, p.id, false, false, SOURCE[shield.id]);
   if (biter < 0) return;
   sim.zstun[biter] = Math.max(sim.zstun[biter]!, sim.ztype[biter] === Z_BOSS ? SHIELD.stun / 3 : SHIELD.stun);
   sim.zstate[biter] = 0;
@@ -133,7 +133,7 @@ function perfect(sim: Sim, p: Player, shield: Shield, a: number, biter: number, 
 function pushBack(sim: Sim, p: Player, shield: Shield, i: number, a: number): void {
   const knock = shield.def.knock * (1 + p.stats.knock / 100), x = Math.cos(a) * knock, y = Math.sin(a) * knock;
   if (shield.def.spikes) {
-    sim.hurtZombie(i, sim.damageOf(p, shield.def.damage * weaponTierFactor(shield.tier) * zombieHpScale(sim.wave), 'melee'), x, y, p.id, false, false, SOURCE[shield.id]);
+    sim.hurtZombie(i, sim.damageOf(p, shield.def.damage * levelPower(shield.id, shield.tier) * zombieHpScale(sim.wave), 'melee'), x, y, p.id, false, false, SOURCE[shield.id]);
     return;
   }
   const push = ZOMBIES[sim.ztype[i]!]!.push;
@@ -144,7 +144,7 @@ function pushBack(sim: Sim, p: Player, shield: Shield, i: number, a: number): vo
 /** Everybody in the way of the rush is hit at once, pushed to the side and stunned */
 function ramThrough(sim: Sim, p: Player, reach: number, tier: number, power: number, shield: Shield | null): void {
   const cx = Math.cos(p.face), cy = Math.sin(p.face);
-  const dmg = sim.damageOf(p, BASH.damage * power + (shield ? shield.def.damage * weaponTierFactor(shield.tier) : 0), 'melee');
+  const dmg = sim.damageOf(p, BASH.damage * power + (shield ? shield.def.damage * levelPower(shield.id, shield.tier) : 0), 'melee');
   const knock = BASH.knock * (1 + p.stats.knock / 100), stun = byTier(BASH.stun, BASH.stunPerTier, tier);
   const inWay = (x: number, y: number, r: number) => {
     const along = (x - p.x) * cx + (y - p.y) * cy, side = Math.abs((x - p.x) * cy - (y - p.y) * cx);

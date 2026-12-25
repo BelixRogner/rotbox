@@ -50,7 +50,7 @@
 #codeErase { padding: 4px 24px; border-radius: 10px; border: 2px solid transparent; background: var(--panel); font-weight: 700; }
 
 /* Shop */
-#shopMenu { position: absolute; top: var(--edge-t); right: var(--edge-r); width: 48px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
+#shopMenu { position: absolute; z-index: 6; top: var(--edge-t); right: var(--edge-r); width: 48px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
 #shopMenu .icon { width: 20px; height: 20px; margin: 0; }
 .touch #shop h2 { display: flex; align-items: center; min-height: 44px; padding: 0 56px; text-align: center; }
 .touch :is(.col nav, .scope, .places, .foot) { gap: 8px; }

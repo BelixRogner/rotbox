@@ -9,6 +9,7 @@ import {
 import { openLab } from './sim/lab';
 import { WORLD_H, WORLD_W } from './sim/map';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, PLAYER_RADIUS, Sim, TICK, moving, type GameEvent, type Player } from './sim/sim';
+import { towerDps, towerRange } from './sim/levels/turret';
 import type { Zone } from './sim/units';
 import { weaponPower } from './statinfo';
 
@@ -146,6 +147,7 @@ const SPECIAL: Partial<Record<AbilityId, (tier: number, power: number) => Partia
   storm: (_, power) => ({ weapons: power, attackSpeed: 1 / STORM.rate - 1 }),
   bloodnova: (tier) => ({ heal: Math.round(byTier(NOVA.victims, NOVA.victimsPerTier, tier)) * NOVA.heal }),
   adrenaline: (tier) => ({ radius: rushRadius(tier), lifeline: lifelineHealth(tier) }),
+  turret: (tier, power) => ({ dps: towerDps(tier, power), range: towerRange(tier) }),
   medpack: (_, power) => ({ mends: ZONES.medpack.heals * power }),
   sic: (tier, power) => ({ ...tryDog(tier), damage: DOG.pounce * power, dps: (DOG.bite * power) / DOG.biteEvery, range: DOG.range, count: 0, health: 0 }),
 };
