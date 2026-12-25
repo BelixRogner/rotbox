@@ -3,7 +3,7 @@
  * so it uses a small window and only asks whether things work, not how fast.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { frames, state } from './helpers';
+import { draws, frames, state } from './helpers';
 
 test.use({ viewport: { width: 480, height: 270 } });
 test.setTimeout(150_000);
@@ -12,6 +12,7 @@ const slow = { timeout: 45_000 };
 async function open(page: Page, path = '/'): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  await draws(page);
   await page.goto(path);
   await expect(page.locator('body')).toHaveClass(/loaded/, slow);
   await frames(page);

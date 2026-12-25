@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { createOnline, frames, go, seats, shot, startLocal, state } from './helpers';
+import { calm, createOnline, frames, go, seats, shot, startLocal, state } from './helpers';
 
 /**
  * Menus on a phone, with nothing but fingers: no key, no mouse and no controller is used in here. Every screen is
@@ -57,6 +57,7 @@ async function finger(page: Page, on: Locator, { ms = 0, dy = 0 } = {}): Promise
   if (ms) await page.waitForTimeout(ms);
   await send('touchEnd', y + dy);
   await frames(page);
+  if (dy) await calm(page); // while a list still glides on, the next tap only stops it
   await cdp.detach();
 }
 
@@ -402,6 +403,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(moment).toContainText('Bastion');
   await page.goBack({ waitUntil: 'commit' });
   await mode(page).toBe('pause');
+  await frames(page); // nobody is so fast that the menu is never seen
   await page.goBack({ waitUntil: 'commit' });
   await mode(page).toBe('shop');
   await expect(moment).toHaveCount(0, { timeout: 300 });
@@ -412,6 +414,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(moment).toContainText('Storm Tower');
   await page.locator('#shopMenu').tap();
   await mode(page).toBe('pause');
+  await frames(page);
   await entry(page, 'pauseList', 'Resume').tap();
   await page.evaluate(() => { (window as any).__ROTBOX__.sim.players[0].weapons = [{ id: 'pistol', tier: 4 }, { id: 'sword', tier: 3 }]; });
   await page.locator('.foot .go').tap();

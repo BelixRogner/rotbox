@@ -164,6 +164,7 @@ test('game over, pause and shop: every element can be reached', async ({ page })
     await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[0], 9999, 0, 0); });
     expect((await state(page)).mode).toBe('over');
   }).toPass();
+  await expect(page.locator('#overList .cur')).toBeVisible(); // the list comes one frame later
   complete(await tour(page, [DOWN]), 'over', 2);
   await page.waitForTimeout(1000);
   await pick(page, 'overList', 1);
@@ -463,38 +464,60 @@ const SCREENS: Record<string, { path: [list: string, what: string][]; list: stri
   sound: { path: [['titleList', 'Settings'], ['settingsList', 'Sound']], list: 'soundList' },
   controls: { path: [['titleList', 'Settings'], ['settingsList', 'Controls'], ['steeringList', 'Change keys']], list: 'controlsList' },
 };
-for (const kind of Object.keys(KINDS) as Kind[])
-  test(`every hint does what it says, whatever is selected (${kind})`, async ({ page }) => {
-    test.setTimeout(900_000); // hundreds of presses, and each takes some frames
+/**
+ * With an Xbox controller every hint at every entry. The other controllers show other names and have confirm and back
+ * swapped, nothing else depends on them: every name has to exist there, and every kind of hint is pressed once per screen.
+ */
+for (const kind of Object.keys(KINDS) as Kind[]) for (const [screen, { path, list }] of Object.entries(SCREENS))
+  test(`every hint does what it says, whatever is selected: ${screen} (${kind})`, async ({ page }) => {
+    test.setTimeout(240_000);
     await page.routeWebSocket('**/ws', () => {});
-    const number = (label: string) => buttonOf(kind, label), confirm = kind === 'nintendo' ? B : A;
+    const number = (label: string) => buttonOf(kind, label), [confirm, back] = kind === 'nintendo' ? [B, A] : [A, B];
     await open(page, '/?seed=5', 1, [kind]);
-    for (const [screen, { path, list }] of Object.entries(SCREENS)) {
-      const there = async (i: number) => {
-        await page.goto('/?seed=5&lang=en');
-        await expect(page.locator('body')).toHaveClass(/loaded/);
-        for (const [from, to] of path) await choose(page, 0, entry(from, await find(page, from, to)), confirm);
-        await mode(page).toBe(screen);
-        for (let n = 0; n < i; n++) await quick(page, 0, DOWN);
-        await expect(page.locator(entry(list, i))).toHaveClass(/cur/);
-      };
-      await there(0);
-      const count = await page.locator(`#${list} button`).count();
-      // The rows of keys are all the same kind
-      const rows = screen === 'controls' ? [0, 1, count - 2, count - 1] : [...Array(count).keys()];
-      for (const i of rows) {
-        await there(i);
-        for (const [n, h] of (await hintsOf(page)).entries()) for (const label of h.labels) {
-          if (n || label !== h.labels[0]) await there(i);
-          // Resetting keys that nobody has changed shows nothing
-          if (screen === 'controls' && i === count - 2 && h.what === 'Select') continue;
-          const before = await lookOf(page);
-          await quick(page, 0, number(label));
-          await frames(page, 3);
-          expect.soft(await lookOf(page), `${screen}, entry ${i}: ${label} "${h.what}" does nothing`).not.toBe(before);
-        }
+    const there = async (i: number) => {
+      await page.goto('/?seed=5&lang=en');
+      await expect(page.locator('body')).toHaveClass(/loaded/);
+      for (const [from, to] of path) await choose(page, 0, entry(from, await find(page, from, to)), confirm);
+      await mode(page).toBe(screen);
+      for (let n = 0; n < i; n++) await quick(page, 0, DOWN);
+      await expect(page.locator(entry(list, i))).toHaveClass(/cur/);
+    };
+    /** Whether everything is as it was before a press: the screen, the selection, the hints, and no message that could go away meanwhile */
+    const still = async (i: number, hints: string | null) => (await state(page)).mode === screen && (await page.locator(`${entry(list, i)}.cur`).count()) === 1
+      && !(await page.locator('#toasts').textContent()) && (!hints || JSON.stringify(await hintsOf(page)) === hints);
+    /** Loading the page again is slow, so only where taking back the last press does not lead there */
+    const again = async (i: number, hints: string, last: number) => {
+      if (await still(i, hints)) return;
+      // What opened something else is closed, what turned something turns it back, and the selection returns
+      const opened = (await state(page)).mode !== screen || (await page.locator('.osk:not(#codeKeys), .info:not(#info)').count()) > 0;
+      await quick(page, 0, opened ? back : last);
+      for (let n = 0; n < count && (await state(page)).mode === screen && !(await page.locator(`${entry(list, i)}.cur`).count()); n++) await quick(page, 0, DOWN);
+      if (!(await still(i, hints))) await there(i);
+    };
+    await there(0);
+    const count = await page.locator(`#${list} button`).count(), pressed = new Set<string>();
+    // The rows of keys are all the same kind
+    const rows = screen === 'controls' ? [0, 1, count - 2, count - 1] : [...Array(count).keys()];
+    for (const i of rows) {
+      if (i && (await still(i - 1, null))) await quick(page, 0, DOWN);
+      if (!(await still(i, null))) await there(i);
+      const all = await hintsOf(page), hints = JSON.stringify(all);
+      let last = back;
+      for (const h of all) for (const label of h.labels) {
+        const button = number(label);
+        // Resetting keys that nobody has changed shows nothing
+        if (screen === 'controls' && i === count - 2 && h.what === 'Select') continue;
+        if (kind !== 'xbox' && pressed.has(`${label} ${h.what}`)) continue;
+        pressed.add(`${label} ${h.what}`);
+        await again(i, hints, last);
+        last = button;
+        const before = await lookOf(page);
+        await quick(page, 0, button);
+        await frames(page, 3);
+        expect.soft(await lookOf(page), `${screen}, entry ${i}: ${label} "${h.what}" does nothing`).not.toBe(before);
       }
     }
+    expect(pressed.size, 'different hints that were pressed').toBeGreaterThanOrEqual(4);
   });
 
 for (const kind of Object.keys(KINDS) as Kind[])

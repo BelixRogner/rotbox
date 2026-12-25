@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import { Bots, type BotSkill } from '../../src/sim/bot';
 import { BOT_SKILLS, Z_WALKER, furyStart, type CharacterId, type WeaponId } from '../../src/sim/content';
@@ -212,19 +214,24 @@ describe('Computer players', () => {
     expect(p.ammo[gun as 0 | 1]).toBeGreaterThan(0);
   });
 
-  it('get further the more skilled they are', () => {
+  it('get further the more skilled they are', async () => {
     // Capped, so that this stays quick: the bosses and what comes between them tell them apart
     const CAP = 26, SEEDS = 20;
-    const average = (skill: BotSkill) => {
-      let sum = 0;
-      for (let seed = 1; seed <= SEEDS; seed++) {
-        const s = game(seed, [skill]), bots = new Bots(seed);
-        for (let t = 0; t < 200000 && s.phase !== 'over' && s.wave < CAP; t++) advance(s, bots, 1);
-        sum += s.wave;
-      }
-      return sum / SEEDS;
-    };
-    const [easy, normal, hard] = SKILLS.map(average) as [number, number, number];
+    const games = SKILLS.flatMap((skill) => Array.from({ length: SEEDS }, (_, i) => ({ skill, seed: i + 1, cap: CAP })));
+    const sum: Record<string, number> = {};
+    // Sixty games are most of the time of all tests, so several threads share them
+    const thread = () => new Promise<void>((done, failed) => {
+      const worker = new Worker(new URL('player.mjs', import.meta.url));
+      worker.on('error', failed);
+      worker.on('exit', (code) => (code ? failed(new Error(`a thread has ended (${code})`)) : done()));
+      worker.on('message', (result: { skill: BotSkill; wave: number } | null) => {
+        if (result) sum[result.skill] = (sum[result.skill] ?? 0) + result.wave;
+        const next = games.pop();
+        if (next) worker.postMessage(next); else worker.postMessage(null);
+      });
+    });
+    await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, thread));
+    const [easy, normal, hard] = SKILLS.map((skill) => sum[skill]! / SEEDS) as [number, number, number];
     expect(normal).toBeGreaterThan(easy + 1);
     expect(hard).toBeGreaterThan(normal + 1);
   }, 240_000);

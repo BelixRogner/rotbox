@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createOnline, fakePads, frames, go, joinOnline, press, seats, shot, startLocal, state } from './helpers';
+import { calm, createOnline, fakePads, frames, go, joinOnline, press, seats, shot, startLocal, state } from './helpers';
 
 /**
  * The game always fills the window and the browser never shows a scrollbar. Whatever is longer than the window scrolls
@@ -115,6 +115,7 @@ async function everySize(page: Page, screen: string, also: () => Promise<void> =
     await expect.soft.poll(() => hidden(page), { message: `selected in ${at}` }).toEqual([]);
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.wheel(0, 40);
+    await calm(page); // on a busy machine it would scroll after the key below
     expect.soft(await problems(page), at).toEqual([]);
     // The wheel and the check have moved the lists, a key brings the selection back
     await also();
@@ -131,7 +132,7 @@ async function walk(page: Page, key = 'ArrowDown', steps = 3): Promise<void> {
 const seen = (page: Page) => () => walk(page);
 
 test('title, players, online, code, connecting, dev, settings, controls, graphics, sound and keys', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await page.routeWebSocket('**/ws', () => {}); // never answers
   await open(page);
   await everySize(page, 'title', seen(page));

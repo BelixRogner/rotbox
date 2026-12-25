@@ -92,7 +92,7 @@ test('left and right choose the slot of a new weapon, Enter buys into it', async
   await expect(slot).toContainText('replaces Pistol');
   await tap(page, 'KeyD');
   await expect(slot).toContainText('replaces Baseball Bat');
-  await expect(page.locator('.change')).toContainText('(Baseball Bat)');
+  await expect(page.locator('.change')).toContainText('(compared to Baseball Bat)');
   await shot(page, 'shop-slot');
   await tap(page, 'Enter');
   expect((await state(page)).players[0].weapons.map((w: any) => w.id)).toEqual(['pistol', 'katana']);
@@ -142,7 +142,7 @@ test('pointing at an offer shows what it changes without buying it', async ({ pa
   await page.locator('[data-row="3"]').hover();
   await expect(page.locator('.change')).toContainText('Your weapons attack 18% faster.');
   await page.locator('[data-slot="1"]').hover();
-  await expect(page.locator('.change')).toContainText('(Baseball Bat)');
+  await expect(page.locator('.change')).toContainText('(compared to Baseball Bat)');
   expect((await state(page)).players[0].money).toBe(500);
 });
 

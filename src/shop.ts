@@ -3,6 +3,7 @@ import { t } from './i18n';
 import { SCROLL_SPEED, type Labels, type MenuInput } from './input';
 import { icon } from './icons';
 import { about, statTotal } from './info';
+import { comparable, itemSummary, rowHtml, weaponRows, weaponVerdict } from './compare';
 import { LevelUps } from './levelup';
 import { formIcon, formName, levelName, nameOf, whatIsNew } from './levelwords';
 import { byId, clock, coins, feedText, fill, key, modifiers, name, named, num, playerName, roman, roundWinner, sign, text } from './markup';
@@ -18,7 +19,7 @@ import { helps } from './sim/benefit';
 import { shieldStrength } from './sim/kits/shield';
 import { explain, percent, shareOf, statLevel, statTable, statsWith, weaponPower, type StatRow } from './statinfo';
 import type { LocalPlayer } from './ui';
-import { growing, rangeOf, weaponValues } from './values';
+import { growing, weaponValues } from './values';
 import { words } from './words';
 
 /** Where shop actions go: straight into the local simulation or to the server */
@@ -79,6 +80,11 @@ export class Shop {
   resized(): void {
     this.html.clear();
     this.shown.clear();
+  }
+
+  /** Another screen is shown */
+  leave(): void {
+    this.levelUps.stop();
   }
 
   open(sim: Sim, locals: readonly LocalPlayer[]): void {
@@ -303,7 +309,7 @@ const DOT = '&nbsp;· ';
 interface Card { icon: string; name: string; tag: string; desc: string; info?: string }
 
 function offer(sim: Sim, o: Offer, p: Player, v: View, r: number): string {
-  const c = card(sim, o, p), { info = '' } = c, selected = r === v.row && !p.ready;
+  const selected = r === v.row && !p.ready, c = card(sim, o, p, target(o, p, selected ? v.slot : 0)), { info = '' } = c;
   const useless = !o.sold && !helps(p, o);
   const cls = ['row', `r${o.kind === 'medkit' ? 0 : o.rarity}`, o.sold && 'sold', useless && 'useless', o.price > p.money && 'poor', selected && 'cur'].filter(Boolean).join(' ');
   return `<div class="${cls}" data-row="${r}"${info}><em>${c.icon}</em><div><strong>${useless ? reason(o) : o.sold ? t.shop.sold : isDenied(v, r) ? t.shop.poor : coins(o.price)}</strong><b>${c.name}</b> <small>${c.tag}</small><p>${c.desc}</p>${o.kind === 'weapon' && isNew(o, p) && !o.sold && !useless ? slots(p, o.id, selected ? target(o, p, v.slot) : -1) : ''}</div></div>`;
@@ -328,13 +334,14 @@ function details(sim: Sim, p: Player, { device }: LocalPlayer, v: View): string 
   return `<div class="change"><div class="what">${change(sim, o, p, target(o, p, v.slot))}</div>${o.price > p.money ? `<p class="neg">${t.shop.poor}</p>` : `<p class="keys-only">${key(device.menuLabels[0])}${enter} ${t.shop.buy}</p>${buy}`}</div>`;
 }
 
-function card(sim: Sim, o: Offer, p: Player): Card {
+/** slot: where a new weapon would go */
+function card(sim: Sim, o: Offer, p: Player, slot: 0 | 1): Card {
   switch (o.kind) {
     case 'medkit': return { icon: icon('thing', 'medkit'), ...t.shop.medkit, ...(medkitShare(p.char) < MEDKIT_HEAL && { desc: t.shop.medkitWeak(num(medkitShare(p.char) * 100)) }) };
     case 'item': return {
       icon: icon('item', o.id), name: t.items[o.id], tag: t.rarity[o.rarity]!, desc: modifiers(ITEMS[o.id].mods, words(!!sim.arena)).join(', '), info: about('item', o.id, p.id),
     };
-    case 'weapon': return weaponCard(sim, o.id, o.rarity, p);
+    case 'weapon': return weaponCard(sim, o.id, o.rarity, p, slot);
     case 'ability': return abilityCard(sim, o.id, o.rarity, p);
   }
 }
@@ -348,9 +355,9 @@ const saying = (sim: Sim, own: unknown, id: WeaponId | AbilityId, tier: number, 
 /** What the form is called stands in front of the kind, never in place of the name */
 const kindOf = (id: WeaponId | AbilityId, tier: number, kind: string) => [formName(id, tier), kind].filter(Boolean).join(' · ');
 
-function weaponCard(sim: Sim, id: WeaponId, rarity: number, p: Player): Card {
+function weaponCard(sim: Sim, id: WeaponId, rarity: number, p: Player, slot: 0 | 1): Card {
   const d = weapon(id), { desc } = words(!!sim.arena).weapons[id], hit = d.damage * (shareOf(sim, p) ?? 1), own = p.weapons.find((w) => w.id === id), tier = nextTier(own, MAX_WEAPON_TIER);
-  const tag = `${kindOf(id, tier, t.shop[d.kind])} · ${t.rarity[rarity]}`, said = saying(sim, own, id, tier, desc), name = own ? levelName(id, tier) : t.weapons[id].name, info = about('weapon', id, p.id, tier);
+  const tag = `${kindOf(id, tier, t.shop[d.kind])} · ${t.rarity[rarity]}`, said = saying(sim, own, id, tier, desc), name = own ? levelName(id, tier) : t.weapons[id].name, info = about('weapon', id, p.id, tier, own ? p.weapons.indexOf(own) : slot);
   if (d.kind === 'shield') return { icon: formIcon(id, tier), name, tag, info, desc: `${said} <span class="dim">${shieldText(sim, id, tier, p.stats)}</span>` };
   if (d.kind === 'tool') return { icon: formIcon(id, tier), name, tag, info, desc: `${said} <span class="dim">${toolText(sim, p, id, tier)}</span>` };
   const damage = `${num(hit * levelPower(id, tier), hit < 10 ? 1 : 0)}${(d.pellets ?? 1) > 1 ? `×${d.pellets}` : ''}`;
@@ -397,7 +404,8 @@ function change(sim: Sim, o: Offer, p: Player, slot: 0 | 1): string {
 
 function itemChange(sim: Sim, id: ItemId, p: Player): string {
   const stats = statsWith(p.stats, id), after = { stats, abilities: p.abilities }, said = words(!!sim.arena);
-  return mods(id).map(([k, n]) => {
+  const sum = sim.arena ? '' : itemSummary(id, p), overall = sum && `<p class="verdict"><small>${t.shop.compare.overall}</small> ${sum}</p>`;
+  return overall + mods(id).map(([k, n]) => {
     const why = explain(said, k, after, sim.wave, !!sim.arena);
     if (STAT_FLAG.has(k)) return `<div><b class="pos">${said.stats[k]}</b><i>${why}</i></div>`;
     return changeLine(said.stats[k], statTotal(k, p.stats[k]), statTotal(k, stats[k]), n > 0, why);
@@ -415,10 +423,10 @@ function weaponChange(sim: Sim, id: WeaponId, p: Player, slot: 0 | 1): string {
     const from = own?.tier ?? 1, to = nextTier(own, MAX_WEAPON_TIER);
     return weaponValues(id, p.stats, through).filter((v) => v.at(from) !== v.at(to) && !v.minor).map((v) => changeLine(v.label, v.at(from), v.at(to), true)).join('');
   }
-  const now = weaponPower(old.id, old.tier, p.stats, through).dps, next = weaponPower(id, nextTier(own, MAX_WEAPON_TIER), p.stats, through).dps;
-  const from = rangeOf(old.id, old.tier), to = rangeOf(id, nextTier(own, MAX_WEAPON_TIER));
-  return changeLine(t.shop.dps, `${num(now, 0)}${own ? '' : ` (${nameOf(old.id)})`}`, num(next, 0), next >= now)
-    + (to === from ? '' : changeLine(t.catalogue.values.range, num(from, 0), num(to, 0), to > from));
+  const next = { id, tier: nextTier(own, MAX_WEAPON_TIER) }, left = p.weapons[p.weapons[0] === old ? 1 : 0];
+  if (!comparable(old, next)) return '';
+  const { text: said, mood } = weaponVerdict(old, next, left, p.stats, through), than = own ? '' : `<small>${t.shop.compare.than(nameOf(old.id))}</small>`;
+  return `<p class="verdict ${mood}">${said}${than && ` ${than}`}</p><dl class="versus">${weaponRows(old, next, p.stats, through).map((r) => `<dt>${r.label}</dt><dd>${rowHtml(r)}</dd>`).join('')}</dl>`;
 }
 
 /** The cooldown and everything else that the next level changes */

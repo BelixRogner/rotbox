@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const state = (page: Page) => page.evaluate(() => {
@@ -25,6 +25,11 @@ export async function fakePads(page: Page, count = 0): Promise<void> {
 
 /** Until the game has drawn a few frames */
 export const frames = (page: Page, n = 4) => page.evaluate((k) => new Promise<void>((done) => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : done()); f(); }), n);
+/** Until no list is scrolling any more */
+export const calm = (page: Page) => page.evaluate(async () => {
+  const at = () => [...document.querySelectorAll('.list, .slots, .page, .entries, .cards')].map((e) => e.scrollTop).join();
+  for (let was = at(), same = 0; same < 6;) { await new Promise(requestAnimationFrame); const now = at(); same = now === was ? same + 1 : 0; was = now; }
+});
 /**
  * Holds a button until the game has drawn a few frames, so slow machines do not miss it. All of it happens inside the
  * page: with a round trip before the release, a busy machine would hold the button long enough to repeat.
@@ -120,3 +125,8 @@ export async function joinOnline(page: Page, pad = -1): Promise<void> {
   while (!(await page.locator('#onlineList [data-i="1"].cur').count())) await press(page, pad, 13);
   await press(page, pad, 0);
 }
+/**
+ * The build of the tests does not draw the field, that is most of the work. Whatever looks at the picture calls this
+ * before it opens the page. Everything else of the game is the same: simulation, menus, input, effects and sounds.
+ */
+export const draws = (at: Page | BrowserContext) => at.addInitScript(() => { (window as any).DRAWS = true; });

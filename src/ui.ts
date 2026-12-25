@@ -139,6 +139,7 @@ export class Ui {
 
   show(s: Screen): void {
     document.body.dataset.screen = s;
+    if (s !== 'shop') this.shop.leave();
     this.menuIndex = 0;
     this.shownRow = '';
   }

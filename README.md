@@ -103,9 +103,12 @@ npm install
 npm run dev          # client with hot reload
 npm run dev:server   # game server on port 8080, only needed for online games
 npm test             # game logic, protocol and netcode (Vitest)
+npm run test:changed # only the tests that matter for what is different from origin/main
 npm run test:e2e     # real Chrome with simulated controllers and several online players (Playwright)
 npm run build
 ```
+
+GitHub runs all tests for every pull request in a few minutes (`.github/workflows/test.yml`). The browser tests work in several checkouts at the same time; more than two runs on one machine wait for each other. They do not draw the field, except for `tests/e2e/draws.spec.ts` and `smoke.spec.ts`: that is most of the work, and impossible without a graphics card.
 
 Useful URL parameters: `?stress=2000` (stress test), `?bot=1` (computer plays), `?seed=5` (fixed randomness), `?renderer=webgpu` (WebGPU instead of WebGL), `?lab=knight` (the lab with this character right away), `?lag=150` (artificial ping for online games), `?lang=de`.
 

@@ -308,7 +308,7 @@ export class Room {
 
     const events = sim.events;
     sim.events = [];
-    if (events.length) for (const m of this.members) if (m.link) m.events.push(...events);
+    if (events.length) for (const m of this.members) if (m.link) m.events.push(...events.filter((e) => e.t !== 'dealt' || m.own.includes(e.player)));
     if (this.frame % SNAPSHOT_TICKS === 0) for (const m of this.members) this.snapshot(m, sim);
   }
 
