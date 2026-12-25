@@ -4,8 +4,8 @@ import { TICK, type FormEvent, type Player, type Sim } from '../sim';
 import { SOURCE } from '../tally';
 import { addUnit, nearest, type Unit } from '../units';
 import { unitLevel } from '.';
-import { BUILT, chain, shoot, show, splash, thickest } from './toolbox';
-import type { AbilityLevels } from './types';
+import { chain, shoot, show, splash, thickest } from './toolbox';
+import { BUILT, type AbilityLevels } from './types';
 
 /** Kinds of its form events. For gun and rocket a is the direction, which is all a client needs to let them fly. */
 export const TURRET = { gun: 1, rocket: 2, build: BUILT, charge: 4, blaze: 5, zap: 6 } as const;

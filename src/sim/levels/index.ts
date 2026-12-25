@@ -14,8 +14,8 @@ import * as support from './support';
 import * as sword from './sword';
 import * as turret from './turret';
 import * as undead from './undead';
-import { BUILT, show } from './toolbox';
-import type { AbilityLevels, AbilityRules, WeaponLevels, WeaponRules } from './types';
+import { show } from './toolbox';
+import { BUILT, type AbilityLevels, type AbilityRules, type WeaponLevels, type WeaponRules } from './types';
 
 export interface Family { weapons?: Partial<Record<WeaponId, WeaponLevels>>; abilities?: Partial<Record<AbilityId, AbilityLevels>> }
 

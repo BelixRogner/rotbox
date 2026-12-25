@@ -2,6 +2,10 @@ import type { LevelNumbers, WeaponDef, WeaponId } from '../content';
 import type { FormEvent, Player, Sim } from '../sim';
 import type { Unit } from '../units';
 
+// Stands here because this file loads nothing: the levels need it while the rest is still being loaded
+/** Kind of the form event with which something stands there, new or at a new level. The same for everything that is built. */
+export const BUILT = 3;
+
 /** One pull of the trigger or one swing, before it happens. attack() decides on the mode, shape() changes def (a copy) and boost. */
 export interface Strike {
   sim: Sim;

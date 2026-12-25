@@ -32,13 +32,15 @@ async function join(page: Page): Promise<void> {
 async function openShop(page: Page): Promise<void> {
   await page.evaluate(() => {
     const s = (window as any).__ROTBOX__.sim, p = s.players[0];
-    p.items = { plaster: 1, clover: 2, vest: 3, steak: 1 };
+    p.items = { plaster: 1, clover: 2, vest: 3, steak: 1, crown: 1, metronome: 1, megaphone: 1 };
     p.round.by = Object.fromEntries(['pistol', 'bat', 'grenade', 'dash'].map((id, i) => [id, { damage: 900 - i * 90, kills: 21, uses: 142, tries: 142, hits: 87 }]));
     s.openShop();
     p.money = 500;
     p.offers = [
       { kind: 'medkit', price: 9, sold: false }, { kind: 'item', id: 'exo', rarity: 3, price: 30, sold: false }, { kind: 'weapon', id: 'katana', rarity: 3, price: 90, sold: false },
       { kind: 'item', id: 'brain', rarity: 3, price: 50, sold: false }, { kind: 'item', id: 'coffee', rarity: 0, price: 10, sold: false },
+      // With a long text, on top of the usual offers. The three items above have made the notice about the next wave long as well.
+      { kind: 'item', id: 'pandora', rarity: 3, price: 60, sold: false },
     ];
   });
   await mode(page).toBe('shop');
@@ -361,7 +363,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   }, tier);
   const title = (n: number) => page.locator(`.page [data-row="${n}"] b`).first(), moment = page.locator('.levelup');
   await stock(2);
-  await expect(title(0)).toContainText('Rocket Tower');
+  await expect(title(0)).toHaveText('Turret III');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Rocket Tower');
   // It lies over the column on purpose, but no finger may hit it
@@ -375,7 +377,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(moment).toHaveCount(0, { timeout: 900 });
   // One step back leads into the menu as always, and the moment does not begin again behind it
   await stock(4);
-  await expect(title(0)).toContainText('Bastion');
+  await expect(title(0)).toHaveText('Turret V');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Bastion');
   await page.goBack({ waitUntil: 'commit' });
@@ -386,7 +388,7 @@ test('a level-up is in nobody\'s way: not of the next tap, the menu or the back 
   await expect(moment).toHaveCount(0, { timeout: 300 });
   // The same with the button in the corner
   await stock(3);
-  await expect(title(0)).toContainText('Storm Tower');
+  await expect(title(0)).toHaveText('Turret IV');
   await title(0).tap(); await title(0).tap();
   await expect(moment).toContainText('Storm Tower');
   await page.locator('#shopMenu').tap();

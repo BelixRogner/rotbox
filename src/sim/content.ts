@@ -34,21 +34,44 @@ export interface Stats {
   refund: number;
   /** So many deadly hits per wave are survived */
   secondWind: number;
+  // What items with a price of their own change
+  /** Percent of the usual maximum health on top. Already counted into maxHp, see addMods */
+  bulk: number;
+  /** Percent more damage from every hit */
+  taken: number;
+  /** Percent on the price of rerolling, see REROLL_LEAST */
+  reroll: number;
 }
 
 export const BASE_STATS: Stats = {
   maxHp: 100, regen: 0, armor: 0, speed: 0, damage: 0, ranged: 0, melee: 0, attackSpeed: 0,
   crit: 5, cooldown: 0, lifesteal: 0, pickup: 0, greed: 0, luck: 0, knock: 0, pierce: 0, endless: 0,
-  dodge: 0, thorns: 0, ambush: 0, recharge: 0, refund: 0, secondWind: 0,
+  dodge: 0, thorns: 0, ambush: 0, recharge: 0, refund: 0, secondWind: 0, bulk: 0, taken: 0, reroll: 0,
 };
 
 export const STAT_PERCENT = new Set<keyof Stats>([
   'speed', 'damage', 'ranged', 'melee', 'attackSpeed', 'crit', 'cooldown', 'lifesteal', 'pickup', 'greed', 'knock',
-  'dodge', 'thorns', 'ambush', 'recharge', 'refund',
+  'dodge', 'thorns', 'ambush', 'recharge', 'refund', 'bulk', 'taken', 'reroll',
 ]);
+/** The less, the better */
+export const STAT_LESS = new Set<keyof Stats>(['taken', 'reroll']);
+export const isGood = (k: keyof Stats, v: number): boolean => (STAT_LESS.has(k) ? v < 0 : v > 0);
+/** Rerolling never gets cheaper than this, in percent */
+export const REROLL_LEAST = -70;
+export const rerollFactor = (percent: number) => 1 + Math.max(REROLL_LEAST, percent) / 100;
+/** Nor does a hit ever hurt less than this because of it */
+const TAKEN_LEAST = -80;
+/** Times the damage of every hit */
+export const takenFactor = (percent: number) => 1 + Math.max(TAKEN_LEAST, percent) / 100;
+/** Adds the values of an item, with the limits that everybody has. times: -1 takes them away again. Percent of the health come on top of all other health. */
+export function addMods(stats: Stats, mods: Partial<Stats>, times = 1): void {
+  const plain = stats.bulk ? Math.round(stats.maxHp / (1 + stats.bulk / 100)) : stats.maxHp;
+  for (const [k, v] of Object.entries(mods) as [keyof Stats, number][]) if (k !== 'maxHp') stats[k] += v * times;
+  stats.maxHp = Math.max(10, (plain + (mods.maxHp ?? 0) * times) * (1 + stats.bulk / 100));
+}
 
 /** Percentages that are a difference to the normal value: 15 means 115 % of it. All others are chances and shares. */
-export const STAT_FACTOR = new Set<keyof Stats>(['speed', 'damage', 'ranged', 'melee', 'attackSpeed', 'cooldown', 'pickup', 'greed', 'knock']);
+export const STAT_FACTOR = new Set<keyof Stats>(['speed', 'damage', 'ranged', 'melee', 'attackSpeed', 'cooldown', 'pickup', 'greed', 'knock', 'taken', 'reroll']);
 
 /** Nobody dodges more often than this, in percent */
 export const DODGE_MAX = 50;
@@ -73,6 +96,7 @@ const lowest = (share: number) => ({ min: Math.round((share - 1) * 100) });
 export const STAT_LIMITS: Partial<Record<keyof Stats, { min?: number; max?: number }>> = {
   damage: lowest(LEAST.damage), ranged: lowest(LEAST.damage), melee: lowest(LEAST.damage), attackSpeed: lowest(LEAST.attackSpeed), luck: lowest(LEAST.luck), cooldown: lowest(LEAST.cooldown),
   crit: { min: 0, max: 100 }, dodge: { min: 0, max: DODGE_MAX }, refund: { min: 0, max: 100 },
+  taken: { min: TAKEN_LEAST }, reroll: { min: REROLL_LEAST },
   lifesteal: { min: 0 }, thorns: { min: 0 }, ambush: { min: 0 }, recharge: { min: 0 }, secondWind: { min: 0 },
 };
 /** No weapon attacks faster than this, in seconds */
@@ -477,10 +501,56 @@ export const ghost = (p: { form: number; abilities: readonly { id: AbilityId }[]
 /** In the air of a hop: nothing reaches them, and they cannot attack */
 export const hopping = (p: { form: number; abilities: readonly { id: AbilityId }[] }): boolean => p.form > 0 && p.abilities[0]!.id === 'hop';
 
+/** What items change about a wave, for everybody in it. Everything adds up over all players, up to OMEN_MOST, see omens.ts */
+export interface Omen {
+  /** Percent more zombies, and how much faster they walk, how much more they endure and how much harder they bite */
+  count: number;
+  speed: number;
+  health: number;
+  damage: number;
+  /** Percent faster that they show up */
+  rush: number;
+  /** Percent of them that are elite, see ELITE, and percent that are runners whatever the wave */
+  elites: number;
+  runners: number;
+  /** So many times The Box comes on top */
+  bosses: number;
+  /** 1: only lamps and torches give light */
+  dark: number;
+}
+export type OmenId = keyof Omen;
+export const NO_OMEN: Readonly<Omen> = { count: 0, speed: 0, health: 0, damage: 0, rush: 0, elites: 0, runners: 0, bosses: 0, dark: 0 };
+/** No wave gets worse than this. The shop does not offer what would go beyond it. */
+export const OMEN_MOST: Readonly<Omen> = { count: 150, speed: 30, health: 80, damage: 60, rush: 200, elites: 50, runners: 60, bosses: 2, dark: 1 };
+/** An elite zombie compared with a usual one of its kind */
+export const ELITE = { health: 2.5, damage: 1.4, coins: 3 };
+/** Share of the health of the next usual boss that one has who was invited, and how many seconds later the zombies get furious for all of that */
+export const GUEST = { health: 0.7, seconds: 40, perCount: 25 };
+/** What a bet can be about. unhurt: not a single hit. fast: over so many seconds after the last zombie should have appeared. standing: nobody in the team fell. survived: the buyer did not */
+export const FEATS = ['survived', 'unhurt', 'fast', 'standing'] as const;
+export type Feat = (typeof FEATS)[number];
+export const FAST_SECONDS = 14;
+/** Seconds that a wave may take for a bet on its speed */
+export const fastLimit = (w: number) => waveSpawnSeconds(w) + FAST_SECONDS;
+/** Chance that the shop has something that changes the waves, on top of the usual offers. So it never takes the place of anything else. */
+export const ODD_OFFER = 0.6;
+
 export interface ItemDef {
   rarity: Rarity;
   price: number;
+  /** For good */
   mods: Partial<Stats>;
+  /** Only in the next wave */
+  next?: Partial<Stats>;
+  /** What it does to the next wave, and to every wave from now on */
+  nextWave?: Partial<Omen>;
+  everyWave?: Partial<Omen>;
+  /** For good, again for every wave its owner survives */
+  grows?: Partial<Stats>;
+  /** A bet on the next wave, and what it brings. Coins grow with the prices. */
+  wins?: { when: Feat; mods?: Partial<Stats>; coins?: number };
+  /** Paid out right away, grow with the prices */
+  coins?: number;
 }
 export const ITEMS = {
   steak: { rarity: 0, price: 14, mods: { maxHp: 12 } },
@@ -514,8 +584,30 @@ export const ITEMS = {
   battery: { rarity: 2, price: 52, mods: { recharge: 2 } },
   phoenix: { rarity: 3, price: 120, mods: { secondWind: 1 } },
   supply: { rarity: 3, price: 150, mods: { endless: 1 } },
+  // Those with a catch. More zombies also mean more coins for everybody, that is part of the price.
+  bell: { rarity: 0, price: 16, mods: {}, next: { attackSpeed: 60 }, nextWave: { count: 50 } },
+  socks: { rarity: 0, price: 12, mods: { speed: 7 }, nextWave: { runners: 35 } },
+  iou: { rarity: 0, price: 0, mods: { greed: -10 }, coins: 45 },
+  card: { rarity: 0, price: 14, mods: { reroll: -35, luck: -12 } },
+  serum: { rarity: 0, price: 10, mods: { maxHp: -4 }, next: { damage: 80 } },
+  target: { rarity: 1, price: 34, mods: { bulk: 50, taken: 20 } },
+  fuse: { rarity: 1, price: 18, mods: { crit: 12 }, nextWave: { dark: 1 } },
+  megaphone: { rarity: 1, price: 26, mods: { greed: 15 }, everyWave: { count: 15 } },
+  slip: { rarity: 1, price: 16, mods: {}, wins: { when: 'unhurt', coins: 60 } },
+  timer: { rarity: 1, price: 18, mods: {}, wins: { when: 'fast', mods: { attackSpeed: 14 } } },
+  oath: { rarity: 1, price: 20, mods: {}, next: { taken: 40 }, wins: { when: 'standing', mods: { maxHp: 20 } } },
+  tooth: { rarity: 2, price: 36, mods: {}, next: { greed: 60 }, nextWave: { elites: 20 } },
+  mushroom: { rarity: 2, price: 38, mods: { taken: 8 }, grows: { damage: 5 } },
+  metronome: { rarity: 2, price: 42, mods: { attackSpeed: 32 }, everyWave: { speed: 4 } },
+  hourglass: { rarity: 2, price: 40, mods: { cooldown: 45 }, nextWave: { rush: 100 } },
+  invite: { rarity: 3, price: 58, mods: { damage: 32 }, nextWave: { bosses: 1 } },
+  crown: { rarity: 3, price: 74, mods: { damage: 40, attackSpeed: 25 }, everyWave: { health: 10, damage: 6 } },
+  pandora: { rarity: 3, price: 60, mods: {}, nextWave: { count: 40, speed: 12, elites: 10 }, wins: { when: 'survived', mods: { maxHp: 20, damage: 20, luck: 25 } } },
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
+export const item = (id: ItemId): ItemDef => ITEMS[id];
+/** Coins that an item pays out, in the shop after this wave or for a bet on it */
+export const payout = (amount: number, w: number): number => Math.round(amount * priceScale(w));
 
 // ── Allies, structures and effects on the ground ─────────────────
 export interface UnitDef {
@@ -889,6 +981,8 @@ export const newKind = (w: number): number => Math.max(0, ZOMBIES.findIndex((z) 
 /** Entry for the boss of this wave in a list for the first bosses, 1 for later ones and without a boss */
 const bossShare = (list: readonly number[], w: number): number => (isBossWave(w) ? (list[w / BOSS_EVERY - 1] ?? 1) : 1);
 export const bossHealth = (w: number): number => bossShare(DEBUT.boss, w);
+/** The same for one that comes out of turn */
+export const guestHealth = (w: number): number => bossHealth(Math.ceil(w / BOSS_EVERY) * BOSS_EVERY) * GUEST.health;
 
 const curve = ({ base, perWave, square }: { base: number; perWave: number; square: number }, w: number) => base + perWave * w + square * w * w;
 const usualCount = (w: number) => curve(WAVE, w);
@@ -1007,7 +1101,7 @@ export const ARENA = {
   /** Nobody has died here before, so Raise Dead finds old graves: [type of zombie, how many] by level */
   graves: [[[0, 2]], [[0, 2], [1, 1]], [[0, 3], [1, 1]], [[0, 3], [1, 1], [2, 1]], [[0, 3], [2, 2], [4, 1]]] as readonly (readonly (readonly [number, number])[])[],
   /** Items that do nothing here */
-  without: ['magnet'] as readonly string[],
+  without: ['magnet', 'bell', 'socks', 'fuse', 'megaphone', 'slip', 'timer', 'oath', 'tooth', 'mushroom', 'metronome', 'hourglass', 'invite', 'crown', 'pandora'] as readonly string[],
   /** Computer players aim this much worse than at zombies: one of them alone should not decide a round for somebody who plays now and then */
   aim: { easy: 1.7, normal: 1.4, hard: 1 },
   /** How far computer players see and hear */

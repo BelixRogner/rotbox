@@ -8,10 +8,11 @@
  */
 import { t } from '../i18n';
 import { categoryIcon, icon } from '../icons';
-import { formIcon, formName, whatIsNew } from '../levelwords';
+import { formIcon, fullName, whatIsNew } from '../levelwords';
 import { about } from '../info';
 import { keyLabel } from '../input';
-import { byId, coins, escape, fill, key, keys, modifiers, named, num, roman, supply } from '../markup';
+import { byId, coins, escape, fill, key, keys, named, num, roman, supply } from '../markup';
+import { itemEffects } from '../omentext';
 import { PLAYER_CSS, type Renderer } from '../render/renderer';
 import { createBot, type Bot } from '../sim/bot';
 import { helps } from '../sim/benefit';
@@ -41,7 +42,7 @@ export const BROWSE_KEYS = ['PageUp', 'PageDown'] as const;
 const PAINT_EVERY = 33;
 
 /** What the level in the hand is called and what is new about it */
-const form = (id: WeaponId | AbilityId, tier: number) => (whatIsNew(id, tier, false) ? `<p class="news"><b>${formName(id, tier)}</b> ${whatIsNew(id, tier, false)}</p>` : '');
+const form = (id: WeaponId | AbilityId, tier: number) => (whatIsNew(id, tier, false) ? `<p class="news"><b>${fullName(id, tier)}</b> ${whatIsNew(id, tier, false)}</p>` : '');
 const weaponIds = () => CATEGORIES.flatMap((c) => (Object.keys(WEAPONS) as WeaponId[]).filter((id) => weapon(id).cat === c));
 const abilityIds = () => (Object.keys(ABILITIES) as AbilityId[]).sort((a, b) => abilitySlot(a) - abilitySlot(b));
 const IDS: Record<Kind, () => readonly string[]> = { character: characterIds, weapon: weaponIds, ability: abilityIds, item: () => Object.keys(ITEMS) };
@@ -396,7 +397,7 @@ export class Showcase {
 
   private itemCard(v: View, id: ItemId): string {
     const { p } = v, show = t.lab.show, def = ITEMS[id], count = p.items[id] ?? 0, useless = !helps(p, itemOffer(id));
-    const sub = `${modifiers(def.mods).join(' · ')}${count ? ` <b class="count">×${count}</b>` : ''}`;
+    const sub = `${itemEffects(id).join(' · ')}${count ? ` <b class="count">×${count}</b>` : ''}`;
     return this.card(v, 'item', id, `<em class="picture">${icon('item', id)}</em>`, sub, () => {
       const good = usefulFor(id);
       const who = characterIds().map((c) => `<span class="${good.includes(c) ? '' : 'no'}${c === p.char ? ' own' : ''}">${named(icon('character', c), t.characters[c].name, about('character', c))}</span>`);

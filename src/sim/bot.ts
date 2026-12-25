@@ -5,6 +5,7 @@ import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, res
 import { helps } from './benefit';
 import { beyondRing, ringRadius } from './arena';
 import { foes } from './duel';
+import { isOdd } from './omens';
 import { KITS } from './kits';
 import { planHop, trapsFull, underfoot } from './kits/builder';
 import { isTool, toolReady, toolSlot } from './tools';
@@ -82,7 +83,7 @@ export function botShop(sim: Sim, pid: number): void {
   for (let guard = 0; guard < 40; guard++) {
     if (p.hp < p.stats.maxHp * medkitBelow(p, 0.7) && sim.buy(pid, 0)) continue;
     const wanted = (o: Offer) => {
-      if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
+      if (o.sold || !helps(p, o) || refuses(o) || o.kind === 'medkit' || o.price > p.money) return false;
       return o.kind !== 'weapon' || better(p, o.id);
     };
     // Whoever has a tool has only one weapon, and that comes first
@@ -742,7 +743,11 @@ const ITEM_WORTH: Record<ItemId, number> = {
   steak: 14, boots: 16, scope: 26, gloves: 3, coffee: 24, magnet: 5, plate: 14, plaster: 20, clover: 6, dice: 28, watch: 18, leech: 40, piggy: 26,
   gunpowder: 40, spring: 6, vest: 34, apbullets: 70, energy: 46, heart: 70, berserk: 0, sniper: 80, glass: 45, exo: 110, brain: 70, supply: 110,
   cactus: 12, feather: 24, pouch: 22, mask: 8, battery: 24, phoenix: 90,
+  // What makes the waves harder is up to people, and so are bets, see refuses
+  bell: 0, socks: 0, iou: 0, card: 0, serum: 0, target: 36, fuse: 0, megaphone: 0, slip: 0, timer: 0, oath: 0, tooth: 0, mushroom: 0, metronome: 0, hourglass: 0, invite: 0, crown: 0, pandora: 0,
 };
+/** Of the items with a catch, computer players only take what they get along with and nobody else has to suffer for */
+const refuses = (o: Offer): boolean => o.kind === 'item' && isOdd(o.id) && !ITEM_WORTH[o.id];
 
 /** How much a kind of weapon matters. A blade does when there is nothing to shoot with. */
 function weaponShare(p: Player, kind: WeaponDef['kind']): number {
@@ -785,7 +790,7 @@ const SHOP: Record<BotSkill, (sim: Sim, pid: number, rng: Rng) => void> = {
     const p = sim.players[pid]!;
     if (p.hp < p.stats.maxHp * 0.4) sim.buy(pid, 0);
     for (let n = rng.int(1, 2); n > 0; n--) {
-      const can = p.offers.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && helps(p, o) && o.kind !== 'medkit' && o.price <= p.money);
+      const can = p.offers.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && !refuses(o) && helps(p, o) && o.kind !== 'medkit' && o.price <= p.money);
       if (!can.length) break;
       const { o, i } = rng.pick(can);
       sim.buy(pid, i, slotFor(p, o));

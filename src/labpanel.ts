@@ -4,7 +4,7 @@
  */
 import { t } from './i18n';
 import { icon } from './icons';
-import { formIcon, formName, whatIsNew } from './levelwords';
+import { formIcon, fullName, whatIsNew } from './levelwords';
 import { about, type NoteId } from './info';
 import { fill, named, num as decimal, playerName, roman, text } from './markup';
 import type { BotSkill } from './sim/bot';
@@ -151,7 +151,7 @@ export class LabPanel {
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-form]')) {
       const [list, slot] = e.dataset.form!.split(' ') as ['weapons' | 'abilities', string], { id, tier } = p[list][Number(slot)]!, news = whatIsNew(id, tier, false);
       e.hidden = !news;
-      fill(e, news ? `${formIcon(id, tier)}<span><b>${formName(id, tier)}</b> ${news}</span>` : '');
+      fill(e, news ? `${formIcon(id, tier)}<span><b>${fullName(id, tier)}</b> ${news}</span>` : '');
     }
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-item]')) text(e, String(p.items[e.dataset.item as ItemId] ?? 0));
     for (const e of this.root.querySelectorAll<HTMLElement>('button')) {

@@ -9,8 +9,8 @@ import { STAT_GROUPS, explain, statLevel, statRow, statTable, statValue, statsWi
 const say = (k: keyof Stats, value: number, wave = 1) => explain(en, k, { stats: { ...BASE_STATS, [k]: value }, abilities: [{ id: 'dash', tier: 3 }, { id: 'grenade', tier: 3 }] }, wave);
 
 describe('The table of all stats', () => {
-  it('has every stat exactly once', () => {
-    expect(STAT_GROUPS.flat().sort()).toEqual(Object.keys(BASE_STATS).sort());
+  it('has every stat exactly once, percent of the health only as part of it', () => {
+    expect([...STAT_GROUPS.flat(), 'bulk'].sort()).toEqual(Object.keys(BASE_STATS).sort());
   });
 
   it('starts with what the character starts with, and the change leads to what the game counts with', () => {
@@ -18,7 +18,7 @@ describe('The table of all stats', () => {
       const s = new Sim(1, 1, { characters: [char] }), p = s.players[0]!;
       expect(p.char).toBe(char);
       expect(statTable(p).flat().every((r) => r.change === 0 && r.base === r.total)).toBe(true);
-      for (const id of ['coffee', 'coffee', 'heart', 'exo', 'supply', 'berserk', 'piggy'] as ItemId[]) s.giveItem(p, id);
+      for (const id of ['coffee', 'coffee', 'heart', 'exo', 'supply', 'berserk', 'piggy', 'target', 'card'] as ItemId[]) s.giveItem(p, id);
       for (const r of statTable(p).flat()) {
         expect(r.base, r.stat).toBeCloseTo(characterStats(char)[r.stat], 6);
         expect(r.base + r.change, r.stat).toBeCloseTo(p.stats[r.stat], 6);

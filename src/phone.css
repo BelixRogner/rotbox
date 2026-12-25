@@ -56,6 +56,7 @@
 .touch :is(.col nav, .scope, .places, .foot) { gap: 8px; }
 .touch :is(.foot .row, #shop .page .row) { min-height: 44px; }
 .touch #shop .page { gap: 8px; }
+.touch #shopNews { overflow: hidden auto; } .touch #shopNews, .touch #shopNews.long { font-size: 12.5px; line-height: 15px; } .touch #shopNews.long p { font-size: 12px; line-height: 15px; }
 .touch #shop :is(.row small, .places button, .buy small, .big, .sheet .top > span, .sheet .items small) { font-size: 12px; }
 .touch .change { display: flex; flex-direction: column; gap: 6px; }
 .touch :is(#shop, .col) .change:not(:empty) { height: 160px; }
@@ -160,14 +161,17 @@
   .touch #shop:has(.col:only-child) #shopTitle { position: absolute; z-index: 1; top: calc(var(--edge-t) + 4px); right: calc(var(--edge-r) + 54px); width: calc(var(--side) - 46px); height: 44px; min-height: 0; padding: 0; font-size: 17px; line-height: 1.15; text-align: left; }
   .touch #shop:has(.col:only-child) #shopTeam { position: absolute; z-index: 1; top: calc(var(--edge-t) + 48px); right: calc(var(--edge-r) + 9px); width: var(--side); height: 20px; gap: 0 10px; overflow: hidden; white-space: nowrap; }
   .touch #shop:has(.col:only-child) #shopTeam:empty { display: none; }
+  /* The notice has a place of its own above the coins. Longer ones scroll. */
+  .touch #shop:has(.col:only-child) #shopNews:not(.none) { position: absolute; z-index: 1; top: calc(var(--edge-t) + var(--over) + 4px); right: calc(var(--edge-r) + 9px); width: var(--side); height: 32px; text-align: left; }
+  .touch #shop:has(.col:only-child):has(#shopNews:not(.none)) .col { --news: 34px; }
   .touch #shop:has(.col:only-child) #shopCols { margin-top: 0; }
   .touch .col:only-child { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) var(--side); }
   .touch .col:only-child nav button { flex: 1 0 min-content; padding: 2px; white-space: normal; font-size: 12px; line-height: 1.15; }
-  .touch .col:only-child > header { margin-top: var(--over); }
-  .touch .col:only-child .load { row-gap: 0; } .touch .col:only-child .load em { --icon: 24px; }
+  .touch .col:only-child > header { margin-top: calc(var(--over) + var(--news, 0px)); }
+  .touch #shop .col:only-child .page { gap: 6px; } .touch .col:only-child .load { row-gap: 0; } .touch .col:only-child .load em { --icon: 24px; }
   .touch .col:only-child .page:not(.stats) .lines { display: block; columns: 2; column-gap: 8px; }
   .touch .col:only-child .page .lines > * { break-inside: avoid; margin-bottom: 8px; }
-  .touch .col:only-child .page .lines .row { gap: 8px; padding-block: 3px; } .touch .col:only-child .page .lines .row > em { --icon: 36px; } .touch .col:only-child .page .lines .row small { white-space: normal; }
+  .touch .col:only-child .page .lines .row { gap: 8px; padding-block: 2px; } .touch .col:only-child .page .lines .row > em { --icon: 36px; } .touch .col:only-child .page .lines .row small { white-space: normal; }
   .touch :is(#shop, .col:only-child) .change:not(:empty) { height: auto; min-height: 0; }
   .touch #catalogue > header { grid-template-columns: minmax(0, 1fr) auto; }
   .touch #catalogue h2 { display: none; }
@@ -175,6 +179,7 @@
 }
 /* Upright: seats above, the menu below, each gets its share */
 @media (max-width: 559px) {
+  .touch #shopNews:not(.none) { height: 60px; }
   .touch .screen > .slots { flex: 0 1 auto; min-height: min(468px, 66dvh); }
   .touch .screen:has(> .slots) > .list { min-height: 20dvh; }
   .touch :is(#title .lead, #lobby .note:not(#lobbySettings)) { display: none; }

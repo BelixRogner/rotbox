@@ -1,11 +1,11 @@
 /**
- * The moment of a level-up in the shop: the old picture turns over and the new one comes out of the light, with its name
- * and what is new. The last level gets rays, gold and more time. It lies over the column of its player, takes no clicks
+ * The moment of a level-up in the shop: the old picture turns over and the new one comes out of the light, with its name,
+ * its level, what the form is called and what is new. The last level gets rays, gold and more time. It lies over the column of its player, takes no clicks
  * and no keys, and it makes way as soon as its player does anything. It only watches the levels, so it works online as well.
  */
 import './levelup.css';
-import { formIcon, formName, rootName, whatIsNew } from './levelwords';
-import { byId, roman } from './markup';
+import { formIcon, formName, levelName, whatIsNew } from './levelwords';
+import { byId } from './markup';
 import { MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, type AbilityId, type WeaponId } from './sim/content';
 import type { Player } from './sim/sim';
 
@@ -30,6 +30,10 @@ export class LevelUps {
   /** The shop opens: whatever is there now is nothing new */
   reset(): void {
     this.had.clear();
+    this.stop();
+  }
+  /** Another screen opens over the shop: it must not begin again when that closes */
+  stop(): void {
     document.querySelectorAll('.levelup').forEach((e) => e.remove());
   }
   /** Every time the column of a player is drawn. True if a moment has just begun. */
@@ -53,15 +57,13 @@ export class LevelUps {
 
   private show(pid: number, { id, tier, last }: Raised, column: HTMLElement, arena: boolean): void {
     document.querySelector(`.levelup[data-of="${pid}"]`)?.remove();
-    const e = document.createElement('div'), at = column.getBoundingClientRect(), root = rootName(id, tier), what = whatIsNew(id, tier, arena);
+    const e = document.createElement('div'), at = column.getBoundingClientRect(), form = formName(id, tier), what = whatIsNew(id, tier, arena);
     e.className = `levelup${last ? ' last' : ''}`;
     e.dataset.of = String(pid);
     e.dataset.since = String(performance.now());
     e.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px`;
     e.innerHTML = `<div class="burst"></div><div class="lift"><div class="turn"><em>${formIcon(id, tier - 1)}</em><em>${formIcon(id, tier)}</em></div>
-      <small>${root ? `${root} ` : ''}${roman(tier)}</small><b>${formName(id, tier)}</b>${what ? `<p>${what}</p>` : ''}</div>`;
-    // The menu opens over the shop: it must not begin again when that closes
-    e.addEventListener('animationcancel', (a) => { if (a.target === e && !e.classList.contains('leaves')) e.remove(); });
+      <b>${levelName(id, tier)}</b>${form ? `<small>${form}</small>` : ''}${what ? `<p>${what}</p>` : ''}</div>`;
     byId('shop').append(e);
     setTimeout(() => e.remove(), last ? STAY_LAST : STAY);
   }

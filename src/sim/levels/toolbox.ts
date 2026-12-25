@@ -11,8 +11,6 @@ import { TICK, visible, type Player, type Sim } from '../sim';
 
 /** Chilled zombies are this much slower */
 export const CHILL = 0.35;
-/** Kind of the form event with which something stands there, new or at a new level. The same for everything that is built. */
-export const BUILT = 3;
 /** Nobody touches more zombies than this with one effect */
 export const MOST = 12;
 
