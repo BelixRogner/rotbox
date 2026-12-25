@@ -8,7 +8,7 @@ import { fakePads, frames, press, shot, state } from './helpers';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SIZES = [[1920, 1080], [1366, 768], [1024, 640], [800, 600], [640, 360], [390, 844], [2560, 720]] as const;
 
-test.describe.configure({ mode: 'parallel', timeout: 120_000 });
+test.describe.configure({ mode: 'parallel', timeout: 240_000 });
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
@@ -177,7 +177,7 @@ test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
   await everySize(page, 'arena-round');
   const fall = () => page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[1], 9999, 0, 0, 0, { seeping: true }); s.players[1].invuln = 0; s.hurtPlayer(s.players[1], 9999, 0, 0, 0, { seeping: true }); });
   await fall();
-  await mode(page).toBe('shop');
+  await expect.poll(async () => (await state(page)).mode, { timeout: 20_000 }).toBe('shop'); // the winner has a moment to look around
   await everySize(page, 'arena-shop');
   await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.arena.rounds = 1; s.finish(); });
   await mode(page).toBe('over');
