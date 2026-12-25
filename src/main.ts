@@ -203,6 +203,12 @@ async function boot(): Promise<void> {
   const CODE_ROW = 8; // as many columns as in style.css
   codeKeys.innerHTML = Array.from({ length: Math.ceil(CODE_ALPHABET.length / CODE_ROW) }, (_, y) => `<div>${[...CODE_ALPHABET.slice(y * CODE_ROW, (y + 1) * CODE_ROW)].map((c) => `<button tabindex="-1" data-c="${c}">${c}</button>`).join('')}</div>`).join('');
 
+  /** The buttons that do something else than playing while no menu is open */
+  function inFight(now: number): void {
+    if (net?.pause) { confirmPause(inputs.devices, (d) => d.menu(now)); return; }
+    if (startsIn <= 0) { operatePanels(now); return; }
+    for (const d of inputs.devices) d.menu(now); // what is pressed before a round does nothing later
+  }
   /** The panels of the lab, while the game goes on */
   function operatePanels(now: number): void {
     if (demo || !sim.lab) return;
@@ -1167,9 +1173,7 @@ async function boot(): Promise<void> {
     if (!demo && !net) reclaimPads();
     if (mode === 'game') { for (const d of inputs.devices) if (!padMenu.isBusy(d) && d.startPressed() && seatFor(d) >= 0) { pause(d); break; } }
     if (mode !== 'game') menus(now);
-    else if (net?.pause) confirmPause(inputs.devices, (d) => d.menu(now));
-    else if (startsIn > 0) for (const d of inputs.devices) d.menu(now); // what is pressed before a round does nothing later
-    else operatePanels(now);
+    else inFight(now);
     followRound(dt);
     followPause();
 

@@ -106,6 +106,37 @@ test('a match online between two people: the host chooses, both see the same, an
   expect((await wins(a))[1]).toBe(0);
 });
 
+test('a menu holds the countdown of an online round and later the clock of the ring', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await open(browser), b = await open(browser), clock = (page: Page) => page.evaluate(() => (window as any).__ROTBOX__.sim.arena.t as number);
+  await press(a, 0, 0); await press(b, 0, 0);
+  await a.locator('#titleList [data-i="1"]').click();
+  await mode(a).toBe('lobby');
+  await option(a, 'lobbyList', 'Arena').click();
+  await b.evaluate((code) => { location.hash = code; }, (await state(a)).code);
+  await b.locator('#titleList [data-i="2"]').click();
+  await mode(b).toBe('lobby');
+  await a.locator('#lobbyList [data-i="0"]').click();
+  for (const p of [a, b]) await expect(p.locator('#hold')).toContainText('Round 1 of');
+  const pauseAndGoOn = async () => {
+    await press(a, 0, 9);
+    await mode(a).toBe('pause');
+    await expect(b.locator('#hold')).toContainText('Paused by');
+    await b.waitForTimeout(500);
+    const before = [await clock(a), await clock(b)];
+    await b.waitForTimeout(4000);
+    expect([await clock(a), await clock(b)]).toEqual(before);
+    await press(a, 0, 1);
+    await mode(a).toBe('game');
+    await expect.poll(() => clock(b), { timeout: 10_000 }).toBeGreaterThan(before[1]!);
+    for (const p of [a, b]) await expect(p.locator('#hold')).toBeHidden();
+    return before[1];
+  };
+  expect(await pauseAndGoOn()).toBe(0);
+  expect(await pauseAndGoOn()).toBeGreaterThan(0);
+  for (const p of [a, b]) await p.context().close();
+});
+
 test('four cards, the entries of the arena and the button hints fit, in both languages', async ({ browser }) => {
   test.setTimeout(240_000);
   const bots = ['necromancer', 'engineer', 'survivor'].map((char) => ({ char, skill: 'normal' }));
