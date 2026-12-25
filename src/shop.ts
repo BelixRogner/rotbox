@@ -278,7 +278,7 @@ function weaponCard(id: WeaponId, rarity: number, p: Player): Card {
   const ammo = d.feed ? ` · ${FEEDS[d.feed].icon} ${t.feeds[d.feed].amount(fullSupply(d))}, ${(FEEDS[d.feed].single ? t.shop.perRound : t.shop.reloadTime)(num(d.reload!, 2))}` : '';
   return {
     icon: kindIcon(id), name, tag,
-    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / weaponAt(id, tier).cooldown))}${ammo}</span>`,
+    desc: `${upgrade(own)}${t.weapons[id].desc} <span class="dim">${t.shop.weaponStats(damage, num(1 / (weaponAt(id, tier).cooldown + (d.draw ?? 0))))}${ammo}</span>`,
   };
 }
 

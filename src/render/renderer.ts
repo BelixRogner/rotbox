@@ -381,6 +381,13 @@ export class Renderer {
           this.stamp(A.crater, e.x, e.y, 0, 0.45, 0x1a120c, 0.6);
           break;
         case 'wave': this.fadeDecals(); break;
+        case 'drawn': {
+          const p = sim.players[e.player]!, x = p.x + Math.cos(p.face) * 20, y = p.y + Math.sin(p.face) * 20;
+          this.emit({ tex: A.glow, x, y, life: 0.16, size: 0.55, tint: 0xfff0a0, glow: true });
+          this.emit({ tex: A.ring, x, y, life: 0.18, size: 0.55, grow: -2, tint: 0xffe060, glow: true });
+          break;
+        }
+        case 'landed': this.emit({ tex: A.extra.arrow!, x: e.x, y: e.y, rot: e.a, life: 1.6, drag: 0 }); break;
       }
     }
   }
@@ -534,21 +541,7 @@ export class Renderer {
     }
     for (let i = 0; i < sim.bn; i++) {
       const x = lerp(sim.bpx[i]!, sim.bx[i]!), y = lerp(sim.bpy[i]!, sim.by[i]!), a = Math.atan2(sim.bvy[i]!, sim.bvx[i]!);
-      if (sim.bflame[i]) {
-        const f = 1 - sim.blife[i]! / sim.bmax[i]!;
-        this.glow.put(A.glow, x, y, 0, 0.22 + f * 0.75, 0.22 + f * 0.75, f < 0.35 ? 0xffd070 : f < 0.7 ? 0xff7a20 : 0xc03010, 0.6 * (1 - f * 0.7));
-        if (i % 4 === 0) this.lights.put(A.glow, x, y, 0, 2.6, 2.6, 0xff8a30, 0.35);
-      } else if (sim.bblast[i] && !BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]) {
-        this.fxBatch.put(A.grenade, x, y, this.time * 20, 1.1);
-        this.glow.put(A.bullet, x, y, a, 1, 1.6, 0xffa040, 0.8, 1);
-      } else if (BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]) {
-        BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId]!(this, x, y, a, 1 - sim.blife[i]! / sim.bmax[i]!);
-      } else if (isKnife(sim, i)) {
-        const spin = this.time * 28 + i * 2.1;
-        this.fxBatch.put(A.knife, x, y, spin, 1.2);
-        this.glow.put(A.knife, x, y, spin, 1.2, 1.2, 0xc8dcff, 0.55);
-        this.glow.put(A.bullet, x, y, a, 0.7, 0.9, 0x8fb8ff, 0.4, 1, 0.9);
-      } else this.glow.put(A.bullet, x, y, a, sim.bcrit[i] ? 1.3 : 1, sim.bcrit[i] ? 1.7 : 1.1, sim.bcrit[i] ? 0xffe060 : 0xffe9b8, 1, 0.8);
+      this.drawBullet(sim, i, x, y, a);
     }
 
     this.stepFx(dt);
@@ -559,6 +552,31 @@ export class Renderer {
     this.flushStamps();
     this.renderLight();
     this.app.renderer.render(this.app.stage);
+  }
+
+  private drawBullet(sim: Sim, i: number, x: number, y: number, a: number): void {
+    const A = this.atlas, age = 1 - sim.blife[i]! / sim.bmax[i]!, look = BULLET_LOOKS[SOURCES[sim.bsource[i]!] as WeaponId];
+    if (sim.bflame[i]) {
+      const tint = age < 0.35 ? 0xffd070 : age < 0.7 ? 0xff7a20 : 0xc03010;
+      this.glow.put(A.glow, x, y, 0, 0.22 + age * 0.75, 0.22 + age * 0.75, tint, 0.6 * (1 - age * 0.7));
+      if (i % 4 === 0) this.lights.put(A.glow, x, y, 0, 2.6, 2.6, 0xff8a30, 0.35);
+      return;
+    }
+    if (look) { look(this, x, y, a, age); return; }
+    if (sim.bblast[i]) {
+      this.fxBatch.put(A.grenade, x, y, this.time * 20, 1.1);
+      this.glow.put(A.bullet, x, y, a, 1, 1.6, 0xffa040, 0.8, 1);
+      return;
+    }
+    if (isKnife(sim, i)) {
+      const spin = this.time * 28 + i * 2.1;
+      this.fxBatch.put(A.knife, x, y, spin, 1.2);
+      this.glow.put(A.knife, x, y, spin, 1.2, 1.2, 0xc8dcff, 0.55);
+      this.glow.put(A.bullet, x, y, a, 0.7, 0.9, 0x8fb8ff, 0.4, 1, 0.9);
+      return;
+    }
+    const crit = sim.bcrit[i];
+    this.glow.put(A.bullet, x, y, a, crit ? 1.3 : 1, crit ? 1.7 : 1.1, crit ? 0xffe060 : 0xffe9b8, 1, 0.8);
   }
 
   /** Position of a player in the window. Without the screen shake, otherwise aiming with the mouse would shake as well. */

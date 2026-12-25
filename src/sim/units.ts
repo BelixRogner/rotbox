@@ -4,6 +4,7 @@ import { SOURCE } from './tally';
 import { KIT_ENDS } from './kits';
 import { ignite } from './burn';
 import { TICK, visible, type Player, type Sim } from './sim';
+import { actDog } from './kits/hunter';
 
 export interface Unit {
   id: number; kind: UnitKind; owner: number;
@@ -14,6 +15,9 @@ export interface Unit {
   /** Seconds until the next attack */
   cd: number;
   power: number;
+  /** What it is doing, for those that have more than one thing to do, and whom it is after */
+  state?: number;
+  aim?: number;
 }
 export interface Zone { kind: ZoneKind; owner: number; x: number; y: number; r: number; life: number; power: number }
 
@@ -111,7 +115,7 @@ const ACT: Partial<Record<UnitKind, (sim: Sim, u: Unit) => void>> = {
     sim.spawnBullet(x, y, u.face + sim.rng.range(-0.05, 0.05), 900, 0.5, sim.damageOf(p, d.damage! * u.power, 'ranged'), 50, 0, 0, u.owner, false, false, SOURCE[d.source]);
     sim.events.push({ t: 'shot', x, y, a: u.face, weapon: 'smg', player: -1 });
   },
-  dog: hunt,
+  dog: (sim, u) => actDog(sim, u),
   skeleton: risen,
   colossus: risen,
 };
