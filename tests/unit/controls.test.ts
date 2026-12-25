@@ -83,6 +83,13 @@ describe('Saved keys', () => {
     expect(readLayouts(JSON.stringify({ keyboard: moved })).keyboard).toEqual(moved);
   });
 
+  it('from the time when A, X, B and Y were shown name the shoulder buttons now, own changes stay', () => {
+    const before = { primary: ['A', 'RT'], secondary: ['X', 'LT'], ability1: ['B', 'LB'], ability2: ['Y', 'RB'], reload: ['R3'] };
+    expect(readLayouts(JSON.stringify({ pad: before })).pad).toEqual(DEFAULTS.pad);
+    const mine = rebind(before, 'ability1', 'L3');
+    expect(readLayouts(JSON.stringify({ pad: mine })).pad).toEqual({ ...DEFAULTS.pad, ability1: ['L3'] });
+  });
+
   it('fall back to the defaults when damaged, without touching the other layout', () => {
     for (const s of [null, '', '{', '5', '[]', '{"keyboard":null}', '{"keyboard":7}', '{"kbm":null,"kb1":3}']) expect(readLayouts(s), String(s)).toEqual(DEFAULTS);
     const pad = rebind(DEFAULTS.pad, 'primary', 'RB');
