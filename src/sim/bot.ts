@@ -74,10 +74,13 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
   return { mx: mx / l, my: my / l, buttons };
 }
 
+/** Below this share of the health a bot buys first aid. For whom it does little, only in need: otherwise all the money goes there. */
+const medkitBelow = (p: Player, usual: number) => (medkitShare(p.char) < MEDKIT_HEAL / 2 ? usual / 2 : usual);
+
 export function botShop(sim: Sim, pid: number): void {
   const p = sim.players[pid]!;
   for (let guard = 0; guard < 40; guard++) {
-    if (p.hp < p.stats.maxHp * 0.7 && sim.buy(pid, 0)) continue;
+    if (p.hp < p.stats.maxHp * medkitBelow(p, 0.7) && sim.buy(pid, 0)) continue;
     const wanted = (o: Offer) => {
       if (o.sold || !helps(p, o) || o.kind === 'medkit' || o.price > p.money) return false;
       if (o.kind === 'weapon') return p.weapons.some((w) => w.id === o.id || (rivals(p, w.id, o.id) && weapon(w.id).price < weapon(o.id).price));
@@ -495,7 +498,7 @@ class SkillBot implements Bot {
       target = e;
     }
     // Nothing in sight: walk towards the nearest one anyway
-    const goal = sim.arena ? this.search(sim, p, target) : target ?? seen.find((e) => e.player) ?? seen[0] ?? null;
+    const goal = sim.arena ? this.search(sim, p, target) : target ?? seen.find((e) => e.player) ?? (sim.fury > 0 ? this.leftover(sim, p) : seen[0]) ?? null;
 
     const slot = this.pickSlot(p, target);
     const threats = seen.filter((e) => e.d < 330).slice(0, 40);
@@ -545,7 +548,17 @@ class SkillBot implements Bot {
       sim.map.collide(inside(arena.x + Math.cos(a) * d, WORLD_W), inside(arena.y + Math.sin(a) * d, WORLD_H), 20);
       this.clue = { x: sim.map.ox, y: sim.map.oy, until: now + 9 };
     }
-    let { x, y } = this.clue!;
+    return this.route(sim, p, this.clue!);
+  }
+
+  /** The wave takes too long: the closest zombie, however far away. It may hang on something and never come by itself. */
+  private leftover(sim: Sim, p: Player): Enemy | null {
+    const last = closest(Array.from({ length: sim.zn }, (_, i) => ({ x: sim.zx[i]!, y: sim.zy[i]! })), p, 1e9);
+    return last && this.route(sim, p, last);
+  }
+
+  /** The next step on the way to a place that is out of sight */
+  private route(sim: Sim, p: Player, { x, y }: Point): Enemy {
     if (!sim.map.lineOfSight(p.x, p.y, x, y)) {
       sim.map.updateFlow([{ x, y }], this.flow);
       sim.map.steer(p.x, p.y, this.flow);
@@ -589,15 +602,19 @@ class SkillBot implements Bot {
     if (ranged < 0) return melee as 0 | 1;
     const r = p.weapons[ranged as 0 | 1], m = p.weapons[melee as 0 | 1];
     // Melee only when it is about to be bitten anyway. Never a swing at a bloater, which explodes.
-    const close = !!target && target.d - target.r < (target.player ? 75 : 45) && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
+    const big = target?.type === Z_BRUTE || target?.type === Z_BOSS, bite = target?.player ? 75 : (!big && KITS[p.char]?.bite) || 45;
+    const close = !!target && target.d - target.r < bite && target.type !== Z_BLOATER && (isEmpty(p, ranged as 0 | 1) || power(m.id, m.tier) * (1 + p.stats.melee / 100) >= power(r.id, r.tier) * (1 + p.stats.ranged / 100));
     return (close ? melee : ranged) as 0 | 1;
   }
 
   /** Tries out directions and takes the one that looks best in a moment from now. away: more room than usual. */
   private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
-    const l = this.limits, speed = 208 * (1 + p.stats.speed / 100), ahead = 0.35, map = sim.map;
-    const w = p.weapons[slot], def = weapon(w.id);
-    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + 30 : Math.min(def.range! * 0.7, l.keep + 130);
+    const l = this.limits, w = p.weapons[slot], def = weapon(w.id), ahead = 0.35, map = sim.map;
+    // Nobody gets far with a sledgehammer in hands
+    const speed = 208 * (1 + p.stats.speed / 100) * (sim.arena ? 1 : def.move);
+    // A blade is best used from as far away as it reaches, people in the arena move too much for that
+    const blade = def.kind !== 'melee' ? 0 : sim.arena ? 30 : Math.max(30, def.range! * 0.65);
+    const prefer = def.kind === 'melee' ? (goal?.r ?? 14) + blade : Math.min(def.range! * 0.7, l.keep + 130);
     // Without a loaded gun, more room
     const keep = l.keep + (def.kind === 'ranged' && unready(p, slot) ? 50 : 0) + (away ? 100 : 0);
     const coin = p.team ? null : closest(sim.coins, p, 450);
@@ -616,7 +633,7 @@ class SkillBot implements Bot {
       const edge = Math.min(x, y, WORLD_W - x, WORLD_H - y);
       if (edge < 220) score -= ((220 - edge) / 220) ** 2 * 6;
       for (const e of threats) {
-        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = !away && (e.player || def.kind === 'melee') ? 35 : keep;
+        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = !away && (e.player || def.kind === 'melee') ? Math.max(35, blade * 0.85) : keep;
         if (d < room) score -= ((room - d) / room) ** 2 * (e.type === Z_BRUTE || e.type === Z_BOSS ? 7 : e.type === Z_BLOATER ? 5 : 3);
         // A charge comes in a straight line: step aside
         if (e.charge === null || !l.dodge) continue;
@@ -629,6 +646,11 @@ class SkillBot implements Bot {
         if (Math.hypot(rx + vx * at, ry + vy * at) >= 30) continue;
         score -= l.dodge * 7 * (1 - at);
         if (k === 16 && at < 0.3) danger = true;
+      }
+      // What is about to explode can be seen by everybody
+      if (l.dodge && !arena) for (const f of sim.fuses) {
+        const inside = 1 - (Math.hypot(f.x - x, f.y - y) - 14) / f.r;
+        if (inside > 0) score -= l.dodge * 8 * (0.5 + inside);
       }
       if (goal?.way) score += towards(p, goal, dx, dy) * 2;
       if (goal && !goal.way) score -= Math.min(3, Math.abs(Math.hypot(goal.x - x, goal.y - y) - prefer) / 180);
@@ -688,7 +710,7 @@ const ITEM_WORTH: Record<ItemId, number> = {
 };
 
 function worth(p: Player, o: Offer): number {
-  if (o.kind === 'medkit') return Math.max(0, 0.75 - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
+  if (o.kind === 'medkit') return Math.max(0, medkitBelow(p, 0.75) - p.hp / p.stats.maxHp) * 400 * (medkitShare(p.char) / MEDKIT_HEAL);
   if (o.kind === 'item') return ITEM_WORTH[o.id];
   if (o.kind === 'ability') return 30;
   const kind = WEAPONS[o.id].kind, share = kind === 'ranged' ? 110 : kind === 'tool' ? 70 : 20;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bots, type BotSkill } from '../../src/sim/bot';
-import { BOT_SKILLS, Z_WALKER, type CharacterId } from '../../src/sim/content';
+import { BOT_SKILLS, Z_WALKER, furyStart, type CharacterId } from '../../src/sim/content';
 import { addOpponent, openLab, setFrozen } from '../../src/sim/lab';
 import { loadSim, saveSim } from '../../src/sim/save';
 import { BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, TICK, angleDiff, type PlayerInput } from '../../src/sim/sim';
@@ -29,6 +29,33 @@ describe('Computer players', () => {
       return saveSim(s);
     };
     expect(JSON.stringify(play())).toBe(JSON.stringify(play()));
+  });
+
+  it('as a Vampire go for the blood, and do not spend all their money on first aid', () => {
+    const s = new Sim(1, 1, { characters: ['vampire'] }), p = s.players[0]!, bots = new Bots(1);
+    p.cpu = 'normal';
+    s.map.solid.fill(0);
+    s.barrels = [];
+    s.toSpawn = 0;
+    s.spawnZombie(Z_WALKER, p.x + 180, p.y, 0);
+    advance(s, bots, 90);
+    expect(p.active).toBe(0);
+    s.openShop();
+    Object.assign(p, { hp: p.stats.maxHp * 0.6, money: 40, offers: p.offers.slice(0, 1) });
+    bots.shop(s);
+    expect(p.last.medkit).toBe(0);
+  });
+
+  it('go and get the last zombies when a wave takes too long', () => {
+    const s = game(1, ['normal']), p = s.players[0]!, bots = new Bots(1);
+    s.map.solid.fill(0);
+    s.barrels = [];
+    s.toSpawn = 0;
+    s.internals = { ...s.internals, phaseT: furyStart(1) + 1 };
+    Object.assign(p, { x: 300, y: 600 });
+    s.spawnZombie(Z_WALKER, 1800, 600, 0);
+    for (let t = 0; t < 300 && s.zn; t++) { s.zstun[0] = 1; advance(s, bots, 1); }
+    expect(p.x).toBeGreaterThan(900);
   });
 
   it('do not use the random numbers of the run to think', () => {
@@ -168,7 +195,7 @@ describe('Computer players', () => {
 
   it('get further the more skilled they are', () => {
     // Capped, so that this stays quick: the bosses and what comes between them tell them apart
-    const CAP = 20, SEEDS = 20;
+    const CAP = 26, SEEDS = 20;
     const average = (skill: BotSkill) => {
       let sum = 0;
       for (let seed = 1; seed <= SEEDS; seed++) {

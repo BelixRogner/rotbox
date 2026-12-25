@@ -598,7 +598,7 @@ export interface ZoneDef {
 export const ZONES = {
   fire: { radius: 46, life: 3, damage: 12, slow: 0, source: 'inferno', burns: true },
   // Left behind by the fire dash
-  trail: { radius: 30, life: 2.6, damage: 14, slow: 0, source: 'firedash', burns: true },
+  trail: { radius: 30, life: 2.6, damage: 11, slow: 0, source: 'firedash', burns: true },
   // Where a flare, a bottle or a ball of the dragon cannon came down
   embers: { radius: 46, life: 2.4, damage: 9, slow: 0, source: 'flaregun', burns: true },
   oil: { radius: 68, life: 4, damage: 13, slow: 0.25, source: 'molotov', burns: true },
@@ -711,7 +711,7 @@ export interface CharacterDef {
 export const CHARACTERS = {
   survivor: { stats: {}, weapons: ['pistol', 'bat'], slots: [['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow'], ['gun', 'blade', 'heavy', 'fire', 'thrown', 'bow']], abilities: ['dash', 'grenade'], passive: 'haggler' },
   acrobat: { stats: { speed: 14, maxHp: -30, knock: -25 }, weapons: ['pistol', 'machete'], slots: [['gun', 'thrown'], ['blade', 'thrown']], abilities: ['roll', 'grenade'], passive: 'nimble' },
-  tank: { stats: { maxHp: 60, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
+  tank: { stats: { maxHp: 85, armor: 4, speed: -14, ranged: -20 }, weapons: ['sledge', 'bat'], slots: [['heavy'], ['heavy', 'fire']], abilities: ['ram', 'shockwave'], passive: 'spikes' },
   gunner: { stats: { ranged: 10, maxHp: -15, melee: -35 }, weapons: ['smg', 'pistol'], slots: [['gun'], ['gun']], abilities: ['roll', 'storm'], passive: 'akimbo' },
   engineer: { stats: { cooldown: 20, attackSpeed: -15, melee: -20 }, weapons: ['pistol', 'bat'], slots: [['gun'], ['heavy', 'gun']], abilities: ['blink', 'turret'], passive: 'overcharge' },
   ninja: { stats: { speed: 8, melee: 20, maxHp: -25, ranged: -15 }, weapons: ['machete', 'shuriken'], slots: [['blade'], ['thrown']], abilities: ['vanish', 'clone'], passive: 'ambusher' },
@@ -719,7 +719,7 @@ export const CHARACTERS = {
   builder: { stats: { maxHp: 20, melee: 25, ranged: -15 }, weapons: ['hammer', 'trap'], slots: [['heavy', 'gun'], ['tool']], abilities: ['hop', 'wall'], passive: 'mason' },
   necromancer: { stats: { maxHp: -25, cooldown: 15 }, weapons: ['wand', 'machete'], slots: [['magic'], ['blade']], abilities: ['wraith', 'raise'], passive: 'souls' },
   hunter: { stats: { maxHp: -10, speed: 4 }, weapons: ['bow', 'machete'], slots: [['bow'], ['blade', 'thrown']], abilities: ['leap', 'sic'], passive: 'companion' },
-  pyro: { stats: { maxHp: -10, damage: 8 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
+  pyro: { stats: { maxHp: -25, damage: 4 }, weapons: ['sprayer', 'torch'], slots: [['fire'], ['fire', 'thrown']], abilities: ['firedash', 'inferno'], passive: 'fireproof' },
   vampire: { stats: { speed: 6, maxHp: -10 }, weapons: ['claws', 'wand'], slots: [['blade'], ['magic']], abilities: ['bats', 'bloodnova'], passive: 'thirst', medkit: 0.3 },
   medic: { stats: { damage: -12, speed: 4 }, weapons: ['pistol', 'defib'], slots: [['gun'], ['tool']], abilities: ['medpack', 'adrenaline'], passive: 'bedside' },
 } as const satisfies Record<string, CharacterDef>;
@@ -768,7 +768,7 @@ export const rushRate = (p: Rushed): number => (p.rush > 0 ? 1 + byTier(ADRENALI
 export const BEDSIDE = { range: 150, heal: 1 };
 
 /** The vampire. Health per second lost in a wave and healed by a kill this close, and what an empty health bar would add. */
-export const THIRST = { drain: 1.5, killHeal: 1.7, killReach: 110, speed: 0.25, attack: 0.35, damage: 0.3 };
+export const THIRST = { drain: 0.8, killHeal: 3.5, killReach: 130, speed: 0.25, attack: 0.35, damage: 0.3 };
 /** Bat form: seconds at tier I and per further tier, units per second, seconds before it can be ended again */
 export const BATS = { seconds: 1.1, perTier: 0.2, speed: 340, minimum: 0.15 };
 export const batSeconds = (tier: number): number => byTier(BATS.seconds, BATS.perTier, tier);
@@ -810,17 +810,17 @@ export interface ZombieDef {
 export const ZOMBIES: readonly ZombieDef[] = [
   { hp: 22, speed: 74, damage: 8, radius: 14, coins: 1, push: 1, from: 1, weight: 10 }, // walker
   { hp: 15, speed: 158, damage: 6, radius: 12, coins: 1, push: 1.1, from: 2, weight: 3.5 }, // runner
-  { hp: 26, speed: 72, damage: 9, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
+  { hp: 26, speed: 72, damage: 7, radius: 14, coins: 2, push: 1, from: 7, weight: 1.6 }, // spitter
   { hp: 48, speed: 60, damage: 10, radius: 19, coins: 2, push: 0.7, from: 4, weight: 1.3 }, // bloater
-  { hp: 190, speed: 56, damage: 20, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
-  { hp: 1500, speed: 66, damage: 16, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
+  { hp: 190, speed: 56, damage: 15, radius: 25, coins: 6, push: 0.25, from: 9, weight: 0.7 }, // brute
+  { hp: 1500, speed: 66, damage: 13, radius: 44, coins: 45, push: 0.04, from: 99, weight: 0 }, // boss, "The Box"
 ];
 
 /**
  * How many zombies a wave has: base + perWave * w + square * w².
  * For every further player there are perPlayer times as many on top, and the boss has bossPerPlayer times its health on top.
  */
-export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1.3 };
+export const WAVE = { base: 11, perWave: 1.5, square: 0.06, perPlayer: 1.2, bossPerPlayer: 1 };
 export const BOSS_EVERY = 5;
 export const isBossWave = (w: number) => w % BOSS_EVERY === 0;
 /**
@@ -835,7 +835,7 @@ export const DEBUT = {
   /** Share of its weight in the waves after that, then all of it */
   ramp: [0.4, 0.7],
   /** Share of the health that the first bosses have, all later ones have all of it */
-  boss: [0.3, 0.4, 0.7],
+  boss: [0.3, 0.4, 0.55, 0.75],
 };
 /** The kind that is new in this wave, 0 = none: walkers are there from the start */
 export const newKind = (w: number): number => Math.max(0, ZOMBIES.findIndex((z) => z.from === w && z.from > 1));
@@ -866,7 +866,7 @@ export const newcomer = (w: number, n: number, total: number): number => {
   return turn(n) > turn(n - 1) ? newKind(w) : 0;
 };
 /** The ring of acid at the end of every charge of the boss */
-export const BOSS_RING = { shots: 14, speed: 210, damage: 7 };
+export const BOSS_RING = { shots: 14, speed: 210, damage: 5 };
 export const waveSpawnSeconds = (w: number) => Math.min(55, 16 + 2 * w);
 /** Walking sideways or backwards is this much slower, otherwise shooting on the run would be too strong. In between it depends on the angle to the aim. */
 export const STRAFE_SLOW = 0.3;
@@ -1007,12 +1007,12 @@ export const BOT_SKILLS = {
 } as const satisfies Record<string, BotLimits>;
 
 /**
- * Income grows with the number of zombies, and items add up: without this, a run that got past wave 10 could not be lost any more.
+ * Income grows with the number of zombies, and items add up: without this, a run that got past wave 16 could not be lost any more.
  * After wave `from`, health and damage of the zombies and the prices grow by this much more, times the square of the waves since.
  */
-export const LATE = { from: 10, hp: 0.025, damage: 0.011, price: 0.04 };
+export const LATE = { from: 16, hp: 0.07, damage: 0.035, price: 0.04 };
 /** What every wave adds, from the first one on */
-export const GROWTH = { hp: 0.05, damage: 0.015, price: 0.06 };
+export const GROWTH = { hp: 0.05, damage: 0.01, price: 0.06 };
 /** Coins for surviving a wave: base + perWave * w */
 export const BONUS = { base: 10, perWave: 3 };
 const late = (w: number) => Math.max(0, w - LATE.from) ** 2;
