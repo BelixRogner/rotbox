@@ -23,7 +23,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 em > .icon { display: block; margin: 0 auto; }
 .named { white-space: nowrap; }
 .named .icon { margin-right: .4em; } .named img { margin-bottom: .15em; }
-.coins { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.coins { display: inline-block; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .coins .icon, .pl u .icon { width: 1.3em; height: 1.3em; margin: -.2em 0 0 .25em; }
 .choice .sign { width: .8em; height: .8em; margin: -.15em .25em 0; opacity: .75; }
 kbd .sign { width: .95em; height: .95em; min-width: 11px; min-height: 11px; }
@@ -300,11 +300,11 @@ body:has(#showcase:not([hidden])) #players:has(.pl + .pl) { left: calc(clamp(340
 #toasts div { padding: 10px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-weight: 700; animation: toast .25s; }
 #toasts .bad { background: #7a1f18; }
 @keyframes toast { from { opacity: 0; transform: translateX(30px); } }
-#info { position: fixed; z-index: 8; width: max-content; max-width: min(380px, calc(100vw - 12px)); overflow: hidden; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .28); background: #14161c; box-shadow: 0 6px 24px rgba(0, 0, 0, .6); font-size: 13px; line-height: 1.35; pointer-events: none; }
+#info { position: fixed; z-index: 8; width: max-content; max-width: min(400px, calc(100vw - 12px)); overflow: hidden; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .28); background: #14161c; box-shadow: 0 6px 24px rgba(0, 0, 0, .6); font-size: 14.5px; line-height: 1.4; pointer-events: none; }
 #info[hidden] { display: none; }
 #info { --icon: 20px; }
 #info header { --icon: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; }
-#info header b { font-size: 15px; }
+#info header b { font-size: 17px; }
 #info header small, #info dt { color: var(--dim); }
 #info header kbd { margin-left: auto; }
 #info > * + * { margin-top: 5px; }
