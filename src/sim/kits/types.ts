@@ -13,6 +13,12 @@ export interface Kit {
   abilities: Partial<Record<AbilityId, (sim: Sim, p: Player, tier: number, power: number) => void>>;
   /** Every tick while alive, before the weapons. pressed: buttons that went down just now */
   step?: (sim: Sim, p: Player, input: PlayerInput, pressed: number) => void;
+  /** Both weapons at once, one button each, each with its own reload (reload and reload2 of the player) */
+  akimbo?: boolean;
+  /** An ability has just been used, whichever it was */
+  used?: (sim: Sim, p: Player, id: AbilityId, tier: number) => void;
+  /** Every tick for every living player, whoever they are: for abilities that last. Also part of the prediction. */
+  lasting?: (sim: Sim, p: Player) => void;
   /** At the beginning of every wave */
   wave?: (sim: Sim, p: Player) => void;
   /** A zombie was killed at this place */
