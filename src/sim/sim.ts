@@ -1405,7 +1405,7 @@ export class Sim {
     this.events.push({ t: 'kill', x, y, a, type: this.ztype[i]!, force: Math.hypot(kx, ky) });
     bury(this, x, y, this.ztype[i]!);
     if (this.ztype[i] === Z_BLOATER) this.fuses.push({ x, y, t: 0.4, r: 95, damage: 34 * zombieHpScale(this.wave) * 0.7, owner, hurts: true, acid: true, by: credit });
-    const n = def.coins > 10 ? 15 : 1, value = def.coins * coinShare(this.headcount);
+    const n = def.coins > 10 ? 15 : 1, value = def.coins * coinShare(this.headcount, this.wave);
     for (let c = 0; c < n; c++) this.dropCoin(x, y, value / n);
   }
 
