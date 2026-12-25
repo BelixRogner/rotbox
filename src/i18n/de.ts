@@ -425,6 +425,13 @@ export const de: Messages = {
     perSecond: (v) => `${v}/s`,
     table: { stat: 'Wert', base: 'Basis', change: 'Bonus', total: 'Gesamt', min: 'min.', max: 'max.', weapons: 'Waffen', hit: 'Treffer', rate: 'Angriffe/s', dps: 'Schaden/s', abilities: 'Fähigkeiten', cooldown: 'Abklingzeit' },
     blocks: (damage) => `blockt ${damage} Schaden`,
+    compare: {
+      single: 'Schaden/s, ein Ziel', crowd: 'Schaden/s, Menge', move: 'Tempo beim Angreifen', overall: 'Insgesamt:', damage: 'Schaden', toughness: 'Zähigkeit', pace: 'Tempo',
+      muchMore: 'Viel mehr Schaden', more: 'Mehr Schaden', equal: 'Etwa gleich viel Schaden', less: 'Weniger Schaden', muchLess: 'Viel weniger Schaden',
+      forCrowds: 'Besser gegen Mengen, schlechter gegen ein einzelnes Ziel', forSingles: 'Besser gegen ein einzelnes Ziel, schlechter gegen Mengen',
+      farther: 'mehr Reichweite', closer: 'weniger Reichweite', faster: 'schneller beim Angreifen', slower: 'langsamer beim Angreifen', noRanged: 'nichts mehr für die Ferne', but: 'aber',
+      than: (what) => `(verglichen mit ${what})`,
+    },
   },
 
   tally: {

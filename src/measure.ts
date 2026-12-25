@@ -3,11 +3,12 @@
  * So things are tried out in an empty lab here, and the menus can never claim anything else than what happens. No DOM in here.
  */
 import {
-  BASE_STATS, lifelineHealth, rushRadius, rushRate, byTier, raiseMost, raiseReach, raiseWindow, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, buildSeconds, hopping, unit, weaponAt,
-  type AbilityId, type WeaponId, type ZoneDef,
+  BASE_STATS, lifelineHealth, rushRadius, rushRate, byTier, raiseMost, raiseReach, raiseWindow, stockOf, DOG, DOG_STATE, FEEDS, NOVA, STORM, ZOMBIES, ZONES, Z_WALKER, abilityPower, abilitySlot, buildSeconds, hopping, unit, weapon, weaponAt,
+  type AbilityId, type Stats, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { openLab } from './sim/lab';
 import { WORLD_H, WORLD_W } from './sim/map';
+import { Rng } from './sim/rng';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, PLAYER_RADIUS, Sim, TICK, moving, type GameEvent, type Player } from './sim/sim';
 import { towerDps, towerRange } from './sim/levels/turret';
 import type { Zone } from './sim/units';
@@ -195,6 +196,53 @@ export const abilityEffect = once(tryAbility);
 const measuredRange = once(tryRange);
 export const shotRange = (id: WeaponId, tier = 1) => measuredRange(id, tier);
 export const walkingSpeed = once(tryWalk);
+/** Damage per second of a weapon in a real fight, with reloading: to a single zombie, and to a dense crowd */
+export interface Fight { single: number; crowd: number }
+const FIGHT_SECONDS = 12;
+/** Health of everybody in the crowd: between a walker and a brute. They die and others take their place, because some weapons do something then. */
+const CROWD_HEALTH = 60;
+function tryFight(id: WeaponId, tier: number, stats: Stats, crowd: boolean): number {
+  const { sim, p, step } = arena(), dice = new Rng(7), melee = weapon(id).kind === 'melee';
+  sim.rng.next = () => dice.next();
+  // Critical hits are added afterwards, luck would only blur a comparison
+  Object.assign(p, { stats: { ...stats, crit: 0 } });
+  p.weapons[0] = { id, tier };
+  sim.fillWeapons(p);
+  const near = melee ? 45 : Math.min(150, weaponAt(id, tier).range! * 0.5), at: [number, number][] = [];
+  if (crowd) for (let row = 0; row < 4; row++) for (let n = -2; n <= 2; n++) at.push([near + row * 32, n * 32]);
+  else at.push([near, 0]);
+  const home = { x: p.x, y: p.y }, before = p.damage, ids = at.map(() => -1);
+  /** Nobody is pushed out of place, and whoever has died is replaced */
+  const line = (n: number) => {
+    const [x, y] = at[n]!;
+    let i = ids[n]! < 0 ? -1 : sim.zid.subarray(0, sim.zn).indexOf(ids[n]!);
+    if (i < 0) {
+      i = sim.zn;
+      sim.spawnZombie(Z_WALKER, home.x + x, home.y + y, 0);
+      ids[n] = sim.zid[i]!;
+      sim.zhp[i] = sim.zmax[i] = crowd ? CROWD_HEALTH : 1e9;
+    }
+    sim.zx[i] = home.x + x; sim.zy[i] = home.y + y; sim.zkx[i] = sim.zky[i] = 0;
+  };
+  for (let n = 0; n < FIGHT_SECONDS / TICK; n++) {
+    Object.assign(p, home, { kx: 0, ky: 0 });
+    for (let z = 0; z < at.length; z++) line(z);
+    sim.coins = [];
+    step(!weaponAt(id, tier).draw || p.charge < 1 ? BTN_PRIMARY : 0);
+  }
+  return ((p.damage - before) / FIGHT_SECONDS) * (1 + Math.min(1, Math.max(0, stats.crit) / 100));
+}
+const fights = new Map<string, Fight>();
+/** Tried out once for every weapon, tier and set of stats */
+export function weaponFight(id: WeaponId, tier: number, stats: Stats): Fight {
+  const k = `${id} ${tier} ${Object.values(stats).join()}`;
+  let f = fights.get(k);
+  if (!f) {
+    if (fights.size > 300) fights.clear();
+    fights.set(k, (f = { single: tryFight(id, tier, stats, false), crowd: tryFight(id, tier, stats, true) }));
+  }
+  return f;
+}
 /** How far a melee weapon reaches, measured from the middle of the character */
 export const meleeRange = (id: WeaponId) => weaponAt(id, 1).range! + PLAYER_RADIUS;
 
