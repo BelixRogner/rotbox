@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { quantizeInput } from '../../src/net/protocol';
 import { AutoAim } from '../../src/sim/autoaim';
 import { botInput, botShop } from '../../src/sim/bot';
-import { ITEMS, WEAPONS, Z_BOSS, Z_WALKER, waveCount, type WeaponDef } from '../../src/sim/content';
+import { ITEMS, STRAFE_SLOW, WEAPONS, Z_BOSS, Z_WALKER, waveCount, type WeaponDef } from '../../src/sim/content';
 import { COLS, GameMap, ROWS, TILE } from '../../src/sim/map';
 import { Rng } from '../../src/sim/rng';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, Sim, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_SECONDARY, PLAYER_RADIUS, Sim, type PlayerInput } from '../../src/sim/sim';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -79,6 +80,45 @@ describe('Controls and combat', () => {
     expect(back.face).toBeCloseTo(0);
     expect(back.bullet).toBeGreaterThan(500);
     expect(back.way / ahead.way).toBeCloseTo(0.7);
+  });
+
+  /** Way of half a second in an empty arena. Degrees clockwise from up, null does not aim. */
+  const wayOf = (mx: number, my: number, aim: number | null, over: (i: PlayerInput) => PlayerInput = (i) => i, prepare?: (s: Sim) => void) => {
+    const s = lab(), p = s.players[0]!, a = ((aim ?? 0) * Math.PI) / 180;
+    prepare?.(s);
+    const { x, y } = p, input = over({ mx, my, buttons: 0, ...(aim === null ? {} : { ax: Math.sin(a), ay: -Math.cos(a) }) });
+    for (let i = 0; i < 30; i++) s.step([input]);
+    return Math.hypot(p.x - x, p.y - y);
+  };
+
+  it('is only at full speed towards the aim, sideways is as slow as backwards', () => {
+    const full = wayOf(0, -1, null);
+    expect(full).toBeCloseTo(104);
+    for (const [angle, slow] of [[0, 0], [45, 0.5], [90, 1], [135, 1], [180, 1]] as const) {
+      expect(wayOf(0, -1, angle) / full, `${angle} right`).toBeCloseTo(1 - STRAFE_SLOW * slow);
+      expect(wayOf(0, -1, -angle) / full, `${angle} left`).toBeCloseTo(1 - STRAFE_SLOW * slow);
+    }
+    // Small corrections of the aim cost next to nothing, and it never gets faster on the way to the side
+    expect(wayOf(0, -1, 10) / full).toBeGreaterThan(0.99);
+    for (let angle = 0; angle < 180; angle += 5) expect(wayOf(0, -1, angle + 5), `${angle}`).toBeLessThanOrEqual(wayOf(0, -1, angle) + 1e-9);
+  });
+
+  it('two keys at once are not faster than one, neither offline nor online', () => {
+    for (const over of [(i: PlayerInput) => i, quantizeInput]) {
+      const full = wayOf(0, -1, null, over);
+      for (const [mx, my] of [[-1, 0], [-1, -1], [1, -1], [1, 1], [-Math.SQRT1_2, -Math.SQRT1_2]] as const) expect(wayOf(mx, my, null, over), `${mx} ${my}`).toBeCloseTo(full);
+      // The angle to the aim is all that counts: both keys straight towards it, or away from it
+      expect(wayOf(-1, -1, -45, over)).toBeCloseTo(full);
+      expect(wayOf(-1, -1, 180, over)).toBeCloseTo(wayOf(0, -1, 180, over));
+      // Along a wall only the part that does not go into it is left
+      const wall = (s: Sim) => {
+        const p = s.players[0]!, row = Math.floor(p.y / TILE);
+        for (let c = 0; c < COLS; c++) s.map.solid[(row - 1) * COLS + c] = 1;
+        p.y = row * TILE + PLAYER_RADIUS;
+      };
+      expect(wayOf(-1, 0, null, over, wall)).toBeCloseTo(full);
+      for (const mx of [-1, 1]) expect(wayOf(mx, -1, null, over, wall) / full).toBeLessThan(0.8);
+    }
   });
 
   it('a dash follows the feet, not the eyes', () => {

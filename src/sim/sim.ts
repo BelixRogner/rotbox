@@ -5,7 +5,7 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  ABILITIES, AKIMBO, BACKWARD_SLOW, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  ABILITIES, AKIMBO, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, ROLL, STORM, STRAFE_SLOW, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, priceScale, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, BLINK, SEEK, WRAITH, fits, ghost, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, abilitySlot, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponTierFactor, drawnAt, zombieDamageScale, zombieHpScale,
   medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
@@ -519,7 +519,8 @@ export class Sim {
     let sp = 208 * (1 + s.speed / 100) * (1 + 0.3 * rage) * (p.vanish > 0 ? VANISH.speed : 1) * (ghost(p) ? WRAITH.speed : 1);
     if (p.using > 0) sp *= handling(p, inp.buttons);
     sp *= KITS[p.char]?.speed?.(this, p) ?? 1;
-    sp *= 1 - BACKWARD_SLOW * Math.max(0, -Math.cos(angleDiff(walk, p.face)));
+    // The square of the sine up to 90 degrees, all of it beyond: half at 45, next to nothing for small corrections of the aim
+    sp *= 1 - STRAFE_SLOW * (1 - Math.max(0, Math.cos(walk - p.face)) ** 2);
     // A storm is fired standing firm: no walking, and nothing pushes
     if (p.storm > 0) sp = p.kx = p.ky = 0;
     let vx = mx * sp, vy = my * sp;

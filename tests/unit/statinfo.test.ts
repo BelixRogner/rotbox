@@ -16,10 +16,12 @@ describe('Explained stats', () => {
     expect(say('ranged', 12)).toContain('12% more');
     expect(say('melee', -20)).toContain('20% less');
     expect(say('regen', 0.4)).toBe('You heal 24 health per minute.');
-    expect(say('cooldown', 100)).toBe('Ready again: Dash 1.3 s, Grenade 3.5 s.');
+    expect(say('cooldown', 100)).toBe('Abilities recharge 100% faster. Waiting time: Dash 1.3 s, Grenade 3.5 s.');
+    expect(say('cooldown', -80)).toContain('50% slower'); // there is a limit
     expect(say('dodge', 80)).toContain('50%');
     expect(statValue(en, 'crit', 5)).toBe('5%');
     expect(statValue(de, 'crit', 5)).toBe('5 %');
+    expect(statValue(de, 'regen', 0.4)).toBe('0,4/s');
   });
 
   it('exist for every stat in every language, without holes', () => {

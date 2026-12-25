@@ -24,7 +24,7 @@ async function middleIsFree(page: Page): Promise<void> {
   expect(right.x).toBeGreaterThan(width / 2 + 150);
 }
 
-test('the showcase presents characters, and a click or the arrows change the one being played', async ({ page }) => {
+test('the showcase presents characters, and a click or the page keys change the one being played', async ({ page }) => {
   const showcase = page.locator('#showcase'), card = showcase.locator('.card.sel');
   await expect(card.locator('h4')).toContainText('Knight');
   await expect(card.locator('h4 .new')).toHaveText('NEW');
@@ -38,9 +38,9 @@ test('the showcase presents characters, and a click or the arrows change the one
   await middleIsFree(page);
   await shot(page, 'showcase-720');
 
-  await press(page, 'ArrowRight');
+  await press(page, 'PageDown');
   expect((await player(page)).char).toBe('builder');
-  await press(page, 'ArrowLeft');
+  await press(page, 'PageUp');
   expect((await player(page)).char).toBe('knight');
   await showcase.locator('[data-a="pick"][data-v="ninja"]').click();
   await expect(card.locator('h4')).toContainText('Ninja');

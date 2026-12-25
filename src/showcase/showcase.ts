@@ -7,19 +7,23 @@
  * note field takes it, and typing there moves nobody.
  */
 import { t } from '../i18n';
-import { byId, fill, key, num, roman, sign, supply, text } from '../markup';
+import { icon } from '../icons';
+import { keyLabel } from '../input';
+import { byId, escape, fill, key, keys, modifiers, num, roman, supply, text } from '../markup';
 import { PLAYER_CSS, type Renderer } from '../render/renderer';
 import { createBot, type Bot } from '../sim/bot';
 import { helps } from '../sim/benefit';
 import {
-  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, PASSIVES, WEAPONS, abilityCooldown, abilitySlot, weapon, weaponAt, weaponTierFactor,
-  type AbilityId, type Category, type CharacterId, type ItemId, type Stats, type WeaponId,
+  ABILITIES, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, abilitySlot, weapon, weaponAt, weaponTierFactor,
+  type AbilityId, type Category, type CharacterId, type ItemId, type WeaponId,
 } from '../sim/content';
 import { addItem, giveAbility, giveWeapon, opponents, removeItem, setCharacter } from '../sim/lab';
 import { SCENES, abilityScene, characterScene, playScene, weaponScene, type SceneId } from '../sim/scenes';
+import { shieldStrength } from '../sim/kits/shield';
 import type { Player, PlayerInput, Sim } from '../sim/sim';
-import { weaponPower } from '../statinfo';
+import { percent, weaponPower } from '../statinfo';
 import type { LocalPlayer } from '../ui';
+import { abilityValues, cooldownText } from '../values';
 import { carriers, characterIds, hands, isNew, isReworked, itemOffer, slotFor, usefulFor, type Kind } from './catalog';
 import { judgeKey, readJudgements, report, vote, write, NOTE_LENGTH, type Judgements } from './judge';
 import { paintCharacter, paintCloseUp, paintWeapon } from './portrait';
@@ -28,6 +32,8 @@ const TABS: readonly Kind[] = ['character', 'weapon', 'ability', 'item'];
 const STORAGE = 'rotbox.lab.judgements';
 /** Key that opens and closes the showcase */
 export const SHOWCASE_KEY = 'KeyB';
+/** Previous and next thing. The arrow keys aim. */
+export const BROWSE_KEYS = ['PageUp', 'PageDown'] as const;
 /** Pictures are redrawn this often, in milliseconds */
 const PAINT_EVERY = 33;
 
@@ -37,7 +43,6 @@ const IDS: Record<Kind, () => readonly string[]> = { character: characterIds, we
 
 const button = (action: string, label: string, value: string | number = '', on = false, extra = '') =>
   `<button tabindex="-1" data-a="${action}" data-v="${value}" class="${on ? 'on' : ''}" ${extra}>${label}</button>`;
-const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 export const thingName = (kind: Kind, id: string): string => {
   const names: Record<Kind, () => string | undefined> = {
@@ -143,7 +148,7 @@ export class Showcase {
     this.view = { sim, pid: local.pid, p: sim.players[local.pid]!, labels: local.device.labels };
     this.root.hidden = !this.open;
     this.opener.hidden = this.open;
-    text(this.opener, `✨ ${t.lab.show.open} (${SHOWCASE_KEY.slice(3)})`);
+    text(this.opener, `✨ ${t.lab.show.open} (${keyLabel(SHOWCASE_KEY)})`);
     if (!this.open) return;
     this.build(this.view);
     if (now - this.painted >= PAINT_EVERY) { this.painted = now; this.paint(this.view, now / 1000); }
@@ -265,7 +270,7 @@ export class Showcase {
     if (state === this.built) return;
     this.built = state;
     const scene = this.suggested(v);
-    header!.innerHTML = TABS.map((k) => button('tab', show.tabs[k], k, k === this.tab)).join('') + button('close', '✕', '', false, `title="${show.close} (${SHOWCASE_KEY.slice(3)})"`);
+    header!.innerHTML = TABS.map((k) => button('tab', show.tabs[k], k, k === this.tab)).join('') + button('close', '✕', '', false, `title="${show.close} (${keyLabel(SHOWCASE_KEY)})"`);
     nav!.innerHTML = `${button('scene', show.tryIt(show.scenes[scene]), scene, false, 'data-try')}
       <div class="chips">${(Object.keys(SCENES) as SceneId[]).map((id) => button('scene', show.scenes[id], id)).join('')}</div>
       <div class="chips">${button('demo', show.demo, '', !!this.demo)}${button('god', `🛡 ${show.invulnerable}`, '', sim.god)}${button('reset', show.reset)}</div>
@@ -276,10 +281,10 @@ export class Showcase {
     if (now !== this.shown) this.reveal ??= 'start';
     this.shown = now;
     const cards: Record<Kind, () => string> = {
-      character: () => `<p class="hint">${show.browse}</p>${characterIds().map((id) => this.characterCard(v, id)).join('')}`,
+      character: () => `<p class="hint">${show.browse(keys(BROWSE_KEYS))}</p>${characterIds().map((id) => this.characterCard(v, id)).join('')}`,
       weapon: () => (Object.keys(CATEGORIES) as Category[]).map((c) => {
         const ids = weaponIds().filter((id) => weapon(id).cat === c);
-        return ids.length ? `<h3>${CATEGORIES[c]} ${show.categories[c]}</h3>${ids.map((id) => this.weaponCard(v, id)).join('')}` : '';
+        return ids.length ? `<h3>${CATEGORIES[c]} ${t.categories[c]}</h3>${ids.map((id) => this.weaponCard(v, id)).join('')}` : '';
       }).join(''),
       ability: () => ([0, 1] as const).map((slot) =>
         `<h3>${slot ? t.actions.ability2 : t.actions.ability1}</h3>${abilityIds().filter((id) => abilitySlot(id) === slot).map((id) => this.abilityCard(v, id)).join('')}`).join(''),
@@ -304,7 +309,7 @@ export class Showcase {
   private verdict(kind: Kind, id: string): string {
     const k = judgeKey(kind, id), j = this.judged[k];
     return `<div class="verdict">${button('up', '👍', k, j?.vote === 1)}${button('down', '👎', k, j?.vote === -1)}
-      <input data-k="${k}" type="text" maxlength="${NOTE_LENGTH}" autocomplete="off" placeholder="${t.lab.show.note}" value="${escapeText(j?.note ?? '')}"></div>`;
+      <input data-k="${k}" type="text" maxlength="${NOTE_LENGTH}" autocomplete="off" placeholder="${t.lab.show.note}" value="${escape(j?.note ?? '')}"></div>`;
   }
 
   /** A card: picture, name and one line, and everything else when it is selected */
@@ -320,11 +325,11 @@ export class Showcase {
     const live = sel ? `<figure><canvas class="live"></canvas><figcaption>${show.live}</figcaption></figure>` : '';
     return this.card(v, 'character', id, `<canvas class="pic" data-char="${id}"></canvas>${live}`, words.desc, () => {
       const passive = t.passives[c.passive];
-      const abilities = c.abilities.map((a, n) => `<div class="skill"><em>${ABILITIES[a].icon}</em><div><b>${key(v.labels[n + 2]!)} ${t.abilities[a].name}</b><p>${t.abilities[a].desc}</p></div></div>`);
-      const slots = c.slots.map((cats, n) => `<dt>${show.hand(n + 1)} ${key(v.labels[n]!)}</dt><dd>${(cats as readonly Category[]).map((cat) => `<span>${CATEGORIES[cat]} ${show.categories[cat]}</span>`).join('')}
+      const abilities = c.abilities.map((a, n) => `<div class="skill"><em>${icon('ability', a)}</em><div><b>${key(v.labels[n + 2]!)} ${t.abilities[a].name}</b><p>${t.abilities[a].desc}</p></div></div>`);
+      const slots = c.slots.map((cats, n) => `<dt>${show.hand(n + 1)} ${key(v.labels[n]!)}</dt><dd>${(cats as readonly Category[]).map((cat) => `<span>${CATEGORIES[cat]} ${t.categories[cat]}</span>`).join('')}
         <small>${t.weapons[c.weapons[n]!].name}</small></dd>`);
       return `<ul>${words.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${words.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>
-        <div class="skill"><em>${PASSIVES[c.passive].icon}</em><div><b>${show.passive}: ${passive.name}</b><p>${passive.desc}</p></div></div>
+        <div class="skill"><em>${icon('passive', c.passive)}</em><div><b>${show.passive}: ${passive.name}</b><p>${passive.desc}</p></div></div>
         ${abilities.join('')}<dl class="hands">${slots.join('')}</dl>
         <div class="row2">${button('step', '◀', -1)}${button('scene', show.tryIt(show.scenes[characterScene(id)]), characterScene(id))}${button('step', '▶', 1)}</div>`;
     });
@@ -335,7 +340,7 @@ export class Showcase {
     const sub = `<span class="r${d.rarity}">${t.rarity[d.rarity]}</span>${held >= 0 ? ` · ${show.hand(held + 1)} ${key(v.labels[held]!)}` : ''}`;
     return this.card(v, 'weapon', id, `<canvas class="pic wide" data-weapon="${id}"></canvas>`, sub, () => {
       const def = weaponAt(id, tier), s = t.shop.seconds, rows: [string, string][] = [];
-      if (def.kind === 'shield') rows.push([show.block, num(def.block!)], [show.damage, num(def.damage * weaponTierFactor(tier), 0)]);
+      if (def.kind === 'shield') rows.push([show.block, num(shieldStrength(id, tier), 0)], [show.damage, num(def.damage * weaponTierFactor(tier), 0)]);
       else {
         const power = weaponPower(id, tier, p.stats);
         rows.push([show.damage, `${num(power.hit, 0)}${power.pellets > 1 ? ` × ${power.pellets}` : ''}`], [show.rate, num(power.rate)], [show.dps, num(power.dps, 0)]);
@@ -345,8 +350,8 @@ export class Showcase {
       if (def.kind === 'melee') rows.push([show.range, num(def.range!)], [show.arc, `${num((def.arc! * 180) / Math.PI, 0)}°`]);
       if (def.blast) rows.push([show.blast, num(def.blast)]);
       if (def.pierce && def.pierce < 99) rows.push([show.pierce, num(def.pierce)]);
-      rows.push([show.move, `${num(def.move * 100, 0)} %`], [show.price, `${d.price} 🪙`]);
-      const who = carriers(id).map((c) => `<span class="${c === p.char ? 'own' : ''}">${CHARACTERS[c].icon} ${t.characters[c].name} <small>${hands(c, id).join('+')}</small></span>`);
+      rows.push([show.move, percent(t, def.move * 100)], [show.price, `${d.price} 🪙`]);
+      const who = carriers(id).map((c) => `<span class="${c === p.char ? 'own' : ''}">${icon('character', c)} ${t.characters[c].name} <small>${hands(c, id).join('+')}</small></span>`);
       return `<p>${t.weapons[id].desc}</p><dl>${rows.map(([k, value]) => `<dt>${k}</dt><dd>${value}</dd>`).join('')}</dl>
         <div class="row2">${button('hand', show.hand(1), 0, held === 0)}${button('hand', show.hand(2), 1, held === 1)}</div>
         ${held >= 0 ? this.tiers('weaponTier', MAX_WEAPON_TIER, tier) : ''}
@@ -358,10 +363,12 @@ export class Showcase {
   private abilityCard(v: View, id: AbilityId): string {
     const { p } = v, show = t.lab.show, a = ABILITIES[id], slot = abilitySlot(id), have = p.abilities[slot].id === id, tier = have ? p.abilities[slot].tier : 1;
     const sub = `<span class="r${a.rarity}">${t.rarity[a.rarity]}</span>${have ? ` · ${key(v.labels[slot + 2]!)}` : ''}`;
-    return this.card(v, 'ability', id, `<em class="icon">${a.icon}</em>`, sub, () => {
-      const cooldowns = Array.from({ length: MAX_ABILITY_TIER }, (_, i) => t.shop.seconds(num(abilityCooldown(id, i + 1, p.stats.cooldown))));
-      const owners = characterIds().filter((c) => (CHARACTERS[c].abilities as readonly AbilityId[]).includes(id)).map((c) => `<span class="${c === p.char ? 'own' : ''}">${CHARACTERS[c].icon} ${t.characters[c].name}</span>`);
-      return `<p>${t.abilities[id].desc}</p><dl><dt>${show.cooldown} I / II / III</dt><dd>${cooldowns.join(' / ')}</dd><dt>${show.price}</dt><dd>${a.price} 🪙</dd></dl>
+    return this.card(v, 'ability', id, `<em class="sign">${icon('ability', id)}</em>`, sub, () => {
+      // One value where all tiers are the same
+      const tiers = (at: (n: number) => string) => [...new Set(Array.from({ length: MAX_ABILITY_TIER }, (_, i) => at(i + 1)))].join(' / ');
+      const rows = [{ label: show.cooldown, at: (n: number) => cooldownText(id, n, p.stats.cooldown) }, ...abilityValues(id)].map((x) => `<dt>${x.label}</dt><dd>${tiers(x.at)}</dd>`);
+      const owners = characterIds().filter((c) => (CHARACTERS[c].abilities as readonly AbilityId[]).includes(id)).map((c) => `<span class="${c === p.char ? 'own' : ''}">${icon('character', c)} ${t.characters[c].name}</span>`);
+      return `<p>${t.abilities[id].desc}</p><dl>${rows.join('')}<dt>${show.price}</dt><dd>${a.price} 🪙</dd></dl>
         ${have ? this.tiers('abilityTier', MAX_ABILITY_TIER, tier) : ''}
         <b class="sub">${show.owners}</b><div class="who">${owners.join('') || show.nobody}</div>${this.tryIt(abilityScene(id))}`;
     });
@@ -369,11 +376,10 @@ export class Showcase {
 
   private itemCard(v: View, id: ItemId): string {
     const { p } = v, show = t.lab.show, def = ITEMS[id], count = p.items[id] ?? 0, useless = !helps(p, itemOffer(id));
-    const mods = (Object.entries(def.mods) as [keyof Stats, number][]).map(([k, n]) => `<span class="${n > 0 ? 'pos' : 'neg'}">${sign(k, n)} ${t.stats[k]}</span>`).join(' · ');
-    const sub = `${mods}${count ? ` <b class="count">×${count}</b>` : ''}`;
-    return this.card(v, 'item', id, `<em class="icon">${def.icon}</em>`, sub, () => {
+    const sub = `${modifiers(def.mods).join(' · ')}${count ? ` <b class="count">×${count}</b>` : ''}`;
+    return this.card(v, 'item', id, `<em class="sign">${icon('item', id)}</em>`, sub, () => {
       const good = usefulFor(id);
-      const who = characterIds().map((c) => `<span class="${good.includes(c) ? '' : 'no'}${c === p.char ? ' own' : ''}">${CHARACTERS[c].icon} ${t.characters[c].name}</span>`);
+      const who = characterIds().map((c) => `<span class="${good.includes(c) ? '' : 'no'}${c === p.char ? ' own' : ''}">${icon('character', c)} ${t.characters[c].name}</span>`);
       return `<dl><dt>${show.price}</dt><dd><span class="r${def.rarity}">${t.rarity[def.rarity]}</span> · ${def.price} 🪙</dd></dl>
         ${useless ? `<p class="neg">${show.useless}</p>` : ''}
         <div class="row2">${button('less', '−', id)}<b>${show.have(count)}</b>${button('more', '+', id)}</div>

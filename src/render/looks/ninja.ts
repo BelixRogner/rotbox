@@ -2,7 +2,8 @@ import { AMBUSH_SECONDS, CLONE, WEAPONS } from '../../sim/content';
 import type { Sim } from '../../sim/sim';
 import type { Sound } from '../../audio';
 import type { Unit } from '../../sim/units';
-import { circle, eyes, rr, shade, type Ctx } from '../draw';
+import { S, circle, eyes, rr, shade, type Ctx } from '../draw';
+import { figure, partAngle, type Part } from '../figure';
 import type { Renderer } from '../renderer';
 import type { Look } from './types';
 
@@ -48,7 +49,7 @@ const fumaArt = (g: Ctx, k: number) => {
   g.strokeStyle = RED; g.lineWidth = 2 * k; g.beginPath(); g.arc(0, 0, 6.2 * k, 0, 7); g.stroke();
 };
 
-/** The two long ends of the headband, waving behind: also on the clone, or it would be told apart at once */
+/** The two long ends of the headband, waving behind. The clone gets the same ones from figure(), or it would be told apart at once. */
 function tails(r: Renderer, x: number, y: number, face: number, moving: boolean, alpha: number): void {
   const back = face + Math.PI, bx = x + Math.cos(back) * 7, by = y + Math.sin(back) * 7;
   for (const s of [-1, 1]) {
@@ -57,16 +58,16 @@ function tails(r: Renderer, x: number, y: number, face: number, moving: boolean,
   }
 }
 
-/** Draws the clone like the player themselves: feet, weapon, body, head, ring and arrow */
+/** What a figure with this weapon in hand consists of. It never changes. */
+const figures = new Map<string, Part[]>();
+
+/** Draws the clone like the player themselves: standing with the weapon in hand, ring and arrow */
 function clone(r: Renderer, u: Unit, x: number, y: number, sim: Sim): void {
-  const p = sim.players[u.owner]!, A = r.atlas, art = A.characters[p.char], color = r.colorOf(p);
+  const p = sim.players[u.owner]!, A = r.atlas, color = r.colorOf(p), w = p.weapons[p.active].id, other = p.weapons[p.active ? 0 : 1].id, key = `${p.char} ${w} ${other}`;
   const c = Math.cos(u.face), s = Math.sin(u.face), at = (fx: number, fy: number) => [x + c * fx - s * fy, y + s * fx + c * fy] as const;
-  for (const side of [-7, 7]) { const [fx, fy] = at(-1, side); r.fxBatch.put(A.foot, fx, fy, u.face); }
-  const w = p.weapons[p.active].id, [wx, wy] = at(15, 0);
-  r.fxBatch.put(A.weapons[w], wx, wy, u.face, 1, 1, 0xffffff, 1, 12 / 80, 0.5);
-  r.fxBatch.put(art.body, x, y, u.face, 1, 1, p.team ? 0x6a5670 : color);
-  r.fxBatch.put(art.head, x, y, u.face);
-  if (p.char === 'ninja') tails(r, x, y, u.face, false, 1);
+  let parts = figures.get(key);
+  if (!parts) figures.set(key, (parts = figure(A, p.char, w, other)));
+  for (const q of parts) r.fxBatch.put(q.tex, ...at(q.x, q.y), u.face + partAngle(q, r.time), q.sx, q.sy, !q.tinted ? 0xffffff : p.team ? 0x6a5670 : color, 1, q.ax);
   r.fxBatch.put(A.extra.ninjaRing!, x, y, 0, 1, 1, color, 0.95);
   const [ax, ay] = at(33, 0);
   r.fxBatch.put(A.extra.ninjaArrow!, ax, ay, u.face, 1, 1, color, 0.9);
@@ -189,12 +190,13 @@ export const ninja: Look = {
     // The giant shuriken is gone from the hand while it flies
     let away = false;
     if (p.weapons[p.active].id === 'fuma') for (let i = 0; i < sim.bn && !away; i++) away = sim.bowner[i] === p.id && sim.bmax[i] === Math.fround(WEAPONS.fuma.life);
-    v.weapon.visible = !away;
+    if (away) v.weapon.visible = false;
     if (hidden && r.isOwn(p) && Math.random() < 0.2) r.emit({ tex: r.atlas.smoke, x: x + rand(-10, 10), y: y + rand(-10, 10), life: 0.5, size: 0.35, grow: 0.8, alpha: 0.3, tint: 0x6a5c9a });
     // Ready to strike: the blade flashes
     if (p.ambush > 0) {
-      const fade = Math.min(1, (p.ambush / AMBUSH_SECONDS) * 2.5), tip = p.face + v.weapon.rotation * 0.5;
-      r.glow.put(r.atlas.extra.ninjaCut!, x + Math.cos(tip) * 34, y + Math.sin(tip) * 34, tip + 0.5, 0.7, 1.6, 0xffffff, fade * (0.6 + 0.4 * Math.sin(r.time * 22)));
+      const fade = Math.min(1, (p.ambush / AMBUSH_SECONDS) * 2.5), long = v.weapon.scale.x * S * 28, turn = v.root.rotation, c = Math.cos(turn), s = Math.sin(turn);
+      const wx = v.weapon.x + Math.cos(v.weapon.rotation) * long, wy = v.weapon.y + Math.sin(v.weapon.rotation) * long;
+      r.glow.put(r.atlas.extra.ninjaCut!, x + wx * c - wy * s, y + wx * s + wy * c, turn + v.weapon.rotation, 0.7, 1.6, 0xffffff, fade * (0.6 + 0.4 * Math.sin(r.time * 22)));
     }
   },
 };

@@ -1,0 +1,224 @@
+/**
+ * The catalogue: every character, weapon, ability, item and enemy in one long list with icon, texts and values.
+ * It is built from content.ts and the values of values.ts, so anything new shows up by itself.
+ */
+import './catalogue.css';
+import { t } from './i18n';
+import { icon, type IconKind } from './icons';
+import type { MenuInput } from './input';
+import { modifiers, num, roman } from './markup';
+import { walkingSpeed } from './measure';
+import {
+  ABILITIES, BASE_STATS, CATEGORIES, CHARACTERS, ITEMS, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BOSS, abilitySlot, isBossWave, weapon,
+  type AbilityId, type Category, type CharacterId, type ItemId, type Rarity, type WeaponId, type ZombieDef,
+} from './sim/content';
+import { PLAYER_RADIUS } from './sim/sim';
+import { percent } from './statinfo';
+import { abilityValues, cooldownText, weaponValues, type Value } from './values';
+
+// ── Rows ───────────────────────────────────────────────────────────
+
+const keysOf = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as K[];
+
+/** What is the same at every tier becomes a list, the rest a table with one column per tier */
+function values(all: readonly Value[], tiers: number): { facts: string; table: string } {
+  const list = Array.from({ length: tiers }, (_, i) => i + 1);
+  const rows = all.map(({ label, at }) => ({ label, cells: list.map(at) }));
+  const fixed = rows.filter((r) => new Set(r.cells).size === 1), growing = rows.filter((r) => !fixed.includes(r));
+  return {
+    facts: `<dl>${fixed.map((r) => `<div><dt>${r.label}</dt><dd>${r.cells[0]}</dd></div>`).join('')}</dl>`,
+    table: growing.length ? `<table><tr><th>${t.catalogue.tier}</th>${list.map((n) => `<th>${roman(n)}</th>`).join('')}</tr>${
+      growing.map((r) => `<tr><td>${r.label}</td>${r.cells.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>` : '',
+  };
+}
+
+/** group: heading of the entries that belong together, in sections that have them */
+interface Entry { kind: IconKind; id: string; html: string; group?: string }
+interface Section { id: keyof typeof t.catalogue.sections; note: string; entries: Entry[] }
+interface Parts { name: string; tag?: string; rarity?: Rarity; price?: number; desc: string; below?: string; beside: string }
+
+/** Looks like an offer in the shop, only larger */
+const entry = (kind: IconKind, id: string, picture: string, p: Parts): Entry => ({
+  kind, id,
+  html: `<article class="row r${p.rarity ?? 0}" data-kind="${kind}" data-id="${id}"><em>${picture}</em><div><b>${p.name}</b>${p.tag ? `<small>${p.tag}</small>` : ''}<p>${p.desc}</p>${p.below ?? ''}</div><div>${p.beside}</div>${
+    p.price === undefined ? '' : `<strong>${p.price} 🪙</strong>`}</article>`,
+});
+
+function characterEntry(id: CharacterId): Entry {
+  const c = CHARACTERS[id], text = t.characters[id], passive = t.passives[c.passive];
+  const points = [...text.plus.map((s) => `<li class="pos">+ ${s}</li>`), ...text.minus.map((s) => `<li class="neg">− ${s}</li>`)];
+  const chip = (picture: string, name: string) => `<span>${picture} ${name}</span>`;
+  // One line per button: what it starts with, and what else fits there
+  const hands = c.weapons.map((w, n) => `<div><dt>${n ? t.actions.secondary : t.actions.primary}</dt><dd>${chip(icon('weapon', w), t.weapons[w].name)}</dd></div>
+    <div><dt>${t.catalogue.carries}</dt><dd>${(c.slots[n] as readonly Category[]).map((k) => t.categories[k]).join(', ')}</dd></div>`);
+  const abilities = c.abilities.map((a) => `<div><dt>${groupOf(a)}</dt><dd>${chip(icon('ability', a), t.abilities[a].name)}</dd></div>`);
+  return entry('character', id, icon('character', id), {
+    name: text.name, desc: text.desc,
+    below: `<p class="passive"><b>${icon('passive', c.passive)} ${passive.name}</b> ${passive.desc}</p><dl class="gear">${hands.join('')}${abilities.join('')}</dl>`,
+    beside: `<div class="profile"><ul>${points.join('')}</ul><div class="mods">${modifiers(c.stats).join('') || `<span class="dim">${t.catalogue.plain}</span>`}</div></div>`,
+  });
+}
+
+const groupOf = (id: AbilityId) => (abilitySlot(id) ? t.actions.ability2 : t.actions.ability1);
+
+function weaponEntry(id: WeaponId): Entry {
+  const d = weapon(id), { facts, table } = values(weaponValues(id), MAX_WEAPON_TIER);
+  return {
+    ...entry('weapon', id, icon('weapon', id), {
+      name: t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.rarity[d.rarity]}`, rarity: d.rarity, price: d.price, desc: t.weapons[id].desc, below: facts, beside: table,
+    }),
+    group: t.categories[d.cat],
+  };
+}
+
+function abilityEntry(id: AbilityId): Entry {
+  const d = ABILITIES[id], { facts, table } = values([{ label: t.shop.cooldownName, at: (n) => cooldownText(id, n) }, ...abilityValues(id)], MAX_ABILITY_TIER);
+  return {
+    ...entry('ability', id, icon('ability', id), {
+      name: t.abilities[id].name, tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.abilities[id].desc, below: facts, beside: table,
+    }),
+    group: t.catalogue.groups[d.kind],
+  };
+}
+
+function itemEntry(id: ItemId): Entry {
+  const d = ITEMS[id];
+  return entry('item', id, icon('item', id), {
+    name: t.items[id], tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.itemDescs[id], beside: `<div class="mods">${modifiers(d.mods).join('')}</div>`,
+  });
+}
+
+function enemyEntry(d: ZombieDef, i: number): Entry {
+  const v = t.catalogue.values;
+  // The boss has its own waves instead of a first one
+  const bossWaves = Array.from({ length: 30 }, (_, w) => w + 1).filter(isBossWave).slice(0, 3);
+  const { facts } = values([
+    { label: v.health, at: () => num(d.hp, 0) },
+    { label: t.stats.damage, at: () => num(d.damage) },
+    { label: t.stats.speed, at: () => t.catalogue.ofYours(percent(t, (d.speed / walkingSpeed()) * 100)) },
+    { label: v.coins, at: () => `${d.coins} 🪙` },
+    { label: v.knocked, at: () => percent(t, d.push * 100) },
+    { label: i === Z_BOSS ? v.waves : v.from, at: () => (i === Z_BOSS ? `${bossWaves.join(', ')} …` : num(d.from)) },
+  ], 1);
+  return entry('enemy', String(i), icon('enemy', i), { name: t.enemies[i] ?? `#${i}`, desc: t.enemyDescs[i] ?? '', beside: facts });
+}
+
+/** Common things first, otherwise in the order of content.ts */
+const byRarity = <K extends string>(all: Record<K, { rarity: Rarity }>) => keysOf(all).sort((a, b) => all[a].rarity - all[b].rarity);
+
+/** The whole content in the current language */
+export function sections(): Section[] {
+  const n = t.catalogue.notes, weapons = byRarity(WEAPONS), abilities = byRarity(ABILITIES);
+  return [
+    { id: 'characters', note: n.characters(num(BASE_STATS.maxHp), num(BASE_STATS.crit)), entries: keysOf(CHARACTERS).map(characterEntry) },
+    { id: 'weapons', note: n.weapons(num(PLAYER_RADIUS * 2)), entries: keysOf(CATEGORIES).flatMap((c) => weapons.filter((id) => weapon(id).cat === c)).map(weaponEntry) },
+    { id: 'abilities', note: n.abilities, entries: ([0, 1] as const).flatMap((slot) => abilities.filter((id) => abilitySlot(id) === slot)).map(abilityEntry) },
+    { id: 'items', note: n.items, entries: byRarity(ITEMS).map(itemEntry) },
+    { id: 'enemies', note: n.enemies, entries: ZOMBIES.map(enemyEntry) },
+  ];
+}
+
+/** The entries of a section, with a heading wherever another group begins */
+const grouped = (entries: readonly Entry[]) => entries.map((e, i) => (e.group && e.group !== entries[i - 1]?.group ? `<h4>${e.group}</h4>${e.html}` : e.html)).join('');
+
+// ── Screen ─────────────────────────────────────────────────────────
+
+/** Part of the list that stays visible above and below the selected row */
+const MARGIN = 90;
+
+export class Catalogue {
+  sound: (k: 'move' | 'ok') => void = () => {};
+  private list!: HTMLElement;
+  private rows: HTMLElement[] = [];
+  private tabs: HTMLElement[] = [];
+  private heads: HTMLElement[] = [];
+  /** Section of each row */
+  private of: number[] = [];
+  private cursor = 0;
+  /** Where the list is gliding to, null while it stands still or is moved by the mouse */
+  private target: number | null = null;
+  /** Position of the list after the last frame. If it differs, somebody has used the mouse. */
+  private seen = 0;
+  private last = 0;
+
+  constructor(private readonly root: HTMLElement, close: () => void) {
+    root.addEventListener('wheel', () => { this.target = null; }, { passive: true });
+    root.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('button');
+      if (!b) return;
+      b.blur(); // the keys belong to the list
+      this.sound('ok');
+      if (b.dataset.tab === undefined) close(); else this.jump(Number(b.dataset.tab));
+    });
+  }
+
+  /** Call it after the screen has become visible */
+  open(): void {
+    const all = sections(), text = t.catalogue;
+    this.root.innerHTML = `<header><h2>${text.title}</h2><nav>${all.map((s, i) => `<button tabindex="-1" data-tab="${i}">${text.sections[s.id]}</button>`).join('')}</nav><button tabindex="-1" class="back">${text.back}</button></header>
+      <div class="entries" tabindex="-1">${all.map((s) => `<section><h3>${text.sections[s.id]}</h3><p class="note">${s.note}</p>${grouped(s.entries)}</section>`).join('')}</div>
+      <p class="note">${text.hint}</p>`;
+    const find = (what: string) => [...this.root.querySelectorAll<HTMLElement>(what)];
+    this.list = this.root.querySelector<HTMLElement>('.entries')!;
+    this.rows = find('.row');
+    this.tabs = find('nav button');
+    this.heads = find('section');
+    this.of = all.flatMap((s, i) => s.entries.map(() => i));
+    this.list.focus({ preventScroll: true }); // for the keys the browser scrolls with, like Page down
+    this.list.scrollTop = this.seen = 0;
+    this.target = null;
+    this.select(0, true);
+  }
+
+  /** Reacts to a device. True: it wants to leave. */
+  input(m: MenuInput): boolean {
+    if (m.back || (m.start && !m.enter)) return true;
+    const n = this.tabs.length, by = m.down ? 1 : m.up ? -1 : 0;
+    if (m.left || m.right) this.jump((this.of[this.cursor]! + (m.right ? 1 : n - 1)) % n);
+    else if (by) {
+      const next = Math.min(this.rows.length - 1, Math.max(0, this.cursor + by));
+      this.select(next, true);
+      this.reveal(this.rows[next]!);
+    } else return false;
+    this.sound('move');
+    return false;
+  }
+
+  /** Call once per frame while the screen is open */
+  update(now: number): void {
+    const { list } = this, dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    if (this.target !== null) {
+      const left = this.target - list.scrollTop, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (calm || Math.abs(left) < 2) { list.scrollTop = this.target; this.target = null; }
+      else list.scrollTop += Math.sign(left) * Math.max(1, Math.abs(left) * (1 - Math.exp(-14 * dt)));
+      this.seen = list.scrollTop;
+    } else if (Math.abs(list.scrollTop - this.seen) > 1) {
+      this.seen = list.scrollTop;
+      this.select(this.inView(), false);
+    }
+  }
+
+  private get end(): number { return this.list.scrollHeight - this.list.clientHeight; }
+
+  /** keys: the selection is only shown to those who move it, for the mouse it would just get in the way */
+  private select(i: number, keys: boolean): void {
+    this.cursor = i;
+    this.rows.forEach((r, n) => r.classList.toggle('cur', keys && n === i));
+    this.tabs.forEach((b, n) => b.classList.toggle('cur', n === this.of[i]));
+  }
+  private jump(section: number): void {
+    this.select(this.of.indexOf(section), true);
+    this.target = Math.min(this.end, section ? this.heads[section]!.offsetTop - 8 : 0);
+  }
+  /** Scrolls just as far as necessary */
+  private reveal(row: HTMLElement): void {
+    const from = this.target ?? this.list.scrollTop, top = row.offsetTop - MARGIN, bottom = row.offsetTop + row.offsetHeight + MARGIN - this.list.clientHeight;
+    this.target = Math.max(0, Math.min(this.end, Math.max(bottom, Math.min(top, from))));
+  }
+  /** The row somebody is reading: at the top of the window in the beginning, at the bottom in the end, so that every section gets its turn. */
+  private inView(): number {
+    const line = this.list.scrollTop + this.list.clientHeight * (this.list.scrollTop / Math.max(1, this.end));
+    return Math.max(0, this.rows.filter((r) => r.offsetTop <= line).length - 1);
+  }
+}

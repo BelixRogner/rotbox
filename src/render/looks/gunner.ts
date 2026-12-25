@@ -1,17 +1,13 @@
 import { FEEDS, STORM, weapon } from '../../sim/content';
 import { reloadOf } from '../../sim/sim';
 import { stormAngle } from '../../sim/kits/gunner';
-import { S } from '../atlas';
-import { circle, eyes, face, rr, shade, type Ctx } from '../draw';
+import { S, circle, eyes, face, rr, shade, type Ctx } from '../draw';
+import { LAYER } from '../figure';
+import type { PlayerView } from '../renderer';
 import type { Look } from './types';
 
 /** Seen from above: a wide brim is what nobody else has */
 function hat(g: Ctx): void {
-  // Arms spread wide, a glove on each grip
-  for (const s of [-1, 1]) {
-    g.save(); g.rotate(s * 0.62); rr(g, 4, -3, 14, 6, 3, '#8f2f2a', undefined, 1.2); g.restore();
-    circle(g, 15.5, s * 11.5, 3.4, '#e8b48a', 1.2);
-  }
   // Two belts of cartridges crossed over the back
   for (const s of [-1, 1]) {
     g.save(); g.rotate(s * 0.62); rr(g, -13, -2.6, 9, 5.2, 1.5, '#3a2415', undefined, 1); g.restore();
@@ -27,6 +23,12 @@ function hat(g: Ctx): void {
   circle(g, 3.6, 0, 1.6, '#ffe28a', 0.8);
 }
 
+/** A hand on the grip of its gun, wherever that is */
+function hold(v: PlayerView, slot: 0 | 1): void {
+  const q = slot ? v.off : v.weapon;
+  v.hands[slot * 2] = q.x + Math.cos(q.rotation); v.hands[slot * 2 + 1] = q.y + Math.sin(q.rotation);
+}
+
 /** When a gun has just fired, it kicks back and flashes */
 const fired = (cd: number, full: number) => cd > full * 0.55;
 
@@ -35,7 +37,9 @@ export const gunner: Look = {
   // A gun in each hand, all the time. The first is in the right one.
   frame(r, _sim, p, v, x, y) {
     const storming = p.storm > 0, spin = storming ? stormAngle(p) : 0;
-    v.off.visible = true;
+    // Not while everything is tucked in for the dive roll
+    v.off.visible = v.weapon.visible;
+    v.off.zIndex = LAYER.weapon;
     v.body.rotation = 0;
     if (storming) {
       v.root.rotation = spin;
@@ -55,6 +59,7 @@ export const gunner: Look = {
       if (storming) {
         const way = slot ? -1 : 1;
         sprite.position.set((15 - kick) * way, 0); sprite.rotation = slot ? Math.PI : 0;
+        hold(v, slot);
         continue;
       }
       if (reload > 0 && gun.feed) {
@@ -62,9 +67,11 @@ export const gunner: Look = {
         const done = Math.min(1, Math.max(0, 1 - reload / gun.reload!)), single = FEEDS[gun.feed].single;
         const push = single ? Math.sin(done * Math.PI) : 0, deep = single ? 1 : Math.min(1, done * 6, (1 - done) * 6);
         sprite.position.set(16 - 4 * deep - 3 * push, side * (12 + 8 * deep)); sprite.rotation = side * (0.3 + 1.1 * deep + (single ? 0 : done * deep * Math.PI * 2));
+        hold(v, slot);
         continue;
       }
       sprite.position.set(17 - kick, side * 12); sprite.rotation = side * 0.05;
+      hold(v, slot);
     }
   },
   abilities: {

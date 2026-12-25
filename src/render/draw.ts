@@ -1,6 +1,14 @@
 /** Drawing helpers for everything that ends up in the atlas. One unit is one unit of the world. */
 export type Ctx = CanvasRenderingContext2D;
 
+/** Texture pixels per world unit */
+export const S = 2;
+/** Size of a weapon's picture, and where its grip is */
+export const WEAPON_W = 100, WEAPON_H = 34, GRIP = 14;
+export const WEAPON_ANCHOR = GRIP / WEAPON_W;
+/** Length of an upper arm and of a forearm */
+export const ARM = 10.5;
+
 export function rr(g: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient, line = 'rgba(8,8,12,.85)', lw = 1.6): void {
   g.beginPath();
   g.roundRect(x, y, w, h, r);

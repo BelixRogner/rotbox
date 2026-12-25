@@ -82,12 +82,12 @@ export const builder: Look = {
     circle(g, 5.5, 0, 1.8, '#ff7a1a', 0.7);
   } },
   weapons: {
-    // Claw hammer
+    // Claw hammer with a long handle
     hammer: (g) => {
-      rr(g, -4, -2, 25, 4, 1.6, '#b9824a'); rr(g, -4, -2.4, 9, 4.8, 1.6, '#2b2f36');
-      rr(g, 19, -6, 7, 12, 1.4, '#8d98a8'); rr(g, 20, 5, 5, 5, 1, '#c3ccd8');
-      g.beginPath(); g.moveTo(20, -5); g.quadraticCurveTo(21, -13, 13, -13); g.quadraticCurveTo(25, -15, 26, -5); g.closePath();
+      rr(g, -4, -2, 40, 4, 1.6, '#b9824a'); rr(g, -4, -2.4, 13, 4.8, 1.6, '#2b2f36');
+      g.beginPath(); g.moveTo(34, 4); g.quadraticCurveTo(34, 12, 27, 14); g.quadraticCurveTo(39, 15, 41, 4); g.closePath();
       g.fillStyle = '#8d98a8'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = OUTLINE; g.stroke();
+      rr(g, 33, -6, 8, 11, 1.4, '#8d98a8'); rr(g, 32, -11.5, 10, 6, 1.2, '#c3ccd8');
     },
   },
   textures: {
@@ -109,6 +109,15 @@ export const builder: Look = {
       g.setLineDash([]); g.strokeStyle = 'rgba(30,20,12,.6)'; g.lineWidth = 2;
       for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(i * 1.047) * 52, Math.sin(i * 1.047) * 52); g.stroke(); }
     }],
+  },
+  strikes: {
+    // A clang: sparks in a star and a small ring, no blood on the blade
+    hammer(r, _p, marks) {
+      for (const m of marks) {
+        r.emit({ tex: r.atlas.ring, x: m.x, y: m.y, life: 0.14, size: 0.1, grow: 2.6, tint: 0xffd9a0, glow: true });
+        for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2 + rnd(-0.3, 0.3), v = rnd(140, 260); r.emit({ x: m.x, y: m.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(0.12, 0.24), size: rnd(0.25, 0.45), tint: i % 2 ? 0xffb347 : 0xfff1c4, glow: true, drag: 6 }); }
+      }
+    },
   },
   units: {
     wall(r, u, x, y) {

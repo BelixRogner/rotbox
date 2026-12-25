@@ -2,7 +2,7 @@ import { RAISE, SOULS, UNITS, ghost, wraithSeconds } from '../../sim/content';
 import type { Player } from '../../sim/sim';
 import type { Unit } from '../../sim/units';
 import { circle, rr, shade, type Ctx } from '../draw';
-import type { Renderer } from '../renderer';
+import type { PlayerView, Renderer } from '../renderer';
 import type { Look } from './types';
 
 const SOUL = 0x5dffa0, PALE = 0xd8ffe8;
@@ -55,6 +55,8 @@ const souls = new WeakMap<Player, Souls>();
 const soulsOf = (p: Player) => souls.get(p) ?? souls.set(p, { had: p.souls, fly: [] }).get(p)!;
 /** Players shown as a ghost at the moment, with the colour to give back */
 const ghosts = new WeakMap<Player, number>();
+/** Everything in the colour of the player */
+const sleeves = (v: PlayerView) => [v.body, ...v.arms.flatMap(([upper, fore]) => [upper, fore])];
 
 function wisp(r: Renderer, x: number, y: number, size: number, alpha: number): void {
   r.glow.put(r.atlas.glow, x, y, 0, size * 0.3, size * 0.3, SOUL, 0.85 * alpha);
@@ -227,13 +229,17 @@ export const necromancer: Look = {
     if (!ghost(p)) {
       if (was === undefined) return;
       ghosts.delete(p);
-      v.body.tint = was; v.head.tint = 0xffffff;
+      v.head.tint = 0xffffff;
+      for (const s of sleeves(v)) s.tint = was;
+      for (const [, , hand] of v.arms) hand.tint = 0xffffff;
       for (const f of v.feet) f.visible = true;
       burst(r, x, y, 14, 260);
       return;
     }
     if (was === undefined) ghosts.set(p, Number(v.body.tint));
-    v.body.tint = SOUL; v.head.tint = 0x9dffc8;
+    v.head.tint = 0x9dffc8;
+    for (const s of sleeves(v)) s.tint = SOUL;
+    for (const [, , hand] of v.arms) hand.tint = 0x9dffc8;
     for (const f of v.feet) f.visible = false;
     v.root.alpha = 0.5;
     const left = p.form / wraithSeconds(p.abilities[0].tier), a0 = -Math.PI / 2;

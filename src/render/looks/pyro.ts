@@ -1,5 +1,5 @@
 /** Pyromaniac: gas mask with amber lenses and a red fuel tank on the back. Fire is drawn in render/fire.ts. */
-import { circle, rr, shade, type Ctx } from '../draw';
+import { S, circle, rr, shade, type Ctx } from '../draw';
 import { rand } from '../renderer';
 import { tongue } from '../fire';
 import type { Player } from '../../sim/sim';
@@ -32,16 +32,16 @@ function along(p: Player, x: number, y: number, rot: number, wx: number, wy: num
 }
 
 /** How far out the fire of a weapon sits, and how big it is. Melee and others have none. */
-const FLAME_AT: Partial<Record<string, [number, number]>> = { torch: [24, 0.62], sprayer: [27, 0.2], flamer: [34, 0.25], molotov: [21, 0.32], dragon: [37, 0.34], flaregun: [18, 0.16] };
+const FLAME_AT: Partial<Record<string, [number, number]>> = { torch: [34, 0.62], sprayer: [27, 0.2], flamer: [34, 0.25], molotov: [21, 0.32], dragon: [37, 0.34], flaregun: [18, 0.16] };
 
 export const pyro: Look = {
   character: { build: [14, 15, 0], head },
   weapons: {
     torch: (g) => {
-      rr(g, -5, -1.9, 23, 3.8, 1.5, '#7a4c28');
-      rr(g, 15, -4.2, 9, 8.4, 3, '#2a2024');
-      for (const x of [17, 21]) rr(g, x, -4.2, 1.6, 8.4, 0.5, '#c9702a', '', 0);
-      circle(g, 24, 0, 3.6, '#ffb52e');
+      rr(g, -5, -1.9, 31, 3.8, 1.5, '#7a4c28');
+      rr(g, 23, -4.4, 10, 8.8, 3, '#2a2024');
+      for (const x of [25, 29]) rr(g, x, -4.4, 1.6, 8.8, 0.5, '#c9702a', '', 0);
+      circle(g, 33, 0, 3.8, '#ffb52e');
     },
     sprayer: (g) => {
       circle(g, 6, 5.5, 4.8, shade(g, 9, '#ff6a48', '#96201a'), 1.3);
@@ -111,6 +111,18 @@ export const pyro: Look = {
       for (let i = 0; i < 6; i++) s.burst(0.03, 0.22, 'highpass', 2500, 4000, 1, 0.3 + i * 0.11 + (i % 2) * 0.04);
     },
   },
+  strikes: {
+    // Whoever is hit goes up in flames, embers fly on in the direction of the blow
+    torch(r, p, marks) {
+      for (const m of marks) {
+        r.light(m.x, m.y, 200, 0xff8a30, 0.16);
+        r.emit({ tex: r.atlas.glow, x: m.x, y: m.y, life: 0.12, size: 0.5, tint: 0xffa040, glow: true });
+        const a = Math.atan2(m.y - p.y, m.x - p.x) + 0.9;
+        for (let i = 0; i < 4; i++) { const d = a + rand(-0.8, 0.8), v = rand(60, 200); r.emit({ tex: r.atlas.extra.pyroFlame!, x: m.x, y: m.y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, life: rand(0.18, 0.34), size: rand(0.45, 0.8), grow: -1.5, glow: true, drag: 5 }); }
+        for (let i = 0; i < 5; i++) { const d = a + rand(-0.6, 0.6), v = rand(120, 320); r.emit({ x: m.x, y: m.y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, life: rand(0.25, 0.5), size: rand(0.18, 0.32), tint: 0xffb040, glow: true, drag: 3 }); }
+      }
+    },
+  },
   shots: {
     flaregun(r, e) {
       r.light(e.x, e.y, 420, 0xff4a2a, 0.12);
@@ -161,16 +173,16 @@ export const pyro: Look = {
     },
   },
   frame(r, _sim, p, v, x, y, dt) {
-    const A = r.atlas, id = p.weapons[p.active].id, rot = v.weapon.rotation, { x: wx, y: wy } = v.weapon.position, at = FLAME_AT[id];
+    const A = r.atlas, id = p.weapons[p.active].id, rot = v.weapon.rotation, { x: wx, y: wy } = v.weapon.position, long = v.weapon.scale.x * S, at = FLAME_AT[id];
     if (at && v.weapon.visible) {
-      const [tx, ty] = along(p, x, y, rot, wx, wy, at[0]);
+      const [tx, ty] = along(p, x, y, rot, wx, wy, at[0] * long);
       tongue(r, tx, ty, at[1], p.id * 7, 1);
       r.glow.put(A.glow, tx, ty, 0, at[1] * 0.8, at[1] * 0.8, 0xff7a18, 0.75);
       if (id === 'torch') {
         r.lights.put(A.glow, tx, ty, 0, 3.6, 3.6, 0xff9a40, 0.7);
         // The swing draws fire through the air
         if (p.swing > 0 && dt > 0) for (let i = 0; i < 3; i++) {
-          const [sx, sy] = along(p, x, y, rot, wx, wy, rand(16, 46));
+          const [sx, sy] = along(p, x, y, rot, wx, wy, rand(20, 46) * long);
           r.emit({ tex: A.extra.pyroFlame!, x: sx, y: sy, vy: -30, life: rand(0.18, 0.3), size: rand(0.5, 0.85), grow: -1.6, glow: true });
         }
       }

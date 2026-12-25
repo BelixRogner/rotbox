@@ -4,8 +4,8 @@ import { toCharacter, type CharacterId } from '../src/sim/content';
 import { WORLD_H, WORLD_W } from '../src/sim/map';
 import { BTN_ALL, Sim, type GameEvent, type PlayerInput } from '../src/sim/sim';
 import {
-  DEFAULT_SETTINGS, MAX_PLAYERS, SNAPSHOT_TICKS, Writer, decodeInput, encodeSnapshot, readSettings, slowState, statistics,
-  type ClientMessage, type MatchSettings, type Seat, type ServerMessage,
+  DEFAULT_SETTINGS, MAX_PLAYERS, SNAPSHOT_TICKS, Writer, cleanProfile, decodeInput, encodeSnapshot, readSettings, slowState, statistics,
+  type ClientMessage, type MatchSettings, type Profile, type Seat, type ServerMessage,
 } from '../src/net/protocol';
 
 /** A disconnected player's character is played by a bot for this long, then the slot becomes free. */
@@ -15,6 +15,8 @@ export const EMPTY_SECONDS = 180;
 export const SHOP_SECONDS = 60;
 /** Computer players buy this long after the shop has opened */
 const BOT_SHOP_SECONDS = 1.5;
+/** From closing the menu until the game goes on */
+export const COUNTDOWN_SECONDS = 3;
 const HZ = 60;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
 
@@ -29,12 +31,16 @@ export interface Member {
   link: Link | null;
   readonly token: string;
   own: number[];
+  /** In the order of own */
+  profiles: Profile[];
   queue: { seq: number; inputs: PlayerInput[] }[];
   last: PlayerInput[];
   ack: number;
   /** Ticks since the last input arrived */
   silent: number;
   awayFor: number;
+  /** Pause messages on this connection, modulo 256. Tells the client which snapshots already contain the answer. */
+  asked: number;
   sentSlow: string[];
   /** Events waiting for the next snapshot */
   events: GameEvent[];
@@ -49,6 +55,8 @@ export class Room {
   private frame = 0;
   private emptyFor = 0;
   private shopTicks = 0;
+  /** Somebody has opened their menu. left: ticks until the game goes on, null while the menu is still open */
+  private pause: { member: Member; pid: number; left: number | null } | null = null;
   /** Chosen character by player id */
   private chars: CharacterId[] = [];
   private settings: MatchSettings = DEFAULT_SETTINGS;
@@ -77,8 +85,8 @@ export class Room {
     return this.members.find((m) => m.link);
   }
 
-  /** chars comes straight from the browser, one per new player */
-  join(link: Link, token: string, count: number, chars?: unknown): Member | 'full' {
+  /** chars and profiles come straight from the browser, one per new player */
+  join(link: Link, token: string, count: number, chars?: unknown, profiles?: unknown): Member | 'full' {
     // Whoever comes back with the code gets the characters that bots are looking after at the moment
     const away = this.members.filter((m) => !m.link);
     const vacant = away.reduce((n, m) => n + m.own.length, 0);
@@ -86,15 +94,17 @@ export class Room {
     const own: number[] = [];
     let returned = 0;
     for (const m of away)
-      while (m.own.length && own.length < count) { own.push(m.own.shift()!); returned++; }
+      while (m.own.length && own.length < count) { own.push(m.own.shift()!); m.profiles.shift(); returned++; }
     for (const m of away) if (!m.own.length) this.members.splice(this.members.indexOf(m), 1);
     // Seats just taken back are not in any member yet, so they would still count as free
     const fresh = this.freeSeats().filter((pid) => !own.includes(pid)).slice(0, count - own.length);
     own.push(...fresh);
-    // Characters taken back from bots stay what they were
-    const wanted: unknown[] = Array.isArray(chars) ? chars : [];
+    // Characters taken back from bots stay what they were, only the person is a new one
+    const wanted: unknown[] = Array.isArray(chars) ? chars : [], people: unknown[] = Array.isArray(profiles) ? profiles : [];
     fresh.forEach((pid, i) => { this.chars[pid] = toCharacter(wanted[returned + i]); });
-    const member: Member = { link, token, own, queue: [], last: [], ack: 0, silent: 0, awayFor: 0, sentSlow: [], events: [] };
+    const member: Member = {
+      link, token, own, profiles: own.map((_, i) => cleanProfile(people[i])), queue: [], last: [], ack: 0, silent: 0, awayFor: 0, asked: 0, sentSlow: [], events: [],
+    };
     this.members.push(member);
     if (this.sim) {
       // Player ids have to stay contiguous
@@ -117,7 +127,9 @@ export class Room {
     if (!m) return null;
     const was = m.link;
     m.link = link;
-    m.queue = []; m.last = []; m.ack = 0; m.silent = 0; m.awayFor = 0;
+    m.queue = []; m.last = []; m.ack = 0; m.silent = 0; m.awayFor = 0; m.asked = 0;
+    // The menu may have been closed in the meantime. If not, the client asks again.
+    this.release(m);
     this.send(m, { t: 'room', code: this.code, token });
     this.welcome(m);
     if (!was) m.own.forEach((pid) => this.notice('returned', pid, m));
@@ -137,6 +149,7 @@ export class Room {
     m.link = null;
     m.awayFor = 0;
     if (!this.sim) { this.leave(m); return; }
+    this.release(m);
     m.own.forEach((pid) => this.notice('dropped', pid, m));
     this.sendSeats();
   }
@@ -145,11 +158,17 @@ export class Room {
     const i = this.members.indexOf(m);
     if (i < 0) return;
     this.members.splice(i, 1);
+    this.release(m);
     for (const pid of m.own) {
       this.sim?.removePlayer(pid);
       this.notice('left', pid, m);
     }
     this.sendSeats();
+  }
+
+  /** Whoever has paused the game closes the menu or is gone: the countdown starts. */
+  private release(m: Member): void {
+    if (this.pause?.member === m && this.pause.left === null) this.pause.left = COUNTDOWN_SECONDS * HZ;
   }
 
   message(m: Member, msg: ClientMessage): void {
@@ -159,20 +178,27 @@ export class Room {
         const free = this.freeSeats();
         if (this.sim || !free.length) return;
         m.own.push(free[0]!);
+        m.profiles.push(cleanProfile(msg.profile));
         this.chars[free[0]!] = toCharacter(msg.char);
         this.sendSeats();
         break;
       }
       case 'drop':
         if (this.sim || !mine(msg.pid) || m.own.length < 2) return;
+        m.profiles = m.profiles.filter((_, i) => m.own[i] !== msg.pid);
         m.own = m.own.filter((p) => p !== msg.pid);
+        this.sendSeats();
+        break;
+      case 'profile':
+        if (!mine(msg.pid)) return;
+        m.profiles[m.own.indexOf(msg.pid)] = cleanProfile(msg.profile);
         this.sendSeats();
         break;
       case 'char':
         if (this.sim || !mine(msg.pid)) return;
         this.chars[msg.pid] = toCharacter(msg.char);
-          this.sendSeats();
-          break;
+        this.sendSeats();
+        break;
       case 'settings':
         if (m !== this.host || (this.sim && this.sim.phase !== 'over')) return;
         this.settings = readSettings(msg.settings);
@@ -182,10 +208,17 @@ export class Room {
         if (!this.sim || this.sim.phase === 'over') this.start();
         break;
       case 'buy':
-        if (mine(msg.pid) && Number.isInteger(msg.index)) this.sim?.buy(msg.pid, msg.index, msg.slot === 1 ? 1 : 0);
+        if (!this.pause && mine(msg.pid) && Number.isInteger(msg.index)) this.sim?.buy(msg.pid, msg.index, msg.slot === 1 ? 1 : 0);
         break;
-      case 'reroll': if (mine(msg.pid)) this.sim?.reroll(msg.pid); break;
-      case 'ready': if (mine(msg.pid)) this.sim?.setReady(msg.pid, !!msg.on); break;
+      case 'reroll': if (!this.pause && mine(msg.pid)) this.sim?.reroll(msg.pid); break;
+      case 'ready': if (!this.pause && mine(msg.pid)) this.sim?.setReady(msg.pid, !!msg.on); break;
+      case 'pause':
+        m.asked = (m.asked + 1) & 255; // refused ones count as well, they are answered
+        if (!mine(msg.pid)) return;
+        if (!msg.on) this.release(m);
+        // A countdown belongs to nobody any more, an open menu to its owner
+        else if (this.sim && this.sim.phase !== 'over' && (this.pause?.left !== null || this.pause.member === m)) this.pause = { member: m, pid: msg.pid, left: null };
+        break;
       case 'leave': this.leave(m); break;
     }
   }
@@ -209,6 +242,7 @@ export class Room {
     for (const p of this.sim.players.slice(next)) p.cpu = skill;
     this.bots = new Bots(this.seed);
     this.shopTicks = 0;
+    this.pause = null;
     for (const m of this.members) { m.sentSlow = []; m.queue = []; m.last = []; m.ack = 0; m.events = []; m.silent = 0; }
     this.sendSeats();
     for (const m of this.members) this.sendRun(m);
@@ -224,7 +258,11 @@ export class Room {
     const sim = this.sim;
     if (!sim) return;
 
-    if (sim.phase === 'wave' || sim.phase === 'cleared') {
+    if (this.pause?.left === 0 || sim.phase === 'over') this.pause = null;
+    if (this.pause) {
+      if (this.pause.left) this.pause.left--;
+      for (const m of this.members) this.discard(m);
+    } else if (sim.phase === 'wave' || sim.phase === 'cleared') {
       this.shopTicks = 0;
       const inputs: PlayerInput[] = sim.players.map(() => NEUTRAL);
       for (const m of this.members) this.collect(m, sim, inputs);
@@ -238,6 +276,13 @@ export class Room {
     sim.events = [];
     if (events.length) for (const m of this.members) if (m.link) m.events.push(...events);
     if (this.frame % SNAPSHOT_TICKS === 0) for (const m of this.members) this.snapshot(m, sim);
+  }
+
+  /** Inputs that arrive in a pause are used up, so that nobody walks or shoots with them later. Not sending any is no silence. */
+  private discard(m: Member): void {
+    m.ack = m.queue.at(-1)?.seq ?? m.ack;
+    m.queue = []; m.last = [];
+    if (!this.isBot(m)) m.silent = 0;
   }
 
   /** Takes exactly one input per tick, so client and server calculate the same steps. */
@@ -282,11 +327,13 @@ export class Room {
     const count = Math.max(MAX_PLAYERS, this.sim?.players.length ?? 0), host = this.host;
     // Before the start: the seats the bots are going to take
     const bots = this.sim ? this.sim.players.filter((p) => p.cpu && !p.gone).map((p) => p.id) : this.freeSeats().slice(0, this.settings.bots);
+    const profiles = Array.from({ length: count }, () => cleanProfile(null));
+    for (const m of this.members) m.own.forEach((pid, i) => { profiles[pid] = m.profiles[i]!; });
     for (const m of this.members) {
       const seats: Seat[] = Array.from({ length: count }, (_, i) => (bots.includes(i) ? 'bot' : 'empty'));
       for (const o of this.members) for (const pid of o.own) seats[pid] = o === m ? 'here' : o.link ? 'remote' : 'away';
       const chars = seats.map((_, i) => toCharacter(this.sim?.players[i]?.char ?? this.chars[i]));
-      this.send(m, { t: 'seats', seats, chars, own: m.own, running: !!this.sim, settings: this.settings, host: m === host });
+      this.send(m, { t: 'seats', seats, chars, profiles, own: m.own, running: !!this.sim, settings: this.settings, host: m === host });
     }
   }
 
@@ -314,8 +361,9 @@ export class Room {
     const events = m.events;
     m.events = [];
     const bots = new Set(this.members.filter((x) => this.isBot(x)).flatMap((x) => x.own));
+    const pause = this.pause && { by: this.pause.pid, countdown: this.pause.left === null ? 0 : Math.floor(this.pause.left / HZ) + 1 };
     m.link.send(encodeSnapshot(writer, sim, {
-      frame: this.frame, ack: m.ack, shopLeft: sim.phase === 'shop' ? Math.max(0, Math.ceil(SHOP_SECONDS - this.shopTicks / HZ)) : 0,
+      frame: this.frame, ack: m.ack, pause, asked: m.asked, shopLeft: sim.phase === 'shop' ? Math.max(0, Math.ceil(SHOP_SECONDS - this.shopTicks / HZ)) : 0,
       area: this.area(m, sim), bots, events, own: new Set(m.own),
     }));
   }

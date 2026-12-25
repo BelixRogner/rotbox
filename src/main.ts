@@ -1,14 +1,16 @@
 import './style.css';
 import 'pixi.js/unsafe-eval'; // allows a strict Content-Security-Policy without eval
 import { Sound } from './audio';
+import { Catalogue } from './catalogue';
 import { DEFAULTS, LAYOUT_IDS, actionsOf, readLayouts, rebind, type Action, type LayoutId } from './controls';
 import { applyStatic, nextLang, t } from './i18n';
 import { EFFECTS, FPS_LIMITS, FrameLimiter, RESOLUTIONS, next, readGraphics, type GraphicsSettings } from './graphics';
-import { Inputs, KeyboardMouse, Pad, keyLabel, layoutOf, type Device, type MenuInput } from './input';
+import { Inputs, Pad, type Device, type MenuInput } from './input';
 import { LabPanel } from './labpanel';
-import { SHOWCASE_KEY, Showcase } from './showcase/showcase';
+import { names } from './markup';
+import { BROWSE_KEYS, SHOWCASE_KEY, Showcase } from './showcase/showcase';
 import { NetGame, webSocketConnect } from './net/client';
-import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, normalizeCode, readSettings, type MatchSettings, type Seat } from './net/protocol';
+import { CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, cleanName, normalizeCode, readSettings, type MatchSettings, type Profile, type Seat } from './net/protocol';
 import { Renderer } from './render/renderer';
 import { Bots, botInput, botShop } from './sim/bot';
 import { BOT_SKILLS, CHARACTERS, toCharacter, type CharacterId } from './sim/content';
@@ -16,7 +18,7 @@ import { openLab } from './sim/lab';
 import { loadSim, saveSim } from './sim/save';
 import { Sim, TICK, type GameEvent, type GameSetup, type PlayerInput } from './sim/sim';
 import type { ShopActions } from './shop';
-import { Ui, layoutName, type LocalPlayer, type Screen } from './ui';
+import { Ui, type LocalPlayer, type Screen } from './ui';
 
 declare const __BUILD__: string;
 
@@ -32,7 +34,7 @@ const SAVE_EVERY = 2000;
 /** Computer players buy this many milliseconds after the shop has opened */
 const BOT_SHOP_MS = 1500;
 const NEUTRAL: PlayerInput = { mx: 0, my: 0, buttons: 0 };
-/** Screens that hold a local run while they are open. The settings can also be opened from the title screen. */
+/** The menu of a running game and what lies below it. The settings can also be opened from the title screen. */
 const PAUSED: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'graphics', 'controls']);
 const CHARACTER_IDS = Object.keys(CHARACTERS) as CharacterId[];
 const store = {
@@ -50,6 +52,8 @@ async function boot(): Promise<void> {
   let graphics = readGraphics(store.get('graphics'));
   renderer.setGraphics(graphics);
   ui.sound = (k) => sound.ui(k);
+  const catalogue = new Catalogue(document.getElementById('catalogue')!, closeCatalogue);
+  catalogue.sound = ui.sound;
   const labPanel = new LabPanel(document.getElementById('lab')!, () => sound.ui('ok'));
   const showcase = new Showcase(renderer, () => sound.ui('ok'), (message) => ui.toast(message));
 
@@ -76,14 +80,42 @@ async function boot(): Promise<void> {
   let showFps = store.get('fps') === '1', frames = 0, framesSince = last;
   const limiter = new FrameLimiter();
   /** Keys on display in the settings, and the action that waits for a new one */
-  let editing: LayoutId = 'kbm', asking: Action | null = null;
+  let editing: LayoutId = 'keyboard', asking: Action | null = null;
+  /** Whose menu is open: the seat at this screen, and the device that opened it. null: opened by nobody on purpose, the first one to press something gets it. */
+  let menuOf: { seat: number; by: Device } | null = null;
+  /** The name that travels along while a player tries out devices, and what the current one was called before */
+  let lent: { seat: number; name: string; device: Device; before: string } | null = null;
   const debugEl = document.getElementById('debug')!, codeInput = document.getElementById('codeInput') as HTMLInputElement;
 
-  const setMode = (m: Screen) => { inputs.cancel(); mode = m; ui.show(m); };
+  const setMode = (m: Screen) => {
+    inputs.cancel();
+    // A name being typed is kept, and the keys go back to the game
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (!PAUSED.has(m)) { menuOf = null; lent = null; }
+    mode = m;
+    ui.show(m);
+  };
   const playing = () => !demo;
+  /** The game stands still. Online the server decides that. */
+  const held = () => playing() && (net ? !!net.pause : PAUSED.has(mode));
   /** Lab runs are for trying things out: they never count as a record and are nothing to keep. */
   const isLabRun = () => sim.lab !== null;
   const locals = (): LocalPlayer[] => (net ? joined.slice(0, net.own.length).map((device, i) => ({ pid: net!.own[i]!, device })) : joined.map((device, pid) => ({ pid, device })));
+
+  // ── Names ────────────────────────────────────────────────────────
+
+  // Remembered per device
+  const nameKey = (d: Device) => `name.${d.id}`;
+  const deviceName = (d: Device) => cleanName(store.get(nameKey(d)));
+  const profile = (d: Device): Profile => ({ name: deviceName(d), device: d.kind });
+  const rename = (d: Device, name: string) => store.set(nameKey(d), cleanName(name));
+  /** Tells the others about a new name or device */
+  function sendProfile(d: Device): void {
+    const own = locals().find((l) => l.device === d);
+    if (net && own) net.send({ t: 'profile', pid: own.pid, profile: profile(d) });
+  }
+  ui.deviceName = deviceName;
+  names.of = (pid) => (net ? net.profiles[pid]?.name ?? '' : joined[pid] ? deviceName(joined[pid]) : '');
 
   // ── Characters ───────────────────────────────────────────────────
 
@@ -114,6 +146,7 @@ async function boot(): Promise<void> {
     // With computer players on the team the camera stays with the people
     renderer.focus = sim.players.some((p) => p.cpu) ? new Set(sim.players.filter((p) => !p.cpu).map((p) => p.id)) : null;
     renderer.reset(sim, seed);
+    inputs.keyboard.aimByKeys();
     acc = 0;
   }
   function startDemo(): void {
@@ -175,12 +208,13 @@ async function boot(): Promise<void> {
         demo = false;
         sim = s;
         renderer.reset(s, seed);
+        inputs.keyboard.aimByKeys();
         renderer.focus = new Set(game.own);
         shopWave = 0;
         sound.ui('start');
         if (!PAUSED.has(mode)) setMode('game');
       },
-      notice: (kind, pid) => ui.toast(t.online[kind](pid + 1)),
+      notice: (kind, pid) => ui.toast(t.online[kind](names.of(pid) || t.hud.player(pid + 1))),
       status: (s) => ui.status(s === 'reconnecting' ? t.online.reconnecting : null),
       end: (error) => {
         ui.toast(t.online.errors[error], true);
@@ -192,7 +226,8 @@ async function boot(): Promise<void> {
     });
     net = game;
     setMode('connecting');
-    if (code) game.join(code, joined.length, choices()); else game.create(joined.length, choices());
+    const profiles = joined.map(profile);
+    if (code) game.join(code, joined.length, choices(), profiles); else game.create(joined.length, choices(), profiles);
   }
   // ── The saved run ────────────────────────────────────────────────
 
@@ -223,7 +258,7 @@ async function boot(): Promise<void> {
       joined = devices;
       shopWave = 0; // resuming in the shop has to build it again
       showSim(saved, run.seed);
-      setMode('pause');
+      openMenu(null);
       return true;
     } catch {
       return false;
@@ -241,21 +276,47 @@ async function boot(): Promise<void> {
       if (free) joined[i] = free;
     });
   }
-  /** Who may pause. Keyboard 1 always can, so the settings are in reach when a controller is missing or gets swapped. */
-  function stewards(): Device[] {
-    const kb1 = inputs.devices[0]!;
-    // With the mouse the same keys are already taking part, twice would open and close the menu at once
-    return joined.includes(inputs.twin(kb1)!) ? joined : [...new Set([...joined, kb1])];
-  }
-  /** Who may use the pause menu and the settings: all controllers, too, otherwise nobody could swap back to one */
-  const operators = () => [...new Set([...stewards(), ...inputs.devices.filter((d) => d instanceof Pad && d.connected)])];
 
-  /** Keyboard 1 can take up the mouse or put it away without leaving: the seat stays the same. */
-  function swapTwin(list: Device[], d: Device): boolean {
-    const i = list.findIndex((x) => x === inputs.twin(d));
-    if (i >= 0) list[i] = d;
-    return i >= 0;
+  // ── Whose menu it is ─────────────────────────────────────────────
+
+  const isPad = (d: Device) => d instanceof Pad;
+  /**
+   * The seat a device may open the menu for, or take a menu that nobody owns. -1: none. Whoever plays has their own.
+   * The seat of a missing controller is looked after by the keyboard and by free controllers. For somebody who plays
+   * alone the keyboard always works.
+   */
+  function seatFor(d: Device): number {
+    const seats = locals().map((l) => l.device), own = seats.indexOf(d);
+    if (own >= 0 || !d.connected) return own;
+    const missing = seats.findIndex((x) => !x.connected);
+    return missing < 0 && !isPad(d) && seats.length === 1 ? 0 : missing;
   }
+  /** Devices that control the open menu: whoever has the seat, whoever opened it (they may have switched since), and who else acts for the seat */
+  function hands(): Device[] {
+    if (!menuOf) return [];
+    const { seat, by } = menuOf;
+    return inputs.devices.filter((d) => d.connected && (d === by || seatFor(d) === seat));
+  }
+  /** The seat the menu is about: that of the owner, or the only one. -1 while nobody knows. */
+  const menuSeat = () => menuOf?.seat ?? (locals().length === 1 ? 0 : -1);
+  /** The entry for the device comes and goes with the owner, the cursor stays where it is */
+  function setOwner(next: typeof menuOf): void {
+    const before = entries().length;
+    menuOf = next;
+    if (mode === 'pause') ui.menuIndex = Math.max(0, ui.menuIndex + entries().length - before);
+  }
+  const claim = (d: Device) => setOwner({ seat: seatFor(d), by: d });
+  /** The mouse belongs to whoever plays with the keyboard. If nobody does, everybody may click. */
+  const mouseSeat = () => locals().findIndex((l) => !isPad(l.device));
+  const mayClick = () => demo || !menuOf || mouseSeat() < 0 || mouseSeat() === menuOf.seat;
+  /** Whose presses answer the question for a new key. Whoever holds no such device needs somebody else's. */
+  function mayAnswer(d: Device): boolean {
+    const own = hands();
+    if (demo || !menuOf || own.includes(d) || (!isPad(d) && mayClick())) return true;
+    return isPad(d) === (editing === 'pad') && !own.some((x) => isPad(x) === isPad(d));
+  }
+  /** Settings opened from the title are for everybody, also for those who have not joined yet */
+  const operators = () => inputs.devices.filter((d) => d.connected);
 
   function enterCode(): void {
     letters = '';
@@ -314,20 +375,35 @@ async function boot(): Promise<void> {
     store.set('fps', showFps ? '1' : '0');
   }
   const language: Entry = ['', () => { nextLang(); ui.refresh(); }];
-  const openSettings: Entry = ['', () => setMode('settings')];
+  const openSettings: Entry = ['', () => setMode('settings')], openKeys: Entry = ['', openControls], resume: Entry = ['', () => setMode('game')];
+  const openCatalogue: Entry = ['', () => { setMode('catalogue'); catalogue.open(); }];
 
   /** Everything this player could switch to: what is there and not in use by somebody else */
-  const choosable = (d: Device) => inputs.devices.filter((x) => x === d || (x.connected && !joined.includes(x) && !joined.some((o) => o !== d && inputs.twin(o) === x)));
+  const choosable = (d: Device) => inputs.devices.filter((x) => x === d || (x.connected && !joined.includes(x)));
   /** Another device takes over the seat, also in the middle of a game */
   function changeDevice(i: number, step: number): void {
-    const all = choosable(joined[i]!), next = all[(all.indexOf(joined[i]!) + step + all.length) % all.length]!;
+    const old = joined[i]!, all = choosable(old), next = all[(all.indexOf(old) + step + all.length) % all.length]!;
+    // The name goes along. Devices that were only passed on the way get back the one they had.
+    const name = lent?.seat === i ? lent.name : deviceName(old);
+    if (name && lent?.seat === i) rename(lent.device, lent.before);
+    lent = { seat: i, name, device: next, before: deviceName(next) };
+    if (name) rename(next, name);
     joined[i] = next;
+    sendProfile(next);
     next.rumble(0.4, 90);
     saveRun();
+  }
+  function deviceEntry(i: number, label: string): Entry {
+    const d = joined[i]!;
+    return [`${label}: ${choosable(d).length > 1 ? `◀ ${d.name} ▶` : d.name}`, () => changeDevice(i, 1), (step) => changeDevice(i, step)];
   }
   function closeSettings(): void {
     setMode(demo ? 'title' : 'pause');
     ui.menuIndex = entries().indexOf(openSettings);
+  }
+  function closeCatalogue(): void {
+    setMode('title');
+    ui.menuIndex = entries().indexOf(openCatalogue);
   }
   const openGraphics: Entry = ['', () => setMode('graphics')];
   function closeGraphics(): void {
@@ -340,12 +416,13 @@ async function boot(): Promise<void> {
     renderer.setGraphics(graphics);
   }
   function openControls(): void {
-    if (joined[0]) editing = layoutOf(joined[0]);
+    const d = joined[Math.max(0, menuSeat())];
+    if (d) editing = d.kind;
     setMode('controls');
   }
   function closeControls(): void {
     setMode('settings');
-    ui.menuIndex = joined.length; // the entry below the players
+    ui.menuIndex = entries().indexOf(openKeys);
   }
   function keepLayout(next: typeof layouts[LayoutId]): void {
     layouts[editing] = next;
@@ -355,13 +432,11 @@ async function boot(): Promise<void> {
     const id = editing;
     inputs.ask({
       id,
+      from: mayAnswer,
       refuse: () => { sound.ui('no'); ui.toast(t.settings.refused); },
       answer: (key) => {
         asking = null;
         if (key === null) return;
-        // Aiming keys give way to a second player at the keyboard by themselves
-        const rival = action.startsWith('aim') ? null : inputs.rival(id, key, joined);
-        if (rival) { sound.ui('no'); ui.toast(t.settings.rival(keyLabel(key), rival.name)); return; }
         keepLayout(rebind(layouts[id], action, key));
         sound.ui('ok');
       },
@@ -374,6 +449,9 @@ async function boot(): Promise<void> {
   function entries(): Entry[] {
     language[0] = `${t.title.language}: ${t.languageName}`;
     openSettings[0] = t.settings.title;
+    openCatalogue[0] = t.catalogue.title;
+    openKeys[0] = t.settings.keys;
+    resume[0] = t.menu.resume;
     openGraphics[0] = t.graphics.title;
     switch (mode) {
       case 'title': return [
@@ -382,6 +460,7 @@ async function boot(): Promise<void> {
         [invited.length === CODE_LENGTH ? `${t.title.joinOnline} ${invited}` : t.title.joinOnline, () => (invited.length === CODE_LENGTH ? goOnline(invited) : enterCode())],
         language,
         [t.title.lab, () => startLab()],
+        openCatalogue,
         openSettings,
       ];
       case 'setup': return [
@@ -396,13 +475,15 @@ async function boot(): Promise<void> {
         [t.online.leave, leaveOnline],
       ];
       case 'pause': return [
-        [t.menu.resume, () => setMode('game')],
+        ...(menuSeat() < 0 ? [] : [deviceEntry(menuSeat(), t.menu.device)]),
+        resume,
         openSettings,
         net ? [t.online.leave, leaveOnline] : [t.menu.toTitle, quitRun],
       ];
       case 'settings': return [
-        ...locals().map(({ pid, device }, i): Entry => [`${t.settings.plays(t.hud.player(pid + 1))}: ◀ ${device.name} ▶`, () => changeDevice(i, 1), (step) => changeDevice(i, step)]),
-        [t.settings.keys, openControls],
+        // During a game everybody finds their own at the top of the menu
+        ...(demo ? locals().map(({ pid }, i) => deviceEntry(i, t.settings.plays(ui.name(pid)))) : []),
+        openKeys,
         openGraphics,
         [`${t.menu.sound}: ${onOff(!sound.muted)}`, () => sound.toggle()],
         language,
@@ -423,7 +504,7 @@ async function boot(): Promise<void> {
       case 'controls': {
         const change = (step: number) => { editing = LAYOUT_IDS[(LAYOUT_IDS.indexOf(editing) + step + LAYOUT_IDS.length) % LAYOUT_IDS.length]!; };
         return [
-          [`${t.settings.keysFor}: ◀ ${layoutName(editing)} ▶`, () => change(1), change],
+          [`${t.settings.keysFor}: ◀ ${t.devices[editing]} ▶`, () => change(1), change],
           ...actionsOf(DEFAULTS[editing]).map((a): Entry => ['', () => askKey(a)]),
           [t.settings.reset, () => keepLayout(DEFAULTS[editing])],
           [t.settings.back, closeControls],
@@ -437,9 +518,9 @@ async function boot(): Promise<void> {
     }
   }
   function pick(i: number): void {
-    // Clicking without having joined means: play with mouse and keyboard
+    // Clicking without having joined means: play with the keyboard
     const entry = entries()[i];
-    if (mode === 'title' && !joined.length && entry && entry !== language && entry !== openSettings) joined = [inputs.clicked];
+    if (mode === 'title' && !joined.length && entry && entry !== language && entry !== openCatalogue && entry !== openSettings) joined = [inputs.keyboard];
     sound.unlock(); // a restored run may never have seen the join screen
     sound.ui('ok');
     entry?.[1]();
@@ -461,20 +542,28 @@ async function boot(): Promise<void> {
   function releaseKeys(): void {
     for (const d of inputs.devices) d.menu(performance.now());
   }
-  function pause(): void {
+  /** by: null if nobody opened it on purpose */
+  function pause(by: Device | null): void {
     if (mode !== 'game' && mode !== 'shop') return;
     releaseKeys();
+    openMenu(by);
+  }
+  function openMenu(by: Device | null): void {
     setMode('pause');
+    menuOf = by && { seat: seatFor(by), by };
+    // Not on the entry above, so that opening and confirming does not change the device
+    ui.menuIndex = entries().indexOf(resume);
   }
 
+  const pressed = (m: MenuInput) => m.up || m.down || m.left || m.right || m.confirm || m.alt || m.back || m.extra || m.start;
   function menus(now: number): void {
     const read = new Map<Device, MenuInput>(inputs.devices.map((d) => [d, d.menu(now)]));
     if (inputs.asking) { draw(); return; }
     if (mode === 'title') {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.join && (swapTwin(joined, d) || joined.length < 4)) {
-          if (!joined.includes(d)) joined.push(d);
+        if (i < 0 && m.join && joined.length < 4) {
+          joined.push(d);
           m.confirm = false;
           sound.unlock(); sound.ui('ok'); d.rumble(0.4, 90);
         } else if (i >= 0 && (m.back || !d.connected)) { joined = joined.filter((x) => x !== d); sound.ui('no'); }
@@ -483,8 +572,7 @@ async function boot(): Promise<void> {
     } else if (mode === 'lobby' && net) {
       for (const [d, m] of read) {
         const i = joined.indexOf(d);
-        if (i < 0 && m.join && (swapTwin(joined, d) || swapTwin(waiting, d))) { m.confirm = false; sound.ui('ok'); }
-        else if (i < 0 && m.join && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length) }); waiting.push(d); m.confirm = false; }
+        if (i < 0 && m.join && !waiting.includes(d) && net.seats.some(takeable)) { net.send({ t: 'add', char: choice(joined.length + waiting.length), profile: profile(d) }); waiting.push(d); m.confirm = false; }
         else if (i >= 0 && joined.length > 1 && m.back) { net.send({ t: 'drop', pid: net.own[i]! }); joined = joined.filter((x) => x !== d); }
         else if (i >= 0 && i < net.own.length && !net.running && (m.left || m.right)) changeCharacter(i, m.right ? 1 : -1);
       }
@@ -506,20 +594,25 @@ async function boot(): Promise<void> {
       }
       ui.code(letters, cursor);
       return;
+    } else if (mode === 'catalogue') {
+      if (operators().some((d) => catalogue.input(read.get(d)!))) closeCatalogue(); else catalogue.update(now);
+      return;
     } else if (mode === 'shop') {
-      for (const { pid, device } of locals()) {
-        const m = read.get(device)!;
-        if (m.start && !m.enter) { pause(); return; }
-        if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, m, act);
-      }
+      for (const [d, m] of read) if (m.start && !m.enter && seatFor(d) >= 0) { pause(d); return; }
+      for (const { pid, device } of net?.pause ? [] : locals())
+        if (sim.phase === 'shop' && sim.players[pid]) ui.shop.input(sim, pid, read.get(device)!, act);
       if (autoplay && !net && sim.phase === 'shop') botShop(sim, 0);
       if (!net && now - shopSince > BOT_SHOP_MS) bots.shop(sim);
       ui.shop.draw(sim, locals(), net?.shopLeft ?? 0);
       return;
     }
 
-    const exit = exits[mode];
-    for (const d of PAUSED.has(mode) ? operators() : joined) {
+    const exit = exits[mode], ingame = PAUSED.has(mode) && !demo;
+    if (ingame && !menuOf) {
+      const first = inputs.devices.find((d) => pressed(read.get(d)!) && seatFor(d) >= 0);
+      if (first) claim(first); // and the press counts already
+    }
+    for (const d of ingame ? hands() : PAUSED.has(mode) ? operators() : joined) {
       const m = read.get(d)!, n = entries().length;
       if (!n) break;
       if (m.up || m.down) { ui.menuIndex = (ui.menuIndex + (m.down ? 1 : n - 1)) % n; sound.ui('move'); }
@@ -538,17 +631,22 @@ async function boot(): Promise<void> {
   /** Shows the entries of the current menu */
   function draw(): void {
     const labels = entries().map((e) => e[0]);
+    if (PAUSED.has(mode)) {
+      // Online the others can have paused before us. Then closing this menu does not continue the game.
+      const by = net?.pause?.by, others = by !== undefined && !net!.own.includes(by);
+      ui.menuHead(menuOf && locals().length > 1 ? locals()[menuOf.seat]!.pid : null, !net || demo ? '' : others ? `${t.online.pausedBy(ui.name(by))}. ${t.online.closeAndWait}` : t.online.pausedForAll);
+    }
     switch (mode) {
       case 'title': ui.title(joined, inputs.devices, choices(), best, labels, layouts); break;
       case 'setup': ui.setup(labels); break;
       case 'lobby': {
         if (!net) break;
         const summary = net.host ? '' : t.setup.summary(onOff(net.settings.friendlyFire), lobbyBots(), t.setup.skills[net.settings.skill]);
-        ui.lobby(net.code, net.seats, net.chars, locals(), labels, summary);
+        ui.lobby(net.code, net.seats, net.chars, net.profiles, locals(), labels, summary);
         break;
       }
-      case 'pause': ui.pause(!!net, labels); break;
-      case 'settings': ui.settings(labels, inputs.devices.filter((d) => d instanceof Pad && d.connected).length); break;
+      case 'pause': ui.pause(labels); break;
+      case 'settings': ui.settings(labels, inputs.devices.filter((d) => isPad(d) && d.connected).length); break;
       case 'graphics': ui.graphics(labels); break;
       case 'controls': ui.controls(editing, layouts, asking, labels[0]!, labels.slice(-2)); break;
       case 'over': ui.over(sim, record, labels); break;
@@ -569,6 +667,16 @@ async function boot(): Promise<void> {
       forgetRun();
       setMode('over');
     } else if (mode === 'shop') setMode('game');
+  }
+
+  /** Online: tells the server about our menu, closes it when the game goes on without us, and shows who has paused. */
+  function followPause(): void {
+    if (!net || demo) { ui.hold(null); return; }
+    if (net.menuOver && PAUSED.has(mode)) setMode('game');
+    const open = PAUSED.has(mode), missing = joined.findIndex((d) => !d.connected), { own, pause } = net;
+    // A menu without an owner stands for the player whose controller is missing
+    net.setMenu(open ? own[menuOf?.seat ?? Math.max(0, missing)] ?? null : null);
+    ui.hold(pause && (pause.countdown || !(open || own.includes(pause.by))) ? pause : null);
   }
 
   /** Passes game events on to graphics, sound, rumble and banners. */
@@ -593,11 +701,11 @@ async function boot(): Promise<void> {
 
   addEventListener('pointerdown', () => sound.unlock());
   addEventListener('keydown', () => sound.unlock());
-  addEventListener('gamepaddisconnected', pause);
+  addEventListener('gamepaddisconnected', (e) => { if (joined.some((d) => d instanceof Pad && d.index === e.gamepad.index)) pause(null); });
   // Online a bot takes over while the tab is hidden, a local game has to wait
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
-    if (!stress && !net) pause();
+    if (!stress && !net) pause(null);
     saveRun();
   });
   addEventListener('pagehide', saveRun);
@@ -609,8 +717,8 @@ async function boot(): Promise<void> {
     if (code === 'KeyF') fullscreen();
     if (mode !== 'game') return;
     if (code === SHOWCASE_KEY) showcase.toggle();
-    if (code === 'ArrowLeft') showcase.browse(-1);
-    if (code === 'ArrowRight') showcase.browse(1);
+    if (code === BROWSE_KEYS[0]) showcase.browse(-1);
+    if (code === BROWSE_KEYS[1]) showcase.browse(1);
   };
   for (const id of ['titleList', 'setupList', 'lobbyList', 'pauseList', 'settingsList', 'graphicsList', 'controlsList', 'overList'])
     document.getElementById(id)!.addEventListener('click', (e) => {
@@ -618,8 +726,11 @@ async function boot(): Promise<void> {
       if (!b) return;
       b.blur(); // Space and Enter belong to the game, not to the button clicked last
       const i = Number(b.dataset.i);
-      if (PAUSED.has(mode)) ui.menuIndex = i; // go on from there with the keys
-      pick(i);
+      if (!PAUSED.has(mode)) { pick(i); return; }
+      if (!mayClick()) return;
+      ui.menuIndex = i; // go on from there with the keys
+      if (!demo && !menuOf && seatFor(inputs.keyboard) >= 0) claim(inputs.keyboard);
+      pick(ui.menuIndex);
     });
   // The arrows of a character: on the title screen seats are this screen's players, in the lobby player ids
   for (const id of ['slots', 'lobbySeats'])
@@ -630,12 +741,26 @@ async function boot(): Promise<void> {
       const seat = Number(b.dataset.seat), i = mode === 'lobby' ? net?.own.indexOf(seat) ?? -1 : seat;
       if (i >= 0) changeCharacter(i, Number(b.dataset.step));
     });
+  for (const id of ['slots', 'lobbySeats']) {
+    const box = document.getElementById(id)!;
+    const field = (e: Event) => (e.target instanceof HTMLInputElement ? e.target : null);
+    box.addEventListener('change', (e) => {
+      const input = field(e), d = joined.find((x) => x.id === input?.dataset.device);
+      if (input && d) { rename(d, input.value); sendProfile(d); input.value = deviceName(d); }
+    });
+    box.addEventListener('keydown', (e) => {
+      const input = field(e), d = joined.find((x) => x.id === input?.dataset.device);
+      if (!input || !d || e.isComposing) return;
+      if (e.key === 'Escape') input.value = deviceName(d);
+      if (e.key === 'Escape' || e.key === 'Enter') input.blur();
+    });
+  }
   document.getElementById('shopCols')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     target.closest('button')?.blur();
-    ui.shop.click(sim, target, act);
+    if (!net?.pause) ui.shop.click(sim, target, act);
   });
-  document.getElementById('shopCols')!.addEventListener('mousemove', (e) => ui.shop.hover(sim, e));
+  document.getElementById('shopCols')!.addEventListener('mousemove', (e) => { if (!net?.pause) ui.shop.hover(sim, e); });
   codeInput.addEventListener('input', () => { letters = codeInput.value = normalizeCode(codeInput.value); cursor = Math.min(letters.length, CODE_LENGTH - 1); });
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCode(); else if (e.key === 'Escape') { codeInput.blur(); setMode('title'); } });
   document.getElementById('codeJoin')!.addEventListener('click', submitCode);
@@ -646,7 +771,7 @@ async function boot(): Promise<void> {
 
   function readLocal(): PlayerInput[] {
     return locals().map(({ pid, device }, i) => {
-      if (mode !== 'game') return NEUTRAL;
+      if (mode !== 'game' || net?.pause) return NEUTRAL;
       if (autoplay && i === 0) return botInput(sim, pid);
       // The demo of the lab plays for the first player
       return i === 0 ? showcase.drive(sim, device.consume()) : device.consume();
@@ -658,12 +783,16 @@ async function boot(): Promise<void> {
     if (!limiter.ready(now, graphics.fps)) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (playing()) for (const { pid, device } of locals()) if (device instanceof KeyboardMouse) device.origin = renderer.onScreen(pid);
+    inputs.keyboard.origin = playing() ? renderer.onScreen(locals()[mouseSeat()]?.pid ?? -1) : null;
     fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
     inputs.poll(joined);
+    // The owner's controller is gone: somebody else has to be able to close the menu
+    if (menuOf && !menuOf.by.connected && !joined[menuOf.seat]?.connected) { inputs.cancel(); setOwner(null); }
     if (!demo && !net) reclaimPads();
-    if (mode === 'game') { for (const d of stewards()) if (d.startPressed()) { pause(); break; } }
+    if (mode === 'game') { for (const d of inputs.devices) if (d.startPressed() && seatFor(d) >= 0) { pause(d); break; } }
     if (mode !== 'game') menus(now);
+    else if (net?.pause) for (const d of inputs.devices) d.menu(now); // what is pressed in a pause does nothing later
+    followPause();
 
     let alpha = 1;
     const t0 = performance.now();
@@ -684,12 +813,12 @@ async function boot(): Promise<void> {
     simMs += (performance.now() - t0 - simMs) * 0.05;
 
     const t1 = performance.now();
-    renderer.render(sim, alpha, playing() && PAUSED.has(mode) && !net ? 0 : dt);
+    renderer.render(sim, alpha, held() ? 0 : dt);
     drawMs += (performance.now() - t1 - drawMs) * 0.05;
     if (playing()) ui.hud(sim, locals(), net?.bots ?? new Set());
     labPanel.update(playing() && mode === 'game' ? sim : null, locals(), now);
     showcase.update(playing() && mode === 'game' ? sim : null, locals(), now);
-    sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
+    sound.intensity = playing() && (sim.phase === 'wave' || sim.phase === 'cleared') && !held() && (mode === 'game' || !!net) ? Math.min(1, 0.3 + sim.remaining / 90) : 0;
     sound.music();
     if (now - savedAt >= SAVE_EVERY) { savedAt = now; saveRun(); }
     // Count real frames and update twice per second, so the number stays readable
@@ -704,7 +833,7 @@ async function boot(): Promise<void> {
 
   // With an invite in the address the player came to join, the saved run waits
   if (throwaway || invited.length === CODE_LENGTH || !restoreRun()) title();
-  if (tryOut) { joined = [inputs.clicked]; startLab([toCharacter(tryOut)]); }
+  if (tryOut) { joined = [inputs.keyboard]; startLab([toCharacter(tryOut)]); }
   if (stress || autoplay) { joined = [inputs.devices[0]!]; if (invited) goOnline(invited); else startLocal(); }
   // Read access for automated tests
   Object.assign(window, { __ROTBOX__: {

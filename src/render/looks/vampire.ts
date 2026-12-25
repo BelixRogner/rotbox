@@ -5,8 +5,8 @@
 import { NOVA, ZOMBIES, batSeconds, bloodlust, weapon } from '../../sim/content';
 import type { Player, Sim } from '../../sim/sim';
 import type { Sound } from '../../audio';
-import { S } from '../atlas';
-import { circle, rr, shade, type Ctx } from '../draw';
+import { S, circle, rr, shade, type Ctx } from '../draw';
+import { LAYER } from '../figure';
 import type { Renderer } from '../renderer';
 import type { Look } from './types';
 
@@ -42,30 +42,37 @@ function head(g: Ctx): void {
   for (const s of [-1, 1]) circle(g, 5.6, s * 3.4, 1.7, '#ff1c2c');
 }
 
+/** One hand: a pale palm with four long nails. The other one is drawn mirrored. */
 function claws(g: Ctx): void {
-  circle(g, 3, 0, 4, '#e9e3ee', 1.2);
-  for (const y of [-6, -2, 2, 6]) {
+  for (const [y, long] of [[-6, 22], [-2, 26], [2, 26.5], [6, 23]] as const) {
     g.beginPath();
-    g.moveTo(3, y * 0.6 - 1.4);
-    g.quadraticCurveTo(12, y - 3, 18, y + (y > 0 ? -1 : 1) * 1.5);
-    g.quadraticCurveTo(11, y + 0.4, 4, y * 0.6 + 1.4);
+    g.moveTo(3, y * 0.6 - 1.5);
+    g.quadraticCurveTo(long * 0.6, y * 1.25 - 2.2, long, y * 0.95 - 2.5);
+    g.quadraticCurveTo(long * 0.6, y * 1.25 + 1.2, 4, y * 0.6 + 1.5);
     g.closePath();
     g.fillStyle = '#f4eef8'; g.fill();
-    g.lineWidth = 0.8; g.strokeStyle = '#2a1826'; g.stroke();
+    g.lineWidth = 0.9; g.strokeStyle = '#2a1826'; g.stroke();
   }
+  circle(g, 2, 0, 4.4, '#e9e3ee', 1.2);
 }
 
+/** Only the shaft, the blade is a picture of its own */
 function scythe(g: Ctx): void {
-  rr(g, -8, -1.7, 54, 3.4, 1.5, '#4a2f22');
+  rr(g, -9, -1.7, 86, 3.4, 1.5, '#4a2f22');
+  for (const x of [1, 20]) rr(g, x, -2.3, 5, 4.6, 1.2, '#2a1a16', undefined, 0.9);
+}
+/** The origin sits on the end of the shaft, the point goes to the left of whoever holds it */
+function scytheBlade(g: Ctx): void {
   g.beginPath();
-  g.moveTo(42, -3);
-  g.quadraticCurveTo(62, -1, 52, 14);
-  g.quadraticCurveTo(52, 4, 38, 3);
+  g.moveTo(-5, 4);
+  g.quadraticCurveTo(7, 2, 5, -8);
+  g.quadraticCurveTo(1, -26, -19, -35);
+  g.quadraticCurveTo(-7, -21, -6, -7);
   g.closePath();
   g.fillStyle = '#d5dbe6'; g.fill();
-  g.lineWidth = 1.2; g.strokeStyle = '#1a1220'; g.stroke();
-  g.beginPath(); g.moveTo(52, 13); g.quadraticCurveTo(52, 4, 39, 2.6); g.lineWidth = 1.6; g.strokeStyle = '#c4182a'; g.stroke();
-  circle(g, 42, 0, 2.6, '#8d1420', 1);
+  g.lineWidth = 1.4; g.strokeStyle = '#1a1220'; g.stroke();
+  g.beginPath(); g.moveTo(-18, -34); g.quadraticCurveTo(-7, -21, -6, -7); g.lineWidth = 1.8; g.strokeStyle = '#c4182a'; g.stroke();
+  circle(g, 0, 0, 3.2, '#8d1420', 1);
 }
 
 /** Seen from above, flying to the right: long pointed wings with a scalloped back edge. up: the middle of the beat */
@@ -185,6 +192,7 @@ export const vampire: Look = {
     vampireBat: [30, 40, (g) => bat(g, false)],
     vampireBatUp: [30, 40, (g) => bat(g, true)],
     vampireDrop: [16, 10, drop],
+    scytheBlade: [44, 76, scytheBlade],
   },
   abilities: {
     bats(r, e) {
@@ -202,6 +210,26 @@ export const vampire: Look = {
       }
       r.light(e.x, e.y, radius * 4, 0xff2030, 0.5);
       r.shake = Math.min(18, r.shake + 7);
+    },
+  },
+  strikes: {
+    // Four scratches next to each other, across the way of the hand
+    claws(r, p, marks) {
+      for (const m of marks) {
+        const a = Math.atan2(m.y - p.y, m.x - p.x), across = a + Math.PI / 2 + rand(-0.25, 0.25);
+        for (let i = 0; i < 4; i++) {
+          const d = (i - 1.5) * 5.5;
+          r.emit({ tex: r.atlas.cut, x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d, rot: across, life: 0.15 + i * 0.02, size: 0.34, grow: 0.5, tint: i % 2 ? 0xff5068 : 0xffe4ea, glow: true, drag: 0 });
+        }
+      }
+    },
+    // A deep cut, and everything flies towards the one who reaps
+    scythe(r, p, marks) {
+      for (const m of marks) {
+        const a = Math.atan2(p.y - m.y, p.x - m.x), cx = Math.cos(a), cy = Math.sin(a);
+        r.emit({ tex: r.atlas.cut, x: m.x, y: m.y, vx: cx * 150, vy: cy * 150, rot: a + Math.PI / 2, life: 0.22, size: 0.8, grow: 0.6, tint: 0xff4058, glow: true });
+        for (let i = 0; i < 4; i++) { const d = a + rand(-0.3, 0.3), v = rand(180, 420); r.emit({ tex: r.atlas.extra.vampireDrop!, x: m.x, y: m.y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, rot: d, life: rand(0.16, 0.3), size: rand(0.6, 1), drag: 4 }); }
+      }
     },
   },
   events(_r, sim, e) {
@@ -230,8 +258,10 @@ export const vampire: Look = {
     v.off.texture = r.atlas.extra.vampireCape!;
     v.off.visible = true;
     const low = bloodlust(p), run = p.moving ? 1 : 0;
-    v.off.position.set(1 - run * 3, 0);
-    v.off.rotation = Math.PI + Math.sin(r.time * (3 + run * 9 + low * 4) + p.id) * (0.07 + run * 0.14);
+    v.off.zIndex = LAYER.back;
+    // It hangs from the shoulders and goes along with them
+    v.off.position.set(v.body.position.x + 1 - run * 3, v.body.position.y);
+    v.off.rotation = Math.PI + v.body.rotation * 0.7 + Math.sin(r.time * (3 + run * 9 + low * 4) + p.id) * (0.07 + run * 0.14);
     v.off.scale.set((1 / S) * (1 + run * 0.14 + Math.sin(r.time * 13) * 0.05 * run), (1 / S) * (1 - run * 0.1));
     // Hunger: the less is left, the redder
     if (low < 0.12) return;
