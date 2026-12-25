@@ -283,7 +283,7 @@ export class NetGame {
       let x = a.zx[i]!, y = a.zy[i]!, rot = a.zrot[i]!;
       if (b && j !== undefined) { x = mix(x, b.zx[j]!); y = mix(y, b.zy[j]!); rot += angleDiff(b.zrot[j]!, rot) * f; }
       sim.zx[i] = sim.zpx[i] = x; sim.zy[i] = sim.zpy[i] = y; sim.zrot[i] = rot; sim.zid[i] = id;
-      sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0;
+      sim.ztype[i] = fl & 7; sim.zstate[i] = (fl >> 3) & 3; sim.zstun[i] = fl & 32 ? 1 : 0; sim.zflash[i] = fl & 64 ? 1 : 0; sim.zburn[i] = fl & 128 ? 1 : 0;
       sim.zwalk[i] = an & 3; sim.zrise[i] = Math.max(0, (an >> 2) / 30 - f * span);
       sim.zmax[i] = 1; sim.zhp[i] = (fl & 7) === 5 ? Math.max(0.001, a.boss.get(id) ?? 1) : 1;
     }

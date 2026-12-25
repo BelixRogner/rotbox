@@ -24,7 +24,7 @@ export interface Look {
   shots?: Partial<Record<WeaponId, (r: Renderer, e: { x: number; y: number; a: number }) => void>>;
   shotSounds?: Partial<Record<WeaponId, (s: Sound) => void>>;
   /** How what a weapon or ability shoots looks in the air, instead of a glowing line */
-  bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number) => void>>;
+  bullets?: Partial<Record<WeaponId | AbilityId, (r: Renderer, x: number, y: number, a: number, k: number) => void>>;
   /** A zombie died, for every living player with this character */
   kill?: (r: Renderer, e: { x: number; y: number }, p: Player) => void;
   /** Like frame, but for every player, for abilities that others may have as well */

@@ -13,7 +13,9 @@ import type { Unit, Zone } from './units';
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
 
-export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk'] as const;
+export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen'] as const;
+/** Older saves do not have these, nothing burns then */
+const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen']);
 export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame', 'bsource'] as const;
 
 /** Parts of the result still point into the running sim, so turn it into JSON right away. Events are left out. */
@@ -29,8 +31,7 @@ export function saveSim(sim: Sim) {
     ...sim.internals,
     map: { solid: Array.from(solid), props, lamps, dist: Array.from(dist) },
     players, shots, grenades, units, zones, barrels, coins,
-    zombies: rows(ZOMBIE_ARRAYS, sim.zn),
-    bullets: rows(BULLET_ARRAYS, sim.bn),
+    zombies: rows(ZOMBIE_ARRAYS, sim.zn),    bullets: rows(BULLET_ARRAYS, sim.bn),
     bulletHits: Array.from(sim.bulletHits.subarray(0, sim.bn * 4)),
   };
 }
@@ -169,7 +170,7 @@ function read(data: unknown): Sim {
   // Flat arrays: every one has to hold the same number of entries
   const fill = (names: readonly (typeof ZOMBIE_ARRAYS | typeof BULLET_ARRAYS)[number][], source: unknown, max: number): number => {
     const from = obj(source), n = list(num, 0, max)(from[names[0]!]).length;
-    for (const k of names) if (k !== 'bsource') sim[k].set(list(k === 'ztype' ? int(0, ZOMBIES.length - 1) : num, n, n)(from[k]));
+    for (const k of names) if (k !== 'bsource' && !(LATER.has(k) && from[k] === undefined)) sim[k].set(list(k === 'ztype' ? int(0, ZOMBIES.length - 1) : num, n, n)(from[k]));
     return n;
   };
   sim.zn = fill(ZOMBIE_ARRAYS, o.zombies, MAX_ZOMBIES);

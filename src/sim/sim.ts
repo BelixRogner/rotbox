@@ -17,6 +17,7 @@ import { SOURCE, SOURCES, addTally, from, newTally, type Tally } from './tally';
 import { helps } from './benefit';
 import { KITS, KIT_ABILITIES, KIT_RECASTS, KIT_STEPS } from './kits';
 import { addUnit, baits, hurtUnit, pushOut, refitUnits, stepUnits, stepZones, type Unit, type Zone } from './units';
+import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
 
 export const TICK = 1 / 60;
 export const MAX_ZOMBIES = 2600;
@@ -164,6 +165,8 @@ export type GameEvent =
   /** strength: how far a grenade was thrown, 0..1 */
   | { t: 'ability'; player: number; id: AbilityId; x: number; y: number; strength: number }
   | { t: 'windup'; x: number; y: number; r: number }
+  /** Something burst into flames */
+  | { t: 'ignite'; x: number; y: number; r: number; big: boolean }
   | { t: 'spawn'; x: number; y: number; type: number }
   | { t: 'wave'; n: number; boss: boolean }
   | { t: 'cleared'; n: number }
@@ -225,6 +228,12 @@ export class Sim {
   readonly zlos = new Uint8Array(MAX_ZOMBIES);
   readonly zid = new Int32Array(MAX_ZOMBIES);
   readonly zwalk = new Float32Array(MAX_ZOMBIES);
+  // Burning, see burn.ts: seconds left, damage per second, who gets the numbers for what, and how often it may still spread
+  readonly zburn = new Float32Array(MAX_ZOMBIES);
+  readonly zbdps = new Float32Array(MAX_ZOMBIES);
+  readonly zbown = new Uint8Array(MAX_ZOMBIES);
+  readonly zbsrc = new Uint8Array(MAX_ZOMBIES);
+  readonly zbgen = new Uint8Array(MAX_ZOMBIES);
   /** How much slower a zombie is on the ground it stands on. Worked out again in every tick, so nobody has to copy it. */
   readonly zslow = new Float32Array(MAX_ZOMBIES);
   private nextId = 1;
@@ -397,6 +406,7 @@ export class Sim {
     const seen = [...this.players.filter(visible), ...baits(this)];
     if (this.tick % 8 === 1 && seen.length) this.map.updateFlow(seen);
     stepZones(this);
+    stepBurn(this);
     this.stepZombies();
     this.stepBullets();
     this.stepShots();
@@ -642,7 +652,7 @@ export class Sim {
   volley(p: Player, def: WeaponDef, aim: number, dmg: number, knock: number, x: number, y: number, source: number): void {
     for (let n = 0; n < def.pellets!; n++) {
       const crit = this.rng.next() * 100 < p.stats.crit;
-      this.spawnBullet(x, y, aim + this.rng.range(-1, 1) * def.spread!, def.speed! * this.rng.range(0.95, 1.05), def.life!, dmg * (crit ? 2 : 1), knock,
+      this.spawnBullet(x, y, aim + this.rng.range(-1, 1) * def.spread!, def.speed! * this.rng.range(0.95, 1.05), def.lob ? lobLife(this, p, aim, def) : def.life!, dmg * (crit ? 2 : 1), knock,
         def.pierce! + (def.flame || def.blast ? 0 : p.stats.pierce), def.blast ?? 0, p.id, crit, !!def.flame, source);
     }
   }
@@ -919,6 +929,7 @@ export class Sim {
     this.zcd[i] = this.rng.range(0.5, 2);
     this.zflash[i] = 0; this.zstun[i] = 0; this.zrise[i] = rise; this.zstate[i] = 0; this.zt[i] = 0;
     this.ztype[i] = type; this.zlos[i] = 0; this.zid[i] = this.nextId++; this.zwalk[i] = this.rng.next() * 4;
+    this.zburn[i] = this.zbdps[i] = this.zbown[i] = this.zbsrc[i] = this.zbgen[i] = 0;
     if (rise > 0) this.events.push({ t: 'spawn', x, y, type });
   }
 
@@ -1095,6 +1106,8 @@ export class Sim {
     }
     const def = ZOMBIES[this.ztype[i]!]!;
     const p = this.players[owner];
+    if (p) dmg = KITS[p.char]?.deal?.(this, p, i, dmg) ?? dmg;
+    struck(this, i, owner, source);
     const dealt = Math.min(dmg, this.zhp[i]!);
     if (p) {
       p.damage += dealt;
@@ -1141,7 +1154,7 @@ export class Sim {
       const l = --this.zn;
       if (l === i) continue;
       for (const a of [this.zx, this.zy, this.zpx, this.zpy, this.zkx, this.zky, this.zhp, this.zmax, this.zrot, this.zspd, this.zcd,
-        this.zflash, this.zstun, this.zrise, this.zstate, this.zt, this.ztype, this.zlos, this.zid, this.zwalk]) a[i] = a[l]!;
+        this.zflash, this.zstun, this.zrise, this.zstate, this.zt, this.ztype, this.zlos, this.zid, this.zwalk, this.zburn, this.zbdps, this.zbown, this.zbsrc, this.zbgen]) a[i] = a[l]!;
     }
   }
 
@@ -1153,9 +1166,9 @@ export class Sim {
       this.blife[i]! -= TICK;
       let gone = this.blife[i]! <= 0;
       const flame = this.bflame[i] === 1, blast = this.bblast[i]!;
-      const def = (WEAPONS as Partial<Record<string, WeaponDef>>)[SOURCES[this.bsource[i]!]!];
+      const def = shotDef(this.bsource[i]!);
       const boomerang = !!def?.returns;
-      const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : boomerang ? 20 : 5;
+      const hitR = flame ? 7 + 16 * (1 - this.blife[i]! / this.bmax[i]!) : boomerang ? 20 : (def?.girth ?? 5);
       const back = boomerang && this.bmax[i]! - this.blife[i]! >= def.returns!;
       const thrower = this.players[this.bowner[i]!];
       if (back && thrower?.alive) {
@@ -1179,6 +1192,7 @@ export class Sim {
           if (!flame && !blast) this.events.push({ t: 'spark', x, y, a });
           break;
         }
+        if (def?.lob) continue;
         // What flies out and back stops nowhere, and hits once on entering
         const px = x - this.bvx[i]! * TICK * 0.5, py = y - this.bvy[i]! * TICK * 0.5, first = this.bmax[i]! - this.blife[i]! < TICK * 1.5 && !step;
         const entered = (tx: number, ty: number, r: number) => !boomerang || first || Math.hypot(px - tx, py - ty) > r;
@@ -1204,8 +1218,9 @@ export class Sim {
           else if (def?.ricochet) bounced = this.ricochet(i, x, y, def.ricochet);
         });
       }
-      if (!gone) continue;
-      if (blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!)) this.countBulletHit(i);
+      if (!gone) { if (def?.trail) shotTrail(this, i, def); continue; }
+      if (def?.burst) { if (burstShot(this, i, def)) this.countBulletHit(i); }
+      else if (blast && this.explode(this.bx[i]!, this.by[i]!, blast, this.bdmg[i]!, this.bowner[i]!, false, this.bsource[i]!)) this.countBulletHit(i);
       const l = --this.bn;
       if (l !== i) {
         for (const arr of [this.bx, this.by, this.bpx, this.bpy, this.bvx, this.bvy, this.blife, this.bmax, this.bdmg, this.bknock,
@@ -1275,6 +1290,7 @@ export class Sim {
     for (const p of this.players) {
       if (!p.alive || p.dash > 0 || !this.harm(owner, p) || Math.hypot(p.x - x, p.y - y) >= PLAYER_RADIUS + r || !this.firstContact(i, -(p.id + 1))) continue;
       if (explosive) return true;
+      if (this.bflame[i] && KITS[p.char]?.fireproof !== undefined) continue;
       this.strike(p, owner, this.bdmg[i]!, x - this.bvx[i]! * 0.1, y - this.bvy[i]! * 0.1);
       if (--this.bpierce[i]! < 0) return true;
     }
@@ -1298,8 +1314,9 @@ export class Sim {
       const d = Math.hypot(p.x - x, p.y - y);
       if (d >= r + 4) continue;
       // Barrels and bloaters hurt everybody alike, grenades and rockets only those their owner can hurt
-      if (hurts) this.hurtPlayer(p, 16 * zombieDamageScale(this.wave), x, y);
-      else this.strike(p, owner, dmg * (1 - 0.5 * Math.min(1, d / r)), x, y);
+      const proof = KITS[p.char]?.fireproof;
+      if (hurts) this.hurtPlayer(p, 16 * zombieDamageScale(this.wave) * (proof ?? 1), x, y);
+      else if (proof === undefined) this.strike(p, owner, dmg * (1 - 0.5 * Math.min(1, d / r)), x, y);
     }
     return hit;
   }

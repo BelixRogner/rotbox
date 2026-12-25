@@ -52,8 +52,11 @@ const weapons: Record<WeaponId, Described> = {
   soulstorm: { name: 'Soul Storm', desc: 'Releases several souls that hunt down enemies.' },
   bow: { name: 'Bow', desc: 'Quiet and precise.' },
   crossbow: { name: 'Crossbow', desc: 'Slow, but it goes through whole rows.' },
-  torch: { name: 'Torch', desc: 'Hits and burns.' },
-  flaregun: { name: 'Flare Gun', desc: 'Bursts into flames where it hits.' },
+  torch: { name: 'Torch', desc: 'Hits and sets on fire.' },
+  flaregun: { name: 'Flare Gun', desc: 'Sets its target and the ground on fire.' },
+    sprayer: { name: 'Fire Sprayer', desc: 'A small flamethrower. Everything it licks keeps burning.' },
+    molotov: { name: 'Molotov', desc: 'A bottle in an arc that leaves a burning puddle.' },
+    dragon: { name: 'Dragon Cannon', desc: 'Balls of fire that fly through everything and leave napalm.' },
   claws: { name: 'Claws', desc: 'Very fast, very close.' },
 };
 
@@ -73,14 +76,14 @@ const abilities: Record<AbilityId, Described> = {
   wall: { name: 'Wall', desc: 'Build a tough wall in front of you. It can be shot down, also by you.' },
   wraith: { name: 'Wraith Walk', desc: 'Become a ghost: faster and untouchable, heals your skeletons. Press again to end it.' },
   leap: { name: 'Leap', desc: 'Jump away and leave caltrops behind.' },
-  firedash: { name: 'Fire Dash', desc: 'A dash that leaves burning ground behind.' },
+  firedash: { name: 'Fire Dash', desc: 'A dash that leaves a trail of fire.' },
   bats: { name: 'Bat Form', desc: 'Scatter into bats and fly over everything.' },
   taunt: { name: 'Challenge', desc: 'Everybody comes for you, and you can take more for a while.' },
   clone: { name: 'Shadow Clone', desc: 'A copy of you draws the zombies, then bursts and stuns. Press again to swap places once.' },
   trap: { name: 'Spike Trap', desc: 'Spikes on the ground hurt and slow down whoever walks over them.' },
   raise: { name: 'Raise Dead', desc: 'One skeleton per soul rises and fights for you. Tier III adds a bone colossus.' },
   sic: { name: 'Fetch!', desc: 'Send the dog at whoever you are aiming at.' },
-  inferno: { name: 'Inferno', desc: 'A ring of fire around you.' },
+  inferno: { name: 'Inferno', desc: 'A ring of fire that spreads outwards from you.' },
   bloodnova: { name: 'Blood Nova', desc: 'Drains everybody close by and heals you.' },
 };
 
@@ -95,7 +98,7 @@ const characters: Record<CharacterId, Profile> = {
   builder: { name: 'Builder', desc: 'Builds his way out.', plus: ['Tough walls', 'Spike traps'], minus: ['Only hammers and guns', 'Weaker with guns'] },
   necromancer: { name: 'Necromancer', desc: 'The dead work for them.', plus: ['Skeletons fight along', 'Kills give souls'], minus: ['Little health', 'Only magic and blades'] },
   hunter: { name: 'Hunter', desc: 'Never alone.', plus: ['A dog that fights along', 'Strong shots from afar'], minus: ['Slow shots', 'No firearms'] },
-  pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Burning ground', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
+  pyro: { name: 'Pyromaniac', desc: 'Everything burns.', plus: ['Fire spreads from zombie to zombie', 'Fire cannot hurt them'], minus: ['Only fire and throwing weapons', 'Short range'] },
   vampire: { name: 'Vampire', desc: 'Lives off others.', plus: ['Heals by hurting', 'Flies over crowds'], minus: ['Loses health all the time', 'Only blades and magic'] },
 };
 
@@ -110,7 +113,7 @@ const passives: Record<PassiveId, Described> = {
   mason: { name: 'Mason', desc: 'Your structures repair themselves while you stand close.' },
   souls: { name: 'Souls', desc: 'Every kill near you gives a soul, up to 6. Each soul raises a skeleton.' },
   companion: { name: 'Companion', desc: 'A dog follows you and fights for you.' },
-  fireproof: { name: 'Fireproof', desc: 'Explosions and fire do not hurt you.' },
+  fireproof: { name: 'Fireproof', desc: 'Explosions and fire do not hurt you, barrels and bloaters only a little. 30% more damage to burning zombies.' },
   thirst: { name: 'Thirst', desc: 'You heal by hurting others.' },
 };
 

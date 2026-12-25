@@ -60,12 +60,12 @@ describe('Supplies', () => {
       if (w.kind !== 'ranged' || w.cat !== 'gun' && w.cat !== 'fire' || id === 'flaregun') expect([w.feed, w.capacity, w.reload], id).toEqual([undefined, undefined, undefined]);
       else expect([w.feed! in FEEDS, w.capacity! > 0, w.reload! > 0], id).toEqual([true, true, true]);
     }
-    expect(RANGED.map((id) => weapon(id).feed)).toEqual(['magazine', 'magazine', 'shells', 'rounds', 'tank', 'grenades', 'belt']);
+    expect(RANGED.map((id) => weapon(id).feed)).toEqual(['magazine', 'magazine', 'shells', 'rounds', 'tank', 'grenades', 'belt', 'tank', 'tank']);
     for (const texts of [en.feeds, de.feeds]) expect(Object.keys(texts).sort()).toEqual(Object.keys(FEEDS).sort());
   });
 
   it('a full reload from empty takes about as long as planned, for every kind', () => {
-    const planned: Partial<Record<WeaponId, number>> = { pistol: 1.3, smg: 1.9, shotgun: 2.6, rifle: 2.3, flamer: 2.8, launcher: 3, minigun: 4.2 };
+    const planned: Partial<Record<WeaponId, number>> = { pistol: 1.3, smg: 1.9, shotgun: 2.6, rifle: 2.3, flamer: 2.8, launcher: 3, minigun: 4.2, sprayer: 2, dragon: 2.8 };
     for (const id of RANGED) {
       const s = arena(id), p = me(s);
       p.ammo[0] = 0;
