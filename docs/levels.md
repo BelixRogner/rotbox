@@ -44,10 +44,10 @@ Level I is always the weapon as it was. Numbers are where to start, the measurem
 | Level | Name | Rules | Sees | Hears |
 |---|---|---|---|---|
 | II | Last Word | The last round of a magazine is a heavy one: 3.5 times the damage, goes through 3 and throws back | a longer slide with a gold front sight; the last round glows in the muzzle before it is fired and flies as a gold bolt | the last shot is deeper and rings out |
-| III | Tapper | Every third hit in a row on the same zombie cracks it: twice the damage, and everybody within 60 takes half of it | a compensator; the crack is a white star on the zombie, two dots before it count along | a dry snap on the third hit |
-| IV | **The Judge** | A hand cannon with 6 rounds, slow and hard. Whoever dies to it passes the bullet on: it turns to the next zombie within 220, up to 3 times. The last round passes on up to 6 times | a big revolver in black and gold, thick gold tracers that bend at every kill, a drum that turns | a cannon, and a ping for every zombie the bullet moves on to, each a note higher |
+| III | Tapper | Every third hit in a row on the same zombie cracks it: 60 % on top, and everybody within 60 takes half of that | a compensator; the crack is a white star on the zombie, two dots before it count along | a dry snap on the third hit |
+| IV | **The Judge** | A hand cannon with 6 rounds, slow and hard. Whoever dies to it passes the bullet on: it turns to the next zombie within 220, once. The last round hits 2.6 times as hard and passes on up to 3 times | a big revolver in black and gold, thick gold tracers that bend at every kill, a drum that turns | a cannon, and a ping for every zombie the bullet moves on to, each a note higher |
 
-Arena: nobody passes a bullet on. The last round does twice the damage instead of 3.5 times.
+Arena: nobody passes a bullet on. The last round does twice the damage at most.
 
 **smg**
 
@@ -378,9 +378,9 @@ Level III is what the ability was made for. I is weak on purpose, so levels I an
 | Level | Name | Rules | Sees | Hears |
 |---|---|---|---|---|
 | I | Turret | single shots, 340 far | as before | as before |
-| II | Flame Tower | a cone of fire, 165 far, sets alight everybody in it; sweeps across the crowd | a tank and a wide nozzle with a pilot light, flames | a roar as long as it burns |
-| III | Rocket Tower | a rocket every 1.8 s, 430 far, area of 85; it aims where most of them stand | a rack with two tubes, rockets with a tail of smoke | a hiss and a boom |
-| IV | Storm Tower | lightning into 6 of them, each jump a bit weaker, stops them for 0.35 s; a broken tower discharges once more | a coil with rings, sparks that run up it before every strike | humming that rises to the strike |
+| II | Flame Tower | a cone of fire, 165 far, burns up to 4 at a time and sets them alight; sweeps across the crowd | a tank and a wide nozzle with a pilot light, flames | a roar as long as it burns |
+| III | Rocket Tower | a rocket every 2.4 s, 430 far, area of 85; it aims where most of them stand | a rack with two tubes, rockets with a tail of smoke | a hiss and a boom |
+| IV | Storm Tower | lightning every 1.35 s into 5 of them, each jump a bit weaker, stops them for 0.35 s; a broken tower discharges once more | a coil with rings, sparks that run up it before every strike | humming that rises to the strike |
 | V | **Bastion** | all of it at once: fire for whoever is close, a gun for whoever is far, 3 rockets every 4 s for the crowd, lightning back at whoever bites it | a fortress on feet with a double gun, tubes on the shoulders and a coil in the middle, white and gold | the gun with a deep second voice, a horn before the salvo |
 
 Arena: lightning goes through `daze()`, the salvo is one rocket.
@@ -667,3 +667,35 @@ The files of a package `x`:
 Shared places that a package may have to touch, one line each: a new kind of ground in `ZONES`, a new ally in `UNITS` (both in `content.ts`), when a bot uses something in `src/sim/bot.ts`. The kits of the characters stay where they are; what a level changes in them goes through the hooks.
 
 What several packages need and what is therefore built centrally: numbers per level with the level before as the default, the hooks of the rules, special shots (`mode`) and combos (`beat`) that clients can predict, marks and chill on zombies, splash, chains, throwing up, splitting and turning shots, the `form` event for effects, art per level on the atlas, sounds per level with their place in the sound lab, texts, icons, the cards of the shop, and the moment of the level up.
+
+## How a level is added in code
+
+One level is one entry at the same place of the list in each file of its package. Level I is the first entry and mostly empty; whatever a level leaves out is as on the one before, `null` switches it off.
+
+1. Rules, `src/sim/levels/guns.ts`. The numbers stand at the head of the file, `stats` and `power` replace those of `WEAPONS`:
+
+   ```ts
+   const HAIL = { every: 4, damage: 2 };
+
+   export const weapons: Partial<Record<WeaponId, WeaponLevels>> = {
+     smg: {
+       levels: [
+         {},
+         {
+           stats: { cooldown: 0.08 }, power: 1.25,
+           attack(s) { const { beat } = s.p; if (!(beat[s.slot] = (beat[s.slot] + 1) % HAIL.every)) s.mode = 1; },
+           shape(s) { if (s.mode === 1) s.boost *= HAIL.damage; },
+         },
+       ],
+     },
+   };
+   ```
+
+   `src/sim/levels/types.ts` lists all hooks with what they may do as prediction, `toolbox.ts` has splash, chain, toss, chill, mark, extra shots and `show()` for the `form` event.
+2. Looks and sounds, `src/render/levels/guns.ts`: `smg: [{}, { art: (g) => ..., bullet: (r, b) => ..., modes: { 1: { shot: effect(...) } } }]`, see `src/render/levels/types.ts`. Every sound shows up in the sound lab by itself.
+3. Texts, `src/i18n/levels/en/guns.ts` and `de/guns.ts`: `smg: [{}, { name: 'Hail', what: '...', sounds: { mode1: '...' } }]`. `arena` if it is something else there.
+4. Icon: a drawing in `tools/icons/drawings/levels_guns.py`, built as `src/icons/weapon-smg-2.svg`. Without a picture of its own a level shows the one before.
+5. `tests/unit/levels/guns.test.ts`: take the id off the list there once all of its levels are done, and test the rules with `scene.ts`. `check.ts` then wants a text in both languages, a picture and a difference besides damage for every level.
+6. Balance: `npx vite build --ssr tools/levels/measure.ts --outDir <somewhere>` and `node <somewhere>/server.mjs smg`. `power` should stay within 10 % of `baseline.json`, which holds the numbers before there were forms; `power` of the level is what to turn.
+
+The three finished ones show all of it: `pistol.ts` marks, last rounds and shots that fly on, `sword.ts` combos, extra shots and ground, `turret.ts` structures that change what they do.
