@@ -47,4 +47,25 @@ export async function unplug(page: Page, pad: number): Promise<void> {
 }
 export const stick = (page: Page, pad: number, x: number, y: number) =>
   page.evaluate(([p, a, b]) => { (window as any).pads[p!].axes[0] = a; (window as any).pads[p!].axes[1] = b; }, [pad, x, y]);
+/** Lets these controllers fight for the players at this screen in the arena: walk up to the closest enemy, aim and shoot */
+export const fight = (page: Page, pads: number) => page.evaluate((n) => {
+  setInterval(() => {
+    const r = (window as any).__ROTBOX__, s = r.sim, flow = ((window as any).flow ??= new Int16Array(s.map.solid.length));
+    for (let k = 0; k < n; k++) {
+      const pad = (window as any).pads[k], me = s.players[r.net?.own[k] ?? k];
+      pad.axes = [0, 0, 0, 0];
+      pad.buttons[0].pressed = false;
+      if (r.mode !== 'game' || !me?.alive) continue;
+      const far = (o: any) => Math.hypot(o.x - me.x, o.y - me.y);
+      const foe = s.players.filter((o: any) => o.alive && o !== me).sort((a: any, b: any) => far(a) - far(b))[0];
+      if (!foe) continue;
+      const seen = s.map.lineOfSight(me.x, me.y, foe.x, foe.y), aim = Math.atan2(foe.y - me.y, foe.x - me.x);
+      s.map.updateFlow([foe], flow);
+      s.map.steer(me.x, me.y, flow);
+      const way = seen ? aim : Math.atan2(s.map.oy - me.y, s.map.ox - me.x), walk = seen && far(foe) < 160 ? 0 : 1;
+      pad.axes = [Math.cos(way) * walk, Math.sin(way) * walk, Math.cos(aim), Math.sin(aim)];
+      pad.buttons[0].pressed = seen && far(foe) < 320 && performance.now() % 400 < 300;
+    }
+  }, 30);
+}, pads);
 export const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };

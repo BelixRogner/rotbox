@@ -134,7 +134,7 @@ test('settings of older versions keep their bots', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('rotbox.setup', JSON.stringify({ friendlyFire: true, bots: 2, skill: 'hard' })));
   await open(page);
   await shown(page).toEqual(['All-Rounder hard', 'All-Rounder hard']);
-  await expect(page.locator('#titleList [data-i="3"]')).toHaveText('Friendly fire: on');
+  await expect(page.locator('#titleList [data-i="4"]')).toHaveText('Friendly fire: on');
 });
 
 test('online: the host sets up the bots, guests see them and take their seats', async ({ browser }) => {

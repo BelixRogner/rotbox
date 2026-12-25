@@ -383,7 +383,7 @@ test('defeat shows the result and allows a restart', async ({ page }) => {
 });
 
 test('language can be switched and is remembered', async ({ page }) => {
-  const entry = page.locator('#titleList [data-i="4"]');
+  const entry = page.locator('#titleList [data-i="5"]');
   await expect(entry).toHaveText('Language: English');
   await entry.click();
   await expect(entry).toHaveText('Sprache: Deutsch');
@@ -401,7 +401,7 @@ test('language can be switched and is remembered', async ({ page }) => {
 
 test('lab: pick a weapon and an enemy with the mouse, attack with Space', async ({ page }) => {
   await expect(page.locator('#lab')).toBeHidden();
-  await page.locator('#titleList [data-i="5"]').click();
+  await page.locator('#titleList [data-i="6"]').click();
   await mode(page).toBe('game');
   const panel = page.locator('#lab'), total = panel.locator('[data-n="total"]');
   await expect(panel).toBeVisible();

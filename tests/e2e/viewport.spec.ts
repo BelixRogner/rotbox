@@ -164,9 +164,29 @@ test('title, code, connecting, settings, graphics and keys', async ({ page }) =>
   await everySize(page, 'connecting');
 });
 
+test('arena: mode, rounds, a fight, the shop and the end', async ({ page }) => {
+  await open(page);
+  await entry(page, 'titleList', 'Arena').click();
+  await everySize(page, 'arena-title', seen(page));
+  await join(page, 2);
+  await everySize(page, 'arena-title2', seen(page));
+  await page.locator('#titleList [data-i="0"]').click();
+  await mode(page).toBe('game');
+  await everySize(page, 'arena-countdown');
+  await expect(page.locator('#hold')).toBeHidden();
+  await everySize(page, 'arena-round');
+  const fall = () => page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.hurtPlayer(s.players[1], 9999, 0, 0, 0, { seeping: true }); s.players[1].invuln = 0; s.hurtPlayer(s.players[1], 9999, 0, 0, 0, { seeping: true }); });
+  await fall();
+  await mode(page).toBe('shop');
+  await everySize(page, 'arena-shop');
+  await page.evaluate(() => { const s = (window as any).__ROTBOX__.sim; s.arena.rounds = 1; s.finish(); });
+  await mode(page).toBe('over');
+  await everySize(page, 'arena-over', seen(page));
+});
+
 test('all sections of the catalogue', async ({ page }) => {
   await open(page);
-  await page.locator('#titleList [data-i="6"]').click();
+  await page.locator('#titleList [data-i="7"]').click();
   await mode(page).toBe('catalogue');
   for (let i = 0; i < 5; i++) {
     await page.setViewportSize({ width: 1920, height: 1080 });
