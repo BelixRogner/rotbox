@@ -20,7 +20,9 @@ async function queue(what, candidates) {
   }
 }
 const vite = join(ROOT, 'node_modules/vite/bin/vite.js');
-const run = (args, env) => spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
+/** Ends together with this process, even if that is killed: then the channel between them is gone */
+const TOGETHER = "data:text/javascript,process.on('disconnect', () => process.exit(1)); process.channel.unref()";
+const run = (args, env) => spawn(process.execPath, ['--import', TOGETHER, ...args], { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
 const finished = (child) => new Promise((done, failed) => child.on('exit', (code) => (code ? failed(new Error(`build failed (${code})`)) : done())));
 
 // Whoever started this is gone without a word: do not keep the slot
