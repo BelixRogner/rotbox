@@ -3,6 +3,7 @@ import type { GameEvent } from './sim/sim';
 import { Mixer, readVolumes, type Bus } from './mixer';
 import { Music, type Scene } from './music';
 import { COMMON, EVENT_SOUNDS, UI_SOUNDS, type Say, type UiSound } from './sounds';
+import { tierOf, type Holder } from './render/levels';
 import { EFFECTS, Voices } from './voices';
 
 /** How much of the music goes away under a loud event, and for how many seconds */
@@ -10,7 +11,7 @@ const DUCKS: Partial<Record<GameEvent['t'], readonly [depth: number, hold: numbe
 const UI_DUCKS: Partial<Record<UiSound, readonly [depth: number, hold: number]>> = { fight: [0.35, 0.8], ring: [0.35, 1], won: [0.3, 0.8], lost: [0.3, 0.8] };
 
 interface Place { x: number; y: number }
-interface Heard extends Place { alive: boolean }
+interface Heard extends Place, Holder { alive: boolean }
 
 /** The middle between the players at this screen. Once they are all down, between the others. */
 export function earsOf(players: readonly Heard[], own: readonly number[]): Place | null {
@@ -82,11 +83,12 @@ export class Sound {
     for (const e of events) {
       const duck = DUCKS[e.t];
       if (duck) this.mixer!.duck(...duck);
-      const sound = EVENT_SOUNDS[e.t] as ((e: GameEvent, say: Say) => void) | null;
+      const sound = EVENT_SOUNDS[e.t] as ((e: GameEvent, say: Say, tier: number) => void) | null;
       if (!sound) continue;
+      const about = 'weapon' in e ? e.weapon : e.t === 'ability' ? e.id : null, tier = about ? tierOf(players['player' in e ? e.player : -1], about) : 1;
       const player = 'player' in e ? e.player : -1, at = 'x' in e ? e : players[player];
       const { gain, pan } = placed(at, ears, player < 0 || !own.length || own.includes(player));
-      sound(e, (effect, how) => { if (effect) this.voices!.play(effect, { player, pan, gain: gain * (how?.gain ?? 1), rate: how?.rate }); });
+      sound(e, (effect, how) => { if (effect) this.voices!.play(effect, { player, pan, gain: gain * (how?.gain ?? 1), rate: how?.rate }); }, tier);
     }
   }
 

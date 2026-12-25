@@ -41,7 +41,7 @@ describe('Controls and combat', () => {
       s.bn = 0;
       s.players[1]!.weapons[0] = { id: 'pistol', tier };
       s.replayEvent({ t: 'shot', x: 300, y: 725, a: 0, weapon: 'pistol', player: 1 });
-      expect(s.blife[0]! * WEAPONS.pistol.speed).toBeCloseTo(weaponAt('pistol', tier).range!, 1);
+      expect(s.blife[0]! * weaponAt('pistol', tier).speed!).toBeCloseTo(weaponAt('pistol', tier).range!, 1);
     }
   });
   it('shoots in the moving direction', () => {

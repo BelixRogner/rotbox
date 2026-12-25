@@ -4,9 +4,9 @@
  */
 import type { BotSkill } from '../sim/bot';
 import type { Arena } from '../sim/arena';
-import { ABILITIES, ARENA, BOT_SKILLS, ITEMS, WEAPONS, type ItemId, toCharacter, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
+import { ABILITIES, ARENA, BOT_SKILLS, ITEMS, WEAPONS, type ItemId, toCharacter, weapon, type AbilityId, type CharacterId, type WeaponId } from '../sim/content';
 import { rising, type Corpse } from '../sim/corpses';
-import { roundTally } from '../sim/tally';
+import { SOURCE, SOURCES, roundTally } from '../sim/tally';
 import { UNIT_KINDS, ZONE_KINDS, type Unit, type Zone } from '../sim/units';
 import { BTN_ALL, MODES, type Coin, type GameEvent, type GameSetup, type Mode, type Phase, type Player, type PlayerInput, type Sim } from '../sim/sim';
 
@@ -200,15 +200,16 @@ const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 /** 'hit' and 'spark' are missing on purpose: clients create them themselves. */
-const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'bolt', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'healed', 'frag', 'touchdown', 'tool', 'surge', 'spared', 'bet'] as const;
+const EVENTS = ['shot', 'swing', 'kill', 'explosion', 'spit', 'splash', 'hurt', 'down', 'drop', 'coin', 'dash', 'bolt', 'ability', 'windup', 'spawn', 'wave', 'cleared', 'shop', 'buy', 'over', 'reload', 'insert', 'reloaded', 'dry', 'fury', 'dodge', 'saved', 'appear', 'broken', 'leech', 'ignite', 'block', 'drawn', 'chip', 'revived', 'healed', 'frag', 'touchdown', 'tool', 'surge', 'spared', 'bet', 'form'] as const;
 
 function writeEvent(w: Writer, e: GameEvent): boolean {
   const type = (EVENTS as readonly string[]).indexOf(e.t);
   if (type < 0) return false;
   w.u8(type);
   switch (e.t) {
-    case 'shot': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.i8(e.player); w.u8(Math.round((e.draw ?? 1) * 255)); break;
-    case 'swing': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.u8(Math.min(255, e.hits)); break;
+    case 'shot': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.i8(e.player); w.u8(Math.round((e.draw ?? 1) * 255) - (e.mode ?? 0)); break;
+    case 'swing': w.u8(e.player); w.u8(WEAPON_IDS.indexOf(e.weapon)); w.u8(Math.min(255, e.hits)); w.u8(e.mode ?? 0); break;
+    case 'form': w.u8(SOURCE[e.of]); w.u8(e.tier | (e.seen ? 128 : 0)); w.u8(e.kind); w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(e.n); w.i8(e.player); break;
     case 'kill': w.coord(e.x); w.coord(e.y); w.angle(e.a); w.u8(e.type); w.u16(Math.min(65535, e.force)); break;
     case 'explosion': w.coord(e.x); w.coord(e.y); w.u16(e.r); w.u8(e.acid ? 1 : 0); break;
     case 'spit': case 'splash': case 'chip': w.coord(e.x); w.coord(e.y); break;
@@ -242,9 +243,18 @@ function readEvent(r: Reader): GameEvent {
   switch (t) {
     case 'shot': {
       const shot = { t, x: r.coord(), y: r.coord(), a: r.angle(), weapon: WEAPON_IDS[r.u8()]!, player: r.i8() }, draw = r.u8();
-      return draw < 255 ? { ...shot, draw: draw / 255 } : shot;
+      if (draw === 255) return shot;
+      // Bows send how far they were drawn, everything else what is special about the shot
+      return weapon(shot.weapon).draw ? { ...shot, draw: draw / 255 } : { ...shot, mode: 255 - draw };
     }
-    case 'swing': return { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]!, hits: r.u8() };
+    case 'swing': {
+      const swing = { t, player: r.u8(), weapon: WEAPON_IDS[r.u8()]!, hits: r.u8() }, mode = r.u8();
+      return mode ? { ...swing, mode } : swing;
+    }
+    case 'form': {
+      const of = SOURCES[r.u8()]!, tier = r.u8();
+      return { t, of, tier: tier & 127, kind: r.u8(), x: r.coord(), y: r.coord(), a: r.angle(), n: r.u8(), player: r.i8(), seen: tier > 127 };
+    }
     case 'kill': return { t, x: r.coord(), y: r.coord(), a: r.angle(), type: r.u8(), force: r.u16() };
     case 'explosion': return { t, x: r.coord(), y: r.coord(), r: r.u16(), acid: r.u8() === 1 };
     case 'spit': case 'splash': case 'chip': return { t, x: r.coord(), y: r.coord() };
@@ -287,6 +297,7 @@ export interface FastState extends Record<(typeof FAST)[number], number> {
   weaponCd: [number, number];
   abilityCd: [number, number];
   ammo: [number, number];
+  beat: [number, number];
   buttons: number;
   alive: boolean;
   gone: boolean;
@@ -323,7 +334,7 @@ export interface Snapshot {
   zid: Uint16Array; zx: Float32Array; zy: Float32Array; zrot: Float32Array;
   /** type | state << 3 | stunned << 5 | flash << 6 | burning << 7 */
   zflags: Uint8Array;
-  /** walk phase | rise << 2 */
+  /** walk phase | rise << 2, below 32 while it rises, see above() */
   zanim: Uint8Array;
   index: Map<number, number>;
   boss: Map<number, number>;
@@ -356,6 +367,10 @@ const CORPSE_SLACK = 40;
 
 const PREDICTED = new Set(['shot', 'swing', 'dash', 'appear', 'ability', 'reload', 'insert', 'reloaded', 'dry', 'drawn', 'touchdown', 'tool']);
 
+/** Six bits: how far a zombie still has to rise, and once it stands, from 32 on, its marks, whether it is chilled and whether it is in the air */
+const above = (sim: Sim, i: number): number =>
+  sim.zrise[i]! > 0 ? Math.min(31, Math.ceil(sim.zrise[i]! * 30)) : 32 | Math.min(3, sim.zmark[i]!) | (sim.zchill[i]! > 0 ? 4 : 0) | (sim.zair[i]! > 0 ? 8 : 0);
+
 export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Array<ArrayBuffer> {
   const { l, r, t, b } = info.area, inside = (x: number, y: number) => x > l && x < r && y > t && y < b;
   w.pos = 0;
@@ -367,7 +382,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   for (const p of sim.players) {
     for (const k of FAST) w.f32(p[k]);
     w.f32(p.weaponCd[0]); w.f32(p.weaponCd[1]); w.f32(p.abilityCd[0]); w.f32(p.abilityCd[1]);
-    w.u16(p.ammo[0]); w.u16(p.ammo[1]);
+    w.u16(p.ammo[0]); w.u16(p.ammo[1]); w.u8(p.beat[0]); w.u8(p.beat[1]);
     w.u8(p.buttons | (p.alive ? ALIVE : 0) | (p.gone ? GONE : 0) | (p.moving ? MOVING : 0));
     w.u8((info.bots.has(p.id) ? 1 : 0) | (p.active ? 2 : 0));
   }
@@ -388,7 +403,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
     w.u16(sim.zid[i]! & 0xffff); w.coord(sim.zx[i]!); w.coord(sim.zy[i]!);
     w.u8(Math.round((((sim.zrot[i]! % TAU) + TAU) % TAU) / TAU * 256) & 255);
     w.u8(sim.ztype[i]! | (sim.zstate[i]! << 3) | (sim.zstun[i]! > 0 ? 32 : 0) | (sim.zflash[i]! > 0 ? 64 : 0) | (sim.zburn[i]! > 0 ? 128 : 0));
-    w.u8(((sim.zwalk[i]! | 0) & 3) | (Math.min(63, Math.max(0, Math.ceil(sim.zrise[i]! * 30))) << 2));
+    w.u8(((sim.zwalk[i]! | 0) & 3) | (above(sim, i) << 2));
     if (boss) bosses.push(i);
     if (sim.zelite[i]) elites.push(i);
   }
@@ -419,6 +434,7 @@ export function encodeSnapshot(w: Writer, sim: Sim, info: SnapshotInfo): Uint8Ar
   for (const e of info.events) {
     // Own actions were already shown by the prediction
     if (PREDICTED.has(e.t) && info.own.has((e as { player: number }).player)) continue;
+    if (e.t === 'form' && e.seen && info.own.has(e.player)) continue;
     if (e.t === 'buy' && !info.own.has(e.player)) continue;
     // Coins must always arrive, everything else that is out of sight does not matter
     if ('x' in e && e.t !== 'drop' && e.t !== 'coin' && e.t !== 'explosion' && !inside(e.x, e.y)) continue;
@@ -439,6 +455,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     f.weaponCd = [r.f32(), r.f32()];
     f.abilityCd = [r.f32(), r.f32()];
     f.ammo = [r.u16(), r.u16()];
+    f.beat = [r.u8(), r.u8()];
     const b = r.u8(), c = r.u8();
     f.buttons = b & BTN_ALL; f.alive = !!(b & ALIVE); f.gone = !!(b & GONE); f.moving = !!(b & MOVING);
     f.bot = !!(c & 1); f.active = c & 2 ? 1 : 0;

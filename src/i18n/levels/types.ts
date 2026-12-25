@@ -1,0 +1,14 @@
+import type { AbilityId, WeaponId } from '../../sim/content';
+
+export interface LevelText {
+  /** The form has a name of its own. Left out: the one of the level before. */
+  name?: string;
+  /** What is new at this level, in one sentence. It is also read in the arena, so it speaks of opponents and not of zombies. */
+  what: string;
+  /** If it is something else there */
+  arena?: string;
+  /** For the sound lab: what is heard, by `mode<n>` for a special shot or strike and `form<n>` for an event of the level */
+  sounds?: Record<string, string>;
+}
+/** One entry per level like in src/sim/levels. The first one is empty, level I has the texts of the weapon or ability itself. */
+export type LevelTexts = Partial<Record<WeaponId | AbilityId, readonly [Record<string, never>, ...LevelText[]]>>;

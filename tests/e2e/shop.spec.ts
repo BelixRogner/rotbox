@@ -212,7 +212,10 @@ test('fits on small and large screens with one to four players', async ({ page }
 async function dress(page: Page): Promise<void> {
   await page.evaluate(() => {
     const s = (window as any).__ROTBOX__.sim;
-    s.players.forEach((p: any) => {
+    s.players.forEach((p: any, i: number) => {
+      // The forms with the longest names in either language
+      p.weapons = [{ id: 'sword', tier: i % 2 ? 4 : 2 }, { id: i % 2 ? 'pistol' : 'sword', tier: i % 2 ? 2 : 4 }];
+      p.abilities[1] = { id: 'turret', tier: i % 2 ? 2 : 3 };
       for (const id of ['steak', 'boots', 'scope', 'gloves', 'coffee', 'magnet', 'plate', 'plaster', 'clover', 'dice', 'watch', 'piggy', 'vest', 'vest', 'berserk', 'berserk', 'supply', 'serum', 'oath', 'target', 'card']) s.giveItem(p, id);
       p.stats.dodge = 60;
     });

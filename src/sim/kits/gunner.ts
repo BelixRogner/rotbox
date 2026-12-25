@@ -42,7 +42,7 @@ export const gunner: Kit = {
   used(sim, p, id, tier) {
     if (id !== 'roll' || p.stats.endless > 0) return;
     for (const slot of SLOTS) {
-      const gun = p.weapons[slot].id, size = capacity(gun);
+      const { id: gun, tier: level } = p.weapons[slot], size = capacity(gun, level);
       if (p.ammo[slot] >= size) continue;
       p.ammo[slot] = Math.min(size, p.ammo[slot] + Math.ceil(size * byTier(AKIMBO.roll, AKIMBO.rollPerTier, tier)));
       sim.events.push({ t: 'reloaded', player: p.id, weapon: gun });

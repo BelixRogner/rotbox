@@ -3,7 +3,7 @@ import {
   Application, BitmapText, Container, Graphics, Mesh, MeshGeometry, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
 import { t } from '../i18n';
-import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, WEAPONS, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, hopping, rollTumble, throwDistance, unit, weapon, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
+import { byTier, AMBUSH_SECONDS, FEEDS, KNIVES, ROLL, VANISH, ZOMBIES, Z_BOSS, Z_BRUTE, abilityPower, grenadeRadius, hopping, rollTumble, throwDistance, unit, weapon, weaponOf, type CharacterId, type WeaponDef, type WeaponId } from '../sim/content';
 import { WORLD_H, WORLD_W } from '../sim/map';
 import { shieldOf } from '../sim/kits/shield';
 import { SOURCES } from '../sim/tally';
@@ -12,6 +12,9 @@ import { isTool } from '../sim/tools';
 import { heldSlot, reloadOf, tumbling, windupStrength, type GameEvent, type Player, type Sim } from '../sim/sim';
 import { stabEffect } from './looks/ninja';
 import { ABILITY_LOOKS, BROKEN_LOOKS, BULLET_LOOKS, EVENT_LOOKS, EVERY_FRAME, LOOKS, SHOT_LOOKS, STRIKE_LOOKS, UNIT_LOOKS, ZONE_LOOKS } from './looks';
+import { LEVEL_ZONES, looksOf, tierOf, weaponPicture } from './levels';
+import { CHILLED, drawStatus } from './status';
+import { unitLevel } from '../sim/levels';
 import { FIRE_ZONES, burning, burst } from './fire';
 import { drawBolts, twitch } from './shock';
 import { S, buildAtlas, buildCone, type Atlas } from './atlas';
@@ -93,7 +96,7 @@ export interface PlayerView {
   arms: [right: Arm, left: Arm]; body: Sprite; head: Sprite;
   /** Where the hands are: right x, right y, left x, left y. looks/ may change it, the arms follow. */
   hands: [number, number, number, number];
-  walk: number; lastWeapon: WeaponId | ''; note: BitmapText; char: CharacterId; tag: BitmapText | null;
+  walk: number; lastWeapon: WeaponId | ''; lastTier: number; note: BitmapText; char: CharacterId; tag: BitmapText | null;
   motion: Motion;
   /** The weapon is held above the body */
   over: boolean;
@@ -104,6 +107,8 @@ export interface PlayerView {
   trail: Trail; ribbon: Mesh<MeshGeometry>;
   /** What the running strike has hit, for the effect when the weapon arrives there */
   hits: number; marks: { x: number; y: number }[];
+  /** What was special about it, see Strike.mode in src/sim/levels/types.ts */
+  mode: number;
 }
 /** Colours of the trails, they are added to the picture */
 const TRAIL_TINT: Record<TrailLook, number> = {
@@ -262,8 +267,8 @@ export class Renderer {
         this.above.addChild(tag);
       }
       const v: PlayerView = {
-        root, feet, weapon: wp, extra, off, arms, hands: [0, 0, 0, 0], body, head, walk: 0, lastWeapon: '', note, char: p.char, tag,
-        motion: createMotion(), over: false, ram: 0, hop: 0, trail: track, ribbon, hits: 0, marks: [],
+        root, feet, weapon: wp, extra, off, arms, hands: [0, 0, 0, 0], body, head, walk: 0, lastWeapon: '', lastTier: 0, note, char: p.char, tag,
+        motion: createMotion(), over: false, ram: 0, hop: 0, trail: track, ribbon, hits: 0, marks: [], mode: 0,
       };
       this.layers(v);
       this.views.push(v);
@@ -327,6 +332,8 @@ export class Renderer {
       for (const look of EVENT_LOOKS) look(this, sim, e);
       switch (e.t) {
         case 'shot': {
+          const own = looksOf(e.weapon, tierOf(sim.players[e.player], e.weapon)).shot;
+          if (own) { own(this, { x: e.x, y: e.y, a: e.a, mode: e.mode ?? 0 }); break; }
           const w = weapon(e.weapon), big = w.damage * (w.pellets ?? 1) > 30;
           if (SHOT_LOOKS[e.weapon]) { SHOT_LOOKS[e.weapon]!(this, e); break; }
           if (w.flame) { if (sim.tick % 3 === 0) this.light(e.x, e.y, 230, 0xff8a30, 0.1); break; }
@@ -341,7 +348,8 @@ export class Renderer {
         case 'swing': {
           const v = this.views[e.player], p = sim.players[e.player]!;
           if (!v) break;
-          attack(v.motion, e.weapon, attackInterval(p, e.weapon), !!shieldOf(p));
+          v.mode = e.mode ?? 0;
+          attack(v.motion, e.weapon, attackInterval(p, e.weapon), !!shieldOf(p), looksOf(e.weapon, tierOf(p, e.weapon)).moves?.[v.mode]);
           v.hits = e.hits;
           v.marks.length = 0;
           // The hits of a strike are reported right before it, except for players of others online
@@ -383,6 +391,7 @@ export class Renderer {
           }
           break;
         }
+        case 'form': looksOf(e.of, e.tier).forms?.[e.kind]?.(this, e, sim); break;
         case 'spark':
           for (let i = 0; i < 4 * busy; i++) { const a = e.a + Math.PI + rand(-0.9, 0.9); this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * rand(60, 240), vy: Math.sin(a) * rand(60, 240), life: 0.16, size: 0.35, tint: 0xffd27a, glow: true }); }
           break;
@@ -438,7 +447,7 @@ export class Renderer {
           break;
         }
         case 'ability':
-          ABILITY_LOOKS[e.id]?.(this, e, sim.players[e.player]!);
+          (looksOf(e.id, tierOf(sim.players[e.player], e.id)).used ?? ABILITY_LOOKS[e.id])?.(this, e, sim.players[e.player]!);
           switch (e.id) {
             case 'vanish': this.puff(e.x, e.y); break;
             case 'blink': this.jump(e, sim.players[e.player]!); break;
@@ -592,7 +601,7 @@ export class Renderer {
     v.body.position.set(p.lean + v.ram * 4, p.side);
     v.body.rotation = p.twist;
     v.head.position.set(p.lean * 0.8 + v.ram * 8, p.side * 0.8);
-    v.head.rotation = melee ? p.twist * 0.25 : 0;
+    v.head.rotation = melee ? Math.sin(p.twist) * 0.25 : 0;
     v.feet[0].position.set(stride - 1 + p.step, -7);
     v.feet[1].position.set(-stride - 1 - p.step * 0.5, 7);
     v.over = p.lift > 0.5;
@@ -633,6 +642,8 @@ export class Renderer {
     if (v.hits) this.shake = Math.min(9, this.shake + (w.damage > 50 ? 4 : 1.2));
     // Without the exact places, somewhere in front
     if (v.hits && !v.marks.length) v.marks.push(at(w.range! * 0.8));
+    const own = looksOf(id, tierOf(p, id)).strike;
+    if (own) { own(this, p, v.marks, v.hits, x, y, v.mode); return; }
     switch (id) {
       case 'bat':
         // A dull blow: a short flash and splinters of light all around
@@ -720,13 +731,14 @@ export class Renderer {
       const flash = sim.zflash[i]! > 0, wind = sim.zstate[i] === 1 ? 1 + 0.07 * Math.sin(this.time * 50) : 1;
       const v = 0.93 + ((sim.zid[i]! * 7919) % 100) / 700, s = v * up * wind * (flash ? 1.1 : 1);
       this.shadows.put(A.shadow, x + 5, y + 7, 0, (r / 20) * up);
-      const tint = flash ? 0xff9a90 : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : sim.zburn[i]! > 0 ? 0xffa45c : sim.zelite[i] ? 0xffd84a : 0xffffff;
+      const high = up === 1 ? drawStatus(this, sim, i, x, y) : 0, top = y - high;
+      const tint = flash ? 0xff9a90 : sim.zchill[i]! > 0 ? CHILLED : sim.zstun[i]! > 0 ? 0x9cc8ff : sim.zstate[i] ? 0xffa090 : sim.zburn[i]! > 0 ? 0xffa45c : sim.zelite[i] ? 0xffd84a : 0xffffff;
       const turned = rot + (sim.zstun[i]! > 0 ? twitch(this, x, y, r, sim.zid[i]!) : 0);
-      this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, y, turned, s, s, tint, up);
+      this.zombies.put(A.zombies[type]![(sim.zwalk[i]! | 0) & 3]!, x, top, turned, s * (1 + high / 130), s * (1 + high / 130), tint, up);
       const h = type === Z_BOSS ? 16 : type === Z_BRUTE ? 11 : 7;
-      if (up === 1) this.glow.put(A.eyes, x + Math.cos(rot) * h, y + Math.sin(rot) * h, rot, h / 7, h / 7, type === 2 ? 0xb8ff30 : sim.zstate[i] ? 0xff2010 : 0xff9a20, 0.75);
-      if (sim.zelite[i] && up === 1) this.glow.put(A.glow, x, y, 0, r / 13, r / 13, 0xffc020, 0.45);
-      if (flash) this.glow.put(A.glow, x, y, 0, r / 42, r / 42, 0xffffff, 0.35);
+      if (up === 1) this.glow.put(A.eyes, x + Math.cos(rot) * h, top + Math.sin(rot) * h, rot, h / 7, h / 7, type === 2 ? 0xb8ff30 : sim.zstate[i] ? 0xff2010 : 0xff9a20, 0.75);
+      if (sim.zelite[i] && up === 1) this.glow.put(A.glow, x, top, 0, r / 13, r / 13, 0xffc020, 0.45);
+      if (flash) this.glow.put(A.glow, x, top, 0, r / 42, r / 42, 0xffffff, 0.35);
       if (sim.zburn[i]! > 0 && up === 1) burning(this, x, y, r, sim.zid[i]!);
     }
 
@@ -738,12 +750,12 @@ export class Renderer {
       this.glow.put(A.glow, x, y, 0, 0.16, 0.16, 0xffc93a, 0.35);
     }
     for (const b of sim.barrels) { this.shadows.put(A.shadow, b.x + 6, b.y + 8, 0, 0.75); this.things.put(A.barrel, b.x, b.y); }
-    for (const z of sim.zones) (ZONE_LOOKS[z.kind] ?? ((_, zone) => this.drawZone(zone)))(this, z, sim);
+    for (const z of sim.zones) (LEVEL_ZONES[z.kind] ?? ZONE_LOOKS[z.kind] ?? ((_, zone) => this.drawZone(zone)))(this, z, sim);
     for (const u of sim.units) {
       const x = lerp(u.px, u.x), y = lerp(u.py, u.y), d = unit(u.kind), left = u.hp / u.max;
       // Walls and their building sites fill their tile, bring their own shadow and show their damage themselves
       if (!d.block && !d.becomes) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
-      UNIT_LOOKS[u.kind]?.(this, u, x, y, sim);
+      (looksOf(d.source, unitLevel(sim, u, d.source)).units?.[u.kind] ?? UNIT_LOOKS[u.kind])?.(this, u, x, y, sim);
       if ((left < 0.995 && !d.block && !d.becomes) || d.drains) this.damaged.push({ x, y: y - d.radius - 12, left, soul: !!d.drains });
     }
     for (const g of sim.grenades) {
@@ -783,6 +795,8 @@ export class Renderer {
       if (i % 4 === 0) this.lights.put(A.glow, x, y, 0, 2.6, 2.6, 0xff8a30, 0.35);
       return;
     }
+    const own = sim.blevel[i]! > 1 ? looksOf(SOURCES[sim.bsource[i]!]!, sim.blevel[i]!).bullet : null;
+    if (own) { own(this, { x, y, a, k: age, mode: sim.bmode[i]!, i }); return; }
     if (look) { look(this, x, y, a, age); return; }
     if (sim.bblast[i]) {
       this.fxBatch.put(A.grenade, x, y, this.time * 20, 1.1);
@@ -890,14 +904,15 @@ export class Renderer {
       v.root.alpha = see * (p.invuln > 0 && p.dash <= 0 && p.roll <= 0 && p.ram <= 0 && !hopping(p) && this.time % 0.12 < 0.06 ? 0.45 : 1);
       if (p.moving) v.walk += dt * 13;
       const sw = p.moving ? Math.sin(v.walk) * 7 : 0;
-      const w = p.weapons[p.active], def = WEAPONS[w.id];
-      if (v.lastWeapon !== w.id) {
-        v.weapon.texture = this.atlas.weapons[w.id];
-        v.extra.texture = extraTexture(this.atlas, w.id) ?? Texture.EMPTY;
-        v.lastWeapon = w.id;
+      const w = p.weapons[p.active], def = weaponOf(w), level = looksOf(w.id, w.tier);
+      if (v.lastWeapon !== w.id || v.lastTier !== w.tier) {
+        v.weapon.texture = weaponPicture(this.atlas, w.id, w.tier);
+        v.extra.texture = extraTexture(this.atlas, w.id, w.tier) ?? Texture.EMPTY;
+        v.lastWeapon = w.id; v.lastTier = w.tier;
+        v.motion.style = level.trail ?? null;
       }
       // Progress of the current reload step
-      const gun = weapon(w.id), done = p.reload > 0 && gun.feed ? Math.min(1, Math.max(0, 1 - p.reload / gun.reload!)) : 0, q = this.gun;
+      const gun = def, done = p.reload > 0 && gun.feed ? Math.min(1, Math.max(0, 1 - p.reload / gun.reload!)) : 0, q = this.gun;
       if (p.reload > 0 && gun.feed) {
         // Lowered and tilted. Single rounds: one short push each. Otherwise down once and up again at the end.
         const single = FEEDS[gun.feed].single, push = single ? Math.sin(done * Math.PI) : 0, deep = single ? 1 : Math.min(1, done * 6, (1 - done) * 6);
@@ -913,6 +928,8 @@ export class Renderer {
       }
       v.off.visible = false;
       LOOKS[p.char]?.frame?.(this, sim, p, v, x, y, dt);
+      level.frame?.(this, sim, p, v, x, y, dt);
+      for (const a of p.abilities) looksOf(a.id, a.tier).frame?.(this, sim, p, v, x, y, dt);
       for (const every of EVERY_FRAME) every(this, sim, p, v, x, y, dt);
       this.reach(v);
       if (gun.kind === 'melee' && v.weapon.visible && v.root.visible) this.weaponShadow(v, air, see);
@@ -928,7 +945,7 @@ export class Renderer {
       if (p.dash > 0) this.emit({ tex: this.atlas.glow, x, y, life: 0.22, size: 0.5, tint: colorOf(p), glow: true, alpha: 0.5 });
 
       loading.forEach((n, row) => {
-        const d = weapon(p.weapons[n].id);
+        const d = weaponOf(p.weapons[n]);
         this.drawReload(v.note, x, y - row * 10, d, p.ammo[n], Math.min(1, Math.max(0, 1 - reloadOf(p, n) / d.reload!)));
       });
 
@@ -985,7 +1002,7 @@ export class Renderer {
     m.visible = r.alpha > 0.01;
     if (!m.visible) return;
     m.texture = this.atlas.trails[r.look];
-    m.tint = TRAIL_TINT[r.look];
+    m.tint = v.motion.style?.tint ?? TRAIL_TINT[r.look];
     m.alpha = r.alpha * see;
     m.position.set(x, y);
     m.rotation = p.face;

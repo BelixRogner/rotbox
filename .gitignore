@@ -9,4 +9,5 @@ __pycache__/
 .venv-icons/
 dist-characters/
 dist-waves/
+dist-levels/
 .vite-shot/

@@ -17,10 +17,10 @@ const MAX_SIDES = 5;
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
 
-export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zelite'] as const;
-/** Older saves do not have these, nothing burns then and nobody is elite */
-const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zelite']);
-export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame', 'bsource'] as const;
+export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zair', 'zchill', 'zmark', 'zmarkt', 'zmarkby', 'zmarkof', 'zelite'] as const;
+/** Older saves do not have these: nothing burns or is marked then, nobody is elite, and bullets are those of level I */
+const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zair', 'zchill', 'zmark', 'zmarkt', 'zmarkby', 'zmarkof', 'zelite', 'blevel', 'bmode', 'bcount']);
+export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame', 'bsource', 'blevel', 'bmode', 'bcount'] as const;
 
 /** Parts of the result still point into the running sim, so turn it into JSON right away. Events are left out. */
 export function saveSim(sim: Sim) {
@@ -136,7 +136,7 @@ function player(v: unknown, fresh: Player, more: number): Player {
     round: tally, last: tally, total: tally,
     id: int(fresh.id, fresh.id), char: id(CHARACTERS),
     weapons: pair(gear(WEAPONS, MAX_WEAPON_TIER)), abilities: pair(gear(ABILITIES, MAX_ABILITY_TIER)),
-    weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)),
+    weaponCd: pair(num), abilityCd: pair(num), ammo: pair(int(0)), beat: pair(int(0, 255)),
     active: (a) => int(0, 1)(a) as 0 | 1,
     stats: stats(characterStats(char)), items, fresh: items, grown: items, offers: list(offer),
     team: int(0, MAX_SIDES), rushTier: int(0, MAX_ABILITY_TIER), lifeline: int(0, 1),
@@ -153,7 +153,7 @@ function player(v: unknown, fresh: Player, more: number): Player {
     p.abilityCd = [0, 0];
   }
   // Saves from before weapons could run empty: full ones for the weapons that were saved
-  if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id), capacity(p.weapons[1].id)];
+  if (o.ammo === undefined) p.ammo = [capacity(p.weapons[0].id, p.weapons[0].tier), capacity(p.weapons[1].id, p.weapons[1].tier)];
   return p;
 }
 

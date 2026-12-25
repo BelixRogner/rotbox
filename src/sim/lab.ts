@@ -214,7 +214,7 @@ export function giveWeapon(sim: Sim, pid: number, slot: 0 | 1, id: WeaponId, tie
   const p = sim.players[pid]!;
   p.weapons[slot] = { id, tier };
   p.weaponCd[slot] = 0;
-  p.ammo[slot] = capacity(id);
+  p.ammo[slot] = capacity(id, p.weapons[slot].tier);
   if (akimbo(p) || slot === p.active) p[timerOf(p, slot)] = 0;
 }
 

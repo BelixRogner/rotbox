@@ -1,0 +1,34 @@
+/** What is wrong with a zombie because of a level of some weapon: in the air, chilled, marked. Cheap, there may be hundreds. */
+import { ZOMBIES } from '../sim/content';
+import type { Sim } from '../sim/sim';
+import type { Renderer } from './renderer';
+
+/** Seconds of a jump as they are drawn, and how high it goes. Clients only know that somebody is in the air, not for how long. */
+const JUMP = 0.55, HIGH = 30;
+/** Since when each of them is in the air, by id */
+const aloft = new Map<number, number>();
+
+export const CHILLED = 0xa4dcff;
+/** How high zombie i is right now. Also draws its marks and the frost on it. */
+export function drawStatus(r: Renderer, sim: Sim, i: number, x: number, y: number): number {
+  const id = sim.zid[i]!, size = ZOMBIES[sim.ztype[i]!]!.radius;
+  let high = 0;
+  if (sim.zair[i]! > 0) {
+    if (aloft.size > 300) aloft.clear();
+    const since = aloft.get(id) ?? aloft.set(id, r.time).get(id)!;
+    high = Math.sin(Math.min(1, (r.time - since) / JUMP) * Math.PI) * HIGH;
+  }
+  // Down again
+  if (!high && !(sim.zair[i]! > 0) && aloft.size && aloft.delete(id)) {
+    r.emit({ tex: r.atlas.smoke, x, y, life: 0.35, size: size / 40, grow: 1, alpha: 0.4, tint: 0xa8a090 });
+  }
+  if (sim.zchill[i]! > 0) r.glow.put(r.atlas.glow, x, y - high, 0, size / 30, size / 30, 0x59b8ff, 0.35);
+  // One pip for each mark, over the head
+  const marks = Math.min(3, sim.zmark[i]!);
+  for (let n = 0; n < marks; n++) {
+    const px = x + (n - (marks - 1) / 2) * 9, py = y - high - size - 9;
+    r.fxBatch.put(r.atlas.dot, px, py, 0, 0.85, 0.85, 0x1a0c08, 0.9);
+    r.glow.put(r.atlas.dot, px, py, 0, 0.6, 0.6, 0xff7a4a, 1);
+  }
+  return high;
+}

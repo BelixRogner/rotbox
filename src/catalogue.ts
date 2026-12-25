@@ -5,6 +5,7 @@
 import './catalogue.css';
 import { t } from './i18n';
 import { icon, type IconKind } from './icons';
+import { formIcon, formName, whatIsNew } from './levelwords';
 import { about } from './info';
 import { SCROLL_SPEED, type MenuInput } from './input';
 import { coins, modifiers, named, num, roman } from './markup';
@@ -58,13 +59,18 @@ function characterEntry(id: CharacterId): Entry {
   });
 }
 
+/** What becomes of it: a line for every level that has a form of its own */
+function forms(id: WeaponId | AbilityId, most: number): string {
+  const all = Array.from({ length: most }, (_, i) => i + 1).filter((n) => whatIsNew(id, n, false));
+  return all.length ? `<ol class="forms">${all.map((n) => `<li><em>${formIcon(id, n)}</em><p><b>${roman(n)} ${formName(id, n)}</b> ${whatIsNew(id, n, false)}</p></li>`).join('')}</ol>` : '';
+}
 const groupOf = (id: AbilityId) => (abilitySlot(id) ? t.actions.ability2 : t.actions.ability1);
 
 function weaponEntry(id: WeaponId): Entry {
   const d = weapon(id), { facts, table } = values(weaponValues(id), MAX_WEAPON_TIER);
   return {
     ...entry('weapon', id, icon('weapon', id), {
-      name: t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.rarity[d.rarity]}`, rarity: d.rarity, price: d.price, desc: t.weapons[id].desc, below: facts, beside: table,
+      name: t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.rarity[d.rarity]}`, rarity: d.rarity, price: d.price, desc: t.weapons[id].desc, below: facts + forms(id, MAX_WEAPON_TIER), beside: table,
     }),
     group: t.categories[d.cat],
   };
@@ -74,7 +80,7 @@ function abilityEntry(id: AbilityId): Entry {
   const d = ABILITIES[id], { facts, table } = values([{ label: t.shop.cooldownName, at: (n) => cooldownText(id, n) }, ...abilityValues(id)], MAX_ABILITY_TIER);
   return {
     ...entry('ability', id, icon('ability', id), {
-      name: t.abilities[id].name, tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.abilities[id].desc, below: facts, beside: table,
+      name: t.abilities[id].name, tag: t.rarity[d.rarity], rarity: d.rarity, price: d.price, desc: t.abilities[id].desc, below: facts + forms(id, MAX_ABILITY_TIER), beside: table,
     }),
     group: t.catalogue.groups[d.kind],
   };

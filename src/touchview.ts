@@ -3,9 +3,10 @@ import './touch.css';
 import { Focus, direction } from './focus';
 import { t } from './i18n';
 import { icon } from './icons';
+import { formIcon } from './levelwords';
 import type { MenuInput } from './input';
 import { byId, fill, supply, text } from './markup';
-import { FEEDS, LOW_AMMO, capacity, weapon } from './sim/content';
+import { FEEDS, LOW_AMMO, capacity, weaponOf } from './sim/content';
 import { isTool, toolWait } from './sim/tools';
 import { abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 import type { Touch } from './touch';
@@ -162,8 +163,8 @@ export class TouchView {
   }
   private weapon(e: HTMLElement, p: Player, n: 0 | 1): void {
     if (isTool(p, n)) { this.tool(e, p, n); return; }
-    const { id } = p.weapons[n], d = weapon(id), left = p.ammo[n]!, guns = !!d.feed && p.stats.endless <= 0, reload = d.feed ? reloadOf(p, n) : 0;
-    fill(e.querySelector('em')!, icon('weapon', id));
+    const { id, tier } = p.weapons[n], d = weaponOf(p.weapons[n]), left = p.ammo[n]!, guns = !!d.feed && p.stats.endless <= 0, reload = d.feed ? reloadOf(p, n) : 0;
+    fill(e.querySelector('em')!, formIcon(id, tier));
     // Single rounds fill the button in steps, everything else in one long go
     const wait = reload <= 0 ? 0 : FEEDS[d.feed!].single ? 1 - left / d.capacity! : reload / d.reload!;
     this.state(e, Math.min(1, wait), '', guns ? supply(d, left) : '');
@@ -172,9 +173,9 @@ export class TouchView {
   }
   /** With a supply it can be used until nothing is left, without one it recharges like an ability */
   private tool(e: HTMLElement, p: Player, n: 0 | 1): void {
-    const { id, tier } = p.weapons[n], d = weapon(id), left = p.ammo[n]!, endless = p.stats.endless > 0, empty = !!d.feed && !endless && left <= 0;
+    const { id, tier } = p.weapons[n], d = weaponOf(p.weapons[n]), left = p.ammo[n]!, endless = p.stats.endless > 0, empty = !!d.feed && !endless && left <= 0;
     const seconds = empty ? reloadOf(p, n) : d.feed ? 0 : p.weaponCd[n]!, share = empty ? Math.min(1, seconds / toolWait(id, tier, p.stats.cooldown)) : toolShare(p, n);
-    fill(e.querySelector('em')!, icon('weapon', id));
+    fill(e.querySelector('em')!, formIcon(id, tier));
     const supplied = d.feed && !endless ? supply(d, left) : '';
     this.state(e, share, seconds > 0 ? String(Math.ceil(seconds)) : '', id === 'defib' ? reviveLeft(p) : supplied);
     e.classList.toggle('act', n === p.active);
@@ -182,15 +183,15 @@ export class TouchView {
   }
   private ability(e: HTMLElement, sim: Sim, p: Player, n: 0 | 1): void {
     const a = p.abilities[n], wait = abilityWait(p, n);
-    fill(e.querySelector('em')!, icon('ability', a.id));
+    fill(e.querySelector('em')!, formIcon(a.id, a.tier));
     this.state(e, abilityShare(p, n), wait > 0 ? String(Math.ceil(wait)) : '', abilityNote(sim, p, n));
   }
   /** Only for whoever has something to reload */
   private reload(e: HTMLElement, p: Player): void {
-    const guns = ([0, 1] as const).filter((n) => capacity(p.weapons[n].id) > 0 && !isTool(p, n) && p.stats.endless <= 0);
+    const guns = ([0, 1] as const).filter((n) => capacity(p.weapons[n].id, p.weapons[n].tier) > 0 && !isTool(p, n) && p.stats.endless <= 0);
     e.hidden = !guns.length;
     fill(e.querySelector('em')!, icon('ui', 'reset'));
-    e.classList.toggle('idle', guns.every((n) => p.ammo[n]! >= capacity(p.weapons[n].id)));
+    e.classList.toggle('idle', guns.every((n) => p.ammo[n]! >= capacity(p.weapons[n].id, p.weapons[n].tier)));
   }
 }
 

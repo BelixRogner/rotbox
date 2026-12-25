@@ -5,6 +5,7 @@
 import { ZOMBIES, Z_BOSS, Z_BRUTE, weapon, type AbilityId, type Feed, type UnitKind, type WeaponId } from './sim/content';
 import type { GameEvent } from './sim/sim';
 import { LOOKS } from './render/looks';
+import { looksOf } from './render/levels';
 import { BLOCK_SOUNDS } from './render/looks/knight';
 import type { Look, WeaponSound } from './render/looks/types';
 import { STEEL, vary, type Synth } from './synth';
@@ -430,6 +431,20 @@ export const UI_SOUNDS = {
     drum(s, 1, 0.3); horn(s, 146.8, 146.8, 0.6, 0.3, 0.3, 0.03); horn(s, 220, 220, 0.6, 0.24, 0.3, 0.03);
     s.ring(880, 0.3, 0.05, 0.3, STEEL);
   }, { trim: 6, room: 'far' }),
+  // Something in the hands has become better: three bars climb, and a door opens
+  level: effect('menu', 1, (s) => {
+    s.burst(0.3, 0.2, 'bandpass', 500, 3200, 1.2, 0, 0.12);
+    for (const [i, f] of [392, 523.3, 784].entries()) { bar(s, f, 0.5, 0.55, 0.1 + i * 0.075); s.tone('triangle', f, f, 0.6, 0.12, 0.1 + i * 0.075, { attack: 0.01 }); }
+    s.ring(1568, 0.6, 0.07, 0.26, STEEL);
+  }, { trim: 5, room: 'near' }),
+  // The last level: a drum, horns that stay, and bells running up over them
+  lastLevel: effect('alarm', 2.6, (s) => {
+    s.burst(0.35, 0.3, 'bandpass', 300, 3600, 1.1, 0, 0.2);
+    drum(s, 1, 0.3); drum(s, 0.7, 0.62);
+    for (const f of [130.8, 196, 261.6, 329.6]) horn(s, f, f, 1.9, 0.15, 0.3, 0.05);
+    for (const [i, f] of [523.3, 659.3, 784, 1046.5, 1318.5].entries()) bar(s, f, 0.8, 0.45, 0.34 + i * 0.09);
+    s.ring(1046.5, 1.5, 0.1, 0.7, STEEL);
+  }, { room: 'far', variants: 1, trim: -2 }),
   // The arena: a beat for every second before a round, then the signal
   count: effect('menu', 0.2, (s) => { s.knock([330, 720], 0.09, 0.7); bar(s, 330, 0.16, 0.4); }, { trim: 2, room: 'near' }),
   fight: effect('alarm', 1.5, (s) => { drum(s, 1); horn(s, 146.8, 146.8, 1.1, 0.3, 0.02, 0.03); horn(s, 220, 220, 1.1, 0.24, 0.04, 0.03); horn(s, 293.7, 293.7, 1, 0.14, 0.06, 0.03); }, { room: 'far', variants: 1 }),
@@ -452,22 +467,28 @@ export type UiSound = keyof typeof UI_SOUNDS;
 
 /** Plays an effect at the place of the event, for tables without an entry nothing */
 export type Say = (e: Effect | null | undefined, where?: Pick<Where, 'gain' | 'rate'>) => void;
-type Heard = { [T in GameEvent['t']]: ((e: Extract<GameEvent, { t: T }>, say: Say) => void) | null };
+/** tier: the level of the weapon or ability it is about */
+type Heard = { [T in GameEvent['t']]: ((e: Extract<GameEvent, { t: T }>, say: Say, tier: number) => void) | null };
+/** The sound of a weapon at a level. mode: see Strike.mode in src/sim/levels/types.ts */
+function weaponSound(id: WeaponId, tier: number, mode = 0): WeaponSound {
+  const { modes, sounds } = looksOf(id, tier);
+  return { ...WEAPON_SOUNDS[id], ...sounds, ...modes?.[mode] };
+}
 
-const feed = (step: 'reload' | 'insert' | 'reloaded') => (e: { weapon: WeaponId }, say: Say): void => {
+const feed = (step: 'reload' | 'insert' | 'reloaded') => (e: { weapon: WeaponId }, say: Say, tier: number): void => {
   const kind = weapon(e.weapon).feed;
-  if (kind) say(FEED_SOUNDS[kind][step]);
+  if (kind) say(looksOf(e.weapon, tier).sounds?.[step] ?? FEED_SOUNDS[kind][step]);
 };
 
 /** null: can be seen but not heard, or is heard elsewhere */
 export const EVENT_SOUNDS: Heard = {
   // A bow that was hardly drawn: weak and low
-  shot: (e, say) => say(WEAPON_SOUNDS[e.weapon]?.shot, { gain: 0.35 + 0.65 * (e.draw ?? 1), rate: 0.85 + 0.15 * (e.draw ?? 1) }),
-  swing(e, say) {
-    const sound = WEAPON_SOUNDS[e.weapon];
-    say(sound?.swing);
+  shot: (e, say, tier) => say(weaponSound(e.weapon, tier, e.mode).shot, { gain: 0.35 + 0.65 * (e.draw ?? 1), rate: 0.85 + 0.15 * (e.draw ?? 1) }),
+  swing(e, say, tier) {
+    const sound = weaponSound(e.weapon, tier, e.mode);
+    say(sound.swing);
     // Several victims at once are a little more, never much
-    if (e.hits) say(sound?.strike, { gain: Math.min(1.4, 0.9 + 0.1 * e.hits) });
+    if (e.hits) say(sound.strike, { gain: Math.min(1.4, 0.9 + 0.1 * e.hits) });
   },
   hit: (e, say) => { if (!e.flame) say(e.crit ? CRIT : HIT); },
   kill: (e, say) => say(killSound(e.type)),
@@ -479,7 +500,7 @@ export const EVENT_SOUNDS: Heard = {
   coin: (_, say) => say(COIN),
   dash: (_, say) => say(DASH),
   touchdown: (_, say) => say(TOUCHDOWN),
-  tool: (e, say) => say(WEAPON_SOUNDS[e.weapon]?.shot),
+  tool: (e, say, tier) => say(weaponSound(e.weapon, tier).shot),
   leech: (_, say) => say(LEECH),
   broken: (e, say) => say(brokenSound(e.kind)),
   block: (e, say) => say(BLOCK_SOUNDS[e.how]),
@@ -497,7 +518,8 @@ export const EVENT_SOUNDS: Heard = {
   reloaded: feed('reloaded'),
   dry: (_, say) => say(DRY),
   drawn: (_, say) => say(DRAWN),
-  ability(e, say) { const sound = ABILITY_SOUNDS[e.id]; say((e.strength > 0 && sound?.again) || sound); },
+  ability(e, say, tier) { const sound = ABILITY_SOUNDS[e.id]; say((e.strength > 0 && sound?.again) || looksOf(e.id, tier).sounds?.used || sound); },
+  form: (e, say) => say(looksOf(e.of, e.tier).formSounds?.[e.kind]),
   windup: (_, say) => say(WINDUP),
   ignite: (e, say) => say(e.big ? IGNITE_BIG : IGNITE),
   wave: (e, say) => say(e.boss ? BOSS : WAVE),

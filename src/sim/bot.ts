@@ -1,5 +1,5 @@
 import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rescuer, rushRadius, shockOf,
-  BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponTierFactor,
+  BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponOf, levelPower,
   type AbilityId, type BotLimits, type ItemId, type WeaponDef, type WeaponId,
 } from './content';
 import { helps } from './benefit';
@@ -36,7 +36,7 @@ export function botInput(sim: Sim, pid: number): PlayerInput {
 
   let buttons = 0;
   const ranged = p.weapons.findIndex((w) => weapon(w.id).kind === 'ranged'), melee = p.weapons.findIndex((w) => weapon(w.id).kind === 'melee');
-  const size = ranged >= 0 && p.stats.endless <= 0 ? capacity(p.weapons[ranged]!.id) : 0, left = p.ammo[ranged] ?? 0, empty = size > 0 && left <= 0;
+  const size = ranged >= 0 && p.stats.endless <= 0 ? capacity(p.weapons[ranged]!.id, p.weapons[ranged]!.tier) : 0, left = p.ammo[ranged] ?? 0, empty = size > 0 && left <= 0;
   // Up close the melee weapon, also a little earlier when the gun is empty
   const slot = melee >= 0 && near < (empty ? 90 : 75) ? melee : ranged >= 0 ? ranged : melee;
   const trigger = slot === 1 ? BTN_SECONDARY : BTN_PRIMARY;
@@ -242,6 +242,8 @@ function heated({ sim, p, crowd, around, boss, near, danger, health }: Scene): b
     return n >= 4 || (life && n >= 1 && o.hp < o.stats.maxHp * 0.35);
   });
 }
+/** Flame Tower, the only one that is worth nothing at a distance */
+const flames = (s: Scene) => s.p.abilities[1].tier === 2;
 /** When a bot thinks an ability is worth it */
 const USE: Record<AbilityId, (s: Scene) => boolean> = {
   dash: escape,
@@ -257,7 +259,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   rage: (s) => s.around >= 7 || (s.boss && s.near < 400),
   // Stands still and fires all around: when they come from everywhere
   storm: (s) => s.around >= 8 || s.crowd >= 4 || (s.boss && s.near < 300),
-  turret: (s) => s.around >= 5 || s.boss,
+  // The one with the flames reaches nobody who is not close already
+  turret: (s) => (flames(s) ? s.crowd >= 3 || (s.boss && s.near < 200) : s.around >= 5 || s.boss),
   // It goes where the bot looks: into whoever stands in front
   bash: (s) => !!s.target && s.target.d < 150 && (s.crowd >= 2 || s.danger || s.target.type === Z_BRUTE || s.target.type === Z_BOSS || s.target.player),
   // Before they are here, because it takes a while. Never more than a few around, so that there is always a way out.
@@ -299,7 +302,7 @@ const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   ram: facing(210),
   shockwave: facing(140),
   storm: facing(270),
-  turret: facing(420),
+  turret: (s) => s.target!.d < (flames(s) ? 190 : 420),
   wall: (s) => s.danger && s.health < 0.7 && s.target!.d > 160,
   wraith: (s) => s.danger && s.health < 0.55,
   leap: (s) => s.danger && s.target!.d < 170,
@@ -378,7 +381,7 @@ const WAYS: Partial<Record<AbilityId, (sim: Sim, p: Player, seen: readonly Enemy
 };
 
 /** Shots a weapon slot holds when full, 0 if it cannot run empty */
-const supplyOf = (p: Player, slot: 0 | 1) => (p.stats.endless > 0 ? 0 : capacity(p.weapons[slot].id));
+const supplyOf = (p: Player, slot: 0 | 1) => (p.stats.endless > 0 ? 0 : capacity(p.weapons[slot].id, p.weapons[slot].tier));
 const isEmpty = (p: Player, slot: 0 | 1) => supplyOf(p, slot) > 0 && p.ammo[slot] <= 0;
 /** Nothing to fire with right now. With two guns at once only if that is true of both. */
 const unready = (p: Player, slot: 0 | 1) => (akimbo(p) ? ([0, 1] as const) : [slot]).every((n) => isEmpty(p, n) || reloadOf(p, n) > 0);
@@ -611,7 +614,7 @@ class SkillBot implements Bot {
 
   /** Tries out directions and takes the one that looks best in a moment from now. away: more room than usual. */
   private walk(sim: Sim, p: Player, goal: Enemy | null, threats: readonly Enemy[], slot: 0 | 1, away = false): Way & { danger: boolean } {
-    const l = this.limits, w = p.weapons[slot], def = weapon(w.id), ahead = 0.35, map = sim.map;
+    const l = this.limits, w = p.weapons[slot], def = weaponOf(w), ahead = 0.35, map = sim.map;
     // Nobody gets far with a sledgehammer in hands
     const speed = 208 * (1 + p.stats.speed / 100) * (sim.arena ? 1 : def.move);
     // A blade is best used from as far away as it reaches, people in the arena move too much for that
@@ -697,7 +700,7 @@ function towards(p: Point, o: Point, dx: number, dy: number): number {
 
 /** Rough worth of a weapon: damage per second, with a bonus for hitting several */
 function power(id: WeaponId, tier: number): number {
-  const d = weaponAt(id, tier), dps = (d.damage * weaponTierFactor(tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
+  const d = weaponAt(id, tier), dps = (d.damage * levelPower(id, tier) * (d.pellets ?? 1)) / (d.cooldown + (d.draw ?? 0));
   if (d.kind === 'shield') return d.block!;
   if (d.kind === 'tool') return 1;
   if (d.kind === 'melee') return dps * (1 + d.arc! / 3);

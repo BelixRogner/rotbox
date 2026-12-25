@@ -195,12 +195,12 @@ export interface WeaponDef {
   /** Fire it leaves on the ground along the way, and where it ends. With `burst` it sets everything around on fire there instead of exploding. */
   trail?: ZoneKind;
   burst?: ZoneKind;
-  /** Different values from tier II on. Without this only the damage grows with the tier. */
+  /** Different values from tier II on, for weapons that have no levels of their own in src/sim/levels yet. */
   tiers?: readonly Partial<Pick<WeaponDef, 'cooldown' | 'knock' | 'range' | 'reload'>>[];
 }
 
 export const WEAPONS = {
-  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, range: 340, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3, tiers: [{ range: 380 }, { range: 420 }, { range: 460 }] },
+  pistol: { cat: 'gun', kind: 'ranged', rarity: 0, price: 14, damage: 11, cooldown: 0.25, knock: 70, move: 0.95, recoil: 24, pellets: 1, spread: 0.03, speed: 900, range: 340, pierce: 0, feed: 'magazine', capacity: 12, reload: 1.3 },
   smg: { cat: 'gun', kind: 'ranged', rarity: 0, price: 24, damage: 6, cooldown: 0.085, knock: 35, move: 0.88, recoil: 18, pellets: 1, spread: 0.13, speed: 880, range: 400, pierce: 0, feed: 'magazine', capacity: 30, reload: 1.9 },
   shotgun: { cat: 'gun', kind: 'ranged', rarity: 1, price: 34, damage: 9, cooldown: 0.72, knock: 190, move: 0.85, recoil: 300, pellets: 8, spread: 0.3, speed: 820, range: 290, pierce: 0, feed: 'shells', capacity: 6, reload: 0.43 },
   rifle: { cat: 'gun', kind: 'ranged', rarity: 1, price: 38, damage: 42, cooldown: 0.6, knock: 160, move: 0.85, recoil: 240, pellets: 1, spread: 0.01, speed: 1250, range: 1000, pierce: 4, feed: 'rounds', capacity: 5, reload: 0.46 },
@@ -272,10 +272,32 @@ export function flight(def: WeaponDef): number {
   return def.flame ? Math.log(1 - wayOut(def) * 60 * (1 - FLAME_DRAG)) / Math.log(FLAME_DRAG) / 60 : wayOut(def);
 }
 export const weapon = (id: WeaponId): WeaponDef => WEAPONS[id];
-/** Values of a weapon at a tier, starting at 1. Damage is scaled separately by weaponTierFactor. */
-export const weaponAt = (id: WeaponId, tier: number): WeaponDef => ({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] });
+/** What a level may change about a weapon. Its slot, price and kind of ammunition stay. */
+export type LevelStats = Partial<Omit<WeaponDef, 'cat' | 'kind' | 'rarity' | 'price' | 'feed' | 'litres' | 'tiers'>>;
+/** The numbers of one level, see src/sim/levels. power: instead of weaponTierFactor */
+export interface LevelNumbers { stats?: LevelStats; power?: number }
+let levelsOf: ((id: WeaponId) => readonly LevelNumbers[]) | null = null;
+/** src/sim/levels hands its numbers over here, because this file must not import anything of the simulation */
+export const setLevels = (read: NonNullable<typeof levelsOf>): void => { levelsOf = read; };
+const merged = new Map<WeaponId, WeaponDef[]>();
+const numbersOf = (id: WeaponId) => {
+  if (!levelsOf) throw new Error('The levels are missing: import src/sim/levels first');
+  return levelsOf(id);
+};
+/**
+ * Values of a weapon at a tier, starting at 1: those in WEAPONS, changed by every level up to this one.
+ * Damage is scaled separately by levelPower. Always the same object, so copy it before changing anything.
+ */
+export function weaponAt(id: WeaponId, tier: number): WeaponDef {
+  const known = merged.get(id) ?? merged.set(id, []).get(id)!;
+  return (known[tier] ??= Object.assign({ ...weapon(id), ...weapon(id).tiers?.[tier - 2] }, ...numbersOf(id).slice(0, tier).map((l) => l.stats)) as WeaponDef);
+}
+/** Factor on the damage of a weapon at a tier */
+export const levelPower = (id: WeaponId, tier: number): number => numbersOf(id).slice(0, tier).reduce((n, l) => l.power ?? n, weaponTierFactor(tier));
+/** A weapon somebody carries */
+export const weaponOf = (w: { id: WeaponId; tier: number }): WeaponDef => weaponAt(w.id, w.tier);
 /** Shots of a full weapon, 0 for melee weapons, which never run empty */
-export const capacity = (id: WeaponId) => weapon(id).capacity ?? 0;
+export const capacity = (id: WeaponId, tier = 1) => (tier === 1 ? weapon(id) : weaponAt(id, tier)).capacity ?? 0;
 /** A weapon with this share of its shots or less is almost empty */
 export const LOW_AMMO = 0.25;
 /** What that many shots are in the unit of the display: litres for a tank, otherwise rounds */
@@ -685,7 +707,7 @@ export interface ZoneDef {
   damage: number;
   /** Zombies in it walk this much slower, 0..1 */
   slow: number;
-  source: AbilityId | 'flaregun' | 'molotov' | 'dragon' | 'trap';
+  source: AbilityId | 'flaregun' | 'molotov' | 'dragon' | 'trap' | 'sword';
   /** It moves with its owner, and every zombie in it goes for them */
   lure?: boolean;
   /** Extra armor of the owner while it lasts */
@@ -713,6 +735,8 @@ export const ZONES = {
   nova: { radius: 24, life: 0.55, damage: 30, slow: 0, source: 'inferno', grow: 420 },
   spikes: { radius: 55, life: 25, damage: 14, slow: 0.5, wear: 0.08, stays: true, source: 'trap' },
   caltrops: { radius: 55, life: 5, damage: 8, slow: 0.6, source: 'leap' },
+  // Where the great sword of a Dawnbringer came down, see levels/sword.ts
+  hallow: { radius: 80, life: 3, damage: 0, slow: 0.35, source: 'sword' },
   challenge: { radius: 340, life: 5, damage: 0, slow: 0, source: 'taunt', lure: true, armor: 8 },
   medpack: { radius: 26, life: 20, damage: 0, slow: 0, source: 'medpack', heals: 30 },
 } as const satisfies Record<string, ZoneDef>;

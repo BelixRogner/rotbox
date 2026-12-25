@@ -27,7 +27,10 @@ const ids: Record<IconKind, readonly string[]> = {
   enemy: ENEMIES, ammo: Object.keys(FEEDS), thing: THINGS, ui: SIGNS,
 };
 const wanted = Object.entries(ids).flatMap(([kind, all]) => all.map((id) => `${kind}-${id}.svg`)).sort();
-const there = readdirSync(join(ROOT, 'src/icons')).sort();
+const all = readdirSync(join(ROOT, 'src/icons')).sort();
+/** Pictures of higher levels, <kind>-<id>-<level>.svg. Whether each level has one is checked in levels.test.ts. */
+const ofLevel = (f: string) => /^(weapon|ability)-\w+-[2-5]\.svg$/.test(f) && wanted.includes(f.replace(/-\d\.svg$/, '.svg'));
+const there = all.filter((f) => !ofLevel(f));
 
 describe('Pictures in the interface', () => {
   it('are never emojis or symbol characters', () => {
@@ -56,7 +59,7 @@ describe('Pictures in the interface', () => {
   });
 
   it('are plain drawings: only paths, no text, nothing from elsewhere', () => {
-    for (const file of there) {
+    for (const file of all) {
       const svg = read(join('src/icons', file)).trim(), sign = file.startsWith('ui-');
       expect(svg, file).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" [^>]*>(<path [^<>]*\/>)+<\/svg>$/);
       expect(svg.replace('xmlns="http://www.w3.org/2000/svg"', ''), file).not.toMatch(/https?:|url\(|href|style=|class=|\sid=|\son\w+=|data:/);
