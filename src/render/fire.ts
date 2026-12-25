@@ -14,12 +14,14 @@ export { tongue };
 function patch(r: Renderer, z: Zone): void {
   const A = r.atlas, fade = Math.min(1, z.life * 1.6), seed = z.x * 0.13 + z.y * 0.07;
   r.things.put(A.extra.pyroScorch!, z.x, z.y, seed, z.r / 30, z.r / 30, 0xffffff, 0.85 * fade);
-  r.glow.put(A.glow, z.x, z.y, 0, z.r / 46, z.r / 46, 0xff4a08, (0.34 + 0.08 * Math.sin(r.time * 9 + seed)) * fade);
+  // A bed of embers under the zombies, and its shine above them
+  r.things.put(A.glow, z.x, z.y, 0, z.r / 40, z.r / 40, 0xff5208, (0.7 + 0.12 * Math.sin(r.time * 9 + seed)) * fade);
+  r.glow.put(A.glow, z.x, z.y, 0, z.r / 48, z.r / 48, 0xff4a08, 0.3 * fade);
   r.lights.put(A.glow, z.x, z.y, 0, z.r / 17, z.r / 17, 0xff8a30, 0.55 * fade);
   const full = Math.min(10, Math.max(4, Math.round(z.r / 7))), n = r.lowEffects ? Math.ceil(full / 2) : full;
   for (let i = 0; i < n; i++) {
     const a = i * 2.4 + seed, d = Math.sqrt((i + 0.35) / n) * z.r * 0.82;
-    tongue(r, z.x + Math.cos(a) * d, z.y + Math.sin(a) * d * 0.9 + 6, (r.lowEffects ? 0.85 : 0.68) * (0.75 + ((i * 37) % 10) / 22) * (0.4 + 0.6 * fade), i + seed, 0.9 * fade);
+    tongue(r, z.x + Math.cos(a) * d, z.y + Math.sin(a) * d * 0.9 + 6, (r.lowEffects ? 1 : 0.82) * (0.75 + ((i * 37) % 10) / 22) * (0.4 + 0.6 * fade), i + seed, 0.9 * fade);
   }
   if (!r.lowEffects && Math.random() < 0.07) r.emit({ x: z.x + rand(-z.r, z.r) * 0.6, y: z.y + rand(-z.r, z.r) * 0.6, vx: rand(-20, 20), vy: rand(-90, -40), life: rand(0.4, 0.8), size: rand(0.2, 0.35), tint: 0xffb040, glow: true, drag: 1 });
 }
@@ -27,7 +29,7 @@ function patch(r: Renderer, z: Zone): void {
 /** The ring of the inferno: a wall of flames running outwards */
 function ring(r: Renderer, z: Zone): void {
   const A = r.atlas, fade = Math.min(1, z.life * 4), full = Math.min(56, Math.round(z.r / 4) + 8), n = r.lowEffects ? Math.ceil(full / 2) : full;
-  r.glow.put(A.ring, z.x, z.y, 0, z.r / 56, z.r / 56, 0xff6a10, 0.9 * fade);
+  r.glow.put(A.ring, z.x, z.y, 0, z.r / 56, z.r / 56, 0xff5208, 0.45 * fade);
   r.glow.put(A.glow, z.x, z.y, 0, z.r / 55, z.r / 55, 0xff3a00, 0.3 * fade);
   r.lights.put(A.glow, z.x, z.y, 0, z.r / 22, z.r / 22, 0xff9a40, 0.95 * fade);
   for (let i = 0; i < n; i++) {
@@ -45,11 +47,11 @@ export const FIRE_ZONES: Partial<Record<ZoneKind, (r: Renderer, z: Zone) => void
 /** Flames on a zombie, and the light they give */
 export function burning(r: Renderer, x: number, y: number, radius: number, id: number): void {
   const k = radius / 14;
-  r.glow.put(r.atlas.glow, x, y, 0, 0.36 * k, 0.36 * k, 0xff5a0a, 0.55);
-  tongue(r, x + Math.sin(id) * 5 * k, y + 2, 0.62 * k, id, 0.95);
+  r.glow.put(r.atlas.glow, x, y, 0, 0.34 * k, 0.34 * k, 0xff5a0a, 0.4);
+  tongue(r, x + Math.sin(id) * 6 * k, y + 1, 0.54 * k, id, 0.8);
   if (id % 4 === 0) r.lights.put(r.atlas.glow, x, y, 0, 2.6 * k, 2.6 * k, 0xff8a30, 0.45);
   if (r.lowEffects) return;
-  tongue(r, x - Math.sin(id * 3) * 8 * k, y + 8 * k, 0.45 * k, id * 5 + 1, 0.85);
+  tongue(r, x - Math.sin(id * 3) * 8 * k, y + 9 * k, 0.38 * k, id * 5 + 1, 0.7);
   if (Math.random() < 0.03) r.emit({ tex: r.atlas.smoke, x, y: y - 8, vy: -35, life: 0.7, size: 0.3, grow: 0.8, alpha: 0.35, tint: 0x302824 });
 }
 
