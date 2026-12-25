@@ -32,7 +32,7 @@ function profile(id: CharacterId, seat: number, own: boolean): string {
     <ul>${text.plus.map((s) => `<li class="pos">+ ${s}</li>`).join('')}${text.minus.map((s) => `<li class="neg">− ${s}</li>`).join('')}</ul>`;
 }
 
-export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'controls' | 'over';
+export type Screen = 'title' | 'setup' | 'code' | 'connecting' | 'lobby' | 'game' | 'shop' | 'pause' | 'settings' | 'graphics' | 'controls' | 'over';
 
 /** Where shop actions go: straight into the local simulation or to the server */
 export interface ShopActions {
@@ -315,6 +315,10 @@ export class Ui {
   settings(entries: readonly string[], pads: number): void {
     text($('settingsNote'), pads ? '' : t.title.noPads);
     this.list('settingsList', entries);
+  }
+
+  graphics(entries: readonly string[]): void {
+    this.list('graphicsList', entries);
   }
 
   /** The keys of one layout. asking: the action that waits for its new key */

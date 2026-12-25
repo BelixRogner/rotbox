@@ -191,6 +191,14 @@ export const de: Messages = {
     rival: (key, device) => `${key} gehört schon zu: ${device}`,
   },
 
+  graphics: {
+    title: 'Grafik',
+    limit: 'FPS-Grenze', display: 'Bildschirm',
+    resolution: 'Auflösung',
+    effects: 'Effekte', levels: { high: 'viele', low: 'wenige' },
+    hint: 'Zu langsam? Senk zuerst die Auflösung. Eine Grenze macht langsame Rechner gleichmäßiger und spart Akku.',
+  },
+
   menu: {
     pause: 'Pause', menu: 'Menü', resume: 'Weiter', sound: 'Ton', shake: 'Wackeln', fps: 'FPS-Anzeige', fullscreen: 'Vollbild', toTitle: 'Hauptmenü',
     on: 'an', off: 'aus', again: 'Nochmal',

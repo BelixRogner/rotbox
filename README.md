@@ -30,7 +30,7 @@ Everyone joins on the title screen with their primary weapon button; for keyboar
 
 Keyboard 1 can also use J, K, L and I. These are the defaults: every key and button can be changed under Settings, on the title screen and in the pause menu, and is remembered in this browser. There, players can also switch to another device in the middle of a game. In menus the default keys always work. When somebody plays with keyboard 2, keyboard 1 aims where it walks.
 
-`M` toggles sound, `F` fullscreen, `F3` shows performance data. The settings have an FPS counter. The interface is available in English and German.
+`M` toggles sound, `F` fullscreen, `F3` shows performance data. Under Settings → Graphics there are an FPS limit, the resolution, fewer effects and an FPS counter. The interface is available in English and German.
 
 The lab, the last entry of the title menu, is an open arena for trying every weapon, ability and item against every enemy, with a panel for the mouse that also measures the damage. Lab runs never count as a personal best.
 

@@ -1,3 +1,4 @@
+import type { GraphicsSettings } from '../graphics';
 import {
   Application, BitmapText, Container, Graphics, Particle, ParticleContainer, RenderTexture, Sprite, Texture,
 } from 'pixi.js';
@@ -87,6 +88,8 @@ export class Renderer {
   /** Where the players were drawn in the last frame */
   private drawn: readonly { x: number; y: number }[] = [];
   shakeOn = true;
+  /** Fewer particles and no shadows */
+  private lowEffects = false;
   /** Player ids the camera follows. null follows everybody (one shared screen). */
   focus: ReadonlySet<number> | null = null;
 
@@ -96,12 +99,24 @@ export class Renderer {
     const app = new Application();
     await app.init({
       preference, background: 0x08090c, resizeTo: window, antialias: false, autoDensity: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2), autoStart: false, powerPreference: 'high-performance',
+      resolution: nativeResolution(), autoStart: false, powerPreference: 'high-performance',
     });
     host.appendChild(app.canvas);
     const r = new Renderer(app);
     r.init();
     return r;
+  }
+
+  /** resolution in percent of what the display can show */
+  setGraphics(g: GraphicsSettings): void {
+    this.lowEffects = g.effects === 'low';
+    this.shadows.view.visible = !this.lowEffects;
+    const { width, height } = this.app.screen;
+    this.app.renderer.resize(width, height, (nativeResolution() * g.resolution) / 100);
+  }
+  /** Pixels that are drawn */
+  get pixels(): string {
+    return `${this.app.canvas.width} × ${this.app.canvas.height}`;
   }
 
   get backend(): string {
@@ -175,7 +190,7 @@ export class Renderer {
   // ── Effects from game events ──────────────────────────────────
 
   private emit(f: Partial<Fx> & { x: number; y: number }): void {
-    if (this.fx.length > 2200) return;
+    if (this.fx.length > (this.lowEffects ? 400 : 2200) || (this.lowEffects && Math.random() < 0.6)) return;
     this.fx.push({ tex: this.atlas.dot, vx: 0, vy: 0, rot: 0, vr: 0, life: 0.4, max: 0, size: 1, grow: 0, drag: 4, tint: 0xffffff, alpha: 1, glow: false, stain: false, ...f });
     const l = this.fx[this.fx.length - 1]!;
     l.max = l.life;
@@ -634,6 +649,11 @@ export class Renderer {
   get effectCount(): number {
     return this.fx.length;
   }
+}
+
+/** More than two pixels per point cost a lot and show little */
+function nativeResolution(): number {
+  return Math.min(window.devicePixelRatio || 1, 2);
 }
 
 function rand(a: number, b: number): number {
