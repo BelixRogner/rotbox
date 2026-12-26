@@ -29,6 +29,8 @@ export default defineConfig({
     },
   },
   webServer: url ? undefined : {
-    command: 'node tests/e2e/serve.mjs', wait: { stdout: /READY/ }, timeout: 10 * 60_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 3000 },
+    // exec: otherwise the shell in between lives on when this is killed, and the servers with it
+    command: `${process.platform === 'win32' ? '' : 'exec '}node tests/e2e/serve.mjs`,
+    wait: { stdout: /READY/ }, timeout: 10 * 60_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 3000 },
   },
 });

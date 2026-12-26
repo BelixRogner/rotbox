@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error a plain script, node runs it as it is
-import { KEEP, RUNS, endWithParent, need, workers } from '../memory.mjs';
+import { GROWTH, KEEP, RUNS, endWithParent, need, workers } from '../memory.mjs';
 
 const MODULE = join(import.meta.dirname, '../memory.mjs');
 const folder = mkdtempSync(join(tmpdir(), 'rotbox-memory-'));
@@ -30,8 +30,8 @@ describe('The number of workers', () => {
   });
 
   it('lets a second browser run start only if there is plenty', () => {
-    expect(workers('browser', KEEP + 2 * need('browser') - 1, ['browser'])).toBe(0);
-    expect(workers('browser', KEEP + 2 * need('browser'), ['browser'])).toBe(4);
+    expect(workers('browser', KEEP + GROWTH + need('browser') - 1, ['browser'])).toBe(0);
+    expect(workers('browser', KEEP + GROWTH + need('browser'), ['browser'])).toBe(4);
   });
 });
 

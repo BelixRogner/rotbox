@@ -4,13 +4,22 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { SLOTS } from './e2e/ports.mjs';
 
-/** MB that a run needs: `base` without workers and `each` for every one. `settle`: seconds until most of that is taken. */
+/**
+ * MB that a run needs: `base` without workers and `each` for every one. `settle`: seconds until most of that is taken.
+ * Measured in December 2026 at the peak, all processes of a run (PSS) and the graphics memory of its Chromes, which is
+ * a part of the normal memory here and which no process shows as its own:
+ * - browser tests, 4 workers: 4500 in the first 40 seconds, 6600 after three and a half minutes (900 node, 4550 Chrome, 1100
+ *   graphics). It keeps growing: Chromes that are six minutes old had 3000 of graphics memory. 1 worker at the end of a run: 2900.
+ * - all unit tests: 1900 with 8 workers, 1240 with 2. The bots alone are 1000 of that.
+ */
 export const RUNS = {
-  browser: { ports: SLOTS, most: 4, base: 1200, each: 1000, settle: 30 },
+  browser: { ports: SLOTS, most: 4, base: 600, each: 1500, settle: 30 },
   unit: { ports: [19_504, 19_505, 19_506, 19_507, 19_508, 19_509], most: 8, base: 1000, each: 120, settle: 5 },
 };
 /** MB that stay free for everybody else */
 export const KEEP = 2000;
+/** MB by which a browser run may still grow after its start */
+export const GROWTH = 2000;
 /** Whoever starts has this port until its memory is taken. Otherwise two at once would both count on the same memory. */
 const START = 19_503;
 
@@ -25,9 +34,9 @@ export const need = (kind, workers = RUNS[kind].most) => RUNS[kind].base + RUNS[
 /** How many workers to start with, 0 means wait. testing: the kinds of the other runs. Alone it always goes ahead. */
 export function workers(kind, free, testing) {
   const { most, base, each } = RUNS[kind];
-  // Two browser runs only if there is plenty: the graphics memory of the first may still grow by a lot
+  // Two browser runs only if there is plenty
   const second = kind === 'browser' && testing.includes(kind);
-  const fit = Math.min(most, Math.floor((free - KEEP - base - (second ? need(kind) : 0)) / each));
+  const fit = Math.min(most, Math.floor((free - KEEP - base - (second ? GROWTH : 0)) / each));
   if (!testing.length) return Math.max(1, fit);
   return fit >= (second ? most : 2) ? fit : 0;
 }
