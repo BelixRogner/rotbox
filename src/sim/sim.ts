@@ -5,7 +5,7 @@
 import { Rng } from './rng';
 import { COLS, GameMap, ROWS, TILE, WORLD_H, WORLD_W } from './map';
 import {
-  byTier, levelPrice, upgradePrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, NO_OMEN, ELITE, GUEST, ODD_OFFER, addMods, guestHealth, item, payout, rerollFactor, takenFactor, type Omen, ROLL, STORM, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
+  byTier, levelPrice, upgradePrice, SEARCH, ABILITIES, DASH, RAGE, SHOCKWAVE, AKIMBO, STRAFE_SLOW, RECOIL, CHARACTERS, DEFAULT_CHARACTER, FEEDS, FRIENDLY_FIRE, FRIENDLY_KNOCK, ITEMS, NO_OMEN, ELITE, GUEST, ODD_OFFER, addMods, guestHealth, item, payout, rerollFactor, takenFactor, type Omen, ROLL, stormTaken, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE,
   Z_RUNNER, Z_SPITTER, abilityCooldown, abilityPower, capacity, characterStats, isBossWave, newcomer, priceScale, spawnWeight, waveBonus, waveCount, waveSpawnSeconds,
   AMBUSH_SECONDS, ARENA, BACKSTAB, DUEL, BLINK, BOSS_RING, SEEK, WAVE, WRAITH, bossHealth, coinShare, fits, ghost, hopping, unit, type UnitKind, DODGE_MAX, FURY, KNIVES, RAM, REFUND, SECOND_WIND, THORNS, THROW, VANISH, FLAME_DRAG, flight, wayOut, stockOf, furyStart, waveFury, grenadeRadius, rollTumble, throwSpeed, weapon, weaponAt, weaponOf, levelPower, drawnAt, zombieDamageScale, zombieHpScale,
   ADRENALINE, rushPace, rushRate, medkitShare, MIN_COOLDOWN, armorFactor, attackRate, damageBoost, rarityWeights,
@@ -1125,7 +1125,7 @@ export class Sim {
     }
     const rest = (seeping ? undefined : KITS[p.char]?.hurt?.(this, p, dmg, fx, fy, by)) ?? dmg;
     if (rest <= 0) return 0;
-    const real = Math.max(1, rest * armorFactor(p.stats.armor + zoneArmor(this, p)) * (p.storm > 0 ? STORM.damage : 1) * (seeping ? 1 : takenFactor(p.stats.taken)));
+    const real = Math.max(1, rest * armorFactor(p.stats.armor + zoneArmor(this, p)) * (p.storm > 0 ? stormTaken(!!this.arena) : 1) * (seeping ? 1 : takenFactor(p.stats.taken)));
     if (this.lab && by >= 0) labDuel(this, p, by, Math.min(real, p.hp));
     p.round.taken += Math.min(real, p.hp);
     p.round.hurt++;

@@ -4,7 +4,7 @@ import { icon } from './icons';
 import { coins, feedText, num } from './markup';
 import { abilityEffect, meleeRange, shotRange, walkingSpeed, weaponDps, type Effect } from './measure';
 import {
-  ARENA, BASE_STATS, BURN, DUEL, MAX_ABILITY_TIER, PACK, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, raiseMost, reviveCooldown, reviveHealth, reviveSeconds, shockOf, throwDistance, trapPower, weapon, weaponAt, levelPower,
+  ARENA, BASE_STATS, BURN, DUEL, MAX_ABILITY_TIER, PACK, TRAPS, ZOMBIES, ZONES, Z_BOSS, abilityCooldown, isBossWave, raiseMost, reviveCooldown, reviveHealth, reviveSeconds, shockOf, throwDistance, trapPower, weapon, weaponAt, levelPower, stormPower,
   damageBoost, type AbilityId, type Stats, type WeaponDef, type WeaponId, type ZoneDef,
 } from './sim/content';
 import { shieldStrength } from './sim/kits/shield';
@@ -124,6 +124,7 @@ function amongPlayers(id: AbilityId, tier: number, through: number): Effect {
     medpack: { mends: e.mends * PACK.self },
     sic: { seconds: Math.min(e.seconds, DUEL.hold), stun: DUEL.pounce },
     adrenaline: { radius: 0, seconds: ARENA.rush, lifeline: e.lifeline && ARENA.lifeline.health },
+    storm: { weapons: stormPower(tier, true) * (ARENA.share.storm ?? 1) },
     // What the barrel does is the same for everybody
     mine: { damage: 0 },
   }[id as string] ?? {};
