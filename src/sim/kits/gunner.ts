@@ -1,5 +1,6 @@
-/** Gunner: two guns at once (see akimbo in sim.ts), a dive roll that loads them and the bullet storm */
-import { byTier, AKIMBO, MIN_COOLDOWN, STORM, stormPower, attackRate, capacity, rushRate, weapon, weaponAt } from '../content';
+/** Gunner: two guns at once (see akimbo in sim.ts), the bullet storm, and bullet time, whose rules are in levels/bullettime.ts */
+import { byTier, MIN_COOLDOWN, STORM, stormPower, attackRate, rushRate, weapon, weaponAt } from '../content';
+import { flow, rested } from '../levels/bullettime';
 import { SOURCE } from '../tally';
 import { ownArms } from '../crates';
 import { TICK, type Player, type Sim } from '../sim';
@@ -40,15 +41,6 @@ export const gunner: Kit = {
       sim.fillWeapons(p);
     },
   },
-  lasting: storm,
-  used(sim, p, id, tier) {
-    if (id !== 'roll' || p.stats.endless > 0) return;
-    const { weapons, ammo } = ownArms(p);
-    for (const slot of SLOTS) {
-      const { id: gun, tier: level } = weapons[slot], size = capacity(gun, level);
-      if (ammo[slot] >= size) continue;
-      ammo[slot] = Math.min(size, ammo[slot] + Math.ceil(size * byTier(AKIMBO.roll, AKIMBO.rollPerTier, tier)));
-      sim.events.push({ t: 'reloaded', player: p.id, weapon: gun });
-    }
-  },
+  usable: { bullettime: (_, p) => rested(p) },
+  lasting(sim, p) { storm(sim, p); flow(sim, p); },
 };
