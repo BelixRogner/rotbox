@@ -1,6 +1,6 @@
 {
   "name": "rotbox",
-  "version": "0.2.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
   "description": "Top-down zombie roguelike for 1-4 players, on one screen or online",
@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:changed": "node scripts/test-changed.mjs",
     "test:e2e": "playwright test",
-    "deploy": "bash scripts/deploy.sh"
+    "release": "bash scripts/release.sh"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",

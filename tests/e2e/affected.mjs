@@ -1,5 +1,5 @@
 /**
- * Which browser tests matter when a file changes, for `npm run test:changed`. The first line that fits counts.
+ * Which browser tests matter when a file changes, for `npm run test:changed` and for pull requests on GitHub. The first line that fits counts.
  * What is not in here means all of them: main.ts, ui.ts, input.ts, style.css, index.html and everything new.
  */
 const LAYOUT = ['viewport', 'phone', 'icons', 'characters', 'levels'];

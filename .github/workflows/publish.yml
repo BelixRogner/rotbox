@@ -1,31 +1,36 @@
-# Publishes the current main branch to https://rotbox.maxkroner.de.
+# Builds the current commit and waits until it is online. Used by dev.yml and release.yml, not started on its own.
 #
-# Start it on GitHub under Actions > Deploy > "Run workflow", or with `npm run deploy`.
-#
-# GitHub only builds and tests. The home server has no open port and no runner for this: it looks for finished
-# builds once a minute, checks on its own who started them and fetches the files. Only the accounts on its
-# list can deploy. The list below just saves everybody else the wait; changing it here has no effect there.
-name: Deploy
-run-name: Deploy ${{ github.sha }} (${{ github.triggering_actor }})
+# GitHub only builds. The home server has no open port and no runner for this: it looks for finished builds once
+# a minute, checks on its own which workflow made them and who started it, and fetches the files. Only the accounts
+# on its list can publish. The lists in dev.yml and release.yml just save everybody else the wait; changing them has
+# no effect there.
+name: Publish
 
-on: workflow_dispatch
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: What the title screen shows. Empty for the short name of the commit
+        type: string
+        default: ''
+      environment:
+        type: string
+        required: true
+      url:
+        type: string
+        required: true
 
 permissions:
   contents: read
-
-concurrency:
-  group: deploy
-  cancel-in-progress: false
 
 env:
   ROTBOX_BUILD: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   build:
-    name: Build and test
-    if: github.ref == 'refs/heads/main' && contains(fromJSON('["R0gner", "BelixRogner"]'), github.triggering_actor)
+    name: Build
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,10 +40,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test
-      # The complete browser tests have run for the pull request, see test.yml
-      - run: npx playwright test smoke --reporter=list
       - run: npm run build
+        env:
+          ROTBOX_VERSION: ${{ inputs.version }}
       - name: Collect the files to publish
         run: |
           mkdir release
@@ -58,13 +62,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
-      name: production
-      url: https://rotbox.maxkroner.de
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.url }}
     steps:
       - name: Wait for the home server
+        env:
+          URL: ${{ inputs.url }}
         run: |
           for i in $(seq 1 50); do
-            live=$(curl -fsS -m 10 https://rotbox.maxkroner.de/version.json | jq -r .build || true)
+            live=$(curl -fsS -m 10 "$URL/version.json" | jq -r .build || true)
             if [ "$live" = "$ROTBOX_BUILD" ]; then echo "Live: $live"; exit 0; fi
             echo "Still ${live:-unreachable}, waiting ..."
             sleep 8

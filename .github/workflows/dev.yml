@@ -1,0 +1,25 @@
+# Every merge into main goes to https://dev.rotbox.maxkroner.de by itself, tested or not: test.yml runs at the same time.
+# How it gets there is in publish.yml.
+name: Dev
+run-name: Dev ${{ github.sha }} (${{ github.triggering_actor }})
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Only the newest matters
+concurrency:
+  group: dev
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Dev
+    if: contains(fromJSON('["R0gner", "BelixRogner"]'), github.triggering_actor)
+    uses: ./.github/workflows/publish.yml
+    with:
+      environment: dev
+      url: https://dev.rotbox.maxkroner.de
