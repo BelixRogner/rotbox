@@ -50,6 +50,8 @@ export function addUnit(sim: Sim, p: Player, kind: UnitKind, x: number, y: numbe
 
 const STANDING: Record<keyof typeof CROWDING, (sim: Sim, p: Player) => number> = {
   turret: (sim, p) => sim.units.filter((u) => u.owner === p.id && u.kind === 'turret').length,
+  springplate: (sim, p) => sim.units.filter((u) => u.owner === p.id && u.kind === 'springplate').length,
+  mine: (sim, p) => sim.barrels.filter((b) => b.keg && b.by === p.id).length,
   wall: (sim, p) => sim.units.filter((u) => u.owner === p.id && (u.kind === 'wall' || u.kind === 'site')).length,
   trap: (sim, p) => sim.zones.filter((z) => z.owner === p.id && z.kind === 'spikes').length,
 };
