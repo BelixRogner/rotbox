@@ -253,6 +253,8 @@ const USE: Record<AbilityId, (s: Scene) => boolean> = {
   blink: (s) => escape(s) || s.crowd >= 5 || (s.crowd >= 3 && (s.dry || s.health < 0.5)),
   // It throws them off, and stays where the next ones come through
   springplate: (s) => escape(s) || s.crowd >= 4 || (s.crowd >= 2 && (s.dry || s.health < 0.5)),
+  // Out of a ring, or while a storm keeps the gunner where they are
+  bullettime: (s) => s.danger || s.crowd >= 4 || (s.p.storm > 1 && s.crowd >= 2) || (s.crowd >= 2 && (s.dry || s.near < 45 || s.health < 0.5)),
   vanish: (s) => s.danger || s.crowd >= 5 || (s.crowd >= 2 && (s.near < 45 || s.dry || s.health < 0.5)),
   ram: (s) => escape(s) || s.crowd >= 3,
   // They spread, so only up close several of them hit. Best together with the bonus of an ambush.
@@ -299,8 +301,9 @@ const facing = (reach: number) => (s: Scene) => s.target!.d < reach;
 /** The same against a single player in the arena, where there never is a crowd. The others stay as they are. */
 const DUELS: Partial<Record<AbilityId, (s: Scene) => boolean>> = {
   dash: (s) => (s.danger && s.health < 0.8) || closing(s) || s.p.burn > 0.5,
-  // Also to load the guns
-  roll: (s) => s.danger || s.p.burn > 0.5 || (s.dry && s.p.stats.endless <= 0),
+  roll: (s) => s.danger || s.p.burn > 0.5,
+  // Mostly to load the guns
+  bullettime: (s) => (s.dry && s.p.stats.endless <= 0) || (s.danger && s.target!.d < 170),
   blink: (s) => s.danger && (s.health < 0.6 || s.dry),
   springplate: (s) => s.target!.d < 110 || (s.danger && s.health < 0.5),
   vanish: (s) => s.target!.d < 420 && (s.danger || s.target!.d > 130),
