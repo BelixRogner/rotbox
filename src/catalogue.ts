@@ -69,7 +69,7 @@ const groupOf = (id: AbilityId) => (abilitySlot(id) ? t.actions.ability2 : t.act
 function weaponEntry(id: WeaponId): Entry {
   const d = weapon(id), group = t.categories[d.cat];
   // Neither for sale nor with levels: it is what it is
-  if (isPrize(id)) return { ...entry('weapon', id, icon('weapon', id), { name: t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.catalogue.finds[classOf(id)]}`, rarity: d.rarity, desc: t.weapons[id].desc, beside: values(weaponValues(id), 1).facts }), group };
+  if (isPrize(id)) return { ...entry('weapon', id, icon('weapon', id), { name: t.weapons[id].name, tag: `${t.shop[d.kind]} · ${t.catalogue.finds[classOf(id)]}`, rarity: d.rarity, desc: t.weapons[id].desc, below: values(weaponValues(id), 1).facts, beside: '' }), group };
   const { facts, table } = values(weaponValues(id), MAX_WEAPON_TIER);
   return {
     ...entry('weapon', id, icon('weapon', id), {
