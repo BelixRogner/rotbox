@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bots } from '../../../src/sim/bot';
-import { SPRING, UNITS, Z_BOSS, Z_BRUTE } from '../../../src/sim/content';
+import { CROWDING, SPRING, UNITS, Z_BOSS, Z_BRUTE } from '../../../src/sim/content';
 import { loadSim, saveSim } from '../../../src/sim/save';
 import { plateRange, plateUses } from '../../../src/sim/levels/springplate';
 import { BTN_ABILITY1, BTN_PRIMARY, Sim, TICK, type Player, type PlayerInput } from '../../../src/sim/sim';
@@ -12,6 +12,7 @@ const IDLE: PlayerInput = { mx: 0, my: 0, buttons: 0 }, RIGHT: PlayerInput = { m
 /** The tinkerer has just put one down and looks to the right */
 function placed(tier = 1) {
   const s = scene('engineer', { ability: ['springplate', tier] }), index = (id: number) => Array.from(s.sim.zid.subarray(0, s.sim.zn)).indexOf(id);
+  s.sim.arrivals = []; // nothing in the way
   s.run(2); s.run(1, useOf('springplate'));
   return { ...s, u: s.sim.units[0]!, at: (id: number) => ({ x: s.sim.zx[index(id)]!, y: s.sim.zy[index(id)]!, fly: s.sim.zfly[index(id)]!, i: index(id) }) };
 }
@@ -43,11 +44,14 @@ describe('The spring plate', () => {
     expect([s.p.x, s.p.y]).toEqual([900, 700]);
     expect(s.sim.units.map((u) => u.kind)).toEqual(['springplate']);
   });
-  it('there are two at most, the oldest goes', () => {
+  it('there is no limit, but each one makes the next take longer', () => {
     const { sim, p, run: go } = placed(), first = sim.units[0]!.id;
     for (const x of [1000, 1100]) { p.abilityCd[0] = 0; p.x = x; go(2); go(1, useOf('springplate')); }
-    expect(sim.units.map((u) => Math.round(u.x))).toEqual([1000, 1100]);
-    expect(sim.units.some((u) => u.id === first)).toBe(false);
+    expect(sim.units.map((u) => Math.round(u.x))).toEqual([900, 1000, 1100]);
+    expect(sim.units[0]!.id).toBe(first);
+    p.abilityCd[0] = 5;
+    go(60);
+    expect(p.abilityCd[0]).toBeCloseTo(5 - 1 / (1 + 3 * CROWDING.springplate));
   });
   it('throws who steps on it where the tinkerer was aiming, brutes less far, bosses not at all', () => {
     const land = (type: number) => {
@@ -86,7 +90,7 @@ describe('The spring plate', () => {
     const crowd = [0, 1, 2, 3, 4].map((n) => dummy(896 + n * 2, 700));
     go(2);
     expect(crowd.filter((id) => at(id).fly > 0)).toHaveLength(3);
-    go(60);
+    go(90);
     expect(crowd.filter((id) => at(id).x > 1000)).toHaveLength(5);
   });
   it('is worn out after so many throws', () => {
