@@ -1,5 +1,5 @@
 import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rescuer, rushRadius, shockOf,
-  BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponOf, levelPower,
+  BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, Z_RUNNER, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponOf, levelPower,
   type AbilityId, type BotLimits, type ItemId, type WeaponDef, type WeaponId,
 } from './content';
 import { helps } from './benefit';
@@ -481,8 +481,10 @@ class SkillBot implements Bot {
     const l = this.limits, seen: Enemy[] = [];
     for (let i = 0; i < sim.zn; i++) {
       if (sim.zhp[i]! <= 0 || sim.zrise[i]! > 0) continue;
-      const x = sim.zx[i]!, y = sim.zy[i]!, d = Math.hypot(x - p.x, y - p.y), type = sim.ztype[i]!, rot = sim.zrot[i]!;
+      const x = sim.zx[i]!, y = sim.zy[i]!, d = Math.hypot(x - p.x, y - p.y), type = sim.ztype[i]!;
       if (d > 700) continue;
+      // A runner zigzags: whoever led every turn of it would miss, on the whole it comes straight on
+      const home = Math.atan2(p.y - y, p.x - x), rot = type === Z_RUNNER && Math.abs(angleDiff(home, sim.zrot[i]!)) < 0.8 ? home : sim.zrot[i]!;
       const sp = sim.zstun[i]! > 0 || sim.lab?.frozen ? 0 : sim.zspd[i]!;
       seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false });
     }
@@ -638,7 +640,9 @@ class SkillBot implements Bot {
       const edge = Math.min(x, y, WORLD_W - x, WORLD_H - y);
       if (edge < 220) score -= ((220 - edge) / 220) ** 2 * 6;
       for (const e of threats) {
-        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, room = !away && (e.player || def.kind === 'melee') ? Math.max(35, blade * 0.85) : keep;
+        const d = Math.hypot(x - e.x - e.vx * ahead, y - e.y - e.vy * ahead) - e.r, bold = !away && (e.player || def.kind === 'melee') ? Math.max(35, blade * 0.85) : keep;
+        // Running away from whoever is faster only means being bitten in the back: stand and shoot
+        const room = !e.player && Math.hypot(e.vx, e.vy) > speed ? Math.min(bold, SWIFT_ROOM) : bold;
         if (d < room) score -= ((room - d) / room) ** 2 * (e.type === Z_BRUTE || e.type === Z_BOSS ? 7 : e.type === Z_BLOATER ? 5 : 3);
         // A charge comes in a straight line: step aside
         if (e.charge === null || !l.dodge) continue;
@@ -679,6 +683,9 @@ class SkillBot implements Bot {
     SHOP[this.skill](sim, this.pid, this.rng);
   }
 }
+
+/** Room that is kept to zombies nobody can run away from */
+const SWIFT_ROOM = 45;
 
 /** In the arena computer players see no further and no better than people: not through walls, and not beyond their screen */
 const notices = (sim: Sim, p: Player, o: Point): boolean => Math.hypot(o.x - p.x, o.y - p.y) < ARENA.sight && sim.map.lineOfSight(p.x, p.y, o.x, o.y);
