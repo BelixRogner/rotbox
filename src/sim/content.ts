@@ -401,9 +401,14 @@ export const rollTumble = (tier: number) => byTier(ROLL.tumble, ROLL.tumblePerTi
 export const AKIMBO = { spread: 1.5, move: 0.92, recoil: 0.6, hand: 9, roll: 0.35, rollPerTier: 0.15 };
 /**
  * Bullet storm: both guns turn all around and need no ammunition, their owner cannot walk. rate: share of the usual
- * time between two shots. turn: radians per second. damage: share of hits that gets through meanwhile.
+ * time between two shots. turn: radians per second. damage: share of hits that gets through meanwhile. power: damage of a
+ * bullet compared with a usual shot, level by level: more at the start than other abilities, where the guns are weak too.
  */
-export const STORM = { seconds: 3.5, perTier: 0.75, rate: 0.6, turn: 13, damage: 0.5 };
+export const STORM = { seconds: 3.5, perTier: 0.75, rate: 0.45, turn: 13, damage: 0.25, power: [0.75, 0.95, 1.2, 1.55, 1.9] };
+/** Damage of a bullet of the storm at a level */
+export const stormPower = (tier: number, arena = false) => (arena ? abilityPower(tier) * ARENA.storm.power : nth(STORM.power, tier));
+/** Share of hits that gets through to somebody in a storm */
+export const stormTaken = (arena: boolean) => (arena ? ARENA.storm.damage : STORM.damage);
 /** A run straight ahead that knocks over everything in the way. Nothing hurts meanwhile. */
 export const RAM = { speed: 560, seconds: 0.4, perTier: 0.06, damage: 26, knock: 520, stun: 0.6, reach: 24 };
 /** A jump to another place, without touching what is in between. It ends earlier rather than inside an obstacle. */
@@ -1076,6 +1081,8 @@ export const ARENA = {
   crowd: { hunter: 1.12, knight: 1.52, gunner: 0.95, tank: 0.84, medic: 1.01, survivor: 0.89, ninja: 0.77, necromancer: 0.92, builder: 1.17, pyro: 1.45, acrobat: 0.93 } as Partial<Record<CharacterId, number>>,
   /** Further share for what was made for crowds or never misses */
   share: { sic: 0.22, turret: 0.8, storm: 0.6 } as Partial<Record<string, number>>,
+  /** Bullet storm: power of a bullet as a share of abilityPower, which makes up for how fast it fires, and share of hits that gets through. STORM is for crowds. */
+  storm: { power: 0.75, damage: 0.5 },
   /** Metal gets hot: every point of armour adds this share to the damage of fire instead of taking some away, up to most in all */
   heat: { armor: 0.3, most: 2 },
   /** What burns besides the weapons of the category fire */

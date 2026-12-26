@@ -26,7 +26,7 @@
   "bats": [{"crowd":7.6,"single":0.6,"lost":563},{"crowd":14.6,"single":0.9,"lost":515.6},{"crowd":11.6,"single":1.3,"lost":349.7},{"crowd":17,"single":1,"lost":290.1},{"crowd":11.4,"single":0.9,"lost":199.4}],
   "mine": [{"crowd":0,"single":0,"lost":476.9},{"crowd":0,"single":0,"lost":526.3},{"crowd":0,"single":0,"lost":501.2},{"crowd":0,"single":0,"lost":536.7},{"crowd":0,"single":0,"lost":525.2}],
   "rage": [{"crowd":0,"single":0,"lost":524.9},{"crowd":0,"single":0,"lost":488.7},{"crowd":0,"single":0,"lost":424.9},{"crowd":0,"single":0,"lost":313.3},{"crowd":0,"single":0,"lost":320.9}],
-  "storm": [{"crowd":3.8,"single":0.6,"lost":498},{"crowd":9.6,"single":2,"lost":523},{"crowd":21.1,"single":5.9,"lost":502.5},{"crowd":41.2,"single":14.2,"lost":536.4},{"crowd":59.1,"single":24.6,"lost":514}],
+  "storm": [{"crowd":9.5,"single":2.3,"lost":413.6},{"crowd":16.4,"single":3.3,"lost":396.6},{"crowd":37.6,"single":8.6,"lost":393.3},{"crowd":52.3,"single":23.3,"lost":369.5},{"crowd":71.8,"single":30.3,"lost":365.6}],
   "minigun": [{"crowd":35.9,"single":72.8,"lost":450.4},{"crowd":47.4,"single":97.9,"lost":440.4},{"crowd":50,"single":122.9,"lost":427.7},{"crowd":54.5,"single":148,"lost":537}],
   "bat": [{"crowd":97.3,"single":16.3,"lost":607.8},{"crowd":134.7,"single":25.6,"lost":552.1},{"crowd":150,"single":38.2,"lost":527},{"crowd":168.2,"single":58,"lost":456}],
   "machete": [{"crowd":147.5,"single":44.8,"lost":515.3},{"crowd":167.1,"single":60.3,"lost":441.3},{"crowd":175.7,"single":75.7,"lost":404.7},{"crowd":180.7,"single":91.2,"lost":432.6}],

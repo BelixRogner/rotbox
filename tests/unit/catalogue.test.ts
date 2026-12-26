@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de';
 import { en } from '../../src/i18n/en';
 import {
-  ABILITIES, AMBUSH_SECONDS, BACKSTAB, BATS, CHARACTERS, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, stockOf,
+  ABILITIES, AMBUSH_SECONDS, ARENA, BACKSTAB, BATS, CHARACTERS, DOG, ENEMIES, FIRE, ITEMS, KNIVES, MAX_ABILITY_TIER, MAX_WEAPON_TIER, MEDKIT_HEAL, NOVA, PASSIVES, ROLL, SOULS, STORM, stormPower, TRAPS, UNITS, WEAPONS, WRAITH, ZOMBIES, ZONES, byTier, raiseMost, raiseReach, raiseSeconds, raiseWindow, stockOf,
   abilityCooldown, abilityPower, grenadeRadius, weapon, weaponAt, wraithSeconds, type AbilityId, type CharacterId, type ItemId, type WeaponId,
 } from '../../src/sim/content';
 import { abilityEffect as at, shotRange, weaponDps } from '../../src/measure';
@@ -72,7 +72,7 @@ describe('Values of the catalogue', () => {
       expect(at('medpack', tier).mends).toBeCloseTo(ZONES.medpack.heals * pow);
       expect(at('firedash', tier).seconds).toBeCloseTo(byTier(ZONES.trail.life, FIRE.trailPerTier, tier), 1);
       expect(at('wraith', tier).seconds).toBeCloseTo(wraithSeconds(tier), 1);
-      expect(at('storm', tier).weapons).toBeCloseTo(pow);
+      expect(at('storm', tier).weapons).toBeCloseTo(stormPower(tier));
       expect(at('bloodnova', tier).radius).toBeCloseTo(byTier(NOVA.radius, NOVA.perTier, tier), -1);
       expect(at('sic', tier).seconds).toBeCloseTo(DOG.hold + DOG.holdPerPower * (pow - 1), 1);
       expect(at('mine', tier)).toEqual(at('mine', 1)); // only recharges faster, as its description says
@@ -166,7 +166,7 @@ describe('Numbers in the descriptions', () => {
       says(t.shop.medkit.desc, MEDKIT_HEAL * 100);
     }
     // Written as words
-    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, UNITS.turret.limit, TRAPS, KNIVES.count]).toEqual([100, 0.5, Infinity, 8, 7]);
+    expect([PASSIVES.ambusher.mods.ambush, STORM.damage, ARENA.storm.damage, UNITS.turret.limit, TRAPS, KNIVES.count]).toEqual([100, 0.25, 0.5, Infinity, 8, 7]);
   });
 
   it('do not name a duration that changes with the tier', () => {

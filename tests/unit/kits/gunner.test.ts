@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSnapshot, encodeSnapshot, Writer } from '../../../src/net/protocol';
 import { botInput } from '../../../src/sim/bot';
-import { AKIMBO, CHARACTERS, STORM, Z_BRUTE, weapon, type AbilityId, type CharacterId } from '../../../src/sim/content';
+import { AKIMBO, ARENA, CHARACTERS, MAX_ABILITY_TIER, STORM, Z_BRUTE, abilityPower, weapon, type AbilityId, type CharacterId } from '../../../src/sim/content';
 import { loadSim, saveSim } from '../../../src/sim/save';
 import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, Sim, TICK, reloadOf, type Player, type PlayerInput } from '../../../src/sim/sim';
 
@@ -163,7 +163,7 @@ describe('bullet storm', () => {
     expect([fired(s, 'smg') > 20, fired(s, 'pistol') > 5, p.ammo, p.x]).toEqual([true, true, [30, 12], x]);
   });
 
-  it('halves damage and ends, longer with upgrades', () => {
+  it('lets a quarter of the damage through and ends, longer with upgrades', () => {
     const s = storm(), p = me(s), hp = p.hp;
     p.invuln = 0;
     s.hurtPlayer(p, 20, 0, 0);
@@ -171,6 +171,33 @@ describe('bullet storm', () => {
     run(s, Math.ceil(STORM.seconds / TICK) + 2, press(0, 1));
     expect([p.storm, p.x > 900]).toEqual([0, true]);
     expect(me(storm('gunner', 5)).storm).toBeGreaterThan(STORM.seconds + 1);
+  });
+
+  it('does more than shooting already at the first level, and grows with every level', () => {
+    const { power, rate } = STORM;
+    expect(power).toHaveLength(MAX_ABILITY_TIER);
+    power.forEach((x, i) => expect(x, `level ${i + 1}`).toBeGreaterThan(power[i - 1] ?? 0));
+    expect(power[0]! / rate).toBeGreaterThan(1.5);
+  });
+
+  it('stays out of the arena with that: there it hurts and protects as before', () => {
+    // Damage of one bullet of the pistol, whose own level is the same in both
+    const bullet = (arena: boolean, tier: number) => {
+      const s = storm('gunner', tier), p = me(s);
+      if (arena) s.arena = { rounds: 3, wins: [0], winner: -1, t: 0, x: p.x, y: p.y, hits: [null] };
+      p.invuln = 0;
+      const n = s.bn, taken = s.hurtPlayer(p, 20, 0, 0);
+      p.weaponCd = [0, 0];
+      p.stats.crit = 0;
+      run(s, 1);
+      expect(s.bn).toBeGreaterThan(n);
+      return { damage: s.bdmg[s.bn - 1]!, taken };
+    };
+    for (const tier of [1, 3, 5]) {
+      const waves = bullet(false, tier), arena = bullet(true, tier);
+      expect(arena.damage / waves.damage).toBeCloseTo((abilityPower(tier) * ARENA.storm.power) / STORM.power[tier - 1]!);
+      expect([waves.taken, arena.taken]).toEqual([expect.closeTo(20 * STORM.damage), expect.closeTo(20 * ARENA.storm.damage)]);
+    }
   });
 
   it('also works for somebody with one gun or none', () => {
