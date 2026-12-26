@@ -45,6 +45,8 @@ h2 { font-size: clamp(26px, 3.4vw, 46px); }
 #titleCorners button { --icon: 24px; min-height: 38px; padding: 4px 12px; border: 2px solid transparent; border-radius: 10px; background: rgba(16, 18, 23, .6); color: var(--dim); font-size: 14px; font-weight: 700; pointer-events: auto; }
 #titleCorners .cur { border-color: var(--red); background: #33191a; color: var(--ink); }
 #titleCorners .sign { --icon: 18px; width: 18px; height: 18px; }
+/* Which version this is, between the two corners */
+#version { position: absolute; bottom: 0; left: 50%; translate: -50% 0; color: #d5d9e0; font-size: 12px; opacity: .55; pointer-events: none; }
 h1 { font-size: clamp(52px, min(13vw, 21vh), 200px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
 .slots { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(4, minmax(150px, 340px)); gap: 12px; }

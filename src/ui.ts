@@ -20,6 +20,8 @@ import { toolWait } from './sim/tools';
 import { abilityStock, abilityWait, akimbo, reloadOf, type Player, type Sim } from './sim/sim';
 
 const $ = byId;
+/** v0.1.0 for a release, dev and the commit for everything else, see vite.config.ts */
+declare const __VERSION__: string;
 /** Abilities that last a while, with the seconds that are left of them */
 const LASTING: Partial<Record<AbilityId, (p: Player) => number>> = { vanish: (p) => p.vanish, ram: (p) => p.ram, rage: (p) => p.rage, storm: (p) => p.storm, adrenaline: (p) => p.rush };
 /** The second use of the defibrillator recharges on its own: a heart that is lit while somebody can be revived, otherwise the seconds until then */
@@ -282,7 +284,7 @@ export class Ui {
   title(best: number, entries: readonly string[], inList: number): void {
     text($('best'), best ? t.title.best(best) : '');
     this.list('titleList', entries.slice(0, inList));
-    this.set('titleCorners', this.buttons(entries.slice(inList), inList));
+    this.set('titleCorners', `${this.buttons(entries.slice(inList), inList)}<span id="version">${__VERSION__}</span>`);
   }
 
   /** Who takes part at this screen, before a local game */
