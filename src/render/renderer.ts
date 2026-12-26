@@ -589,9 +589,9 @@ export class Renderer {
       }
     }
     // How long a hop takes is only known by looking at how it began
-    v.hop = hopping(p) ? Math.max(v.hop, p.form) : 0;
+    v.hop = hopping(p) ? Math.max(v.hop, p.fly, p.form) : 0;
     if (v.hop) {
-      air = Math.sin(Math.min(1, Math.max(0, 1 - p.form / v.hop)) * Math.PI);
+      air = Math.sin(Math.min(1, Math.max(0, 1 - Math.max(p.fly, p.form) / v.hop)) * Math.PI);
       sx = sy = 1 + 0.42 * air;
     }
     // A hop goes up steeply: over a wall, not through it
@@ -773,9 +773,9 @@ export class Renderer {
     for (const u of sim.units) {
       const x = lerp(u.px, u.x), y = lerp(u.py, u.y), d = unit(u.kind), left = u.hp / u.max;
       // Walls and their building sites fill their tile, bring their own shadow and show their damage themselves
-      if (!d.block && !d.becomes) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
+      if (!d.block && !d.becomes && !d.flat) this.shadows.put(A.shadow, x + 4, y + 6, 0, d.radius / 19);
       (looksOf(d.source, unitLevel(sim, u, d.source)).units?.[u.kind] ?? UNIT_LOOKS[u.kind])?.(this, u, x, y, sim);
-      if ((left < 0.995 && !d.block && !d.becomes) || d.drains) this.damaged.push({ x, y: y - d.radius - 12, left, soul: !!d.drains });
+      if ((left < 0.995 && !d.block && !d.becomes && !d.flat) || d.drains) this.damaged.push({ x, y: y - d.radius - 12, left, soul: !!d.drains });
     }
     for (const g of sim.grenades) {
       const x = lerp(g.px, g.x), y = lerp(g.py, g.y), hgt = Math.sin(Math.min(1, g.t / 0.75) * Math.PI) * 26;

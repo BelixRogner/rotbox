@@ -1,7 +1,7 @@
 # Levels
 
 What a level of a weapon or an ability is, what every one of them becomes, and who builds what.
-The first three (turret, pistol, sword) are finished and serve as the model. How a level is added in code is at the end.
+The first three (turret, pistol, sword) are finished and serve as the model, the spring plate came with all of its levels. How a level is added in code is at the end.
 
 ## Principles
 
@@ -385,6 +385,20 @@ Level III is what the ability was made for. I is weak on purpose, so levels I an
 
 Arena: lightning goes through `daze()`, the salvo is one rocket.
 
+**springplate** (finished)
+
+Tapping slams it down where the tinkerer stands: everybody within 115 flies away. Then it stays, two at most, and throws whoever steps on it where the tinkerer was aiming: up to 3 at once, every 0.75 s, brutes half as far, bosses not at all. Its lamps show what is left. Players on the own side are thrown where they walk, unhurt in the air, and wear nothing down.
+
+| Level | Name | Rules | Sees | Hears |
+|---|---|---|---|---|
+| I | Spring Plate | throws 220 far; 8, 12, 15, 17 and 19 times from level to level | a sheet of metal with yellow angles, a coil that jumps out | a slam and a loose spring |
+| II | Domino Plate | 260 far; whoever comes down hits up to 4 below, who fall as well | an orange bumper, a ring where they land | pieces falling one after the other |
+| III | Quake Plate | 300 far; a friend who lands makes the ground quake, 105 around, 0.6 s of stun | blue rubber, a crater and a wide ring | a deep rumble with stones |
+| IV | Clay Pigeons | they stay up for 0.9 s, the own turrets aim at them first and do double damage. There is no limit to how many join in: all of them shoot at the same one, so with 10 turrets it is less than a fifth more | a target in red and white | the arm of a throwing machine and a whirr |
+| V | **Launch Pad** | they fly to where most of the others stand within 430 and burst there, 85 around | a white and pink pad with running lights, a trail of sparks, fireworks | a rocket going up, a bang that crackles |
+
+Arena: the slam pushes and stuns through `daze()`. Opponents who walk onto it fly 130 where the tinkerer was aiming, then no plate throws them for 2 s; from II on the landing hurts, from IV on it stuns for a moment.
+
 ### Movement
 
 **dash**
@@ -416,7 +430,7 @@ Arena: slowed by a fifth for 0.6 s.
 | IV | Second Gear | Tapping again turns once in the middle of it | sparks at the feet | brakes |
 | V | **Juggernaut** | A train: twice as long, brutes too, and the heap explodes at the end | horns of light, smoke like a locomotive | a steam whistle |
 
-**blink**
+**blink** (on hold: nobody carries the teleporter since the tinkerer has the spring plate, so it belongs to no work package)
 
 | Level | Name | Rules | Sees | Hears |
 |---|---|---|---|---|
@@ -647,7 +661,7 @@ Eight packages of about the same size. Everything a package needs is in files th
 |---|---|---|
 | `guns` | smg, shotgun, rifle, launcher, minigun | storm, mine |
 | `heavy` | bat, sledge, chainsaw | ram, shockwave, dash, grenade, rage |
-| `shields` | buckler, kite, spiked, tower | bash, taunt, blink |
+| `shields` | buckler, kite, spiked, tower | bash, taunt |
 | `blades` | machete, katana, shuriken, kunai, axe, fuma | vanish, clone |
 | `fire` | flamer, torch, flaregun, sprayer, molotov, dragon | firedash, inferno |
 | `undead` | wand, skullstaff, soulstorm, claws, scythe | wraith, raise, bats, bloodnova |
@@ -696,6 +710,6 @@ One level is one entry at the same place of the list in each file of its package
 3. Texts, `src/i18n/levels/en/guns.ts` and `de/guns.ts`: `smg: [{}, { name: 'Hail', what: '...', sounds: { mode1: '...' } }]`. `arena` if it is something else there.
 4. Icon: a drawing in `tools/icons/drawings/levels_guns.py`, built as `src/icons/weapon-smg-2.svg`. Without a picture of its own a level shows the one before.
 5. `tests/unit/levels/guns.test.ts`: take the id off the list there once all of its levels are done, and test the rules with `scene.ts`. `check.ts` then wants a text in both languages, a picture and a difference besides damage for every level.
-6. Balance: `npx vite build --ssr tools/levels/measure.ts --outDir <somewhere>` and `node <somewhere>/server.mjs smg`. `power` should stay within 10 % of `baseline.json`, which holds the numbers before there were forms; `power` of the level is what to turn.
+6. Balance: `npx vite build --ssr tools/levels/measure.ts --outDir <somewhere>` and `node <somewhere>/server.mjs smg`. `power` should stay within 10 % of `baseline.json`, which holds the numbers before there were forms (of the spring plate, which never was without them: those it came with); `power` of the level is what to turn.
 
 The three finished ones show all of it: `pistol.ts` marks, last rounds and shots that fly on, `sword.ts` combos, extra shots and ground, `turret.ts` structures that change what they do.

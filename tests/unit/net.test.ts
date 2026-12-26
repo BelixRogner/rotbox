@@ -8,7 +8,7 @@ import {
 import { botInput } from '../../src/sim/bot';
 import { waveCount, weapon } from '../../src/sim/content';
 import { blame } from '../../src/sim/omens';
-import { BTN_ABILITY1, BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type PlayerInput } from '../../src/sim/sim';
+import { BTN_ABILITY1, BTN_PRIMARY, BTN_RELOAD, Sim, TICK, type GameEvent, type Player, type PlayerInput } from '../../src/sim/sim';
 import { usual } from './usual';
 
 const idle: PlayerInput = { mx: 0, my: 0, buttons: 0 };
@@ -238,6 +238,38 @@ describe('Online game', () => {
     // The client gets it from the server
     expect(sim.zones.filter((z) => z.kind === 'trail').length).toBeGreaterThan(4);
     expect(a.net.sim!.zones.filter((z) => z.kind === 'trail').length).toBe(sim.zones.filter((z) => z.kind === 'trail').length);
+  });
+
+  it('a jump on a spring plate feels the same online, for whoever put it down and for a friend', () => {
+    const w = new World(120, 0);
+    let one = idle, two = idle;
+    const a = w.client(() => [one]), b = w.client(() => [two]);
+    a.net.create(1); w.run(0.3); b.net.join('TEST', 1); w.run(0.3); a.net.send({ t: 'start' }); w.run(1);
+    const sim = w.room.sim!, [p, q] = sim.players as [Player, Player];
+    sim.god = true;
+    for (const x of [sim, a.net.sim!, b.net.sim!]) { x.map.solid.fill(0); x.barrels = []; }
+    p.abilities[0] = { id: 'springplate', tier: 3 };
+    Object.assign(p, { x: 900, y: 700, px: 900, py: 700 });
+    Object.assign(q, { x: 780, y: 700, px: 780, py: 700 });
+    w.run(1);
+    // What is left of putting them there
+    a.net.correction = b.net.correction = 0;
+    let off = 0, flew = [false, false];
+    const watch = () => { off = Math.max(off, a.net.correction, b.net.correction); flew = [flew[0]! || a.me.fly > 0, flew[1]! || b.me.fly > 0]; };
+    // Put down and left again right away, before the server has answered: nobody is thrown
+    one = { mx: 1, my: 0, ax: 1, ay: 0, buttons: BTN_ABILITY1 }; w.run(1 / 30, watch);
+    one = { mx: 1, my: 0, buttons: 0 }; w.run(0.5, watch);
+    expect(flew).toEqual([false, false]);
+    expect(sim.units.map((u) => u.kind)).toEqual(['springplate']);
+    one = idle; two = { mx: 1, my: 0, buttons: 0 }; w.run(0.9, watch);
+    two = idle; w.run(0.4, watch);
+    expect(flew).toEqual([false, true]);
+    one = { mx: -1, my: 0, buttons: 0 }; w.run(0.9, watch);
+    one = idle; w.run(0.4, watch);
+    expect(flew).toEqual([true, true]);
+    expect(a.me.x).toBeCloseTo(p.x, 0);
+    expect(b.me.x).toBeCloseTo(q.x, 0);
+    expect(off).toBeLessThan(0.2);
   });
 
   it('own movement reacts immediately and matches the server exactly', () => {

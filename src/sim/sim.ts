@@ -26,7 +26,9 @@ import { noteHit, stepDealt, type Dealt, type HitKind } from './dealt';
 import { baits, hurtUnit, pushOut, reaches, refitUnits, stepUnits, stepZones, walls, lurer, zoneArmor, type Unit, type Zone } from './units';
 import { hastenTools, isTool, stepTools } from './tools';
 import { burstShot, lobLife, shotDef, shotTrail, stepBurn, struck } from './burn';
+import { stepFlight } from './flight';
 import { replayOf, rulesOf, stepCarried } from './levels';
+import { inTheAir } from './levels/springplate';
 import { CHILL, stepStatus } from './levels/toolbox';
 import type { Strike } from './levels/types';
 
@@ -121,6 +123,14 @@ export interface Player {
   /** Strength left of the shield, seconds left of another form (wraith, bats, in the air of a hop), strength of a drawn bow 0..1, souls collected */
   guard: number;
   form: number;
+  /**
+   * Thrown by a spring plate, see flight.ts: seconds left in the air, below 0 until a plate does it again. The owner of the plate
+   * times 8 plus its level. And the place that has to be left first, 0 and 0 = none.
+   */
+  fly: number;
+  flyOf: number;
+  spotX: number;
+  spotY: number;
   charge: number;
   souls: number;
   /** Counters for the levels of the two weapons, 0..255: cuts in a row, heat, whatever its rules in src/sim/levels do with it. Part of the prediction. */
@@ -329,6 +339,10 @@ export class Sim {
   readonly zmarkt = new Float32Array(MAX_ZOMBIES);
   readonly zmarkby = new Uint8Array(MAX_ZOMBIES);
   readonly zmarkof = new Uint8Array(MAX_ZOMBIES);
+  // Thrown by a spring plate, see hurl() in there: seconds left in the air, by whom, and the level of the plate
+  readonly zfly = new Float32Array(MAX_ZOMBIES);
+  readonly zflyby = new Uint8Array(MAX_ZOMBIES);
+  readonly zflytier = new Uint8Array(MAX_ZOMBIES);
   /** How much slower a zombie is on the ground it stands on. Worked out again in every tick, so nobody has to copy it. */
   readonly zslow = new Float32Array(MAX_ZOMBIES);
   private nextId = 1;
@@ -427,7 +441,7 @@ export class Sim {
       weapons: [{ id: w1, tier: 1 }, { id: w2, tier: 1 }], weaponCd: [0, 0], active: 0, swap: 0, using: 0,
       ammo: [capacity(w1), capacity(w2)], reload: 0, reload2: 0, storm: 0, raise: 0,
       swing: 0, swingDir: 1, abilities: [{ id: a1, tier: 1 }, { id: a2, tier: 1 }], abilityCd: [0, 0],
-      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, charge: 0, souls: 0, beat: [0, 0], mend: 0, mendCd: 0, rush: 0, rushTier: 0, lifeline: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, fresh: {}, grown: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
+      dash: 0, dashA: 0, roll: 0, windup: 0, rage: 0, ram: 0, vanish: 0, ambush: 0, winds: 0, guard: 0, form: 0, fly: 0, flyOf: 0, spotX: 0, spotY: 0, charge: 0, souls: 0, beat: [0, 0], mend: 0, mendCd: 0, rush: 0, rushTier: 0, lifeline: 0, stun: 0, slow: 0, burn: 0, burnDps: 0, burnBy: 0, burnSource: 0, buttons: BTN_ALL, stats, items: {}, fresh: {}, grown: {}, money: 0, offers: [], rerolls: 0, medkits: 0,
       ready: false, kills: 0, damage: 0, round: newTally(), last: newTally(), total: newTally(), gone: false, team: 0, cpu: null, ex: 0, ey: 0,
     };
   }
@@ -486,7 +500,7 @@ export class Sim {
       p.rage = p.storm = 0;
       p.roll = 0;
       p.windup = 0;
-      p.ram = p.vanish = p.ambush = p.winds = p.form = p.charge = p.mend = p.mendCd = p.rush = p.lifeline = 0;
+      p.ram = p.vanish = p.ambush = p.winds = p.form = p.fly = p.charge = p.mend = p.mendCd = p.rush = p.lifeline = 0;
       // The buy button from the shop must not shoot or throw right away
       p.buttons = BTN_ALL;
     }
@@ -611,6 +625,11 @@ export class Sim {
     KITS[p.char]?.step?.(this, p, inp, pressed);
     for (const a of p.abilities) KIT_STEPS[a.id]?.(this, p, inp, pressed);
     stepCarried(this, p);
+    if (stepFlight(this, p, inp, walk)) {
+      stepTools(this, p, 0, 0);
+      for (const lasting of KIT_LASTING) lasting(this, p);
+      return;
+    }
     // In another form there is no walking, attacking or special
     const form = p.form > 0 ? FORMS[p.abilities[0].id] : undefined;
     if (form) {
@@ -927,6 +946,7 @@ export class Sim {
 
   /** A grenade is only prepared here and thrown when the key is released, everything else happens at once. */
   private startAbility(p: Player, slot: 0 | 1): boolean {
+    if (p.fly > 0) return false;
     // A second press that does something of its own, also while it recharges
     if (KIT_RECASTS[p.abilities[slot].id]?.(this, p)) return false;
     const { id } = p.abilities[slot];
@@ -1136,7 +1156,7 @@ export class Sim {
       p.hp = 0;
       p.alive = false;
       p.round.downs++;
-      p.ram = p.vanish = p.ambush = p.form = p.charge = p.storm = p.mend = p.rush = p.lifeline = 0;
+      p.ram = p.vanish = p.ambush = p.form = p.fly = p.charge = p.storm = p.mend = p.rush = p.lifeline = 0;
       p.roll = 0;
       p.windup = 0;
       this.events.push({ t: 'down', player: p.id });
@@ -1198,6 +1218,7 @@ export class Sim {
     this.zcd[i] = this.rng.range(0.5, 2);
     this.zflash[i] = 0; this.zstun[i] = 0; this.zrise[i] = rise; this.zstate[i] = 0; this.zt[i] = 0;
     this.ztype[i] = type; this.zlos[i] = 0; this.zid[i] = this.nextId++; this.zwalk[i] = this.rng.next() * 4;
+    this.zair[i] = this.zchill[i] = this.zmark[i] = this.zmarkt[i] = this.zfly[i] = 0;
     this.zburn[i] = this.zbdps[i] = this.zbown[i] = this.zbsrc[i] = this.zbgen[i] = 0;
     if (rise > 0) this.events.push({ t: 'spawn', x, y, type });
   }
@@ -1267,7 +1288,7 @@ export class Sim {
   }
 
   private stepZombies(): void {
-    const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zn, map } = this;
+    const { zx, zy, zkx, zky, zrot, zcd, zstun, zrise, zstate, zt, ztype, zlos, zhp, zfly, zn, map } = this;
     const usualDamage = zombieDamageScale(this.wave) * (1 + this.omen.damage / 100);
     const kf = Math.exp(-7 * TICK);
     const lures = baits(this), frozen = this.lab?.frozen, { fury } = this;
@@ -1275,7 +1296,8 @@ export class Sim {
       if (zhp[i]! <= 0) continue;
       this.zflash[i]! -= TICK;
       if (zrise[i]! > 0) { zrise[i]! -= TICK; continue; }
-      if (frozen) { zkx[i] = zky[i] = 0; zstate[i] = 0; continue; }
+      const flying = zfly[i]! > 0;
+      if (frozen && !flying) { zkx[i] = zky[i] = 0; zstate[i] = 0; continue; }
       const type = ztype[i]!, def = ZOMBIES[type]!, dmgScale = this.zelite[i] ? usualDamage * ELITE.damage : usualDamage;
       let x = zx[i]!, y = zy[i]!;
       let tp: Player | Unit | null = null, td = 1e9;
@@ -1370,6 +1392,12 @@ export class Sim {
         vx = Math.cos(zrot[i]!) * sp; vy = Math.sin(zrot[i]!) * sp;
         this.zwalk[i]! += sp * TICK * 0.075;
       }
+      // Over everybody and over what was built, only trucks and the border are in the way
+      if (flying) {
+        map.collide(x + zkx[i]! * TICK, y + zky[i]! * TICK, Math.min(22, def.radius));
+        zx[i] = map.ox; zy[i] = map.oy;
+        continue;
+      }
       zkx[i]! *= kf; zky[i]! *= kf;
       x += (vx + zkx[i]!) * TICK;
       y += (vy + zky[i]!) * TICK;
@@ -1382,7 +1410,7 @@ export class Sim {
           const h = r * HCOLS + c;
           for (let k = this.cellStart[h]!, e = this.cellStart[h + 1]!; k < e; k++) {
             const j = this.cellItems[k]!;
-            if (j === i || zhp[j]! <= 0) continue;
+            if (j === i || zhp[j]! <= 0 || zfly[j]! > 0) continue;
             const dx = x - zx[j]!, dy = y - zy[j]!, rj = ZOMBIES[ztype[j]!]!.radius, min = (def.radius + rj) * 0.92, d2 = dx * dx + dy * dy;
             if (d2 >= min * min || d2 < 1e-4) continue;
             const d = Math.sqrt(d2), push = ((min - d) / d) * (rj / (rj + def.radius)) * 0.5;
@@ -1413,6 +1441,7 @@ export class Sim {
     }
     const def = ZOMBIES[this.ztype[i]!]!;
     const p = this.players[owner];
+    if (this.zfly[i]! > 0) dmg *= inTheAir(this, i, source);
     if (p) dmg = KITS[p.char]?.deal?.(p, dmg, this.zburn[i]! > 0) ?? dmg;
     struck(this, i, owner, source);
     const dealt = Math.min(dmg, this.zhp[i]!);
@@ -1427,8 +1456,8 @@ export class Sim {
     this.zhp[i]! -= dmg;
     // The numbers of the lab are about the players, not about their opponents
     if (this.lab && !(p && opposes(p))) labHit(this, i, dealt);
-    this.zkx[i]! += kx * def.push;
-    this.zky[i]! += ky * def.push;
+    // Nobody is pushed off their way through the air
+    if (!(this.zfly[i]! > 0)) { this.zkx[i]! += kx * def.push; this.zky[i]! += ky * def.push; }
     this.zflash[i] = 0.09;
     const x = this.zx[i]!, y = this.zy[i]!, a = Math.atan2(ky, kx);
     // A stab is reported right before its hit
@@ -1469,7 +1498,7 @@ export class Sim {
       if (l === i) continue;
       for (const a of [this.zx, this.zy, this.zpx, this.zpy, this.zkx, this.zky, this.zhp, this.zmax, this.zrot, this.zspd, this.zcd,
         this.zflash, this.zstun, this.zrise, this.zstate, this.zt, this.ztype, this.zlos, this.zid, this.zwalk, this.zburn, this.zbdps, this.zbown, this.zbsrc, this.zbgen,
-        this.zair, this.zchill, this.zmark, this.zmarkt, this.zmarkby, this.zmarkof, this.zelite]) a[i] = a[l]!;
+        this.zair, this.zchill, this.zmark, this.zmarkt, this.zmarkby, this.zmarkof, this.zfly, this.zflyby, this.zflytier, this.zelite]) a[i] = a[l]!;
     }
   }
 

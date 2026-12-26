@@ -304,7 +304,8 @@ describe('Characters online', () => {
       expect(server.players[0]!.abilityCd[0], 'the server has not heard of it yet').toBe(0);
       input = { mx: -1, my: 0, ax: 1, ay: 0, buttons: 0 }; wait(0.8);
       input = idle; wait(0.8);
-      expect(me.x).toBeLessThan(x - 150);
+      // The spring plate leaves its owner where they are, so they only walk
+      expect(me.x).toBeLessThan(x - (char === 'engineer' ? 100 : 150));
       expect(me.x).toBeCloseTo(server.players[0]!.x, 1);
       expect(worst).toBeLessThan(3);
     }

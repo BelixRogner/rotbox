@@ -142,7 +142,7 @@ const everyCharacter = (page: Page) => page.evaluate(async () => {
         if (!r.width || r.left < room.left - 0.5 || r.right > room.right + 0.5 || r.top < room.top - 0.5 || r.bottom > room.bottom + 0.5) wrong.push(`${who}: part ${n} is cut off`);
         if (all.slice(n + 1).some((o) => overlap(r, o))) wrong.push(`${who}: part ${n} lies on another one`);
       });
-      for (const e of card().querySelectorAll<HTMLElement>('header, strong, .turn, .hints, .things span, .compared, .exact')) if (e.scrollWidth > e.clientWidth + 1) wrong.push(`${who}: "${e.textContent}" is too long`);
+      for (const e of card().querySelectorAll<HTMLElement>('header, .exact header b, strong, .turn, .hints, .things span, .compared, .exact')) if (e.scrollWidth > e.clientWidth + 1) wrong.push(`${who}: "${e.textContent}" is too long`);
       find('[data-step="1"]').click();
       await wait();
     }

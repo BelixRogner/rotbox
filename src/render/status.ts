@@ -1,10 +1,15 @@
 /** What is wrong with a zombie because of a level of some weapon: in the air, chilled, marked. Cheap, there may be hundreds. */
 import { ZOMBIES } from '../sim/content';
 import type { Sim } from '../sim/sim';
+import { plateAir } from '../sim/levels/springplate';
 import type { Renderer } from './renderer';
 
 /** Seconds of a jump as they are drawn, and how high it goes. Clients only know that somebody is in the air, not for how long. */
 const JUMP = 0.55, HIGH = 30;
+/** Thrown by a spring plate of a level: how high */
+const THROWN = [40, 40, 40, 75, 170];
+/** The highest level anybody has here. Clients do not know which plate it was. */
+const plateTier = (sim: Sim): number => sim.players.reduce((n, p) => (p.abilities[0].id === 'springplate' ? Math.max(n, p.abilities[0].tier) : n), 1);
 /** Since when each of them is in the air, by id */
 const aloft = new Map<number, number>();
 
@@ -16,8 +21,11 @@ export function drawStatus(r: Renderer, sim: Sim, i: number, x: number, y: numbe
   if (sim.zair[i]! > 0) {
     if (aloft.size > 300) aloft.clear();
     const since = aloft.get(id) ?? aloft.set(id, r.time).get(id)!;
-    high = Math.sin(Math.min(1, (r.time - since) / JUMP) * Math.PI) * HIGH;
+    const tier = sim.zfly[i]! > 0 ? sim.zflytier[i]! || plateTier(sim) : 0;
+    high = Math.sin(Math.min(1, (r.time - since) / (tier ? plateAir(tier) : JUMP)) * Math.PI) * (tier ? THROWN[tier - 1]! : HIGH);
   }
+  // A rocket leaves sparks behind
+  if (high && sim.zfly[i]! > 0 && plateTier(sim) >= 5 && Math.random() < 0.5) r.emit({ x, y: y - high, vx: Math.random() * 60 - 30, vy: 90, life: 0.3, size: 0.35, tint: 0xffb050, glow: true });
   // Down again
   if (!high && !(sim.zair[i]! > 0) && aloft.size && aloft.delete(id)) {
     r.emit({ tex: r.atlas.smoke, x, y, life: 0.35, size: size / 40, grow: 1, alpha: 0.4, tint: 0xa8a090 });

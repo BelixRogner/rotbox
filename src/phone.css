@@ -127,7 +127,7 @@
   .touch .slot.on { height: var(--card); }
   .touch .slot.on:not(.typing) { grid-template: 44px minmax(0, 1fr) 44px / 34% minmax(0, 1fr); }
   .touch .slot header { grid-area: 1 / 1 / 2 / 3; }
-  .touch .slot header b { max-width: 34%; }
+  .touch .slot header b { max-width: 34%; } .touch .slot .exact header b { max-width: none; }
   .touch .slot :is(.naming, .skills, .status) { grid-area: 1 / 2; margin-right: 80px; }
   .touch .slot .skills { margin-right: 52px; }
   .touch .slot .device { font-size: 0; }

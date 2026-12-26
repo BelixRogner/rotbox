@@ -10,6 +10,7 @@ import * as heavy from './heavy';
 import * as hunt from './hunt';
 import * as pistol from './pistol';
 import * as shields from './shields';
+import * as springplate from './springplate';
 import * as support from './support';
 import * as sword from './sword';
 import * as turret from './turret';
@@ -25,7 +26,7 @@ let book: Book | null = null;
 /** Put together when it is needed for the first time: these files import each other in a circle */
 function open(): Book {
   if (book) return book;
-  const all: Family[] = [pistol, sword, turret, guns, heavy, shields, blades, fire, undead, hunt, support];
+  const all: Family[] = [pistol, sword, turret, guns, heavy, shields, blades, fire, undead, hunt, support, springplate];
   return (book = { weapons: Object.assign({}, ...all.map((f) => f.weapons)), abilities: Object.assign({}, ...all.map((f) => f.abilities)), rules: new Map() });
 }
 setLevels((id) => open().weapons[id]?.levels ?? []);

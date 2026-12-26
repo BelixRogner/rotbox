@@ -3,7 +3,8 @@ import type { Kit } from './types';
 import { HOP, MASON, TRAPS, WALL, ZOMBIES, ZONES, buildSeconds, hopDistance, hopping, trapPower, unit } from '../content';
 import { TILE, wallSpot } from '../map';
 import { PLAYER_RADIUS, TICK, type Player, type Sim } from '../sim';
-import { addUnit, addZone, pushOut, reaches, type Unit, type Zone } from '../units';
+import { foreign, glide, planLeap } from '../flight';
+import { addUnit, addZone, reaches, type Unit, type Zone } from '../units';
 
 const inside = (o: { x: number; y: number }, x: number, y: number, pad: number) => Math.abs(o.x - x) < TILE / 2 + pad && Math.abs(o.y - y) < TILE / 2 + pad;
 
@@ -60,43 +61,8 @@ export function finish(sim: Sim, u: Unit): void {
   shove(sim, u.x, u.y, upright ? Math.sign(cx) || 1 : 0, upright ? 0 : Math.sign(cy));
 }
 
-/** Walls of somebody else are as high as a truck, only the own ones and those of friends can be hopped over */
-const foreign = (sim: Sim, p: Player) => sim.units.filter((u) => unit(u.kind).block && sim.players[u.owner]?.team !== p.team);
-
-/** Where one tick of a hop leads. Trucks, the border and the walls of others are in the way. */
-function glide(sim: Sim, x: number, y: number, a: number, others: readonly Unit[]): { x: number; y: number } {
-  const to = pushOut(others, sim.map, x + Math.cos(a) * HOP.speed * TICK, y + Math.sin(a) * HOP.speed * TICK, PLAYER_RADIUS);
-  sim.map.collide(to.x, to.y, PLAYER_RADIUS);
-  return { x: sim.map.ox, y: sim.map.oy };
-}
-
-/** One can stand there, and no building site is waiting for the place to be left */
-function firm(sim: Sim, x: number, y: number): boolean {
-  if (sim.barrels.some((b) => Math.hypot(b.x - x, b.y - y) < PLAYER_RADIUS * 2)) return false;
-  if (sim.units.some((u) => unit(u.kind).becomes && inside(u, x, y, PLAYER_RADIUS - 1))) return false;
-  const out = pushOut(sim.units, sim.map, x, y, PLAYER_RADIUS - 0.1);
-  return out.x === x && out.y === y;
-}
-
 /** How a hop in this direction would go: the ticks in the air and where it ends. null: there is no place to come down. */
-export function planHop(sim: Sim, p: Player, a: number): { ticks: number; x: number; y: number } | null {
-  const step = HOP.speed * TICK, usual = Math.round(hopDistance(p.abilities[0].tier) / step), most = usual + Math.round(HOP.extra / step);
-  const others = foreign(sim, p), way: { x: number; y: number }[] = [];
-  let at = { x: p.x, y: p.y };
-  while (way.length < most) {
-    const next = glide(sim, at.x, at.y, a, others);
-    // Straight against something: there it ends
-    if (Math.hypot(next.x - at.x, next.y - at.y) < step * 0.3) break;
-    way.push(next);
-    at = next;
-  }
-  const good = (n: number) => { const to = way[n - 1]; return !!to && Math.hypot(to.x - p.x, to.y - p.y) >= HOP.least && firm(sim, to.x, to.y); };
-  const last = Math.min(usual, way.length);
-  // A little further is better than coming down in front of the wall
-  for (let n = last; n <= way.length; n++) if (good(n)) return { ticks: n, ...way[n - 1]! };
-  for (let n = last - 1; n > 0; n--) if (good(n)) return { ticks: n, ...way[n - 1]! };
-  return null;
-}
+export const planHop = (sim: Sim, p: Player, a: number) => planLeap(sim, p, a, { ...HOP, distance: hopDistance(p.abilities[0].tier) });
 
 /** The own traps, and the one somebody stands on: laying one there renews it */
 const trapsOf = (sim: Sim, p: Player): Zone[] => sim.zones.filter((z) => z.kind === 'spikes' && z.owner === p.id);
@@ -138,7 +104,7 @@ export const builder: Kit = {
     hop(sim, p) {
       p.form -= TICK;
       p.invuln = Math.max(p.invuln, HOP.invuln);
-      ({ x: p.x, y: p.y } = glide(sim, p.x, p.y, p.dashA, foreign(sim, p)));
+      ({ x: p.x, y: p.y } = glide(sim, p.x, p.y, p.dashA, HOP.speed, foreign(sim, p)));
       if (p.form > TICK) return;
       p.form = 0;
       sim.events.push({ t: 'touchdown', player: p.id });

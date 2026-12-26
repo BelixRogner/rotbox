@@ -7,9 +7,10 @@ import { heavy } from './heavy';
 import { hunt } from './hunt';
 import { pistol } from './pistol';
 import { shields } from './shields';
+import { springplate } from './springplate';
 import { support } from './support';
 import { sword } from './sword';
 import { turret } from './turret';
 import { undead } from './undead';
 
-export const levels: LevelTexts = { ...pistol, ...sword, ...turret, ...guns, ...heavy, ...shields, ...blades, ...fire, ...undead, ...hunt, ...support };
+export const levels: LevelTexts = { ...pistol, ...sword, ...turret, ...guns, ...heavy, ...shields, ...blades, ...fire, ...undead, ...hunt, ...support, ...springplate };

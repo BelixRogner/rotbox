@@ -3,7 +3,7 @@
  * balancing comes from content.ts of whatever version loads the save.
  */
 import {
-  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, NO_OMEN, OMEN_MOST, type Omen, type OmenId, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, fits, weapon, weaponTierFactor, type ItemId, type Stats, type UnitKind, type WeaponId,
+  ABILITIES, BOT_SKILLS, CHARACTERS, DEFAULT_CHARACTER, ITEMS, NO_OMEN, OMEN_MOST, type Omen, type OmenId, MAX_ABILITY_TIER, MAX_WEAPON_TIER, WEAPONS, ZOMBIES, UNITS, ZONES, abilitySlot, capacity, characterStats, fits, weapon, weaponTierFactor, type AbilityId, type CharacterId, type ItemId, type Stats, type UnitKind, type WeaponId,
 } from './content';
 import { COLS, ROWS, type Prop } from './map';
 import { SOURCES, readTally, type Tally } from './tally';
@@ -17,9 +17,9 @@ const MAX_SIDES = 5;
 /** Raise it only when old saves can no longer be read. */
 export const SAVE_VERSION = 1;
 
-export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zair', 'zchill', 'zmark', 'zmarkt', 'zmarkby', 'zmarkof', 'zelite'] as const;
+export const ZOMBIE_ARRAYS = ['zx', 'zy', 'zpx', 'zpy', 'zkx', 'zky', 'zhp', 'zmax', 'zrot', 'zspd', 'zcd', 'zflash', 'zstun', 'zrise', 'zstate', 'zt', 'ztype', 'zlos', 'zid', 'zwalk', 'zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zair', 'zchill', 'zmark', 'zmarkt', 'zmarkby', 'zmarkof', 'zfly', 'zflyby', 'zflytier', 'zelite'] as const;
 /** Older saves do not have these: nothing burns or is marked then, nobody is elite, and bullets are those of level I */
-const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zair', 'zchill', 'zmark', 'zmarkt', 'zmarkby', 'zmarkof', 'zelite', 'blevel', 'bmode', 'bcount']);
+const LATER = new Set<string>(['zburn', 'zbdps', 'zbown', 'zbsrc', 'zbgen', 'zair', 'zchill', 'zmark', 'zmarkt', 'zmarkby', 'zmarkof', 'zfly', 'zflyby', 'zflytier', 'zelite', 'blevel', 'bmode', 'bcount']);
 export const BULLET_ARRAYS = ['bx', 'by', 'bpx', 'bpy', 'bvx', 'bvy', 'blife', 'bmax', 'bdmg', 'bknock', 'bpierce', 'bblast', 'bowner', 'bcrit', 'bflame', 'bsource', 'blevel', 'bmode', 'bcount'] as const;
 
 /** Parts of the result still point into the running sim, so turn it into JSON right away. Events are left out. */
@@ -126,6 +126,8 @@ function abilitiesToTools(o: Record<string, unknown>, more: number): Record<stri
   };
 }
 
+/** What a character has instead of an ability that it no longer has, at the same level */
+const REPLACED: Partial<Record<CharacterId, Partial<Record<AbilityId, AbilityId>>>> = { engineer: { blink: 'springplate' } };
 /** fresh is a new player: whatever the save does not have keeps its value. more: levels that every ability gets on top */
 function player(v: unknown, fresh: Player, more: number): Player {
   const o = abilitiesToTools(obj(v), more);
@@ -146,6 +148,11 @@ function player(v: unknown, fresh: Player, more: number): Player {
     const read = special[k as keyof Player] ?? (typeof value === 'boolean' ? bool : num);
     return [k, o[k] === undefined ? value : read(o[k])];
   })) as unknown as Player;
+  const now = (a: AbilityId): AbilityId => REPLACED[char]?.[a] ?? a;
+  // It starts out ready: the wait belonged to the old one
+  if (now(p.abilities[0].id) !== p.abilities[0].id) p.abilityCd[0] = 0;
+  for (const a of p.abilities) a.id = now(a.id);
+  for (const o of p.offers) if (o.kind === 'ability') o.id = now(o.id);
   // Saves from before every ability had its place: each kind takes the best one there is, otherwise what the character starts with
   if (p.abilities.some((a, n) => abilitySlot(a.id) !== n)) {
     const best = (slot: 0 | 1) => p.abilities.filter((a) => abilitySlot(a.id) === slot).sort((a, b) => b.tier - a.tier)[0];

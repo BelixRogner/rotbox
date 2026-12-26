@@ -77,11 +77,11 @@ const strategies: Strategy[] = [
     stand, never, within(120), ['cactus', 'leech', ...TOUGH, 'sledge', 'shockwave']),
   kit('thorns-ram-lap', 'tank', 'Run laps along the wall, ram whenever possible. Buys cactuses, armour and shorter waits.',
     lap, within(150), within(120), ['ram', 'cactus', 'leech', ...SOON, ...TOUGH]),
-  kit('turret-camp', 'engineer', 'Stand in one place, set up a turret whenever possible and teleport away when somebody gets close.',
-    stand, within(70), within(500), ['turret', ...SOON, 'blink', 'pistol', 'sniper', 'gunpowder', ...TOUGH]),
+  kit('turret-camp', 'engineer', 'Stand in one place, set up a turret whenever possible and put down a spring plate when somebody gets close.',
+    stand, within(70), within(500), ['turret', ...SOON, 'springplate', 'pistol', 'sniper', 'gunpowder', ...TOUGH]),
   kit('dodge-leech-lap', 'acrobat', 'Run laps along the wall and hold fire. Buys feathers until half of all hits miss, then lifesteal and armour.',
     lap, within(77), within(260), ['feather', 'leech', 'pistol', ...TOUGH, 'gunpowder', 'scope']),
-  kit('blink-away', 'engineer', 'Walk away from the nearest enemy, teleport when it is close, hold fire.',
-    away, within(110), within(500), ['blink', ...SOON, 'turret', 'pistol', 'smg', ...TOUGH, 'gunpowder']),
+  kit('plate-away', 'engineer', 'Walk away from the nearest enemy, put down a spring plate when it is close, hold fire.',
+    away, within(110), within(500), ['springplate', ...SOON, 'turret', 'pistol', 'smg', ...TOUGH, 'gunpowder']),
 ];
 export default strategies;

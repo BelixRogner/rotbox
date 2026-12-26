@@ -8,6 +8,7 @@ import { foes } from '../duel';
 import { ignite } from '../burn';
 import { SOURCE, type Source } from '../tally';
 import { TICK, visible, type Player, type Sim } from '../sim';
+import { rulesOf } from '.';
 
 /** Chilled zombies are this much slower */
 export const CHILL = 0.35;
@@ -16,9 +17,10 @@ export const MOST = 12;
 
 /** Every tick, before the zombies move */
 export function stepStatus(sim: Sim): void {
-  const { zair, zchill, zmarkt } = sim;
+  const { zair, zchill, zmarkt, zfly } = sim;
   for (let i = 0; i < sim.zn; i++) {
     if (zair[i]! > 0) zair[i] = Math.max(0, zair[i]! - TICK);
+    if (zfly[i]! > 0 && (zfly[i] = Math.max(0, zfly[i]! - TICK)) < TICK / 2) land(sim, i);
     if (zchill[i]! > 0) zchill[i] = Math.max(0, zchill[i]! - TICK);
     if (zmarkt[i]! > 0 && (zmarkt[i] = Math.max(0, zmarkt[i]! - TICK)) === 0) sim.zmark[i] = 0;
   }
@@ -43,6 +45,31 @@ export function toss(sim: Sim, z: number, seconds: number): void {
   if (sim.replica) return;
   daze(sim, z, seconds);
   if (sim.ztype[z]! < Z_BRUTE) sim.zair[z] = Math.max(sim.zair[z]!, seconds);
+}
+/** Seconds until somebody who was thrown is back on their feet */
+const DOWN = 0.5;
+/** A brute flies only so far, compared with the others */
+const HEAVY = 0.5;
+/**
+ * Throws a zombie through the air to somewhere else: over the others and over walls that somebody built, not through trucks.
+ * It lies there for a moment, and what happens where it comes down is `lands` of the spring plate. Bosses stay where they are.
+ */
+export function hurl(sim: Sim, z: number, dx: number, dy: number, seconds: number, by: number, tier: number): boolean {
+  const type = sim.ztype[z]!;
+  if (sim.replica || type === Z_BOSS || sim.zfly[z]! > 0) return false;
+  const share = type === Z_BRUTE ? HEAVY : 1;
+  // Whole ticks, so that it gets exactly there
+  const time = Math.round(seconds / TICK) * TICK;
+  sim.zkx[z] = (dx * share) / time; sim.zky[z] = (dy * share) / time;
+  sim.zfly[z] = sim.zair[z] = time;
+  sim.zflyby[z] = by; sim.zflytier[z] = tier;
+  sim.zstun[z] = Math.max(sim.zstun[z]!, time + DOWN);
+  sim.zstate[z] = 0;
+  return true;
+}
+function land(sim: Sim, z: number): void {
+  sim.zfly[z] = sim.zair[z] = sim.zkx[z] = sim.zky[z] = 0;
+  if (sim.zhp[z]! > 0) rulesOf('springplate', sim.zflytier[z]!).lands?.(sim, z, sim.zflyby[z]!, sim.zflytier[z]!);
 }
 export function chill(sim: Sim, z: number, seconds: number): void {
   if (!sim.replica) sim.zchill[z] = Math.max(sim.zchill[z]!, seconds);
@@ -121,6 +148,8 @@ export interface Chain {
   dmg: number;
   stun?: number;
   duel?: number;
+  /** Whoever this is true for is hit first */
+  first?: (z: number) => boolean;
 }
 /** Lightning from one to the next, always to the closest that has not been hit. Its looks and sound are the event 'bolt'. Returns how many it hit. */
 export function chain(sim: Sim, c: Chain): number {
@@ -129,7 +158,8 @@ export function chain(sim: Sim, c: Chain): number {
   let { x, y } = c, dmg = c.dmg, n = 0;
   for (; n < c.most; n++) {
     let best = n ? c.jump : c.range, i = -1, who: Player | null = null;
-    sim.forNear(x, y, best, (z, d) => {
+    sim.forNear(x, y, best, (z, far) => {
+      const d = !n && c.first?.(z) ? far / 100 : far;
       if (d < best && sim.zhp[z]! > 0 && !(sim.zrise[z]! > 0) && !met.has(sim.zid[z]!) && !sim.map.walled(x, y, sim.zx[z]!, sim.zy[z]!)) { best = d; i = z; }
     });
     for (const o of sim.players) {

@@ -180,6 +180,7 @@ describe('Computer players', () => {
 
   it('teleport out of a crowd to a place with fewer zombies', () => {
     const s = surrounded('engineer');
+    s.players[0]!.abilities[0] = { id: 'blink', tier: 3 };
     // More of them on one side
     for (let n = 0; n < 12; n++) s.spawnZombie(Z_WALKER, s.players[0]!.x + 260, s.players[0]!.y - 90 + n * 15, 0);
     expect(around(s)).toBe(10);
