@@ -1,6 +1,7 @@
 import { ARENA, byTier, MEDKIT_HEAL, lifelineHealth, medkitShare, raiseMost, rescuer, rushRadius, shockOf,
   BLINK, DOG, BOT_SKILLS, FEEDS, ZONES, MAX_WEAPON_TIER, RAM, REVIVE, THROW, WEAPONS, ZOMBIES, Z_BLOATER, Z_BOSS, Z_BRUTE, Z_RUNNER, capacity, throwDistance, throwStrength, weapon, weaponAt, weaponOf, levelPower,
   type AbilityId, type BotLimits, type ItemId, type WeaponDef, type WeaponId,
+  classOf,
 } from './content';
 import { helps } from './benefit';
 import type { Find } from './crates';
@@ -399,6 +400,8 @@ function booty(sim: Sim, p: Player): Loot | null {
   const crate = closest(sim.crates.filter((c) => (c.kind === 'medical' ? health < 0.8 || mates(sim, p).some((o) => o.hp < o.stats.maxHp * 0.6) : !armed)), p, 1e9);
   return crate && { ...crate, shut: true };
 }
+/** Rubbish out of a crate: away with it, whether it hits somebody or not */
+const useless = (p: Player): boolean => !!p.aside && classOf(p.weapons[0].id) === 'rubbish';
 /** shut: a crate that has to be shot open first */
 interface Loot { x: number; y: number; kind: Find['kind'] | 'weapon' | 'medical'; shut?: true }
 
@@ -477,11 +480,13 @@ class SkillBot implements Bot {
     let buttons = press;
     const reach = def.kind === 'melee' ? def.range! + 20 : def.range! * 0.95;
     const lined = Math.abs(angleDiff(want, face)) < (def.kind === 'melee' ? 0.8 : 0.25 + (def.spread ?? 0));
+    if (useless(p) && p.vanish <= 0) buttons |= BTN_PRIMARY;
     // With two guns at once both fire, each as far as it reaches
     for (const slot of akimbo(p) ? ([0, 1] as const) : [plan.slot]) {
       const gun = p.weapons[slot], d = weaponAt(gun.id, gun.tier), far = slot === plan.slot ? reach : d.range! * 0.95;
+      // Own rockets never hurt whoever fires them. With one out of a crate there is nothing else to fall back on.
       const unsafe = d.kind === 'melee' ? blocked(sim, p, face, far, (d.arc ?? 0) / 2) : blocked(sim, p, face, far, d.spread ?? 0)
-        || (!!d.blast && !!t && (dist < d.blast || friendNear(sim, p, t.x, t.y, d.blast + 30)));
+        || (!!d.blast && !!t && ((dist < d.blast && !p.aside) || friendNear(sim, p, t.x, t.y, d.blast + 30)));
       // Pulling the trigger would cancel the reload: only worth it when somebody is close
       const busy = reloadOf(p, slot) > 0 && (p.ammo[slot] <= 0 || dist > INTERRUPT);
       const button = slot ? BTN_SECONDARY : BTN_PRIMARY;
@@ -538,7 +543,7 @@ class SkillBot implements Bot {
     const prey = loot?.shut && (!target || target.d > LOOT.far) && Math.hypot(loot.x - p.x, loot.y - p.y) < LOOT.far && sim.map.lineOfSight(p.x, p.y, loot.x, loot.y)
       ? { x: loot.x, y: loot.y, d: Math.hypot(loot.x - p.x, loot.y - p.y), type: -1, r: 14, vx: 0, vy: 0, charge: null, player: false } : null;
     if (p.vanish > 0) return this.hide(sim, p, target, threats, slot, near);
-    let move: Way & { danger: boolean } = this.walk(sim, p, prey ?? goal, threats, slot, false, loot && this.route(sim, p, loot));
+    let move: Way & { danger: boolean } = this.walk(sim, p, useless(p) && !goal?.way ? null : prey ?? goal, threats, slot, useless(p), loot && this.route(sim, p, loot));
     const hit = !!sim.arena && p.hp < this.felt - p.stats.maxHp * 0.06;
     this.felt = p.hp;
     const scene: Scene = {

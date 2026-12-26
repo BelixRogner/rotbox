@@ -2135,7 +2135,7 @@ function handling(p: Player, buttons: number): number {
 /** Seconds between two attacks with the weapon in this slot */
 const cooldownOf = (p: Player, slot: 0 | 1, rage: number): number => {
   const w = p.weapons[slot];
-  const own = p.aside ? 1 : attackRate(p.stats.attackSpeed) * (KITS[p.char]?.haste?.(p) ?? 1);
+  const own = isPrize(w.id) ? 1 : attackRate(p.stats.attackSpeed) * (KITS[p.char]?.haste?.(p) ?? 1);
   return Math.max(MIN_COOLDOWN, weaponAt(w.id, w.tier).cooldown / (own * (1 + 0.4 * rage) * rushRate(p)));
 };
 /** Percent of critical hits. Those out of crates do not know who holds them. */

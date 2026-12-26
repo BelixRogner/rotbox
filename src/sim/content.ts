@@ -1229,6 +1229,8 @@ export const PRIZES = {
 export type PrizeClass = keyof typeof PRIZES;
 export const PRIZE_CLASSES = Object.keys(PRIZES) as PrizeClass[];
 export const isPrize = (id: WeaponId): boolean => weapon(id).cat === 'crate';
+/** How lucky somebody is to get this one */
+export const classOf = (id: WeaponId): PrizeClass => PRIZE_CLASSES.find((c) => (PRIZES[c] as readonly WeaponId[]).includes(id)) ?? 'fine';
 /** Lightning of the tesla gun: how many it jumps on to, how far, and what is left of the damage each time */
 export const TESLA = { most: 5, jump: 160, fade: 0.85, stun: 0.15 };
 /** Seconds that the water of the water pistol slows a zombie down */
