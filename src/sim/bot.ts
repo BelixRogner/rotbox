@@ -14,7 +14,7 @@ import { fallen, dares } from './kits/medic';
 import { rising } from './corpses';
 import { COLS, ROWS, WORLD_H, WORLD_W } from './map';
 import { Rng } from './rng';
-import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
+import { BTN_ABILITY1, BTN_ABILITY2, BTN_PRIMARY, BTN_RELOAD, BTN_SECONDARY, PLAYER_RADIUS, TICK, abilityWait, akimbo, angleDiff, reloadOf, visible, type Offer, type Player, type PlayerInput, type Sim } from './sim';
 
 /** Simple computer player for tests, balancing, the menu background demo and disconnected online players. */
 export function botInput(sim: Sim, pid: number): PlayerInput {
@@ -153,6 +153,8 @@ interface Enemy {
   player: boolean;
   /** Nobody is there, it is only a place to go to */
   way?: boolean;
+  /** A zombie on its way to this bot */
+  comes?: boolean;
 }
 
 /** What the bot has decided, carried out after its reaction time */
@@ -450,7 +452,13 @@ class SkillBot implements Bot {
     if (t) {
       // Where the target was seen, carried forward as well as this bot manages to
       const age = (now - plan.seen) * l.lead, flight = def.speed ? (t.d / def.speed) * l.lead : 0;
-      const x = t.x + t.vx * (age + flight) - p.x, y = t.y + t.vy * (age + flight) - p.y;
+      let x = t.x + t.vx * (age + flight) - p.x, y = t.y + t.vy * (age + flight) - p.y;
+      if (t.comes) {
+        // It follows, and it stops when it is here: carried on through the bot, a runner at its heels would never be hit
+        const d = Math.hypot(t.x - p.x, t.y - p.y), left = d - Math.min(Math.hypot(t.vx, t.vy) * (age + flight), Math.max(0, d - t.r - PLAYER_RADIUS));
+        x = ((t.x - p.x) / (d || 1)) * left;
+        y = ((t.y - p.y) / (d || 1)) * left;
+      }
       want = Math.atan2(y, x) + plan.error;
       dist = Math.hypot(x, y) - t.r;
     }
@@ -487,9 +495,9 @@ class SkillBot implements Bot {
       const x = sim.zx[i]!, y = sim.zy[i]!, d = Math.hypot(x - p.x, y - p.y), type = sim.ztype[i]!;
       if (d > 700) continue;
       // A runner zigzags: whoever led every turn of it would miss, on the whole it comes straight on
-      const home = Math.atan2(p.y - y, p.x - x), rot = type === Z_RUNNER && Math.abs(angleDiff(home, sim.zrot[i]!)) < 0.8 ? home : sim.zrot[i]!;
+      const home = Math.atan2(p.y - y, p.x - x), towards = Math.abs(angleDiff(home, sim.zrot[i]!)) < 0.8, rot = type === Z_RUNNER && towards ? home : sim.zrot[i]!;
       const sp = sim.zstun[i]! > 0 || sim.lab?.frozen ? 0 : sim.zspd[i]!;
-      seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false });
+      seen.push({ x, y, d, type, r: ZOMBIES[type]!.radius, vx: Math.cos(rot) * sp, vy: Math.sin(rot) * sp, charge: sim.zstate[i] ? rot : null, player: false, comes: towards && !sim.zstate[i] });
     }
     for (const o of sim.players) {
       if (!visible(o) || o.team === p.team || (sim.arena && !notices(sim, p, o))) continue;
