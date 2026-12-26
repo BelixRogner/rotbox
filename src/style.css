@@ -46,7 +46,7 @@ h2 { font-size: clamp(26px, 3.4vw, 46px); }
 #titleCorners .cur { border-color: var(--red); background: #33191a; color: var(--ink); }
 #titleCorners .sign { --icon: 18px; width: 18px; height: 18px; }
 /* Which version this is, between the two corners */
-#version { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; color: #d5d9e0; font-size: 11px; opacity: .55; pointer-events: none; }
+#version { position: absolute; bottom: 0; left: 50%; translate: -50% 0; color: #d5d9e0; font-size: 12px; opacity: .55; pointer-events: none; }
 h1 { font-size: clamp(52px, min(13vw, 21vh), 200px); color: #fff; text-shadow: 0 6px 0 #14161c, 0 16px 50px #000; }
 h1 span { color: var(--red); }
 .slots { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(4, minmax(150px, 340px)); gap: 12px; }
