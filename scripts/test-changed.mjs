@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected } from '../tests/e2e/affected.mjs';
+import { KEEP, available, endWithParent, need } from '../tests/memory.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -29,7 +30,8 @@ if (left.length) console.log(`Left out: ${left.join(', ')}\nGitHub runs all of t
 if (process.argv.includes('--list')) process.exit(0);
 
 const bin = (name) => join(ROOT, 'node_modules/.bin', name);
-/** Both at once. What the unit tests say comes in one piece. */
+endWithParent();
+/** quiet: what it says comes in one piece */
 function start(command, args, quiet) {
   return new Promise((done) => {
     const child = spawn(command, args, { cwd: ROOT, stdio: ['ignore', quiet ? 'pipe' : 'inherit', quiet ? 'pipe' : 'inherit'] }), said = [];
@@ -38,11 +40,16 @@ function start(command, args, quiet) {
     child.on('close', (code) => { if (quiet) process.stdout.write(Buffer.concat(said)); done(code ?? 1); });
   });
 }
-const codes = await Promise.all([
+const units = Promise.all([
   start(bin('tsc'), ['--noEmit'], true),
   start(bin('vitest'), everything.length ? ['run'] : ['related', '--run', ...new Set([...code, ...READERS])], true),
-  ...(run.length ? [start(bin('playwright'), ['test', ...run.map((s) => `/${s}.spec.ts`), '--reporter=list'], false)] : []),
 ]);
+const browser = () => start(bin('playwright'), ['test', ...run.map((s) => `/${s}.spec.ts`), '--reporter=list'], false);
+if (run.length && available() < KEEP + need('unit') + need('browser')) {
+  console.log('Little memory is available: first the unit tests, then the browser tests.');
+  await units;
+}
+const codes = run.length ? (([seen, ours]) => [...ours, seen])(await Promise.all([browser(), units])) : await units;
 const bad = ['types', 'unit tests', 'browser tests'].filter((_, i) => codes[i]);
 console.log(bad.length ? `Failed: ${bad.join(', ')}` : 'All of these passed.');
 process.exit(bad.length ? 1 : 0);
